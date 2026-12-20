@@ -9,18 +9,18 @@
 #include <stdlib.h>
 
 enum {
-    MICROS_FENV_SLOTS = PTHREAD_THREADS_MAX,
+    PLIBC_FENV_SLOTS = PTHREAD_THREADS_MAX,
 };
 
 _Static_assert(
-    MICROS_FENV_SLOTS >= PTHREAD_THREADS_MAX,
+    PLIBC_FENV_SLOTS >= PTHREAD_THREADS_MAX,
     "fenv slot table must cover all pthread slots"
 );
 
 struct fenv_thread_slot {
     uint64_t thread_key;
     bool used;
-    struct micros_fenv_state state;
+    struct plibc_fenv_state state;
 };
 
 const fenv_t __micros_fe_dfl_env = {
@@ -33,24 +33,24 @@ static struct fenv_thread_slot *fenv_extra_slots;
 
 static uint64_t fenv_thread_key(void)
 {
-    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
-        return micros_posix_pthread_hooks->thread_key_hook();
+    if (plibc_pthread_hooks != NULL && plibc_pthread_hooks->thread_key_hook != NULL) {
+        return plibc_pthread_hooks->thread_key_hook();
     }
     return 0;
 }
 
-struct micros_fenv_state *micros_posix_fenv_current(void)
+struct plibc_fenv_state *plibc_fenv_current(void)
 {
     uint64_t key = fenv_thread_key();
     size_t slot = (size_t)(key & 0xffU);
     struct fenv_thread_slot *entry = &fenv_slot0;
 
-    if (slot > 0U && slot < MICROS_FENV_SLOTS) {
+    if (slot > 0U && slot < PLIBC_FENV_SLOTS) {
         struct fenv_thread_slot *table = __atomic_load_n(&fenv_extra_slots, __ATOMIC_ACQUIRE);
 
         if (table == NULL) {
             struct fenv_thread_slot *fresh = (struct fenv_thread_slot *)calloc(
-                MICROS_FENV_SLOTS, sizeof(*fresh)
+                PLIBC_FENV_SLOTS, sizeof(*fresh)
             );
 
             if (fresh != NULL) {
@@ -81,7 +81,7 @@ struct micros_fenv_state *micros_posix_fenv_current(void)
 
 int feclearexcept(int excepts)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if ((excepts & ~FE_ALL_EXCEPT) != 0) {
         return -1;
@@ -92,7 +92,7 @@ int feclearexcept(int excepts)
 
 int fegetexceptflag(fexcept_t *flagp, int excepts)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if (flagp == NULL || (excepts & ~FE_ALL_EXCEPT) != 0) {
         return -1;
@@ -103,7 +103,7 @@ int fegetexceptflag(fexcept_t *flagp, int excepts)
 
 int feraiseexcept(int excepts)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if ((excepts & ~FE_ALL_EXCEPT) != 0) {
         return -1;
@@ -114,7 +114,7 @@ int feraiseexcept(int excepts)
 
 int fesetexceptflag(const fexcept_t *flagp, int excepts)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if (flagp == NULL || (excepts & ~FE_ALL_EXCEPT) != 0) {
         return -1;
@@ -127,14 +127,14 @@ int fesetexceptflag(const fexcept_t *flagp, int excepts)
 
 int fetestexcept(int excepts)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     return (int)(st->excepts & (uint32_t)(excepts & FE_ALL_EXCEPT));
 }
 
 int fegetround(void)
 {
-    return (int)micros_posix_fenv_current()->round;
+    return (int)plibc_fenv_current()->round;
 }
 
 int fesetround(int round)
@@ -147,13 +147,13 @@ int fesetround(int round)
     ) {
         return -1;
     }
-    micros_posix_fenv_current()->round = (uint32_t)round;
+    plibc_fenv_current()->round = (uint32_t)round;
     return 0;
 }
 
 int fegetenv(fenv_t *envp)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if (envp == NULL) {
         return -1;
@@ -165,7 +165,7 @@ int fegetenv(fenv_t *envp)
 
 int feholdexcept(fenv_t *envp)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if (envp == NULL) {
         return -1;
@@ -178,7 +178,7 @@ int feholdexcept(fenv_t *envp)
 
 int fesetenv(const fenv_t *envp)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
 
     if (envp == NULL) {
         return -1;
@@ -203,7 +203,7 @@ int fesetenv(const fenv_t *envp)
 
 int feupdateenv(const fenv_t *envp)
 {
-    struct micros_fenv_state *st = micros_posix_fenv_current();
+    struct plibc_fenv_state *st = plibc_fenv_current();
     uint32_t saved;
 
     if (envp == NULL) {

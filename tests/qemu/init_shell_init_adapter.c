@@ -40,7 +40,7 @@ static bool init_shell_bytes_zero(
 }
 
 void micros_init_checkpoint_baseline(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     enum vfs_result result;
@@ -50,13 +50,13 @@ void micros_init_checkpoint_baseline(
         micros_application_pid
     );
     if (
-        micros_application_write_all(
+        app_write_all(
             client,
             1,
             (const uint8_t *)MICROS_INIT_SHELL_READY,
             sizeof(MICROS_INIT_SHELL_READY) - 1,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || result != VFS_RESULT_OK
     ) {
         micros_init_shell_report(
@@ -68,7 +68,7 @@ void micros_init_checkpoint_baseline(
 }
 
 void micros_init_checkpoint_reaped(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     struct ipc_message message = {0};

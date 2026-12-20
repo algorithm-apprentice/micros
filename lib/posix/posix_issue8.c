@@ -30,18 +30,18 @@
 
 /* ---- <endian.h> ---- */
 
-uint16_t htobe16(uint16_t v) { return micros_htobe16(v); }
-uint16_t htole16(uint16_t v) { return micros_htole16(v); }
-uint16_t be16toh(uint16_t v) { return micros_be16toh(v); }
-uint16_t le16toh(uint16_t v) { return micros_le16toh(v); }
-uint32_t htobe32(uint32_t v) { return micros_htobe32(v); }
-uint32_t htole32(uint32_t v) { return micros_htole32(v); }
-uint32_t be32toh(uint32_t v) { return micros_be32toh(v); }
-uint32_t le32toh(uint32_t v) { return micros_le32toh(v); }
-uint64_t htobe64(uint64_t v) { return micros_htobe64(v); }
-uint64_t htole64(uint64_t v) { return micros_htole64(v); }
-uint64_t be64toh(uint64_t v) { return micros_be64toh(v); }
-uint64_t le64toh(uint64_t v) { return micros_le64toh(v); }
+uint16_t htobe16(uint16_t v) { return plibc_htobe16(v); }
+uint16_t htole16(uint16_t v) { return plibc_htole16(v); }
+uint16_t be16toh(uint16_t v) { return plibc_be16toh(v); }
+uint16_t le16toh(uint16_t v) { return plibc_le16toh(v); }
+uint32_t htobe32(uint32_t v) { return plibc_htobe32(v); }
+uint32_t htole32(uint32_t v) { return plibc_htole32(v); }
+uint32_t be32toh(uint32_t v) { return plibc_be32toh(v); }
+uint32_t le32toh(uint32_t v) { return plibc_le32toh(v); }
+uint64_t htobe64(uint64_t v) { return plibc_htobe64(v); }
+uint64_t htole64(uint64_t v) { return plibc_htole64(v); }
+uint64_t be64toh(uint64_t v) { return plibc_be64toh(v); }
+uint64_t le64toh(uint64_t v) { return plibc_le64toh(v); }
 
 /* ---- <uchar.h> ---- */
 
@@ -50,7 +50,7 @@ static mbstate_t i8_c16rtomb_st;
 static mbstate_t i8_mbrtoc32_st;
 static mbstate_t i8_c32rtomb_st;
 
-static void i8_mb_to_core(const mbstate_t *src, struct micros_mbstate *dst)
+static void i8_mb_to_core(const mbstate_t *src, struct plibc_mbstate *dst)
 {
     dst->codepoint = src->__codepoint;
     dst->expected = src->__expected;
@@ -59,7 +59,7 @@ static void i8_mb_to_core(const mbstate_t *src, struct micros_mbstate *dst)
     dst->reserved = src->__reserved;
 }
 
-static void i8_mb_from_core(const struct micros_mbstate *src, mbstate_t *dst)
+static void i8_mb_from_core(const struct plibc_mbstate *src, mbstate_t *dst)
 {
     dst->__codepoint = src->codepoint;
     dst->__expected = src->expected;
@@ -75,7 +75,7 @@ size_t mbrtoc16(
     mbstate_t *restrict ps
 )
 {
-    struct micros_mbstate core;
+    struct plibc_mbstate core;
     uint16_t out = 0;
     int err = 0;
     size_t rc;
@@ -84,7 +84,7 @@ size_t mbrtoc16(
         ps = &i8_mbrtoc16_st;
     }
     i8_mb_to_core(ps, &core);
-    rc = micros_mbrtoc16_core(&out, s, n, &core, micros_posix_locale_is_utf8(), &err);
+    rc = plibc_mbrtoc16_core(&out, s, n, &core, plibc_locale_is_utf8(), &err);
     i8_mb_from_core(&core, ps);
     if (rc == (size_t)-1) {
         errno = err != 0 ? err : EILSEQ;
@@ -98,7 +98,7 @@ size_t mbrtoc16(
 
 size_t c16rtomb(char *restrict s, char16_t c16, mbstate_t *restrict ps)
 {
-    struct micros_mbstate core;
+    struct plibc_mbstate core;
     int err = 0;
     size_t rc;
 
@@ -106,7 +106,7 @@ size_t c16rtomb(char *restrict s, char16_t c16, mbstate_t *restrict ps)
         ps = &i8_c16rtomb_st;
     }
     i8_mb_to_core(ps, &core);
-    rc = micros_c16rtomb_core(s, (uint16_t)c16, &core, micros_posix_locale_is_utf8(), &err);
+    rc = plibc_c16rtomb_core(s, (uint16_t)c16, &core, plibc_locale_is_utf8(), &err);
     i8_mb_from_core(&core, ps);
     if (rc == (size_t)-1) {
         errno = err != 0 ? err : EILSEQ;
@@ -121,7 +121,7 @@ size_t mbrtoc32(
     mbstate_t *restrict ps
 )
 {
-    struct micros_mbstate core;
+    struct plibc_mbstate core;
     uint32_t out = 0;
     int err = 0;
     size_t rc;
@@ -130,7 +130,7 @@ size_t mbrtoc32(
         ps = &i8_mbrtoc32_st;
     }
     i8_mb_to_core(ps, &core);
-    rc = micros_mbrtoc32_core(&out, s, n, &core, micros_posix_locale_is_utf8(), &err);
+    rc = plibc_mbrtoc32_core(&out, s, n, &core, plibc_locale_is_utf8(), &err);
     i8_mb_from_core(&core, ps);
     if (rc == (size_t)-1) {
         errno = err != 0 ? err : EILSEQ;
@@ -144,7 +144,7 @@ size_t mbrtoc32(
 
 size_t c32rtomb(char *restrict s, char32_t c32, mbstate_t *restrict ps)
 {
-    struct micros_mbstate core;
+    struct plibc_mbstate core;
     int err = 0;
     size_t rc;
 
@@ -152,7 +152,7 @@ size_t c32rtomb(char *restrict s, char32_t c32, mbstate_t *restrict ps)
         ps = &i8_c32rtomb_st;
     }
     i8_mb_to_core(ps, &core);
-    rc = micros_c32rtomb_core(s, (uint32_t)c32, &core, micros_posix_locale_is_utf8(), &err);
+    rc = plibc_c32rtomb_core(s, (uint32_t)c32, &core, plibc_locale_is_utf8(), &err);
     i8_mb_from_core(&core, ps);
     if (rc == (size_t)-1) {
         errno = err != 0 ? err : EILSEQ;
@@ -169,7 +169,7 @@ ssize_t strfmon(char *restrict s, size_t maxsize, const char *restrict format, .
     int64_t rc;
 
     va_start(ap, format);
-    rc = micros_vstrfmon_core(s, maxsize, format, ap, &err);
+    rc = plibc_vstrfmon_core(s, maxsize, format, ap, &err);
     va_end(ap);
     if (rc < 0 && err != 0) {
         errno = err;
@@ -191,7 +191,7 @@ ssize_t strfmon_l(
 
     (void)locale;
     va_start(ap, format);
-    rc = micros_vstrfmon_core(s, maxsize, format, ap, &err);
+    rc = plibc_vstrfmon_core(s, maxsize, format, ap, &err);
     va_end(ap);
     if (rc < 0 && err != 0) {
         errno = err;
@@ -212,7 +212,7 @@ nl_catd catopen(const char *name, int oflag)
     char *buf = NULL;
     size_t len = 0;
     size_t cap = 0;
-    struct micros_cat_db *db;
+    struct plibc_cat_db *db;
     int err = 0;
 
     if (name == NULL || name[0] == '\0') {
@@ -235,7 +235,7 @@ nl_catd catopen(const char *name, int oflag)
                 size_t tlen = colon != NULL ? (size_t)(colon - p) : strlen(p);
                 char cand[PATH_MAX];
 
-                if (micros_nlspath_expand_core(p, tlen, name, loc, cand, sizeof(cand))) {
+                if (plibc_nlspath_expand_core(p, tlen, name, loc, cand, sizeof(cand))) {
                     fd = i8_open_catalog_file(cand);
                 }
                 if (colon == NULL) {
@@ -296,7 +296,7 @@ nl_catd catopen(const char *name, int oflag)
         len += (size_t)n;
     }
     (void)close(fd);
-    db = micros_cat_parse_core(buf != NULL ? buf : "", len, &err);
+    db = plibc_cat_parse_core(buf != NULL ? buf : "", len, &err);
     free(buf);
     if (db == NULL) {
         errno = err != 0 ? err : ENOMEM;
@@ -313,7 +313,7 @@ char *catgets(nl_catd catd, int set_id, int msg_id, const char *s)
         errno = EBADF;
         return (char *)s;
     }
-    found = micros_cat_lookup_core((const struct micros_cat_db *)catd, set_id, msg_id);
+    found = plibc_cat_lookup_core((const struct plibc_cat_db *)catd, set_id, msg_id);
     if (found == NULL) {
         errno = ENOMSG;
         return (char *)s;
@@ -327,7 +327,7 @@ int catclose(nl_catd catd)
         errno = EBADF;
         return -1;
     }
-    micros_cat_free_core((struct micros_cat_db *)catd);
+    plibc_cat_free_core((struct plibc_cat_db *)catd);
     return 0;
 }
 
@@ -361,7 +361,7 @@ static size_t net_load_ifaces(char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP])
                 total += (size_t)n;
             }
             buf[total] = '\0';
-            count = micros_parse_proc_net_dev_ifaces_core(
+            count = plibc_parse_proc_net_dev_ifaces_core(
                 buf, total, names, NET_DEV_IFACE_CAP
             );
             free(buf);
@@ -572,9 +572,9 @@ void *aligned_alloc(size_t alignment, size_t size)
         errno = EINVAL;
         return NULL;
     }
-    micros_posix_heap_lock();
-    p = micros_posix_alloc_aligned(&micros_posix_heap, alignment, size);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    p = plibc_alloc_aligned(&plibc_heap, alignment, size);
+    plibc_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -588,9 +588,9 @@ int posix_memalign(void **memptr, size_t alignment, size_t size)
     if (memptr == NULL || alignment < sizeof(void *) || (alignment & (alignment - 1U)) != 0) {
         return EINVAL;
     }
-    micros_posix_heap_lock();
-    p = micros_posix_alloc_aligned(&micros_posix_heap, alignment, size);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    p = plibc_alloc_aligned(&plibc_heap, alignment, size);
+    plibc_heap_unlock();
     if (p == NULL) {
         return ENOMEM;
     }
@@ -606,7 +606,7 @@ void qsort_r(
     void *arg
 )
 {
-    micros_posix_qsort_r(base, nel, width, compar, arg);
+    plibc_qsort_r(base, nel, width, compar, arg);
 }
 
 lldiv_t lldiv(long long numer, long long denom)
@@ -685,7 +685,7 @@ static bool i8_rp_getcwd(void *ctx, char *buf, size_t cap, int *err_out)
     return true;
 }
 
-static int i8_rp_lstat(void *ctx, const char *path, enum micros_rp_kind *kind_out, int *err_out)
+static int i8_rp_lstat(void *ctx, const char *path, enum plibc_rp_kind *kind_out, int *err_out)
 {
     struct stat st;
 
@@ -695,11 +695,11 @@ static int i8_rp_lstat(void *ctx, const char *path, enum micros_rp_kind *kind_ou
         return -1;
     }
     if (S_ISLNK(st.st_mode)) {
-        *kind_out = MICROS_RP_SYMLINK;
+        *kind_out = PLIBC_RP_SYMLINK;
     } else if (S_ISDIR(st.st_mode)) {
-        *kind_out = MICROS_RP_DIR;
+        *kind_out = PLIBC_RP_DIR;
     } else {
-        *kind_out = MICROS_RP_FILE;
+        *kind_out = PLIBC_RP_FILE;
     }
     return 0;
 }
@@ -719,14 +719,14 @@ static int64_t i8_rp_readlink(void *ctx, const char *path, char *buf, size_t cap
 
 char *realpath(const char *restrict file_name, char *restrict resolved_name)
 {
-    static const struct micros_realpath_ops ops = {
+    static const struct plibc_realpath_ops ops = {
         .ctx = NULL,
         .getcwd_fn = i8_rp_getcwd,
         .lstat_fn = i8_rp_lstat,
         .readlink_fn = i8_rp_readlink,
     };
     int err = 0;
-    char *res = micros_realpath_core(file_name, resolved_name, PATH_MAX, &ops, &err);
+    char *res = plibc_realpath_core(file_name, resolved_name, PATH_MAX, &ops, &err);
 
     if (res == NULL && err != 0) {
         errno = err;
@@ -818,32 +818,32 @@ char *mkdtemp(char *template)
 
 size_t strlcpy(char *restrict dst, const char *restrict src, size_t dstsize)
 {
-    return micros_strlcpy_core(dst, src, dstsize);
+    return plibc_strlcpy_core(dst, src, dstsize);
 }
 
 size_t strlcat(char *restrict dst, const char *restrict src, size_t dstsize)
 {
-    return micros_strlcat_core(dst, src, dstsize);
+    return plibc_strlcat_core(dst, src, dstsize);
 }
 
 void *memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen)
 {
-    return micros_memmem_core(haystack, haystacklen, needle, needlelen);
+    return plibc_memmem_core(haystack, haystacklen, needle, needlelen);
 }
 
 char *stpcpy(char *restrict s1, const char *restrict s2)
 {
-    return micros_stpcpy_core(s1, s2);
+    return plibc_stpcpy_core(s1, s2);
 }
 
 char *stpncpy(char *restrict s1, const char *restrict s2, size_t n)
 {
-    return micros_stpncpy_core(s1, s2, n);
+    return plibc_stpncpy_core(s1, s2, n);
 }
 
 void *memccpy(void *restrict s1, const void *restrict s2, int c, size_t n)
 {
-    return micros_memccpy_core(s1, s2, c, n);
+    return plibc_memccpy_core(s1, s2, c, n);
 }
 
 int strcoll(const char *s1, const char *s2)
@@ -888,24 +888,24 @@ char *strsignal(int signum)
 {
     static char rt_buf[32];
 
-    return (char *)micros_strsignal_core(signum, rt_buf, sizeof(rt_buf));
+    return (char *)plibc_strsignal_core(signum, rt_buf, sizeof(rt_buf));
 }
 
 int sig2str(int signum, char *str)
 {
-    return micros_sig2str_core(signum, str);
+    return plibc_sig2str_core(signum, str);
 }
 
 int str2sig(const char *restrict str, int *restrict pnum)
 {
-    return micros_str2sig_core(str, pnum);
+    return plibc_str2sig_core(str, pnum);
 }
 
 void psignal(int signum, const char *message)
 {
     int saved = errno;
     char rt_buf[32];
-    const char *desc = micros_strsignal_core(signum, rt_buf, sizeof(rt_buf));
+    const char *desc = plibc_strsignal_core(signum, rt_buf, sizeof(rt_buf));
 
     if (message != NULL && message[0] != '\0') {
         (void)fprintf(stderr, "%s: %s\n", message, desc);
@@ -920,7 +920,7 @@ void psiginfo(const siginfo_t *pinfo, const char *message)
     int saved = errno;
     char rt_buf[32];
     int signo = pinfo != NULL ? pinfo->si_signo : -1;
-    const char *desc = micros_strsignal_core(signo, rt_buf, sizeof(rt_buf));
+    const char *desc = plibc_strsignal_core(signo, rt_buf, sizeof(rt_buf));
 
     if (message != NULL && message[0] != '\0') {
         (void)fprintf(stderr, "%s: %s\n", message, desc);
@@ -932,7 +932,7 @@ void psiginfo(const siginfo_t *pinfo, const char *message)
 
 int getsubopt(char **optionp, char *const *keylistp, char **valuep)
 {
-    return micros_getsubopt_core(optionp, keylistp, valuep);
+    return plibc_getsubopt_core(optionp, keylistp, valuep);
 }
 
 int strcasecmp_l(const char *a, const char *b, locale_t locale)

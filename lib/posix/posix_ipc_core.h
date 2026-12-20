@@ -1,30 +1,30 @@
-#ifndef MICROS_LIB_POSIX_IPC_CORE_H
-#define MICROS_LIB_POSIX_IPC_CORE_H
+#ifndef PLIBC_LIB_POSIX_IPC_CORE_H
+#define PLIBC_LIB_POSIX_IPC_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum {
-    MICROS_POSIX_IPC_NAME_MAX = 50,
-    MICROS_POSIX_SEM_VALUE_MAX = 32767,
-    MICROS_POSIX_MQ_MAXMSG_LIMIT = 32,
-    MICROS_POSIX_MQ_PRIO_MAX = 32,
-    MICROS_POSIX_MQ_DEFAULT_MAXMSG = 10,
-    MICROS_POSIX_MQ_DEFAULT_MSGSIZE = 256,
-    MICROS_POSIX_MQ_SHM_MAX_BYTES = 16384,
-    MICROS_POSIX_MQ_HEADER_SIZE = 128,
-    MICROS_POSIX_MQ_SLOT_HEADER_SIZE = 24,
+    PLIBC_IPC_NAME_MAX = 50,
+    PLIBC_SEM_VALUE_MAX = 32767,
+    PLIBC_MQ_MAXMSG_LIMIT = 32,
+    PLIBC_MQ_PRIO_MAX = 32,
+    PLIBC_MQ_DEFAULT_MAXMSG = 10,
+    PLIBC_MQ_DEFAULT_MSGSIZE = 256,
+    PLIBC_MQ_SHM_MAX_BYTES = 16384,
+    PLIBC_MQ_HEADER_SIZE = 128,
+    PLIBC_MQ_SLOT_HEADER_SIZE = 24,
 };
 
-#define MICROS_POSIX_SEM_MAGIC UINT32_C(0x53454d31)
-#define MICROS_POSIX_MQ_MAGIC UINT32_C(0x4d513031)
+#define PLIBC_SEM_MAGIC UINT32_C(0x53454d31)
+#define PLIBC_MQ_MAGIC UINT32_C(0x4d513031)
 
-#define MICROS_POSIX_MQ_NOTIFY_SIGNAL UINT32_C(0)
-#define MICROS_POSIX_MQ_NOTIFY_NONE UINT32_C(1)
-#define MICROS_POSIX_MQ_NOTIFY_THREAD UINT32_C(2)
+#define PLIBC_MQ_NOTIFY_SIGNAL UINT32_C(0)
+#define PLIBC_MQ_NOTIFY_NONE UINT32_C(1)
+#define PLIBC_MQ_NOTIFY_THREAD UINT32_C(2)
 
-struct micros_posix_sem_state {
+struct plibc_sem_state {
     uint32_t magic;
     uint32_t ready;
     int32_t value;
@@ -34,11 +34,11 @@ struct micros_posix_sem_state {
 };
 
 _Static_assert(
-    sizeof(struct micros_posix_sem_state) == 32,
-    "micros_posix_sem_state must remain 32 bytes"
+    sizeof(struct plibc_sem_state) == 32,
+    "plibc_sem_state must remain 32 bytes"
 );
 
-struct micros_posix_mq_slot_header {
+struct plibc_mq_slot_header {
     uint32_t in_use;
     uint32_t prio;
     uint32_t len;
@@ -47,11 +47,11 @@ struct micros_posix_mq_slot_header {
 };
 
 _Static_assert(
-    sizeof(struct micros_posix_mq_slot_header) == MICROS_POSIX_MQ_SLOT_HEADER_SIZE,
-    "micros_posix_mq_slot_header must remain 24 bytes"
+    sizeof(struct plibc_mq_slot_header) == PLIBC_MQ_SLOT_HEADER_SIZE,
+    "plibc_mq_slot_header must remain 24 bytes"
 );
 
-struct micros_posix_mq_shm {
+struct plibc_mq_shm {
     uint32_t magic;
     uint32_t ready;
     uint32_t lock;
@@ -74,43 +74,43 @@ struct micros_posix_mq_shm {
 };
 
 _Static_assert(
-    sizeof(struct micros_posix_mq_shm) == MICROS_POSIX_MQ_HEADER_SIZE,
-    "micros_posix_mq_shm header must remain 128 bytes"
+    sizeof(struct plibc_mq_shm) == PLIBC_MQ_HEADER_SIZE,
+    "plibc_mq_shm header must remain 128 bytes"
 );
 
-int micros_posix_ipc_format_path(
+int plibc_ipc_format_path(
     const char *name,
     const char *prefix,
     char *out,
     size_t out_cap
 );
 
-int micros_posix_sem_init_state(
-    struct micros_posix_sem_state *sem,
+int plibc_sem_init_state(
+    struct plibc_sem_state *sem,
     bool pshared,
     unsigned int value
 );
 
-int micros_posix_sem_destroy_state(struct micros_posix_sem_state *sem);
-int micros_posix_sem_trywait_state(struct micros_posix_sem_state *sem);
-int micros_posix_sem_post_state(struct micros_posix_sem_state *sem);
-int micros_posix_sem_getvalue_state(struct micros_posix_sem_state *sem, int *sval);
+int plibc_sem_destroy_state(struct plibc_sem_state *sem);
+int plibc_sem_trywait_state(struct plibc_sem_state *sem);
+int plibc_sem_post_state(struct plibc_sem_state *sem);
+int plibc_sem_getvalue_state(struct plibc_sem_state *sem, int *sval);
 
-bool micros_posix_mq_compute_size(
+bool plibc_mq_compute_size(
     long maxmsg,
     long msgsize,
     size_t *map_bytes_out,
     uint32_t *slot_stride_out
 );
 
-int micros_posix_mq_init_shm(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_init_shm(
+    struct plibc_mq_shm *shm,
     long maxmsg,
     long msgsize
 );
 
-int micros_posix_mq_try_send(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_send(
+    struct plibc_mq_shm *shm,
     const void *msg_ptr,
     size_t msg_len,
     unsigned int msg_prio,
@@ -118,8 +118,8 @@ int micros_posix_mq_try_send(
     uint32_t *notify_signo_out
 );
 
-int micros_posix_mq_try_send_ex(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_send_ex(
+    struct plibc_mq_shm *shm,
     const void *msg_ptr,
     size_t msg_len,
     unsigned int msg_prio,
@@ -128,16 +128,16 @@ int micros_posix_mq_try_send_ex(
     uint64_t *notify_sival64_out
 );
 
-int micros_posix_mq_try_receive(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_receive(
+    struct plibc_mq_shm *shm,
     void *msg_ptr,
     size_t msg_len,
     unsigned int *msg_prio_out,
     size_t *received_len_out
 );
 
-int micros_posix_mq_notify_set(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_notify_set(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token,
     bool register_new,
@@ -146,8 +146,8 @@ int micros_posix_mq_notify_set(
     int64_t *existing_pid_out
 );
 
-int micros_posix_mq_notify_set_ex(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_notify_set_ex(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token,
     bool register_new,
@@ -159,13 +159,13 @@ int micros_posix_mq_notify_set_ex(
     uint64_t *cleared_token_out
 );
 
-void micros_posix_mq_reclaim_stale_notify(
-    struct micros_posix_mq_shm *shm,
+void plibc_mq_reclaim_stale_notify(
+    struct plibc_mq_shm *shm,
     int64_t dead_pid
 );
 
-void micros_posix_mq_clear_owner_notify(
-    struct micros_posix_mq_shm *shm,
+void plibc_mq_clear_owner_notify(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token
 );

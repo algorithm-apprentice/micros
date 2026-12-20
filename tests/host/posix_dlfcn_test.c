@@ -178,8 +178,8 @@ static size_t build_synthetic_so(uint8_t *buf, size_t cap, bool use_gnu_hash, bo
     put_u32(buf + OFF_HASH + 12 + 5 * 4, 0);
 
     /* .gnu.hash (nbuckets=1, symoffset=4, bloom_size=1, bloom_shift=6) */
-    uint32_t gh4 = micros_dl_gnu_hash("exp_func");
-    uint32_t gh5 = micros_dl_gnu_hash("exp_data");
+    uint32_t gh4 = plibc_dl_gnu_hash("exp_func");
+    uint32_t gh5 = plibc_dl_gnu_hash("exp_data");
     uint64_t bloom = (UINT64_C(1) << (gh4 & 63U)) | (UINT64_C(1) << ((gh4 >> 6) & 63U))
         | (UINT64_C(1) << (gh5 & 63U)) | (UINT64_C(1) << ((gh5 >> 6) & 63U));
 
@@ -280,10 +280,10 @@ static bool mock_resolver(
 
 static int test_hashes(void)
 {
-    EXPECT_TRUE(micros_dl_elf_hash("printf") == UINT32_C(0x077905a6));
-    EXPECT_TRUE(micros_dl_gnu_hash("printf") == UINT32_C(0x156b2bb8));
-    EXPECT_TRUE(micros_dl_elf_hash("") == 0U);
-    EXPECT_TRUE(micros_dl_gnu_hash("") == UINT32_C(5381));
+    EXPECT_TRUE(plibc_dl_elf_hash("printf") == UINT32_C(0x077905a6));
+    EXPECT_TRUE(plibc_dl_gnu_hash("printf") == UINT32_C(0x156b2bb8));
+    EXPECT_TRUE(plibc_dl_elf_hash("") == 0U);
+    EXPECT_TRUE(plibc_dl_gnu_hash("") == UINT32_C(5381));
     return 0;
 }
 
@@ -291,9 +291,9 @@ static int test_valid_so(bool use_gnu_hash)
 {
     uint8_t file_buf[0x4000];
     uint8_t mapped[0x4000];
-    struct micros_dl_image_plan plan;
-    struct micros_dl_dynamic_info dyn;
-    struct micros_dl_protect_run runs[MICROS_DL_MAX_PROTECT_RUNS];
+    struct plibc_dl_image_plan plan;
+    struct plibc_dl_dynamic_info dyn;
+    struct plibc_dl_protect_run runs[PLIBC_DL_MAX_PROTECT_RUNS];
     size_t run_count = 0;
     char err[128];
     uintptr_t addr = 0;
@@ -304,41 +304,41 @@ static int test_valid_so(bool use_gnu_hash)
     size_t fsz = build_synthetic_so(file_buf, sizeof(file_buf), use_gnu_hash, false);
 
     EXPECT_TRUE(fsz == sizeof(file_buf));
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     EXPECT_TRUE(plan.load_count == 4);
     EXPECT_TRUE(plan.min_vaddr == 0 && plan.max_vaddr == 0x4000 && plan.map_size == 0x4000);
     EXPECT_TRUE(plan.has_dynamic && plan.has_relro);
 
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
     EXPECT_TRUE(dyn.needed_count == 1);
-    EXPECT_TRUE(strcmp(micros_dl_dyn_string(mapped, &plan, &dyn, dyn.needed_offs[0]), "libdep.so") == 0);
-    EXPECT_TRUE(strcmp(micros_dl_dyn_string(mapped, &plan, &dyn, dyn.soname_off), "libsyn.so") == 0);
-    EXPECT_TRUE(strcmp(micros_dl_dyn_string(mapped, &plan, &dyn, dyn.runpath_off), "/lib") == 0);
+    EXPECT_TRUE(strcmp(plibc_dl_dyn_string(mapped, &plan, &dyn, dyn.needed_offs[0]), "libdep.so") == 0);
+    EXPECT_TRUE(strcmp(plibc_dl_dyn_string(mapped, &plan, &dyn, dyn.soname_off), "libsyn.so") == 0);
+    EXPECT_TRUE(strcmp(plibc_dl_dyn_string(mapped, &plan, &dyn, dyn.runpath_off), "/lib") == 0);
 
-    EXPECT_TRUE(micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "exp_func", &addr, &sz, &bind));
-    EXPECT_TRUE(addr == load_bias + 0x1010 && sz == 16 && bind == MICROS_DL_STB_GLOBAL);
-    EXPECT_TRUE(micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "exp_data", &addr, &sz, &bind));
-    EXPECT_TRUE(addr == load_bias + 0x3000 && sz == 8 && bind == MICROS_DL_STB_WEAK);
-    EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "ext_fn", &addr, &sz, &bind));
-    EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "nope", &addr, &sz, &bind));
+    EXPECT_TRUE(plibc_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "exp_func", &addr, &sz, &bind));
+    EXPECT_TRUE(addr == load_bias + 0x1010 && sz == 16 && bind == PLIBC_DL_STB_GLOBAL);
+    EXPECT_TRUE(plibc_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "exp_data", &addr, &sz, &bind));
+    EXPECT_TRUE(addr == load_bias + 0x3000 && sz == 8 && bind == PLIBC_DL_STB_WEAK);
+    EXPECT_TRUE(!plibc_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "ext_fn", &addr, &sz, &bind));
+    EXPECT_TRUE(!plibc_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "nope", &addr, &sz, &bind));
 
     /* dladdr reverse symbol lookup */
     {
         const char *sname = NULL;
         uintptr_t saddr = 0;
 
-        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
         EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
-        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x101c, &sname, &saddr));
+        EXPECT_TRUE(plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x101c, &sname, &saddr));
         EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1020, &sname, &saddr));
-        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x3004, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1020, &sname, &saddr));
+        EXPECT_TRUE(plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x3004, &sname, &saddr));
         EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_data") == 0 && saddr == load_bias + 0x3000);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x0000, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x0000, &sname, &saddr));
     }
 
-    EXPECT_TRUE(micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_apply_relocations(
         mapped, &plan, &dyn, load_bias, mock_resolver, NULL, err, sizeof(err)
     ));
     EXPECT_TRUE(get_u64(mapped + 0x2200) == (uint64_t)load_bias + 0x1020);
@@ -348,17 +348,17 @@ static int test_valid_so(bool use_gnu_hash)
     EXPECT_TRUE(get_u64(mapped + 0x3020) == UINT64_C(0xdeadbeef0000));
     EXPECT_TRUE(get_u64(mapped + 0x3040) == g_copy_source);
 
-    EXPECT_TRUE(micros_dl_build_protect_plan(
-        &plan, runs, MICROS_DL_MAX_PROTECT_RUNS, &run_count, err, sizeof(err)
+    EXPECT_TRUE(plibc_dl_build_protect_plan(
+        &plan, runs, PLIBC_DL_MAX_PROTECT_RUNS, &run_count, err, sizeof(err)
     ));
     EXPECT_TRUE(run_count == 4);
-    EXPECT_TRUE(runs[0].offset == 0x0000 && runs[0].length == 0x1000 && runs[0].prot == MICROS_DL_PROT_READ);
+    EXPECT_TRUE(runs[0].offset == 0x0000 && runs[0].length == 0x1000 && runs[0].prot == PLIBC_DL_PROT_READ);
     EXPECT_TRUE(runs[1].offset == 0x1000 && runs[1].length == 0x1000
-        && runs[1].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_EXEC));
+        && runs[1].prot == (PLIBC_DL_PROT_READ | PLIBC_DL_PROT_EXEC));
     /* RELRO page downgraded from RW -> R */
-    EXPECT_TRUE(runs[2].offset == 0x2000 && runs[2].length == 0x1000 && runs[2].prot == MICROS_DL_PROT_READ);
+    EXPECT_TRUE(runs[2].offset == 0x2000 && runs[2].length == 0x1000 && runs[2].prot == PLIBC_DL_PROT_READ);
     EXPECT_TRUE(runs[3].offset == 0x3000 && runs[3].length == 0x1000
-        && runs[3].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_WRITE));
+        && runs[3].prot == (PLIBC_DL_PROT_READ | PLIBC_DL_PROT_WRITE));
     return 0;
 }
 
@@ -366,16 +366,16 @@ static int test_negative_cases(void)
 {
     uint8_t file_buf[0x4000];
     uint8_t mapped[0x4000];
-    struct micros_dl_image_plan plan;
-    struct micros_dl_dynamic_info dyn;
+    struct plibc_dl_image_plan plan;
+    struct plibc_dl_dynamic_info dyn;
     char err[128];
 
     /* 1. Undefined strong symbol fails cleanly */
     size_t fsz = build_synthetic_so(file_buf, sizeof(file_buf), true, true);
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
     EXPECT_TRUE(strstr(err, "missing_sym") != NULL);
@@ -383,16 +383,16 @@ static int test_negative_cases(void)
     /* 2. W^X violation (PF_W | PF_X on PT_LOAD) rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u32(file_buf + 64 + 56 + 4, 7); /* PF_R | PF_W | PF_X */
-    EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     EXPECT_TRUE(strstr(err, "W^X") != NULL);
 
     /* 3. Text relocation (reloc targeting RX segment) rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 0x500, 0x1008); /* inside RX page 0x1000 */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
 
@@ -400,63 +400,63 @@ static int test_negative_cases(void)
     build_synthetic_so(file_buf, sizeof(file_buf), false, false);
     put_u32(file_buf + 0x400 + 12 + 4 * 4, 5);
     put_u32(file_buf + 0x400 + 12 + 5 * 4, 4); /* 4 -> 5 -> 4 cycle */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, 0, "does_not_exist", NULL, NULL, NULL));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_lookup_symbol(mapped, &plan, &dyn, 0, "does_not_exist", NULL, NULL, NULL));
 
     /* 5. ET_EXEC rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u16(file_buf + 16, 2);
-    EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
 
     /* 6. Overlapping PT_LOAD page ranges rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 64 + 56 + 16, 0x0500); /* overlaps page 0 */
     put_u64(file_buf + 64 + 56 + 8, 0x0500);
-    EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
 
     /* 7. .gnu.hash bloom_shift >= 32 and symoffset == UINT32_MAX rejected cleanly (Finding 1) */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u32(file_buf + 0x480 + 12, 32U); /* bloom_shift = 32 */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
 
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u32(file_buf + 0x480 + 4, UINT32_MAX); /* symoffset = UINT32_MAX */
     put_u32(file_buf + 0x480 + 24, UINT32_MAX); /* bucket[0] = UINT32_MAX */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
 
     /* 8. R_RISCV_COPY with r_sym==0, local sym, or oversized st_size rejected (Finding 2) */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 0x500 + 2 * 24 + 8, 4U); /* R_RISCV_COPY with r_sym=0 */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
 
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     file_buf[0x200 + 3 * 24 + 4] = 1U; /* STB_LOCAL on ext_copy */
     put_u16(file_buf + 0x200 + 3 * 24 + 6, 4); /* defined local */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
     /* Local defined copy target must still resolve through resolver, not synthetic load_bias. */
-    EXPECT_TRUE(micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
 
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 0x200 + 3 * 24 + 16, 64); /* st_size=64 > sym_size=8 */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
 
@@ -464,11 +464,11 @@ static int test_negative_cases(void)
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     file_buf[0x200 + 5 * 24 + 5] = 2U; /* exp_data = STV_HIDDEN */
     file_buf[0x200 + 4 * 24 + 5] = 3U; /* exp_func = STV_PROTECTED */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_data", NULL, NULL, NULL));
-    EXPECT_TRUE(micros_dl_apply_relocations(
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_data", NULL, NULL, NULL));
+    EXPECT_TRUE(plibc_dl_apply_relocations(
         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
     ));
     /* Protected exp_func binds locally to load_bias + 0x1010 + addend 4, NOT mock_resolver 0xbaadf00d0000. */
@@ -477,13 +477,13 @@ static int test_negative_cases(void)
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u16(file_buf + 0x200 + 4 * 24 + 6, 0xfff1U); /* SHN_ABS */
     put_u64(file_buf + 0x200 + 4 * 24 + 8, 0x12345678ULL);
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
     {
         uintptr_t abs_addr = 0;
 
-        EXPECT_TRUE(micros_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_func", &abs_addr, NULL, NULL));
+        EXPECT_TRUE(plibc_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_func", &abs_addr, NULL, NULL));
         EXPECT_TRUE(abs_addr == (uintptr_t)0x12345678ULL);
     }
 
@@ -492,9 +492,9 @@ static int test_negative_cases(void)
     put_u64(file_buf + 0x2000 + 18 * 16 + 0, 12); /* DT_INIT (replaces DT_NULL) */
     put_u64(file_buf + 0x2000 + 18 * 16 + 8, 0x3000); /* inside RW page, not RX! */
     put_u64(file_buf + 0x2000 + 19 * 16 + 0, 0);
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
 
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 0x2000 + 18 * 16 + 0, 36); /* DT_RELR */
@@ -502,62 +502,62 @@ static int test_negative_cases(void)
     put_u64(file_buf + 0x2000 + 19 * 16 + 0, 35); /* DT_RELRSZ */
     put_u64(file_buf + 0x2000 + 19 * 16 + 8, 8);
     put_u64(file_buf + 0x2000 + 20 * 16 + 0, 0);
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
 
-    /* 11. micros_dl_lookup_addr filters STT_TLS/STT_SECTION/STT_FILE/SHN_COMMON and out-of-range st_value */
+    /* 11. plibc_dl_lookup_addr filters STT_TLS/STT_SECTION/STT_FILE/SHN_COMMON and out-of-range st_value */
     {
         const uintptr_t load_bias = (uintptr_t)0x40500000ULL;
         const char *sname = NULL;
         uintptr_t saddr = 0;
 
         build_synthetic_so(file_buf, sizeof(file_buf), true, false);
-        EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
-        EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
-        EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+        EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+        EXPECT_TRUE(plibc_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+        EXPECT_TRUE(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
 
         /* STT_TLS (type 6) with st_value == 0 must NOT match load_bias! */
         mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 6U);
         put_u64(mapped + 0x200 + 4 * 24 + 8, 0);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias, &sname, &saddr));
 
         /* STT_SECTION (type 3) and STT_FILE (type 4) must NOT match! */
         mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 3U);
         put_u64(mapped + 0x200 + 4 * 24 + 8, 0x1010);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
         mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 4U);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
 
         /* SHN_COMMON (0xfff2 >= SHN_LORESERVE) must NOT match! */
         mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 2U);
         put_u16(mapped + 0x200 + 4 * 24 + 6, 0xfff2U);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
 
         /* Out-of-range wrapping st_value must NOT match! */
         put_u16(mapped + 0x200 + 4 * 24 + 6, 2U);
         put_u64(mapped + 0x200 + 4 * 24 + 8, UINT64_C(0xfffffffffffff000));
         put_u64(mapped + 0x200 + 4 * 24 + 16, 0x2000);
-        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x100, &sname, &saddr));
+        EXPECT_TRUE(!plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x100, &sname, &saddr));
     }
 
     /* p_memsz == 0 && p_filesz > 0 rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 64 + 3 * 56 + 40, 0); /* memsz = 0 while filesz = 0x100 */
-    EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
 
     /* 12. ADR-0259: RV64IMAC LP64 soft-float ABI enforcement (reject EF_RISCV_FLOAT_ABI_* / RVE). */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u32(file_buf + 48U, 0x0U);
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     put_u32(file_buf + 48U, 0x1U); /* EF_RISCV_RVC */
-    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     {
         static const uint32_t bad_flags[5] = {0x2U, 0x3U, 0x4U, 0x6U, 0x8U};
         for (size_t i = 0U; i < 5U; ++i) {
             err[0] = '\0';
             put_u32(file_buf + 48U, bad_flags[i]);
-            EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+            EXPECT_TRUE(!plibc_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
             EXPECT_TRUE(strstr(err, "incompatible RISC-V ABI flags") != NULL);
         }
     }
@@ -574,7 +574,7 @@ static int test_fuzz_corrupted_elf(void)
 {
     uint8_t base_img[0x4000];
     uint8_t mut_img[0x4000];
-    uint8_t *mapped = (uint8_t *)malloc(MICROS_DL_MAX_IMAGE_SIZE);
+    uint8_t *mapped = (uint8_t *)malloc(PLIBC_DL_MAX_IMAGE_SIZE);
     uint32_t init_seed = UINT32_C(0x20261209);
     uint32_t seed = init_seed;
     char err[128];
@@ -582,9 +582,9 @@ static int test_fuzz_corrupted_elf(void)
     EXPECT_TRUE(mapped != NULL);
     printf("posix-dlfcn fuzz seed=0x%08x iterations=1000\n", init_seed);
     for (uint32_t iter = 0; iter < 1000U; ++iter) {
-        struct micros_dl_image_plan plan;
-        struct micros_dl_dynamic_info dyn;
-        struct micros_dl_protect_run runs[MICROS_DL_MAX_PROTECT_RUNS];
+        struct plibc_dl_image_plan plan;
+        struct plibc_dl_dynamic_info dyn;
+        struct plibc_dl_protect_run runs[PLIBC_DL_MAX_PROTECT_RUNS];
         size_t run_count = 0;
         size_t fsz = build_synthetic_so(base_img, sizeof(base_img), (iter & 1U) != 0, false);
         size_t eff_sz = fsz;
@@ -599,15 +599,15 @@ static int test_fuzz_corrupted_elf(void)
         if ((lcg_next(&seed) & 7U) == 0) {
             eff_sz = lcg_next(&seed) % fsz;
         }
-        if (micros_dl_parse_elf(mut_img, eff_sz, &plan, err, sizeof(err))) {
-            if (micros_dl_load_segments(mut_img, eff_sz, &plan, mapped, MICROS_DL_MAX_IMAGE_SIZE, err, sizeof(err))) {
-                if (micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err))) {
-                    (void)micros_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_func", NULL, NULL, NULL);
-                    (void)micros_dl_apply_relocations(
+        if (plibc_dl_parse_elf(mut_img, eff_sz, &plan, err, sizeof(err))) {
+            if (plibc_dl_load_segments(mut_img, eff_sz, &plan, mapped, PLIBC_DL_MAX_IMAGE_SIZE, err, sizeof(err))) {
+                if (plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err))) {
+                    (void)plibc_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_func", NULL, NULL, NULL);
+                    (void)plibc_dl_apply_relocations(
                         mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
                     );
-                    (void)micros_dl_build_protect_plan(
-                        &plan, runs, MICROS_DL_MAX_PROTECT_RUNS, &run_count, err, sizeof(err)
+                    (void)plibc_dl_build_protect_plan(
+                        &plan, runs, PLIBC_DL_MAX_PROTECT_RUNS, &run_count, err, sizeof(err)
                     );
                 }
             }
@@ -619,21 +619,21 @@ static int test_fuzz_corrupted_elf(void)
 
 static int test_pie_entry_and_rpath_origin(void)
 {
-    struct micros_dl_image_plan plan = {0};
+    struct plibc_dl_image_plan plan = {0};
     char err[128] = {0};
     char out[128] = {0};
 
     /* $ORIGIN expansion in normal vs secure mode */
-    EXPECT_TRUE(micros_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", false, out, sizeof(out)));
+    EXPECT_TRUE(plibc_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", false, out, sizeof(out)));
     EXPECT_TRUE(strcmp(out, "/persist") == 0);
-    EXPECT_TRUE(micros_dl_expand_rpath_entry("$ORIGIN/../lib", 14U, "/persist/bin", false, out, sizeof(out)));
+    EXPECT_TRUE(plibc_dl_expand_rpath_entry("$ORIGIN/../lib", 14U, "/persist/bin", false, out, sizeof(out)));
     EXPECT_TRUE(strcmp(out, "/persist/bin/../lib") == 0);
-    EXPECT_TRUE(micros_dl_expand_rpath_entry("${ORIGIN}/sub", 13U, "/opt", false, out, sizeof(out)));
+    EXPECT_TRUE(plibc_dl_expand_rpath_entry("${ORIGIN}/sub", 13U, "/opt", false, out, sizeof(out)));
     EXPECT_TRUE(strcmp(out, "/opt/sub") == 0);
-    EXPECT_TRUE(!micros_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", true, out, sizeof(out)));
-    EXPECT_TRUE(!micros_dl_expand_rpath_entry("rel/lib", 7U, "/persist", true, out, sizeof(out)));
-    EXPECT_TRUE(!micros_dl_expand_rpath_entry("", 0U, "/persist", true, out, sizeof(out)));
-    EXPECT_TRUE(micros_dl_expand_rpath_entry("/usr/lib", 8U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(!plibc_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(!plibc_dl_expand_rpath_entry("rel/lib", 7U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(!plibc_dl_expand_rpath_entry("", 0U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(plibc_dl_expand_rpath_entry("/usr/lib", 8U, "/persist", true, out, sizeof(out)));
     EXPECT_TRUE(strcmp(out, "/usr/lib") == 0);
 
     /* PIE entry validation */
@@ -641,20 +641,20 @@ static int test_pie_entry_and_rpath_origin(void)
     plan.max_vaddr = 0x3000U;
     plan.map_size = 0x3000U;
     plan.load_count = 2U;
-    plan.loads[0] = (struct micros_dl_segment){
-        .vaddr = 0U, .mem_size = 0x1000U, .prot = MICROS_DL_PROT_READ | MICROS_DL_PROT_EXEC,
+    plan.loads[0] = (struct plibc_dl_segment){
+        .vaddr = 0U, .mem_size = 0x1000U, .prot = PLIBC_DL_PROT_READ | PLIBC_DL_PROT_EXEC,
     };
-    plan.loads[1] = (struct micros_dl_segment){
-        .vaddr = 0x1000U, .mem_size = 0x1000U, .prot = MICROS_DL_PROT_READ | MICROS_DL_PROT_WRITE,
+    plan.loads[1] = (struct plibc_dl_segment){
+        .vaddr = 0x1000U, .mem_size = 0x1000U, .prot = PLIBC_DL_PROT_READ | PLIBC_DL_PROT_WRITE,
     };
     plan.entry_vaddr = 0U;
-    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_validate_pie_entry(&plan, err, sizeof(err)));
     plan.entry_vaddr = 0x1000U; /* RW data segment, not RX! */
-    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_validate_pie_entry(&plan, err, sizeof(err)));
     plan.entry_vaddr = 0x1d9U; /* misaligned odd PC! */
-    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    EXPECT_TRUE(!plibc_dl_validate_pie_entry(&plan, err, sizeof(err)));
     plan.entry_vaddr = 0x1d8U;
-    EXPECT_TRUE(micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    EXPECT_TRUE(plibc_dl_validate_pie_entry(&plan, err, sizeof(err)));
     return 0;
 }
 
@@ -692,7 +692,7 @@ static bool synth_stream_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_
 static int test_streaming_large_pie_10mib_and_32mib_bounds(void)
 {
     static struct synth_stream_elf elf;
-    struct micros_dl_image_plan plan;
+    struct plibc_dl_image_plan plan;
     char err[128] = {0};
     const size_t seg_data_sz = 10U * 1024U * 1024U;
     uint8_t *mapped = NULL;
@@ -740,7 +740,7 @@ static int test_streaming_large_pie_10mib_and_32mib_bounds(void)
     put_u64(elf.header_page + 176 + 32, 11U);
     put_u64(elf.header_page + 176 + 40, 11U);
 
-    EXPECT_TRUE(micros_dl_parse_elf_stream(
+    EXPECT_TRUE(plibc_dl_parse_elf_stream(
         elf.file_size, synth_stream_read_at, &elf, &plan, err, sizeof(err)
     ));
     /* Header parse must NOT read the full 10 MiB file! */
@@ -750,7 +750,7 @@ static int test_streaming_large_pie_10mib_and_32mib_bounds(void)
 
     mapped = (uint8_t *)calloc(1U, (size_t)plan.map_size);
     EXPECT_TRUE(mapped != NULL);
-    EXPECT_TRUE(micros_dl_load_segments_stream(
+    EXPECT_TRUE(plibc_dl_load_segments_stream(
         elf.file_size, synth_stream_read_at, &elf, &plan,
         mapped, (size_t)plan.map_size, true, err, sizeof(err)
     ));
@@ -760,8 +760,8 @@ static int test_streaming_large_pie_10mib_and_32mib_bounds(void)
     free(mapped);
 
     /* Image exceeding 32 MiB must be rejected cleanly. */
-    put_u64(elf.header_page + 120 + 40, (uint64_t)MICROS_DL_MAX_IMAGE_SIZE + 0x1000U);
-    EXPECT_TRUE(!micros_dl_parse_elf_stream(
+    put_u64(elf.header_page + 120 + 40, (uint64_t)PLIBC_DL_MAX_IMAGE_SIZE + 0x1000U);
+    EXPECT_TRUE(!plibc_dl_parse_elf_stream(
         elf.file_size, synth_stream_read_at, &elf, &plan, err, sizeof(err)
     ));
     return 0;

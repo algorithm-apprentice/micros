@@ -41,14 +41,14 @@ static int fp_clz64(uint64_t x)
     return n;
 }
 
-static void emit_rep(micros_fpfmt_emit_fn emit, void *ctx, char ch, int count)
+static void emit_rep(plibc_fpfmt_emit_fn emit, void *ctx, char ch, int count)
 {
     for (int i = 0; i < count; ++i) {
         emit(ctx, ch);
     }
 }
 
-static void emit_str(micros_fpfmt_emit_fn emit, void *ctx, const char *s, size_t len)
+static void emit_str(plibc_fpfmt_emit_fn emit, void *ctx, const char *s, size_t len)
 {
     for (size_t i = 0; i < len; ++i) {
         emit(ctx, s[i]);
@@ -56,7 +56,7 @@ static void emit_str(micros_fpfmt_emit_fn emit, void *ctx, const char *s, size_t
 }
 
 static void emit_padded(
-    micros_fpfmt_emit_fn emit,
+    plibc_fpfmt_emit_fn emit,
     void *ctx,
     const char *prefix,
     size_t plen,
@@ -70,11 +70,11 @@ static void emit_padded(
     int total = (int)(plen + blen);
     int pad = width > total ? width - total : 0;
 
-    if ((flags & MICROS_FPFMT_MINUS) != 0) {
+    if ((flags & PLIBC_FPFMT_MINUS) != 0) {
         emit_str(emit, ctx, prefix, plen);
         emit_str(emit, ctx, body, blen);
         emit_rep(emit, ctx, ' ', pad);
-    } else if (allow_zero_pad && (flags & MICROS_FPFMT_ZERO) != 0) {
+    } else if (allow_zero_pad && (flags & PLIBC_FPFMT_ZERO) != 0) {
         emit_str(emit, ctx, prefix, plen);
         emit_rep(emit, ctx, '0', pad);
         emit_str(emit, ctx, body, blen);
@@ -129,7 +129,7 @@ static __attribute__((noinline)) void format_hex_float(
     int precision,
     unsigned int flags,
     int width,
-    micros_fpfmt_emit_fn emit,
+    plibc_fpfmt_emit_fn emit,
     void *ctx
 )
 {
@@ -143,9 +143,9 @@ static __attribute__((noinline)) void format_hex_float(
 
     if (sign != 0) {
         prefix[plen++] = '-';
-    } else if ((flags & MICROS_FPFMT_PLUS) != 0) {
+    } else if ((flags & PLIBC_FPFMT_PLUS) != 0) {
         prefix[plen++] = '+';
-    } else if ((flags & MICROS_FPFMT_SPACE) != 0) {
+    } else if ((flags & PLIBC_FPFMT_SPACE) != 0) {
         prefix[plen++] = ' ';
     }
     prefix[plen++] = '0';
@@ -153,7 +153,7 @@ static __attribute__((noinline)) void format_hex_float(
 
     if (raw_exp == 0 && frac == 0) {
         body[blen++] = '0';
-        if (precision > 0 || (flags & MICROS_FPFMT_HASH) != 0) {
+        if (precision > 0 || (flags & PLIBC_FPFMT_HASH) != 0) {
             body[blen++] = '.';
         }
         int zextra = precision > 0 ? precision : 0;
@@ -165,13 +165,13 @@ static __attribute__((noinline)) void format_hex_float(
         int64_t total = (int64_t)plen + (int64_t)blen + (int64_t)zextra + 3;
         int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
-        if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
+        if ((flags & (PLIBC_FPFMT_MINUS | PLIBC_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
         emit_str(emit, ctx, prefix, plen);
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
+        if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
         emit_str(emit, ctx, body, blen);
         emit_rep(emit, ctx, '0', zextra);
         emit_str(emit, ctx, expbuf, 3U);
-        if ((flags & MICROS_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
+        if ((flags & PLIBC_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
         return;
     }
 
@@ -211,7 +211,7 @@ static __attribute__((noinline)) void format_hex_float(
     }
 
     body[blen++] = hex[(mant >> 52) & 0xfU];
-    if (digits > 0 || (flags & MICROS_FPFMT_HASH) != 0) {
+    if (digits > 0 || (flags & PLIBC_FPFMT_HASH) != 0) {
         body[blen++] = '.';
     }
     int real_hex = digits < 13 ? digits : 13;
@@ -240,13 +240,13 @@ static __attribute__((noinline)) void format_hex_float(
     int64_t total = (int64_t)plen + (int64_t)blen + (int64_t)trailing_zeros + (int64_t)elen;
     int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
-    if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
+    if ((flags & (PLIBC_FPFMT_MINUS | PLIBC_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
     emit_str(emit, ctx, prefix, plen);
-    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
+    if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
     emit_str(emit, ctx, body, blen);
     emit_rep(emit, ctx, '0', trailing_zeros);
     emit_str(emit, ctx, expbuf, elen);
-    if ((flags & MICROS_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
+    if ((flags & PLIBC_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
 }
 
 /*
@@ -261,7 +261,7 @@ static __attribute__((noinline)) void format_decimal_float(
     int precision,
     unsigned int flags,
     int width,
-    micros_fpfmt_emit_fn emit,
+    plibc_fpfmt_emit_fn emit,
     void *ctx
 )
 {
@@ -278,9 +278,9 @@ static __attribute__((noinline)) void format_decimal_float(
 
     if (sign != 0) {
         sign_ch = '-';
-    } else if ((flags & MICROS_FPFMT_PLUS) != 0) {
+    } else if ((flags & PLIBC_FPFMT_PLUS) != 0) {
         sign_ch = '+';
-    } else if ((flags & MICROS_FPFMT_SPACE) != 0) {
+    } else if ((flags & PLIBC_FPFMT_SPACE) != 0) {
         sign_ch = ' ';
     }
 
@@ -398,7 +398,7 @@ static __attribute__((noinline)) void format_decimal_float(
             mode = 'f';
             prec = prec - 1 - exp10;
         }
-        strip_zeros = ((flags & MICROS_FPFMT_HASH) == 0);
+        strip_zeros = ((flags & PLIBC_FPFMT_HASH) == 0);
     }
 
     /*
@@ -584,15 +584,15 @@ static __attribute__((noinline)) void format_decimal_float(
             }
             int_digits = first_len + (r - int_start) * 9;
         }
-        bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
+        bool show_dot = (eff_prec > 0 || (flags & PLIBC_FPFMT_HASH) != 0);
         int64_t total = (int64_t)slen + (int64_t)int_digits + (show_dot ? 1 : 0) + (int64_t)eff_prec;
         int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) == 0) {
             emit_rep(emit, ctx, ' ', pad);
         }
         emit_str(emit, ctx, sign_buf, slen);
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) != 0) {
             emit_rep(emit, ctx, '0', pad);
         }
 
@@ -634,7 +634,7 @@ static __attribute__((noinline)) void format_decimal_float(
                 break;
             }
         }
-        if ((flags & MICROS_FPFMT_MINUS) != 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) != 0) {
             emit_rep(emit, ctx, ' ', pad);
         }
         return;
@@ -649,22 +649,22 @@ static __attribute__((noinline)) void format_decimal_float(
         if (strip_zeros) {
             eff_prec = 0;
         }
-        bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
+        bool show_dot = (eff_prec > 0 || (flags & PLIBC_FPFMT_HASH) != 0);
         int64_t total = (int64_t)slen + 1 + (show_dot ? 1 : 0) + (int64_t)eff_prec + (int64_t)elen;
         int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) == 0) {
             emit_rep(emit, ctx, ' ', pad);
         }
         emit_str(emit, ctx, sign_buf, slen);
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) != 0) {
             emit_rep(emit, ctx, '0', pad);
         }
         emit(ctx, '0');
         if (show_dot) emit(ctx, '.');
         emit_rep(emit, ctx, '0', eff_prec);
         emit_str(emit, ctx, expbuf, elen);
-        if ((flags & MICROS_FPFMT_MINUS) != 0) {
+        if ((flags & PLIBC_FPFMT_MINUS) != 0) {
             emit_rep(emit, ctx, ' ', pad);
         }
         return;
@@ -691,15 +691,15 @@ static __attribute__((noinline)) void format_decimal_float(
         }
         eff_prec = last_nz;
     }
-    bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
+    bool show_dot = (eff_prec > 0 || (flags & PLIBC_FPFMT_HASH) != 0);
     int64_t total = (int64_t)slen + 1 + (show_dot ? 1 : 0) + (int64_t)eff_prec + (int64_t)elen;
     int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
-    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
+    if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) == 0) {
         emit_rep(emit, ctx, ' ', pad);
     }
     emit_str(emit, ctx, sign_buf, slen);
-    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) {
+    if ((flags & PLIBC_FPFMT_MINUS) == 0 && (flags & PLIBC_FPFMT_ZERO) != 0) {
         emit_rep(emit, ctx, '0', pad);
     }
 
@@ -721,18 +721,18 @@ static __attribute__((noinline)) void format_decimal_float(
         }
     }
     emit_str(emit, ctx, expbuf, elen);
-    if ((flags & MICROS_FPFMT_MINUS) != 0) {
+    if ((flags & PLIBC_FPFMT_MINUS) != 0) {
         emit_rep(emit, ctx, ' ', pad);
     }
 }
 
-void micros_fpfmt_format_f64(
+void plibc_fpfmt_format_f64(
     uint64_t bits,
     char spec,
     int precision,
     unsigned int flags,
     int width,
-    micros_fpfmt_emit_fn emit,
+    plibc_fpfmt_emit_fn emit,
     void *ctx
 )
 {
@@ -748,9 +748,9 @@ void micros_fpfmt_format_f64(
 
         if (sign != 0) {
             prefix[plen++] = '-';
-        } else if ((flags & MICROS_FPFMT_PLUS) != 0) {
+        } else if ((flags & PLIBC_FPFMT_PLUS) != 0) {
             prefix[plen++] = '+';
-        } else if ((flags & MICROS_FPFMT_SPACE) != 0) {
+        } else if ((flags & PLIBC_FPFMT_SPACE) != 0) {
             prefix[plen++] = ' ';
         }
         word = (frac != 0) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
@@ -764,7 +764,7 @@ void micros_fpfmt_format_f64(
     format_decimal_float(sign, raw_exp, frac, spec, precision, flags, width, emit, ctx);
 }
 
-uint64_t micros_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi)
+uint64_t plibc_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi)
 {
     uint64_t sign = hi >> 63;
     int qexp = (int)((hi >> 48) & 0x7fffU);
@@ -818,7 +818,7 @@ uint64_t micros_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi)
     return (sign << 63) | ((uint64_t)dexp << 52) | (mant & UINT64_C(0x000fffffffffffff));
 }
 
-void micros_fpfmt_f64_to_f128_bits(uint64_t bits, uint64_t *lo_out, uint64_t *hi_out)
+void plibc_fpfmt_f64_to_f128_bits(uint64_t bits, uint64_t *lo_out, uint64_t *hi_out)
 {
     uint64_t sign = bits >> 63;
     int exp = (int)((bits >> 52) & 0x7ffU);
@@ -883,7 +883,7 @@ struct parsed_fp {
 };
 
 static uint64_t round_pack_f64_from_sig(
-    uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct micros_fenv_state *env
+    uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct plibc_fenv_state *env
 )
 {
     if (sig63 == 0) {
@@ -893,7 +893,7 @@ static uint64_t round_pack_f64_from_sig(
         sig63 |= 1ULL;
     }
     uint32_t prev_ex = env != NULL ? env->excepts : 0U;
-    struct micros_fenv_state local = {.round = env != NULL ? env->round : MICROS_FE_TONEAREST, .excepts = 0};
+    struct plibc_fenv_state local = {.round = env != NULL ? env->round : PLIBC_FE_TONEAREST, .excepts = 0};
     int exp = exp2 + 1023;
     bool is_tiny = false;
 
@@ -915,18 +915,18 @@ static uint64_t round_pack_f64_from_sig(
     bool inc = false;
 
     if (rbits != 0) {
-        local.excepts |= MICROS_FE_INEXACT;
+        local.excepts |= PLIBC_FE_INEXACT;
         switch (local.round) {
-        case MICROS_FE_TONEAREST:
+        case PLIBC_FE_TONEAREST:
             inc = rbits > UINT64_C(0x200) || (rbits == UINT64_C(0x200) && (mant & 1ULL) != 0);
             break;
-        case MICROS_FE_UPWARD:
+        case PLIBC_FE_UPWARD:
             inc = (sign == 0);
             break;
-        case MICROS_FE_DOWNWARD:
+        case PLIBC_FE_DOWNWARD:
             inc = (sign != 0);
             break;
-        case MICROS_FE_TOWARDZERO:
+        case PLIBC_FE_TOWARDZERO:
         default:
             inc = false;
             break;
@@ -943,22 +943,22 @@ static uint64_t round_pack_f64_from_sig(
         }
     }
     if (is_tiny && rbits != 0) {
-        local.excepts |= MICROS_FE_UNDERFLOW;
+        local.excepts |= PLIBC_FE_UNDERFLOW;
         if (erange_out != NULL) {
             *erange_out = true;
         }
     }
     if (exp >= 0x7ff) {
-        local.excepts |= MICROS_FE_OVERFLOW | MICROS_FE_INEXACT;
+        local.excepts |= PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT;
         if (erange_out != NULL) {
             *erange_out = true;
         }
         if (env != NULL) {
             env->excepts = prev_ex | local.excepts;
         }
-        bool to_inf = (local.round == MICROS_FE_TONEAREST)
-            || (local.round == MICROS_FE_UPWARD && sign == 0)
-            || (local.round == MICROS_FE_DOWNWARD && sign != 0);
+        bool to_inf = (local.round == PLIBC_FE_TONEAREST)
+            || (local.round == PLIBC_FE_UPWARD && sign == 0)
+            || (local.round == PLIBC_FE_DOWNWARD && sign != 0);
 
         return (sign << 63) | (to_inf ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7fefffffffffffff));
     }
@@ -972,7 +972,7 @@ static uint64_t round_pack_f64_from_sig(
 }
 
 static uint32_t round_pack_f32_from_sig(
-    uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct micros_fenv_state *env
+    uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct plibc_fenv_state *env
 )
 {
     uint32_t s32 = (uint32_t)(sign & 1ULL);
@@ -984,7 +984,7 @@ static uint32_t round_pack_f32_from_sig(
     uint32_t sig32 = (uint32_t)(sig63 >> 32)
         | (((sig63 & UINT64_C(0xffffffff)) != 0 || sticky) ? 1U : 0U);
     uint32_t prev_ex = env != NULL ? env->excepts : 0U;
-    struct micros_fenv_state local = {.round = env != NULL ? env->round : MICROS_FE_TONEAREST, .excepts = 0};
+    struct plibc_fenv_state local = {.round = env != NULL ? env->round : PLIBC_FE_TONEAREST, .excepts = 0};
     int exp = exp2 + 127;
     bool is_tiny = false;
 
@@ -1006,18 +1006,18 @@ static uint32_t round_pack_f32_from_sig(
     bool inc = false;
 
     if (rbits != 0) {
-        local.excepts |= MICROS_FE_INEXACT;
+        local.excepts |= PLIBC_FE_INEXACT;
         switch (local.round) {
-        case MICROS_FE_TONEAREST:
+        case PLIBC_FE_TONEAREST:
             inc = rbits > 0x40U || (rbits == 0x40U && (mant & 1U) != 0);
             break;
-        case MICROS_FE_UPWARD:
+        case PLIBC_FE_UPWARD:
             inc = (s32 == 0);
             break;
-        case MICROS_FE_DOWNWARD:
+        case PLIBC_FE_DOWNWARD:
             inc = (s32 != 0);
             break;
-        case MICROS_FE_TOWARDZERO:
+        case PLIBC_FE_TOWARDZERO:
         default:
             inc = false;
             break;
@@ -1034,22 +1034,22 @@ static uint32_t round_pack_f32_from_sig(
         }
     }
     if (is_tiny && rbits != 0) {
-        local.excepts |= MICROS_FE_UNDERFLOW;
+        local.excepts |= PLIBC_FE_UNDERFLOW;
         if (erange_out != NULL) {
             *erange_out = true;
         }
     }
     if (exp >= 0xff) {
-        local.excepts |= MICROS_FE_OVERFLOW | MICROS_FE_INEXACT;
+        local.excepts |= PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT;
         if (erange_out != NULL) {
             *erange_out = true;
         }
         if (env != NULL) {
             env->excepts = prev_ex | local.excepts;
         }
-        bool to_inf = (local.round == MICROS_FE_TONEAREST)
-            || (local.round == MICROS_FE_UPWARD && s32 == 0)
-            || (local.round == MICROS_FE_DOWNWARD && s32 != 0);
+        bool to_inf = (local.round == PLIBC_FE_TONEAREST)
+            || (local.round == PLIBC_FE_UPWARD && s32 == 0)
+            || (local.round == PLIBC_FE_DOWNWARD && s32 != 0);
 
         return (s32 << 31) | (to_inf ? UINT32_C(0x7f800000) : UINT32_C(0x7f7fffff));
     }
@@ -1446,11 +1446,11 @@ static void parse_fp_string(const char *nptr, const char **end_out, struct parse
     decimal_digits_to_sig(sign, digits, ndigits, exp10, extra_sticky, out);
 }
 
-uint64_t micros_fpfmt_strtod_bits(
+uint64_t plibc_fpfmt_strtod_bits(
     const char *nptr,
     const char **end_out,
     bool *erange_out,
-    struct micros_fenv_state *env
+    struct plibc_fenv_state *env
 )
 {
     struct parsed_fp parsed;
@@ -1471,11 +1471,11 @@ uint64_t micros_fpfmt_strtod_bits(
     return round_pack_f64_from_sig(parsed.sign, parsed.exp2, parsed.sig63, parsed.sticky, erange_out, env);
 }
 
-uint32_t micros_fpfmt_strtof_bits(
+uint32_t plibc_fpfmt_strtof_bits(
     const char *nptr,
     const char **end_out,
     bool *erange_out,
-    struct micros_fenv_state *env
+    struct plibc_fenv_state *env
 )
 {
     struct parsed_fp parsed;

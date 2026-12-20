@@ -1,5 +1,5 @@
-#ifndef MICROS_APPLICATION_CLIENT_H
-#define MICROS_APPLICATION_CLIENT_H
+#ifndef APPLICATION_CLIENT_H
+#define APPLICATION_CLIENT_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,19 +13,19 @@
 #include "micros/vfs.h"
 #include "micros/vm_dynamic.h"
 
-enum micros_application_client_error {
-    MICROS_APPLICATION_CLIENT_OK = 0,
-    MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT,
-    MICROS_APPLICATION_CLIENT_ERROR_RUNTIME,
-    MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL,
-    MICROS_APPLICATION_CLIENT_ERROR_INVARIANT,
+enum app_client_error {
+    APP_CLIENT_OK = 0,
+    APP_CLIENT_ERROR_ARGUMENT,
+    APP_CLIENT_ERROR_RUNTIME,
+    APP_CLIENT_ERROR_PROTOCOL,
+    APP_CLIENT_ERROR_INVARIANT,
 };
 
-struct micros_application_client {
+struct app_client {
     _Alignas(4096) uint8_t page[4096];
 };
 
-struct micros_application_pm_result {
+struct app_pm_result {
     enum pm_result result;
     enum pm_exit_kind exit_kind;
     int32_t exit_code;
@@ -37,7 +37,7 @@ typedef void (*signal_handler_t)(
     struct signal_frame *frame
 );
 
-struct micros_application_sigaction_result {
+struct app_sigaction_result {
     enum pm_result result;
     uint32_t flags;
     uint32_t disposition;
@@ -47,14 +47,14 @@ struct micros_application_sigaction_result {
     uint64_t mask;
 };
 
-struct micros_application_sigprocmask_result {
+struct app_sigprocmask_result {
     enum pm_result result;
     uint32_t reserved;
     uint64_t old_mask;
     uint64_t pending_mask;
 };
 
-struct micros_application_sigwait_result {
+struct app_sigwait_result {
     enum pm_result result;
     uint32_t signo;
     int32_t si_code;
@@ -64,21 +64,21 @@ struct micros_application_sigwait_result {
     uint64_t si_value;
 };
 
-struct micros_application_process_snapshot {
+struct app_process_snapshot {
     uint32_t record_count;
     uint32_t reserved;
     struct pm_process_snapshot_record
         records[PM_PROCESS_RECORD_CAPACITY];
 };
 
-struct micros_application_system_process_snapshot {
+struct app_system_process_snapshot {
     uint32_t record_count;
     uint32_t reserved;
     struct pm_system_snapshot_record
         records[PM_PROCESS_RECORD_CAPACITY];
 };
 
-struct micros_application_vfs_result {
+struct app_vfs_result {
     enum vfs_result result;
     /* PIPE returns read/write descriptors here and in mode. FCNTL returns its value here. */
     uint32_t descriptor;
@@ -90,7 +90,7 @@ struct micros_application_vfs_result {
     uint32_t gid;
 };
 
-struct micros_application_cred_result {
+struct app_cred_result {
     enum pm_result result;
     uint32_t ngroups;
     uint32_t ruid;
@@ -101,26 +101,26 @@ struct micros_application_cred_result {
     uint32_t sgid;
 };
 
-struct micros_application_groups_result {
+struct app_groups_result {
     enum pm_result result;
     uint32_t ngroups;
     uint32_t groups[PM_CRED_GROUPS_MAX];
 };
 
-struct micros_application_time_result {
+struct app_time_result {
     enum pm_result result;
     uint32_t value_u32;
     uint64_t sec;
     uint64_t nsec;
 };
 
-struct micros_application_vm_result {
+struct app_vm_result {
     enum vm_user_result result;
     uint64_t address;
 };
 
-enum micros_application_client_error micros_application_spawn(
-    struct micros_application_client *client,
+enum app_client_error app_spawn(
+    struct app_client *client,
     const char *path,
     const char *const arguments[],
     size_t argument_count,
@@ -128,875 +128,875 @@ enum micros_application_client_error micros_application_spawn(
     size_t environment_count,
     const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
 /* Only returns on failure; on success the caller image is replaced without replying. */
-enum micros_application_client_error micros_application_exec(
-    struct micros_application_client *client,
+enum app_client_error app_exec(
+    struct app_client *client,
     const char *path,
     const char *const arguments[],
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_fexec(
-    struct micros_application_client *client,
+enum app_client_error app_fexec(
+    struct app_client *client,
     uint32_t descriptor,
     const char *const arguments[],
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
 /* Returns child_pid in parent and pid == 0 (with updated micros_application_pid) in child. */
-enum micros_application_client_error micros_application_fork(
-    struct micros_application_pm_result *result
+enum app_client_error app_fork(
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_wait(
+enum app_client_error app_wait(
     uint64_t pid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_process_list(
-    struct micros_application_client *client,
-    struct micros_application_process_snapshot *snapshot,
+enum app_client_error app_process_list(
+    struct app_client *client,
+    struct app_process_snapshot *snapshot,
     enum pm_result *result
 );
 
-enum micros_application_client_error micros_application_system_process_list(
-    struct micros_application_client *client,
-    struct micros_application_system_process_snapshot *snapshot,
+enum app_client_error app_system_process_list(
+    struct app_client *client,
+    struct app_system_process_snapshot *snapshot,
     enum pm_result *result
 );
 
-enum micros_application_client_error micros_application_getppid(
-    struct micros_application_client *client,
+enum app_client_error app_getppid(
+    struct app_client *client,
     uint64_t *ppid,
     enum pm_result *result
 );
 
-enum micros_application_client_error micros_application_openat(
-    struct micros_application_client *client,
+enum app_client_error app_openat(
+    struct app_client *client,
     bool has_dirfd,
     uint32_t dirfd,
     const char *path,
     uint32_t flags,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_open(
-    struct micros_application_client *client,
+enum app_client_error app_open(
+    struct app_client *client,
     const char *path,
     uint32_t flags,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_close(
+enum app_client_error app_close(
     uint32_t descriptor,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
 /* Flags for PIPE, DUP and DUP2 use MICROS_VFS_FD_CLOEXEC / MICROS_VFS_FD_CLOFORK. */
-enum micros_application_client_error micros_application_pipe_flags(
-    uint32_t fd_flags, uint32_t open_flags, struct micros_application_vfs_result *result
+enum app_client_error app_pipe_flags(
+    uint32_t fd_flags, uint32_t open_flags, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_pipe(
-    uint32_t flags, struct micros_application_vfs_result *result
+enum app_client_error app_pipe(
+    uint32_t flags, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_dup(
-    uint32_t descriptor, uint32_t minimum, uint32_t flags, struct micros_application_vfs_result *result
+enum app_client_error app_dup(
+    uint32_t descriptor, uint32_t minimum, uint32_t flags, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_dup2(
-    uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
+enum app_client_error app_dup2(
+    uint32_t descriptor, uint32_t target, uint32_t flags, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_dup3(
-    uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
+enum app_client_error app_dup3(
+    uint32_t descriptor, uint32_t target, uint32_t flags, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_fcntl(
+enum app_client_error app_fcntl(
     uint32_t descriptor, enum vfs_fcntl_command command, uint32_t argument,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_flock(
+enum app_client_error app_flock(
     uint32_t descriptor, enum vfs_flock_command command,
     enum vfs_lock_type lock_type, enum vfs_seek_whence whence,
-    int64_t start, int64_t length, struct micros_application_vfs_result *result
+    int64_t start, int64_t length, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_poll(
+enum app_client_error app_poll(
     uint32_t want_in, uint32_t want_out, uint32_t check_valid, uint32_t flags,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_socket_call(
-    struct micros_application_client *client,
+enum app_client_error app_socket_call(
+    struct app_client *client,
     uint32_t descriptor_or_domain,
     enum vfs_socket_command command,
     uint32_t argument,
     uint32_t grant_permission,
     size_t grant_length,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_lseek(
+enum app_client_error app_lseek(
     uint32_t descriptor, int64_t offset, enum vfs_seek_whence whence,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_fstat(
-    uint32_t descriptor, struct micros_application_vfs_result *result
+enum app_client_error app_fstat(
+    uint32_t descriptor, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_fstat_info(
-    struct micros_application_client *client, uint32_t descriptor,
-    struct vfs_stat_info *info_out, struct micros_application_vfs_result *result
+enum app_client_error app_fstat_info(
+    struct app_client *client, uint32_t descriptor,
+    struct vfs_stat_info *info_out, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_stat(
-    struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
+enum app_client_error app_stat(
+    struct app_client *client, const char *path, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_lstat(
-    struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
+enum app_client_error app_lstat(
+    struct app_client *client, const char *path, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_statat_info(
-    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+enum app_client_error app_statat_info(
+    struct app_client *client, bool has_dirfd, uint32_t dirfd,
     const char *path, bool nofollow, struct vfs_stat_info *info_out,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_mkdirat(
-    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
-    const char *path, uint32_t mode, struct micros_application_vfs_result *result
+enum app_client_error app_mkdirat(
+    struct app_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, uint32_t mode, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_mkdir(
-    struct micros_application_client *client, const char *path, uint32_t mode,
-    struct micros_application_vfs_result *result
+enum app_client_error app_mkdir(
+    struct app_client *client, const char *path, uint32_t mode,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_chdir(
-    struct micros_application_client *client, const char *path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_chdir(
+    struct app_client *client, const char *path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_chroot(
-    struct micros_application_client *client, const char *path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_chroot(
+    struct app_client *client, const char *path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_mount(
-    struct micros_application_client *client,
+enum app_client_error app_mount(
+    struct app_client *client,
     const char *source,
     const char *target,
     const char *fstype,
     uint32_t flags,
     const char *options,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_umount(
-    struct micros_application_client *client,
+enum app_client_error app_umount(
+    struct app_client *client,
     const char *target,
     uint32_t flags,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_swapon(
-    struct micros_application_client *client,
+enum app_client_error app_swapon(
+    struct app_client *client,
     const char *path,
     uint32_t swapflags,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_swapoff(
-    struct micros_application_client *client,
+enum app_client_error app_swapoff(
+    struct app_client *client,
     const char *path,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_blkctl(
-    struct micros_application_client *client,
+enum app_client_error app_blkctl(
+    struct app_client *client,
     struct blkctl_wire *wire,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_fchdir(
-    uint32_t descriptor, struct micros_application_vfs_result *result
+enum app_client_error app_fchdir(
+    uint32_t descriptor, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_mkfifoat(
-    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
-    const char *path, uint32_t mode, struct micros_application_vfs_result *result
+enum app_client_error app_mkfifoat(
+    struct app_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, uint32_t mode, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_mkfifo(
-    struct micros_application_client *client, const char *path, uint32_t mode,
-    struct micros_application_vfs_result *result
+enum app_client_error app_mkfifo(
+    struct app_client *client, const char *path, uint32_t mode,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_unlinkat(
-    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
-    const char *path, bool remove_dir, struct micros_application_vfs_result *result
+enum app_client_error app_unlinkat(
+    struct app_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, bool remove_dir, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_unlink(
-    struct micros_application_client *client, const char *path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_unlink(
+    struct app_client *client, const char *path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_rmdir(
-    struct micros_application_client *client, const char *path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_rmdir(
+    struct app_client *client, const char *path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_renameat(
-    struct micros_application_client *client,
+enum app_client_error app_renameat(
+    struct app_client *client,
     bool has_old_dirfd, uint32_t old_dirfd, const char *old_path,
     bool has_new_dirfd, uint32_t new_dirfd, const char *new_path,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_rename(
-    struct micros_application_client *client, const char *old_path, const char *new_path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_rename(
+    struct app_client *client, const char *old_path, const char *new_path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_linkat(
-    struct micros_application_client *client,
+enum app_client_error app_linkat(
+    struct app_client *client,
     bool has_old_dirfd, uint32_t old_dirfd, const char *old_path,
     bool has_new_dirfd, uint32_t new_dirfd, const char *new_path,
-    bool nofollow, struct micros_application_vfs_result *result
+    bool nofollow, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_link(
-    struct micros_application_client *client, const char *old_path, const char *new_path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_link(
+    struct app_client *client, const char *old_path, const char *new_path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_symlinkat(
-    struct micros_application_client *client, const char *target,
+enum app_client_error app_symlinkat(
+    struct app_client *client, const char *target,
     bool has_dirfd, uint32_t dirfd, const char *link_path,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_symlink(
-    struct micros_application_client *client, const char *target, const char *link_path,
-    struct micros_application_vfs_result *result
+enum app_client_error app_symlink(
+    struct app_client *client, const char *target, const char *link_path,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_readlinkat(
-    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
-    const char *path, size_t count, struct micros_application_vfs_result *result
+enum app_client_error app_readlinkat(
+    struct app_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, size_t count, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_readlink(
-    struct micros_application_client *client, const char *path, size_t count,
-    struct micros_application_vfs_result *result
+enum app_client_error app_readlink(
+    struct app_client *client, const char *path, size_t count,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_truncate(
-    struct micros_application_client *client, const char *path, int64_t length,
-    struct micros_application_vfs_result *result
+enum app_client_error app_truncate(
+    struct app_client *client, const char *path, int64_t length,
+    struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_ftruncate(
-    uint32_t descriptor, int64_t length, struct micros_application_vfs_result *result
+enum app_client_error app_ftruncate(
+    uint32_t descriptor, int64_t length, struct app_vfs_result *result
 );
-enum micros_application_client_error micros_application_fsync(
-    uint32_t descriptor, struct micros_application_vfs_result *result
+enum app_client_error app_fsync(
+    uint32_t descriptor, struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_read(
-    struct micros_application_client *client,
+enum app_client_error app_read(
+    struct app_client *client,
     uint32_t descriptor,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_read_before(
-    struct micros_application_client *client, uint32_t descriptor, size_t count, uint64_t deadline,
+enum app_client_error app_read_before(
+    struct app_client *client, uint32_t descriptor, size_t count, uint64_t deadline,
     uint8_t interbyte_deciseconds,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
 /* Data commands transfer bytes at client->page; scalar commands pass an argument. */
-enum micros_application_client_error micros_application_tty_ioctl(
-    struct micros_application_client *client, uint32_t descriptor, uint32_t command,
+enum app_client_error app_tty_ioctl(
+    struct app_client *client, uint32_t descriptor, uint32_t command,
     uint64_t argument, size_t count, uint32_t permission,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_write(
-    struct micros_application_client *client,
+enum app_client_error app_write(
+    struct app_client *client,
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_write_all(
-    struct micros_application_client *client,
+enum app_client_error app_write_all(
+    struct app_client *client,
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
     enum vfs_result *result
 );
 
-enum micros_application_client_error micros_application_getdents(
-    struct micros_application_client *client,
+enum app_client_error app_getdents(
+    struct app_client *client,
     uint32_t descriptor,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_getdents_posix(
-    struct micros_application_client *client,
+enum app_client_error app_getdents_posix(
+    struct app_client *client,
     uint32_t descriptor,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
 /* On success the page address is in result->position. */
-enum micros_application_client_error micros_application_map_file(
-    uint32_t descriptor, uint64_t offset, struct micros_application_vfs_result *result
+enum app_client_error app_map_file(
+    uint32_t descriptor, uint64_t offset, struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_unmap_file(
-    struct micros_application_vfs_result *result
+enum app_client_error app_unmap_file(
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_mmap(
+enum app_client_error app_mmap(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
     uint32_t flags,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_munmap(
+enum app_client_error app_munmap(
     uint64_t address,
     uint64_t length,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_mprotect(
+enum app_client_error app_mprotect(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_wait_flags(
+enum app_client_error app_wait_flags(
     uint64_t pid,
     uint32_t flags,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_waitid(
+enum app_client_error app_waitid(
     uint64_t selector,
     uint32_t flags,
     uint32_t *child_uid_out,
     bool *traced_stop_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_kill(
+enum app_client_error app_kill(
     uint64_t target_pid,
     uint32_t signo,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_sigaction(
+enum app_client_error app_sigaction(
     uint32_t signo,
     uint32_t disposition,
     signal_handler_t handler,
     uint64_t sa_mask,
     uint32_t sa_flags,
-    struct micros_application_sigaction_result *result
+    struct app_sigaction_result *result
 );
 
-enum micros_application_client_error micros_application_sigprocmask(
+enum app_client_error app_sigprocmask(
     uint32_t how,
     uint64_t mask,
-    struct micros_application_sigprocmask_result *result
+    struct app_sigprocmask_result *result
 );
 
-enum micros_application_client_error micros_application_sigsuspend(
+enum app_client_error app_sigsuspend(
     uint64_t mask,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
-enum micros_application_client_error micros_application_sigqueue(
+enum app_client_error app_sigqueue(
     uint64_t target_pid,
     uint32_t signo,
     int32_t si_code,
     uint64_t si_value,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
-enum micros_application_client_error micros_application_sigtimedwait(
+enum app_client_error app_sigtimedwait(
     uint64_t wait_set,
     bool has_timeout,
     uint64_t timeout_sec,
     uint64_t timeout_nsec,
-    struct micros_application_sigwait_result *result
+    struct app_sigwait_result *result
 );
 
-void micros_application_sigreturn(uintptr_t frame_sp);
-void micros_application_sigreturn_trampoline(void);
+void app_sigreturn(uintptr_t frame_sp);
+void app_sigreturn_trampoline(void);
 
-enum micros_application_client_error micros_application_setpgid(
+enum app_client_error app_setpgid(
     uint64_t pid,
     uint64_t pgid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getpgid(
+enum app_client_error app_getpgid(
     uint64_t pid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setsid(
-    struct micros_application_pm_result *result
+enum app_client_error app_setsid(
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getsid(
+enum app_client_error app_getsid(
     uint64_t pid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_tcgetpgrp(
+enum app_client_error app_tcgetpgrp(
     uint32_t descriptor,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_tiocsctty(
+enum app_client_error app_tiocsctty(
     uint32_t descriptor,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_tcsetpgrp(
+enum app_client_error app_tcsetpgrp(
     uint32_t descriptor,
     uint64_t pgid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_kill_group(
+enum app_client_error app_kill_group(
     uint64_t pgid,
     uint32_t signo,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_kill_all(
+enum app_client_error app_kill_all(
     uint32_t signo,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_wait_pgid(
+enum app_client_error app_wait_pgid(
     uint64_t pgid,
     uint32_t flags,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getcred(
-    struct micros_application_cred_result *result
+enum app_client_error app_getcred(
+    struct app_cred_result *result
 );
 
-enum micros_application_client_error micros_application_setuid(
+enum app_client_error app_setuid(
     uint32_t uid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_seteuid(
+enum app_client_error app_seteuid(
     uint32_t euid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setreuid(
+enum app_client_error app_setreuid(
     uint32_t ruid,
     uint32_t euid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setresuid(
+enum app_client_error app_setresuid(
     uint32_t ruid,
     uint32_t euid,
     uint32_t suid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setgid(
+enum app_client_error app_setgid(
     uint32_t gid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setegid(
+enum app_client_error app_setegid(
     uint32_t egid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setregid(
+enum app_client_error app_setregid(
     uint32_t rgid,
     uint32_t egid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setresgid(
+enum app_client_error app_setresgid(
     uint32_t rgid,
     uint32_t egid,
     uint32_t sgid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getgroups(
-    struct micros_application_groups_result *result
+enum app_client_error app_getgroups(
+    struct app_groups_result *result
 );
 
-enum micros_application_client_error micros_application_setgroups(
+enum app_client_error app_setgroups(
     uint32_t count,
     const uint32_t *groups,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_umask(
+enum app_client_error app_umask(
     uint32_t mask,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_fchmodat(
-    struct micros_application_client *client,
+enum app_client_error app_fchmodat(
+    struct app_client *client,
     bool has_dirfd,
     uint32_t dirfd,
     const char *path,
     uint32_t mode,
     bool nofollow,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_chmod(
-    struct micros_application_client *client,
+enum app_client_error app_chmod(
+    struct app_client *client,
     const char *path,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_fchmod(
+enum app_client_error app_fchmod(
     uint32_t descriptor,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_fchownat(
-    struct micros_application_client *client,
+enum app_client_error app_fchownat(
+    struct app_client *client,
     bool has_dirfd,
     uint32_t dirfd,
     const char *path,
     uint32_t uid,
     uint32_t gid,
     bool nofollow,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_chown(
-    struct micros_application_client *client,
+enum app_client_error app_chown(
+    struct app_client *client,
     const char *path,
     uint32_t uid,
     uint32_t gid,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_fchown(
+enum app_client_error app_fchown(
     uint32_t descriptor,
     uint32_t uid,
     uint32_t gid,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_faccessat(
-    struct micros_application_client *client,
+enum app_client_error app_faccessat(
+    struct app_client *client,
     bool has_dirfd,
     uint32_t dirfd,
     const char *path,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_access(
-    struct micros_application_client *client,
+enum app_client_error app_access(
+    struct app_client *client,
     const char *path,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_utimensat(
-    struct micros_application_client *client,
+enum app_client_error app_utimensat(
+    struct app_client *client,
     bool has_dirfd,
     uint32_t dirfd,
     const char *path,
     bool nofollow,
     const struct vfs_utimens *utimens,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_futimens(
+enum app_client_error app_futimens(
     uint32_t descriptor,
     const struct vfs_utimens *utimens,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_clock_gettime(
+enum app_client_error app_clock_gettime(
     uint32_t clock_id,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_clock_settime(
+enum app_client_error app_clock_settime(
     uint32_t clock_id,
     uint64_t sec,
     uint64_t nsec,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_clock_getres(
+enum app_client_error app_clock_getres(
     uint32_t clock_id,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_clock_getcpuclockid(
+enum app_client_error app_clock_getcpuclockid(
     uint32_t pid,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_nanosleep(
+enum app_client_error app_nanosleep(
     uint64_t sec,
     uint64_t nsec,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_clock_nanosleep(
+enum app_client_error app_clock_nanosleep(
     uint32_t clock_id,
     uint32_t flags,
     uint64_t sec,
     uint64_t nsec,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_alarm(
+enum app_client_error app_alarm(
     uint32_t seconds,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_setitimer(
+enum app_client_error app_setitimer(
     uint32_t which,
     uint64_t value_ns,
     uint64_t interval_ns,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_getitimer(
+enum app_client_error app_getitimer(
     uint32_t which,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_timer_create(
+enum app_client_error app_timer_create(
     uint32_t clock_id,
     uint32_t signo,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
-enum micros_application_client_error micros_application_timer_create_sival(
+enum app_client_error app_timer_create_sival(
     uint32_t clock_id,
     uint32_t signo,
     uint64_t sival,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_timer_settime(
+enum app_client_error app_timer_settime(
     uint32_t timer_id,
     uint32_t flags,
     uint64_t value_ns,
     uint64_t interval_ns,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_timer_gettime(
+enum app_client_error app_timer_gettime(
     uint32_t timer_id,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_timer_getoverrun(
+enum app_client_error app_timer_getoverrun(
     uint32_t timer_id,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_timer_delete(
+enum app_client_error app_timer_delete(
     uint32_t timer_id,
-    struct micros_application_time_result *result
+    struct app_time_result *result
 );
 
-enum micros_application_client_error micros_application_mmap_backing(
+enum app_client_error app_mmap_backing(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
     uint32_t flags,
     uint64_t backing_key,
     uint64_t object_page_offset,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_populate_page(
-    struct micros_application_client *client,
+enum app_client_error app_vm_populate_page(
+    struct app_client *client,
     uint64_t virtual_address,
     uint32_t flags,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_msync_check(
+enum app_client_error app_vm_msync_check(
     uint64_t address,
     uint64_t length,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_mlock(
+enum app_client_error app_vm_mlock(
     uint64_t address,
     uint64_t length,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_munlock(
+enum app_client_error app_vm_munlock(
     uint64_t address,
     uint64_t length,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_mlockall(
+enum app_client_error app_vm_mlockall(
     uint32_t flags,
-    struct micros_application_vm_result *result
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_vm_munlockall(
-    struct micros_application_vm_result *result
+enum app_client_error app_vm_munlockall(
+    struct app_vm_result *result
 );
 
-enum micros_application_client_error micros_application_map_auth_pin(
+enum app_client_error app_map_auth_pin(
     uint32_t descriptor,
     uint32_t flags,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_map_unpin(
+enum app_client_error app_map_unpin(
     uint32_t pin_id,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_map_pread(
-    struct micros_application_client *client,
+enum app_client_error app_map_pread(
+    struct app_client *client,
     uint32_t descriptor,
     uint32_t flags,
     int64_t offset,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_map_pwrite(
-    struct micros_application_client *client,
+enum app_client_error app_map_pwrite(
+    struct app_client *client,
     uint32_t descriptor,
     uint32_t flags,
     int64_t offset,
     const uint8_t *bytes,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_map_populate(
+enum app_client_error app_map_populate(
     uint32_t pin_id,
     uint32_t flags,
     int64_t file_offset,
     uint64_t virtual_address,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_wait_rusage(
+enum app_client_error app_wait_rusage(
     uint64_t selector,
     uint32_t flags,
     struct pm_rusage_snapshot *rusage_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getrusage(
+enum app_client_error app_getrusage(
     uint32_t who,
     struct pm_rusage_snapshot *rusage_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_times(
+enum app_client_error app_times(
     uint64_t *utime_ns,
     uint64_t *stime_ns,
     uint64_t *cutime_ns,
     uint64_t *cstime_ns,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_getrlimit(
+enum app_client_error app_getrlimit(
     uint32_t resource,
     uint64_t *cur_out,
     uint64_t *max_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setrlimit(
+enum app_client_error app_setrlimit(
     uint32_t resource,
     uint64_t cur,
     uint64_t max,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_ptrace(
+enum app_client_error app_ptrace(
     uint32_t request,
     uint64_t pid,
     uint64_t addr,
     uint64_t data,
     struct user_context *regs_io,
     uint64_t *word_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_shutdown(
+enum app_client_error app_shutdown(
     uint32_t action,
     uint32_t flags,
     uint32_t grace_ms,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_sync(
-    struct micros_application_vfs_result *result
+enum app_client_error app_sync(
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_statvfs(
-    struct micros_application_client *client,
+enum app_client_error app_statvfs(
+    struct app_client *client,
     const char *path,
     struct vfs_statvfs *out,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_fstatvfs(
-    struct micros_application_client *client,
+enum app_client_error app_fstatvfs(
+    struct app_client *client,
     uint32_t descriptor,
     struct vfs_statvfs *out,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_getpriority(
+enum app_client_error app_getpriority(
     uint32_t which,
     uint64_t who,
     int32_t *nice_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_setpriority(
+enum app_client_error app_setpriority(
     uint32_t which,
     uint64_t who,
     int32_t value,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_get_affinity(
+enum app_client_error app_get_affinity(
     uint64_t pid,
     uint64_t *mask_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_set_affinity(
+enum app_client_error app_set_affinity(
     uint64_t pid,
     uint64_t cpu_mask,
     uint64_t *effective_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_load_info(
+enum app_client_error app_load_info(
     struct micros_load_info *info_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_sysconf_info(
+enum app_client_error app_sysconf_info(
     struct micros_load_info *info_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-struct micros_application_service_status {
+struct app_service_status {
     uint64_t pid;
     endpoint_t endpoint;
     uint32_t instance_id;
@@ -1008,18 +1008,18 @@ struct micros_application_service_status {
 
 struct rs_hw_policy;
 
-enum micros_application_client_error micros_application_service_up(
+enum app_client_error app_service_up(
     const char *label,
     const char *path,
     const char *const argv[],
     size_t argc,
     uint8_t max_restarts,
     uint8_t state_policy,
-    struct micros_application_service_status *status_out,
-    struct micros_application_pm_result *result
+    struct app_service_status *status_out,
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_service_up_hw(
+enum app_client_error app_service_up_hw(
     const char *label,
     const char *path,
     const char *const argv[],
@@ -1027,18 +1027,18 @@ enum micros_application_client_error micros_application_service_up_hw(
     uint8_t max_restarts,
     uint8_t state_policy,
     const struct rs_hw_policy *hw_policy,
-    struct micros_application_service_status *status_out,
-    struct micros_application_pm_result *result
+    struct app_service_status *status_out,
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_service_control(
+enum app_client_error app_service_control(
     uint32_t op,
     const char *label,
-    struct micros_application_service_status *status_out,
-    struct micros_application_pm_result *result
+    struct app_service_status *status_out,
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_pm_sandbox(
+enum app_client_error app_pm_sandbox(
     uint32_t op,
     uint32_t subflags,
     uint32_t promises,
@@ -1046,18 +1046,18 @@ enum micros_application_client_error micros_application_pm_sandbox(
     uint32_t *flags_out,
     uint32_t *promises_out,
     uint32_t *exec_promises_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_vfs_unveil(
-    struct micros_application_client *client,
+enum app_client_error app_vfs_unveil(
+    struct app_client *client,
     const char *path,
     uint32_t perms,
     uint32_t flags,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
-struct micros_application_container_info {
+struct app_container_info {
     uint64_t ns_pid;
     uint64_t ns_ppid;
     uint8_t uts_ns;
@@ -1070,56 +1070,56 @@ struct micros_application_container_info {
     uint8_t reserved;
 };
 
-enum micros_application_client_error micros_application_container_unshare(
+enum app_client_error app_container_unshare(
     uint32_t clone_flags,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_setns(
+enum app_client_error app_container_setns(
     uint32_t nstype,
     uint32_t ns_id,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_get_info(
-    struct micros_application_container_info *info_out,
+enum app_client_error app_container_get_info(
+    struct app_container_info *info_out,
     char *hostname_out,
     size_t hostname_cap,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_sethostname(
+enum app_client_error app_container_sethostname(
     const char *name,
     size_t len,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_cgroup_create(
+enum app_client_error app_container_cgroup_create(
     const char *name,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_cgroup_delete(
+enum app_client_error app_container_cgroup_delete(
     const char *name,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_cgroup_set_limit(
+enum app_client_error app_container_cgroup_set_limit(
     const char *name,
     uint32_t limit_kind,
     uint64_t value,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_cgroup_attach(
+enum app_client_error app_container_cgroup_attach(
     const char *name,
     uint64_t pid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
-enum micros_application_client_error micros_application_container_cgroup_query(
+enum app_client_error app_container_cgroup_query(
     struct cgroup_snapshot *snapshot_out,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 );
 
 #endif

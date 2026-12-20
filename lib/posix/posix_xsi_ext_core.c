@@ -10,7 +10,7 @@
  * 1. 48-bit Linear Congruential Generator (*rand48)
  * ========================================================================= */
 
-void micros_rand48_init(struct micros_rand48_state *st)
+void plibc_rand48_init(struct plibc_rand48_state *st)
 {
     st->x[0] = 0x330eU;
     st->x[1] = 0xabcdU;
@@ -22,7 +22,7 @@ void micros_rand48_init(struct micros_rand48_state *st)
     st->prev[0] = st->prev[1] = st->prev[2] = 0U;
 }
 
-static uint64_t rand48_step(const struct micros_rand48_state *st, unsigned short xsubi[3])
+static uint64_t rand48_step(const struct plibc_rand48_state *st, unsigned short xsubi[3])
 {
     uint64_t x = (uint64_t)xsubi[0]
         | ((uint64_t)xsubi[1] << 16)
@@ -37,26 +37,26 @@ static uint64_t rand48_step(const struct micros_rand48_state *st, unsigned short
     return x;
 }
 
-double micros_erand48_core(struct micros_rand48_state *st, unsigned short xsubi[3])
+double plibc_erand48_core(struct plibc_rand48_state *st, unsigned short xsubi[3])
 {
     uint64_t x = rand48_step(st, xsubi);
     return (double)x * (1.0 / 281474976710656.0);
 }
 
-long micros_nrand48_core(struct micros_rand48_state *st, unsigned short xsubi[3])
+long plibc_nrand48_core(struct plibc_rand48_state *st, unsigned short xsubi[3])
 {
     uint64_t x = rand48_step(st, xsubi);
     return (long)(x >> 17);
 }
 
-long micros_jrand48_core(struct micros_rand48_state *st, unsigned short xsubi[3])
+long plibc_jrand48_core(struct plibc_rand48_state *st, unsigned short xsubi[3])
 {
     uint64_t x = rand48_step(st, xsubi);
     int32_t s = (int32_t)(uint32_t)(x >> 16);
     return (long)s;
 }
 
-void micros_srand48_core(struct micros_rand48_state *st, long seedval)
+void plibc_srand48_core(struct plibc_rand48_state *st, long seedval)
 {
     uint32_t s = (uint32_t)seedval;
     st->x[0] = 0x330eU;
@@ -68,7 +68,7 @@ void micros_srand48_core(struct micros_rand48_state *st, long seedval)
     st->c = 0x000bU;
 }
 
-unsigned short *micros_seed48_core(struct micros_rand48_state *st, unsigned short seed16v[3])
+unsigned short *plibc_seed48_core(struct plibc_rand48_state *st, unsigned short seed16v[3])
 {
     st->prev[0] = st->x[0];
     st->prev[1] = st->x[1];
@@ -83,7 +83,7 @@ unsigned short *micros_seed48_core(struct micros_rand48_state *st, unsigned shor
     return st->prev;
 }
 
-void micros_lcong48_core(struct micros_rand48_state *st, unsigned short param[7])
+void plibc_lcong48_core(struct plibc_rand48_state *st, unsigned short param[7])
 {
     st->x[0] = (uint16_t)param[0];
     st->x[1] = (uint16_t)param[1];
@@ -110,7 +110,7 @@ static void rnd_wr32(uint8_t *buf, size_t idx, uint32_t v)
     memcpy(buf + idx * 4U, &v, 4U);
 }
 
-static void rnd_save_hdr(struct micros_random_state *rs)
+static void rnd_save_hdr(struct plibc_random_state *rs)
 {
     if (rs->buf == NULL) return;
     uint32_t hdr = ((uint32_t)(rs->deg & 0xff) << 24)
@@ -120,7 +120,7 @@ static void rnd_save_hdr(struct micros_random_state *rs)
     rnd_wr32(rs->buf, 0U, hdr);
 }
 
-static bool rnd_load_hdr(struct micros_random_state *rs, uint8_t *buf)
+static bool rnd_load_hdr(struct plibc_random_state *rs, uint8_t *buf)
 {
     uint32_t hdr = rnd_rd32(buf, 0U);
     int deg = (int)((hdr >> 24) & 0xffU);
@@ -145,7 +145,7 @@ static bool rnd_load_hdr(struct micros_random_state *rs, uint8_t *buf)
     return true;
 }
 
-static void rnd_init_buf(struct micros_random_state *rs, unsigned int seed, char *state, size_t size)
+static void rnd_init_buf(struct plibc_random_state *rs, unsigned int seed, char *state, size_t size)
 {
     if (size < 32U) {
         rs->deg = 0; rs->sep = 0;
@@ -163,17 +163,17 @@ static void rnd_init_buf(struct micros_random_state *rs, unsigned int seed, char
     rs->fptr = rs->sep;
     rs->rptr = 0;
     rs->initialized = true;
-    micros_srandom_core(rs, seed);
+    plibc_srandom_core(rs, seed);
 }
 
-static void rnd_ensure_init(struct micros_random_state *rs)
+static void rnd_ensure_init(struct plibc_random_state *rs)
 {
     if (!rs->initialized) {
         rnd_init_buf(rs, 1U, (char *)rs->default_buf, sizeof(rs->default_buf));
     }
 }
 
-void micros_srandom_core(struct micros_random_state *rs, unsigned int seed)
+void plibc_srandom_core(struct plibc_random_state *rs, unsigned int seed)
 {
     rnd_ensure_init(rs);
     uint32_t s = seed == 0U ? 1U : (uint32_t)seed;
@@ -195,11 +195,11 @@ void micros_srandom_core(struct micros_random_state *rs, unsigned int seed)
     rs->rptr = 0;
     rnd_save_hdr(rs);
     for (int i = 0; i < 10 * rs->deg; ++i) {
-        (void)micros_random_core(rs);
+        (void)plibc_random_core(rs);
     }
 }
 
-long micros_random_core(struct micros_random_state *rs)
+long plibc_random_core(struct plibc_random_state *rs)
 {
     rnd_ensure_init(rs);
     if (rs->deg == 0) {
@@ -218,7 +218,7 @@ long micros_random_core(struct micros_random_state *rs)
     return (long)(nv >> 1);
 }
 
-char *micros_initstate_core(struct micros_random_state *rs, unsigned int seed, char *state, size_t size)
+char *plibc_initstate_core(struct plibc_random_state *rs, unsigned int seed, char *state, size_t size)
 {
     if (state == NULL || size < 8U) {
         return NULL;
@@ -230,7 +230,7 @@ char *micros_initstate_core(struct micros_random_state *rs, unsigned int seed, c
     return old;
 }
 
-char *micros_setstate_core(struct micros_random_state *rs, char *state)
+char *plibc_setstate_core(struct plibc_random_state *rs, char *state)
 {
     if (state == NULL) {
         return NULL;
@@ -251,7 +251,7 @@ char *micros_setstate_core(struct micros_random_state *rs, char *state)
 static const char RADIX64_CHARS[64] =
     "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-long micros_a64l_core(const char *s)
+long plibc_a64l_core(const char *s)
 {
     if (s == NULL) {
         return 0L;
@@ -271,7 +271,7 @@ long micros_a64l_core(const char *s)
     return (long)(int32_t)acc;
 }
 
-char *micros_l64a_core(long value, char out[8])
+char *plibc_l64a_core(long value, char out[8])
 {
     uint32_t v = (uint32_t)value;
     int i = 0;
@@ -395,7 +395,7 @@ static bool is_crypt_salt_char(char ch)
         || (ch >= '0' && ch <= '9') || ch == '.' || ch == '/';
 }
 
-int micros_crypt_core(const char *key, const char *salt, char *out, size_t out_cap)
+int plibc_crypt_core(const char *key, const char *salt, char *out, size_t out_cap)
 {
     if (key == NULL || salt == NULL || out == NULL || out_cap < 16U) {
         return -1;
@@ -473,7 +473,7 @@ int micros_crypt_core(const char *key, const char *salt, char *out, size_t out_c
  * 5. <libgen.h> basename / dirname
  * ========================================================================= */
 
-char *micros_basename_core(char *path)
+char *plibc_basename_core(char *path)
 {
     static char dot[2] = ".";
     static char slash[2] = "/";
@@ -491,7 +491,7 @@ char *micros_basename_core(char *path)
     return last != NULL ? (last + 1) : path;
 }
 
-char *micros_dirname_core(char *path)
+char *plibc_dirname_core(char *path)
 {
     static char dot[2] = ".";
     static char slash[2] = "/";
@@ -532,12 +532,12 @@ static uint64_t hs_fnv1a(const char *s)
     return h;
 }
 
-int micros_hcreate_core(struct micros_hsearch_table *ht, size_t nel)
+int plibc_hcreate_core(struct plibc_hsearch_table *ht, size_t nel)
 {
     if (ht == NULL) {
         return 0;
     }
-    micros_hdestroy_core(ht);
+    plibc_hdestroy_core(ht);
     size_t want = nel < 8U ? 16U : nel;
     if (want > SIZE_MAX / 4U) {
         return 0;
@@ -547,7 +547,7 @@ int micros_hcreate_core(struct micros_hsearch_table *ht, size_t nel)
         if (cap > SIZE_MAX / 2U) return 0;
         cap *= 2U;
     }
-    ht->slots = (struct micros_hsearch_entry *)calloc(cap, sizeof(*ht->slots));
+    ht->slots = (struct plibc_hsearch_entry *)calloc(cap, sizeof(*ht->slots));
     if (ht->slots == NULL) {
         return 0;
     }
@@ -556,7 +556,7 @@ int micros_hcreate_core(struct micros_hsearch_table *ht, size_t nel)
     return 1;
 }
 
-void micros_hdestroy_core(struct micros_hsearch_table *ht)
+void plibc_hdestroy_core(struct plibc_hsearch_table *ht)
 {
     if (ht == NULL) return;
     free(ht->slots);
@@ -565,9 +565,9 @@ void micros_hdestroy_core(struct micros_hsearch_table *ht)
     ht->used = 0U;
 }
 
-struct micros_hsearch_entry *micros_hsearch_core(
-    struct micros_hsearch_table *ht,
-    struct micros_hsearch_entry item,
+struct plibc_hsearch_entry *plibc_hsearch_core(
+    struct plibc_hsearch_table *ht,
+    struct plibc_hsearch_entry item,
     bool enter
 )
 {
@@ -577,7 +577,7 @@ struct micros_hsearch_entry *micros_hsearch_core(
     size_t mask = ht->cap - 1U;
     size_t idx = (size_t)(hs_fnv1a(item.key) & (uint64_t)mask);
     for (size_t probe = 0U; probe < ht->cap; ++probe) {
-        struct micros_hsearch_entry *slot = &ht->slots[(idx + probe) & mask];
+        struct plibc_hsearch_entry *slot = &ht->slots[(idx + probe) & mask];
         if (slot->key == NULL) {
             if (!enter || ht->used + 1U >= ht->cap) {
                 return NULL;
@@ -599,7 +599,7 @@ struct xsi_qelem {
     struct xsi_qelem *q_back;
 };
 
-void micros_insque_core(void *element, void *pred)
+void plibc_insque_core(void *element, void *pred)
 {
     struct xsi_qelem *e = (struct xsi_qelem *)element;
     struct xsi_qelem *p = (struct xsi_qelem *)pred;
@@ -617,7 +617,7 @@ void micros_insque_core(void *element, void *pred)
     p->q_forw = e;
 }
 
-void micros_remque_core(void *element)
+void plibc_remque_core(void *element)
 {
     struct xsi_qelem *e = (struct xsi_qelem *)element;
     if (e == NULL) return;
@@ -631,7 +631,7 @@ void micros_remque_core(void *element)
     e->q_back = NULL;
 }
 
-void *micros_lfind_core(
+void *plibc_lfind_core(
     const void *key,
     const void *base,
     size_t *nelp,
@@ -651,7 +651,7 @@ void *micros_lfind_core(
     return NULL;
 }
 
-void *micros_lsearch_core(
+void *plibc_lsearch_core(
     const void *key,
     void *base,
     size_t *nelp,
@@ -659,7 +659,7 @@ void *micros_lsearch_core(
     int (*compar)(const void *, const void *)
 )
 {
-    void *found = micros_lfind_core(key, base, nelp, width, compar);
+    void *found = plibc_lfind_core(key, base, nelp, width, compar);
     if (found != NULL) {
         return found;
     }
@@ -678,7 +678,7 @@ struct xsi_tnode {
     struct xsi_tnode *right;
 };
 
-void *micros_tsearch_core(
+void *plibc_tsearch_core(
     const void *key,
     void **rootp,
     int (*compar)(const void *, const void *)
@@ -704,7 +704,7 @@ void *micros_tsearch_core(
     return n;
 }
 
-void *micros_tfind_core(
+void *plibc_tfind_core(
     const void *key,
     void *const *rootp,
     int (*compar)(const void *, const void *)
@@ -724,7 +724,7 @@ void *micros_tfind_core(
     return NULL;
 }
 
-void *micros_tdelete_core(
+void *plibc_tdelete_core(
     const void *key,
     void **rootp,
     int (*compar)(const void *, const void *)
@@ -784,7 +784,7 @@ static void twalk_rec(
     action(n, 2 /* endorder */, depth, ctx);
 }
 
-void micros_twalk_core(
+void plibc_twalk_core(
     const void *root,
     void (*action)(const void *, int, int, void *),
     void *ctx
@@ -846,7 +846,7 @@ static const char *lookup_severity_str(int severity, const char *sev_env, char c
     return NULL;
 }
 
-int micros_fmtmsg_format(
+int plibc_fmtmsg_format(
     const char *label,
     int severity,
     const char *text,
@@ -1148,7 +1148,7 @@ static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, struc
     return (char *)b;
 }
 
-char *micros_strptime_core(const char *buf, const char *format, struct tm *tm)
+char *plibc_strptime_core(const char *buf, const char *format, struct tm *tm)
 {
     if (buf == NULL || format == NULL || tm == NULL) {
         return NULL;
@@ -1206,7 +1206,7 @@ static void hankel_pq(double nu, double x, double *p_out, double *q_out)
     *q_out = q;
 }
 
-double micros_j0_core(double x)
+double plibc_j0_core(double x)
 {
     if (isnan(x)) return x;
     double ax = fabs(x);
@@ -1228,7 +1228,7 @@ double micros_j0_core(double x)
     return sqrt(2.0 / (BESSEL_PI * ax)) * (p * cos(chi) - q * sin(chi));
 }
 
-double micros_j1_core(double x)
+double plibc_j1_core(double x)
 {
     if (isnan(x)) return x;
     double ax = fabs(x);
@@ -1253,7 +1253,7 @@ double micros_j1_core(double x)
     return x < 0.0 ? -res : res;
 }
 
-double micros_jn_core(int n, double x)
+double plibc_jn_core(int n, double x)
 {
     if (isnan(x)) return x;
     int sign = 1;
@@ -1261,8 +1261,8 @@ double micros_jn_core(int n, double x)
     if (n < 0 && (un & 1U) != 0U) {
         sign = -sign;
     }
-    if (un == 0U) return micros_j0_core(x);
-    if (un == 1U) return sign * micros_j1_core(x);
+    if (un == 0U) return plibc_j0_core(x);
+    if (un == 1U) return sign * plibc_j1_core(x);
     if (x == 0.0 || isinf(x)) return 0.0;
 
     if (x < 0.0) {
@@ -1271,8 +1271,8 @@ double micros_jn_core(int n, double x)
     }
     if ((double)un < x) {
         /* Upward recurrence is stable when un < x. */
-        double bjm = micros_j0_core(x);
-        double bj = micros_j1_core(x);
+        double bjm = plibc_j0_core(x);
+        double bj = plibc_j1_core(x);
         for (uint32_t k = 1U; k < un; ++k) {
             double bjp = (2.0 * (double)k / x) * bj - bjm;
             bjm = bj;
@@ -1322,7 +1322,7 @@ double micros_jn_core(int n, double x)
     return sign * (ans / norm);
 }
 
-double micros_y0_core(double x)
+double plibc_y0_core(double x)
 {
     if (isnan(x)) return x;
     if (x < 0.0) return (double)NAN;
@@ -1350,7 +1350,7 @@ double micros_y0_core(double x)
     return sqrt(2.0 / (BESSEL_PI * x)) * (p * sin(chi) + q * cos(chi));
 }
 
-double micros_y1_core(double x)
+double plibc_y1_core(double x)
 {
     if (isnan(x)) return x;
     if (x < 0.0) return (double)NAN;
@@ -1379,7 +1379,7 @@ double micros_y1_core(double x)
     return sqrt(2.0 / (BESSEL_PI * x)) * (p * sin(chi) + q * cos(chi));
 }
 
-double micros_yn_core(int n, double x)
+double plibc_yn_core(int n, double x)
 {
     if (isnan(x)) return x;
     if (x < 0.0) return (double)NAN;
@@ -1391,11 +1391,11 @@ double micros_yn_core(int n, double x)
     if (n < 0 && (un & 1U) != 0U) {
         sign = -sign;
     }
-    if (un == 0U) return micros_y0_core(x);
-    if (un == 1U) return sign * micros_y1_core(x);
+    if (un == 0U) return plibc_y0_core(x);
+    if (un == 1U) return sign * plibc_y1_core(x);
 
-    double bym = micros_y0_core(x);
-    double by = micros_y1_core(x);
+    double bym = plibc_y0_core(x);
+    double by = plibc_y1_core(x);
     for (uint32_t k = 1U; k < un; ++k) {
         double byp = (2.0 * (double)k / x) * by - bym;
         bym = by;
@@ -1409,7 +1409,7 @@ double micros_yn_core(int n, double x)
  * 10. Misc XSI: swab, ffsl, ffsll
  * ========================================================================= */
 
-void micros_swab_core(const void *src, void *dest, ptrdiff_t nbytes)
+void plibc_swab_core(const void *src, void *dest, ptrdiff_t nbytes)
 {
     if (src == NULL || dest == NULL || nbytes <= 1) {
         return;
@@ -1425,7 +1425,7 @@ void micros_swab_core(const void *src, void *dest, ptrdiff_t nbytes)
     }
 }
 
-int micros_ffsl_core(long value)
+int plibc_ffsl_core(long value)
 {
     unsigned long u = (unsigned long)value;
     if (u == 0UL) return 0;
@@ -1437,7 +1437,7 @@ int micros_ffsl_core(long value)
     return bit;
 }
 
-int micros_ffsll_core(long long value)
+int plibc_ffsll_core(long long value)
 {
     unsigned long long u = (unsigned long long)value;
     if (u == 0ULL) return 0;

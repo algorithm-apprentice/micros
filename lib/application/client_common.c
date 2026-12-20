@@ -126,7 +126,7 @@ micros_runtime_result_t application_client_runtime_call(
     return SYSCALL_ABI_MEMORY_FAULT;
 }
 
-enum micros_application_client_error application_client_pm_call(
+enum app_client_error application_client_pm_call(
     struct ipc_message *message
 )
 {
@@ -134,17 +134,17 @@ enum micros_application_client_error application_client_pm_call(
         micros_application_pm_endpoint,
         message
     ) == SYSCALL_ABI_OK
-        ? MICROS_APPLICATION_CLIENT_OK
-        : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+        ? APP_CLIENT_OK
+        : APP_CLIENT_ERROR_RUNTIME;
 }
 
-enum micros_application_client_error application_client_vfs_call(
+enum app_client_error application_client_vfs_call(
     struct ipc_message *message,
     uint32_t request_type,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
-    struct micros_application_vfs_result candidate;
+    struct app_vfs_result candidate;
     int32_t service_result;
 
     if (
@@ -156,8 +156,8 @@ enum micros_application_client_error application_client_vfs_call(
         ) != SYSCALL_ABI_OK
     ) {
         return message == NULL || result == NULL
-            ? MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-            : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+            ? APP_CLIENT_ERROR_ARGUMENT
+            : APP_CLIENT_ERROR_RUNTIME;
     }
     service_result = (int32_t)application_client_payload_read_u32(message, 8);
     if (
@@ -169,7 +169,7 @@ enum micros_application_client_error application_client_vfs_call(
         || !vfs_result_is_defined(service_result)
         || application_client_payload_read_u32(message, 12) != 0
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        return APP_CLIENT_ERROR_PROTOCOL;
     }
 
     candidate.result = (enum vfs_result)service_result;
@@ -190,13 +190,13 @@ enum micros_application_client_error application_client_vfs_call(
             )
         )
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        return APP_CLIENT_ERROR_PROTOCOL;
     }
     if (candidate.result == VFS_RESULT_TIMED_WAIT || candidate.result == VFS_RESULT_TRY_DRAIN) {
         if (candidate.descriptor != 0
             || !vfs_transfer_result_is_valid(request_type, candidate.result,
                                                     candidate.mode, candidate.count, candidate.position)) {
-            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+            return APP_CLIENT_ERROR_PROTOCOL;
         }
     } else if (
         (
@@ -219,21 +219,21 @@ enum micros_application_client_error application_client_vfs_call(
             && (candidate.uid | candidate.gid) != 0
         )
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        return APP_CLIENT_ERROR_PROTOCOL;
     }
     *result = candidate;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_write_all(
-    struct micros_application_client *client,
+enum app_client_error app_write_all(
+    struct app_client *client,
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
     enum vfs_result *result
 )
 {
-    struct micros_application_vfs_result write_result;
+    struct app_vfs_result write_result;
     uintptr_t page_start;
     uintptr_t page_end;
     uintptr_t source_start;
@@ -245,27 +245,27 @@ enum micros_application_client_error micros_application_write_all(
         || (count != 0 && bytes == NULL)
         || result == NULL
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     if (count == 0) {
         *result = VFS_RESULT_OK;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     page_start = (uintptr_t)client->page;
     page_end = page_start + sizeof(client->page);
     source_start = (uintptr_t)bytes;
     if (source_start < page_start && (size_t)(page_start - source_start) < count) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     if (source_start >= page_start && source_start < page_end) {
         size_t page_offset = (size_t)(source_start - page_start);
 
         if (count > sizeof(client->page) - page_offset) {
-            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+            return APP_CLIENT_ERROR_ARGUMENT;
         }
         while (offset < count) {
             size_t remaining = count - offset;
-            enum micros_application_client_error error =
+            enum app_client_error error =
                 application_client_write_staged(
                     client,
                     descriptor,
@@ -274,23 +274,23 @@ enum micros_application_client_error micros_application_write_all(
                     &write_result
                 );
 
-            if (error != MICROS_APPLICATION_CLIENT_OK) {
+            if (error != APP_CLIENT_OK) {
                 return error;
             }
             if (write_result.result != VFS_RESULT_OK) {
                 *result = write_result.result;
-                return MICROS_APPLICATION_CLIENT_OK;
+                return APP_CLIENT_OK;
             }
             if (
                 write_result.count == 0
                 || write_result.count > remaining
             ) {
-                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+                return APP_CLIENT_ERROR_PROTOCOL;
             }
             offset += (size_t)write_result.count;
         }
         *result = VFS_RESULT_OK;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     while (offset < count) {
         size_t chunk = count - offset;
@@ -302,7 +302,7 @@ enum micros_application_client_error micros_application_write_all(
         application_client_copy(client->page, bytes + offset, chunk);
         while (chunk_offset < chunk) {
             size_t remaining = chunk - chunk_offset;
-            enum micros_application_client_error error =
+            enum app_client_error error =
                 application_client_write_staged(
                     client,
                     descriptor,
@@ -311,23 +311,23 @@ enum micros_application_client_error micros_application_write_all(
                     &write_result
                 );
 
-            if (error != MICROS_APPLICATION_CLIENT_OK) {
+            if (error != APP_CLIENT_OK) {
                 return error;
             }
             if (write_result.result != VFS_RESULT_OK) {
                 *result = write_result.result;
-                return MICROS_APPLICATION_CLIENT_OK;
+                return APP_CLIENT_OK;
             }
             if (
                 write_result.count == 0
                 || write_result.count > remaining
             ) {
-                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+                return APP_CLIENT_ERROR_PROTOCOL;
             }
             chunk_offset += (size_t)write_result.count;
         }
         offset += chunk;
     }
     *result = VFS_RESULT_OK;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }

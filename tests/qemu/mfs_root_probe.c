@@ -8,7 +8,7 @@
 #include "tests/qemu/init_shell_protocol.h"
 #include "user/common/text.h"
 
-static struct micros_application_client client;
+static struct app_client client;
 static const uint8_t first[] = "mfs descriptor ";
 static const uint8_t second[] = "data\n";
 static const uint8_t expected[] = "mfs descriptor data\n";
@@ -26,10 +26,10 @@ static const struct {
 static bool directory_request(uint32_t type, uint32_t mode, const char *path)
 {
     struct ipc_message message = {.type = type};
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     grant_t grant;
     size_t length;
-    enum micros_application_client_error error;
+    enum app_client_error error;
 
     if (!application_client_string_size(path, sizeof(client.page), &length)) {
         return false;
@@ -47,13 +47,13 @@ static bool directory_request(uint32_t type, uint32_t mode, const char *path)
     application_client_write_u32(message.payload + 24, mode);
     error = application_client_vfs_call(&message, type, &reply);
     return micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK
-        && error == MICROS_APPLICATION_CLIENT_OK && reply.result == VFS_RESULT_OK;
+        && error == APP_CLIENT_OK && reply.result == VFS_RESULT_OK;
 }
 
 static bool write_rejects_grant_pressure(uint32_t fd)
 {
     static grant_t held[GRANT_CAPACITY - 2];
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     size_t count = 0;
     bool passed = true;
 
@@ -68,19 +68,19 @@ static bool write_rejects_grant_pressure(uint32_t fd)
         }
     }
     if (passed) {
-        passed = micros_application_write(&client, fd, first, sizeof(first) - 1, &reply)
-                == MICROS_APPLICATION_CLIENT_OK && reply.result == VFS_RESULT_NO_SPACE;
+        passed = app_write(&client, fd, first, sizeof(first) - 1, &reply)
+                == APP_CLIENT_OK && reply.result == VFS_RESULT_NO_SPACE;
     }
     if (passed) {
-        passed = micros_application_read(&client, fd, 1, &reply) == MICROS_APPLICATION_CLIENT_OK
+        passed = app_read(&client, fd, 1, &reply) == APP_CLIENT_OK
             && reply.result == VFS_RESULT_OK && reply.count == 0 && reply.position == 0;
     }
     if (passed) {
         /* With one more slot, MFS must release its first grant when the second fails. */
         --count;
         passed = micros_runtime_grant_revoke(held[count]) == SYSCALL_ABI_OK
-            && micros_application_write(&client, fd, first, sizeof(first) - 1, &reply)
-                == MICROS_APPLICATION_CLIENT_OK && reply.result == VFS_RESULT_NO_SPACE;
+            && app_write(&client, fd, first, sizeof(first) - 1, &reply)
+                == APP_CLIENT_OK && reply.result == VFS_RESULT_NO_SPACE;
     }
     while (count != 0) {
         --count;
@@ -93,64 +93,64 @@ static bool write_rejects_grant_pressure(uint32_t fd)
 
 static bool create_data(void)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t fd;
 
     if (!directory_request(VFS_MESSAGE_MKDIR, 0755, "/persist")
         || !directory_request(VFS_MESSAGE_CHDIR, 0, "/persist")
-        || micros_application_open(
+        || app_open(
             &client, "./data",
             VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE,
             0640, &reply
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.mode != (RAMFS_MODE_REGULAR | 0640)) {
         return false;
     }
     fd = reply.descriptor;
     return write_rejects_grant_pressure(fd)
-        && micros_application_write(&client, fd, first, sizeof(first) - 1, &reply)
-            == MICROS_APPLICATION_CLIENT_OK
+        && app_write(&client, fd, first, sizeof(first) - 1, &reply)
+            == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK
         && reply.count == sizeof(first) - 1 && reply.position == sizeof(first) - 1
-        && micros_application_write(&client, fd, second, sizeof(second) - 1, &reply)
-            == MICROS_APPLICATION_CLIENT_OK
+        && app_write(&client, fd, second, sizeof(second) - 1, &reply)
+            == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK
         && reply.count == sizeof(second) - 1 && reply.position == sizeof(expected) - 1
-        && micros_application_close(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_close(fd, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK;
 }
 
 static bool read_data(void)
 {
-    struct micros_application_vfs_result reply;
-    struct micros_application_vfs_result path;
+    struct app_vfs_result reply;
+    struct app_vfs_result path;
     uint32_t fd;
 
-    if (micros_application_open(&client, "/../persist//data", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+    if (app_open(&client, "/../persist//data", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.mode != (RAMFS_MODE_REGULAR | 0640)) {
         return false;
     }
     fd = reply.descriptor;
-    return micros_application_stat(&client, "/persist/data", &path) == MICROS_APPLICATION_CLIENT_OK
+    return app_stat(&client, "/persist/data", &path) == APP_CLIENT_OK
         && path.result == VFS_RESULT_OK && path.count == sizeof(expected) - 1
         && path.mode == (RAMFS_MODE_REGULAR | 0640)
-        && micros_application_fstat(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_fstat(fd, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.mode == path.mode
         && reply.count == path.count && reply.position == path.position
-        && micros_application_lseek(fd, 1, VFS_SEEK_END, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_lseek(fd, 1, VFS_SEEK_END, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.position == path.count + 1
-        && micros_application_read(&client, fd, 1, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_read(&client, fd, 1, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.count == 0 && reply.position == path.count + 1
-        && micros_application_lseek(fd, 0, VFS_SEEK_SET, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_lseek(fd, 0, VFS_SEEK_SET, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.position == 0
-        && micros_application_read(&client, fd, sizeof(client.page), &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_read(&client, fd, sizeof(client.page), &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK
         && reply.count == sizeof(expected) - 1 && reply.position == sizeof(expected) - 1
         && micros_text_bytes_equal(client.page, expected, sizeof(expected) - 1)
-        && micros_application_read(&client, fd, 1, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_read(&client, fd, 1, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.count == 0 && reply.position == sizeof(expected) - 1
-        && micros_application_close(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_close(fd, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK;
 }
 
@@ -159,7 +159,7 @@ static bool check_mapping_grant_pressure(uint32_t descriptor, enum vfs_result ex
     static grant_t held[GRANT_CAPACITY];
     size_t count = 0;
     bool passed = true;
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
 
     for (; count < GRANT_CAPACITY; ++count) {
         if (micros_runtime_grant_create(micros_application_vfs_endpoint, (uintptr_t)client.page,
@@ -169,7 +169,7 @@ static bool check_mapping_grant_pressure(uint32_t descriptor, enum vfs_result ex
         }
     }
     if (passed) {
-        passed = micros_application_map_file(descriptor, 0, &reply) == MICROS_APPLICATION_CLIENT_OK
+        passed = app_map_file(descriptor, 0, &reply) == APP_CLIENT_OK
             && reply.result == expected_result;
     }
     while (count != 0) {
@@ -199,37 +199,37 @@ static bool wait_for_mapped_child(void)
 {
     const char *argv[] = {"persist", "map-child"};
     const char *envp[] = {"PATH=/bin"};
-    struct micros_application_pm_result result;
+    struct app_pm_result result;
 
-    if (micros_application_spawn(&client, "/sbin/persist", argv, 2, envp, 1, NULL, 0, &result)
-            != MICROS_APPLICATION_CLIENT_OK || result.result != PM_RESULT_OK) {
+    if (app_spawn(&client, "/sbin/persist", argv, 2, envp, 1, NULL, 0, &result)
+            != APP_CLIENT_OK || result.result != PM_RESULT_OK) {
         return false;
     }
     uint64_t child = result.pid;
 
-    return micros_application_wait(child, &result) == MICROS_APPLICATION_CLIENT_OK
+    return app_wait(child, &result) == APP_CLIENT_OK
         && result.result == PM_RESULT_OK && result.pid == child
         && result.exit_kind == PM_EXIT_NORMAL && result.exit_code == 0;
 }
 
 static bool check_child_mapping(void)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t descriptor;
 
-    if (micros_application_open(&client, "/mapped", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK) {
+    if (app_open(&client, "/mapped", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK) {
         return false;
     }
     descriptor = reply.descriptor;
-    if (micros_application_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+    if (app_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.position != VM_FILE_ADDRESS) {
         return false;
     }
     const volatile uint8_t *page = (const volatile uint8_t *)(uintptr_t)reply.position;
 
     if (!mapped_page_matches(page, second_page, sizeof(second_page) - 1)
-        || micros_application_close(descriptor, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_close(descriptor, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK) {
         return false;
     }
@@ -239,12 +239,12 @@ static bool check_child_mapping(void)
 
 static bool check_file_mapping(void)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t descriptor;
     const volatile uint8_t *mapped;
 
-    if (micros_application_open(&client, "/persist/data", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK) {
+    if (app_open(&client, "/persist/data", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK) {
         return false;
     }
     descriptor = reply.descriptor;
@@ -252,7 +252,7 @@ static bool check_file_mapping(void)
             0, 0, 0, SYSCALL_ABI_VM_FILE) != SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
-    if (micros_application_map_file(descriptor, 0, &reply) != MICROS_APPLICATION_CLIENT_OK
+    if (app_map_file(descriptor, 0, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.position != VM_FILE_ADDRESS) {
         return false;
     }
@@ -264,22 +264,22 @@ static bool check_file_mapping(void)
         return false;
     }
     struct ipc_message read = {.type = VFS_MESSAGE_READ};
-    struct micros_application_vfs_result denied;
+    struct app_vfs_result denied;
 
     application_client_write_u32(read.payload, VFS_PROTOCOL_VERSION);
     application_client_write_u32(read.payload + 8, descriptor);
     application_client_write_u32(read.payload + 12, grant);
     application_client_write_u32(read.payload + 24, 1);
-    enum micros_application_client_error status = application_client_vfs_call(&read, read.type, &denied);
+    enum app_client_error status = application_client_vfs_call(&read, read.type, &denied);
 
     if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK
-        || status != MICROS_APPLICATION_CLIENT_OK || denied.result != VFS_RESULT_GRANT) {
+        || status != APP_CLIENT_OK || denied.result != VFS_RESULT_GRANT) {
         return false;
     }
     if (!check_mapping_grant_pressure(descriptor, VFS_RESULT_STATE)
-        || micros_application_read(&client, descriptor, 1, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_read(&client, descriptor, 1, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.position != 1 || client.page[0] != expected[0]
-        || micros_application_close(descriptor, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_close(descriptor, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK) {
         return false;
     }
@@ -287,57 +287,57 @@ static bool check_file_mapping(void)
         || !wait_for_mapped_child() || !mapped_page_matches(mapped, expected, sizeof(expected) - 1)) {
         return false;
     }
-    if (micros_application_unmap_file(&reply) != MICROS_APPLICATION_CLIENT_OK
+    if (app_unmap_file(&reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_unmap_file(&reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_unmap_file(&reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_STATE
-        || micros_application_open(&client, "/persist/data", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK) {
+        || app_open(&client, "/persist/data", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK) {
         return false;
     }
     descriptor = reply.descriptor;
-    if (micros_application_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+    if (app_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_RANGE) {
         return false;
     }
     /* Leave the new mapping for PM-ordered exit cleanup. */
-    return micros_application_map_file(descriptor, 0, &reply) == MICROS_APPLICATION_CLIENT_OK
+    return app_map_file(descriptor, 0, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK
-        && micros_application_close(descriptor, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_close(descriptor, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK;
 }
 
 static bool check_second_page(bool write)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t descriptor;
     uint32_t flags = VFS_OPEN_READ;
 
     if (write) {
         flags |= VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE;
     }
-    if (micros_application_open(&client, "/mapped", flags, write ? 0600 : 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK) {
+    if (app_open(&client, "/mapped", flags, write ? 0600 : 0, &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK) {
         return false;
     }
     descriptor = reply.descriptor;
-    if (write && (micros_application_write(&client, descriptor, full_page, sizeof(full_page), &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-        || micros_application_write(&client, descriptor, second_page, sizeof(second_page) - 1, &reply)
-            != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK)) {
+    if (write && (app_write(&client, descriptor, full_page, sizeof(full_page), &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+        || app_write(&client, descriptor, second_page, sizeof(second_page) - 1, &reply)
+            != APP_CLIENT_OK || reply.result != VFS_RESULT_OK)) {
         return false;
     }
     if (!check_mapping_grant_pressure(descriptor, VFS_RESULT_NO_SPACE)
-        || micros_application_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_map_file(descriptor, VM_FILE_PAGE_SIZE, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK) {
         return false;
     }
     const volatile uint8_t *mapped = (const volatile uint8_t *)(uintptr_t)reply.position;
 
     return mapped_page_matches(mapped, second_page, sizeof(second_page) - 1)
-        && micros_application_unmap_file(&reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_unmap_file(&reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK
-        && micros_application_close(descriptor, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_close(descriptor, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK;
 }
 
@@ -346,18 +346,18 @@ static bool report_file_mapping(void)
     static const uint8_t marker[] = "MICROS_VM_FILE_PAGE_PASS\n";
     enum vfs_result result;
 
-    return micros_application_write_all(&client, 1, marker, sizeof(marker) - 1, &result)
-            == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_OK;
+    return app_write_all(&client, 1, marker, sizeof(marker) - 1, &result)
+            == APP_CLIENT_OK && result == VFS_RESULT_OK;
 }
 
 static bool read_directory(void)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t fd;
     uint64_t last_position = 0;
 
-    if (micros_application_open(&client, "/persist/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+    if (app_open(&client, "/persist/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.mode != (RAMFS_MODE_DIRECTORY | 0755)) {
         return false;
     }
@@ -366,11 +366,11 @@ static bool read_directory(void)
         struct vfs_statvfs sv_path;
         struct vfs_statvfs sv_fd;
 
-        if (micros_application_statvfs(&client, "/persist/", &sv_path, &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+        if (app_statvfs(&client, "/persist/", &sv_path, &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_fstatvfs(&client, fd, &sv_fd, &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_fstatvfs(&client, fd, &sv_fd, &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
             || sv_path.bsize != MFS_BLOCK_SIZE
             || sv_path.frsize != MFS_BLOCK_SIZE
@@ -391,8 +391,8 @@ static bool read_directory(void)
         size_t length;
 
         if (!micros_text_length(name, VFS_NAME_MAX, &length)
-            || micros_application_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK || reply.count != VFS_DIRECTORY_RECORD_SIZE
             || reply.position <= last_position
             || application_client_read_u32(client.page) != VFS_DIRECTORY_RECORD_SIZE
@@ -403,22 +403,22 @@ static bool read_directory(void)
         }
         last_position = reply.position;
     }
-    if (micros_application_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+    if (app_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 0) {
         return false;
     }
     last_position = reply.position;
-    return micros_application_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
-            == MICROS_APPLICATION_CLIENT_OK
+    return app_getdents(&client, fd, VFS_DIRECTORY_RECORD_SIZE, &reply)
+            == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK && reply.count == 0 && reply.position == last_position
-        && micros_application_close(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && app_close(fd, &reply) == APP_CLIENT_OK
         && reply.result == VFS_RESULT_OK;
 }
 
 static bool populate_listing(void)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
 
     if (!directory_request(VFS_MESSAGE_MKDIR, 0755, "/listing")
         || !directory_request(VFS_MESSAGE_CHDIR, 0, "/listing")) {
@@ -428,10 +428,10 @@ static bool populate_listing(void)
     for (unsigned i = 65; i != 0; --i) {
         char name[] = {'.', '/', 'n', (char)('0' + (i - 1) / 10), (char)('0' + (i - 1) % 10), 0};
 
-        if (micros_application_open(&client, name,
+        if (app_open(&client, name,
                 VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE,
-                0600, &reply) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-            || micros_application_close(reply.descriptor, &reply) != MICROS_APPLICATION_CLIENT_OK
+                0600, &reply) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_close(reply.descriptor, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK) {
             return false;
         }
@@ -441,88 +441,88 @@ static bool populate_listing(void)
 
 static bool check_mfs_mutations_and_fifo(bool write)
 {
-    struct micros_application_vfs_result reply;
+    struct app_vfs_result reply;
     uint32_t fd;
 
     if (write) {
         if (
-            micros_application_mkdir(&client, "/mfsops", 0755, &reply) != MICROS_APPLICATION_CLIENT_OK
+            app_mkdir(&client, "/mfsops", 0755, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_open(
+            || app_open(
                 &client, "/mfsops/orig",
                 VFS_OPEN_READ | VFS_OPEN_WRITE
                     | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE,
                 0644, &reply
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
         ) {
             return false;
         }
         fd = reply.descriptor;
         if (
-            micros_application_write(&client, fd, (const uint8_t *)"hello-mfs", 9, &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_write(&client, fd, (const uint8_t *)"hello-mfs", 9, &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK || reply.count != 9
-            || micros_application_ftruncate(fd, 5, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_ftruncate(fd, 5, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_fsync(fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_fsync(fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_close(fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_close(fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_link(&client, "/mfsops/orig", "/mfsops/hard", &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_link(&client, "/mfsops/orig", "/mfsops/hard", &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_unlink(&client, "/mfsops/orig", &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_unlink(&client, "/mfsops/orig", &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_rename(&client, "/mfsops/hard", "/mfsops/final", &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_rename(&client, "/mfsops/hard", "/mfsops/final", &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_mkfifo(&client, "/mfsops/p0", 0640, &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_mkfifo(&client, "/mfsops/p0", 0640, &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_symlink(&client, "final", "/mfsops/slink", &reply)
-                != MICROS_APPLICATION_CLIENT_OK
+            || app_symlink(&client, "final", "/mfsops/slink", &reply)
+                != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
         ) {
             return false;
         }
         /* Durable MFS MAP_SHARED + close(fd) + writeback + fsync across cold reboot! */
         {
-            struct micros_application_vm_result vm_res = {0};
+            struct app_vm_result vm_res = {0};
             uint32_t mfd;
             uint32_t pin;
             uint64_t ino;
             volatile uint8_t *mp;
 
             if (
-                micros_application_open(
+                app_open(
                     &client, "/mfsops/mmap",
                     VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE
                         | VFS_OPEN_EXCLUSIVE,
                     0644, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             ) {
                 return false;
             }
             mfd = reply.descriptor;
             if (
-                micros_application_ftruncate(mfd, 12, &reply) != MICROS_APPLICATION_CLIENT_OK
+                app_ftruncate(mfd, 12, &reply) != APP_CLIENT_OK
                 || reply.result != VFS_RESULT_OK
-                || micros_application_map_auth_pin(
+                || app_map_auth_pin(
                     mfd, VFS_MAP_IO_AUTH_SHARED | VFS_MAP_IO_AUTH_WRITE, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             ) {
                 return false;
             }
             pin = reply.descriptor;
             ino = reply.position;
             if (
-                micros_application_mmap_backing(
+                app_mmap_backing(
                     0, 4096, VM_PROT_READ | VM_PROT_WRITE,
                     VM_MAP_SHARED, ino, 0, &vm_res
-                ) != MICROS_APPLICATION_CLIENT_OK || vm_res.result != VM_USER_RESULT_OK
-                || micros_application_close(mfd, &reply) != MICROS_APPLICATION_CLIENT_OK
+                ) != APP_CLIENT_OK || vm_res.result != VM_USER_RESULT_OK
+                || app_close(mfd, &reply) != APP_CLIENT_OK
                 || reply.result != VFS_RESULT_OK
             ) {
                 return false;
@@ -533,14 +533,14 @@ static bool check_mfs_mutations_and_fifo(bool write)
                 mp[i] = msg[i];
             }
             if (
-                micros_application_map_pwrite(
+                app_map_pwrite(
                     &client, pin, VFS_MAP_IO_CLAMP_EOF | VFS_MAP_IO_FSYNC,
                     0, (const uint8_t *)(uintptr_t)vm_res.address, 4096, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
                 || reply.count != 12
-                || micros_application_munmap(vm_res.address, 4096, &vm_res) != MICROS_APPLICATION_CLIENT_OK
+                || app_munmap(vm_res.address, 4096, &vm_res) != APP_CLIENT_OK
                 || vm_res.result != VM_USER_RESULT_OK
-                || micros_application_map_unpin(pin, &reply) != MICROS_APPLICATION_CLIENT_OK
+                || app_map_unpin(pin, &reply) != APP_CLIENT_OK
                 || reply.result != VFS_RESULT_OK
             ) {
                 return false;
@@ -557,29 +557,29 @@ static bool check_mfs_mutations_and_fifo(bool write)
             struct vfs_stat_info si = {0};
 
             if (
-                micros_application_open(
+                app_open(
                     &client, "/mfsops", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             ) {
                 return false;
             }
             d_fd = reply.descriptor;
             if (
-                micros_application_utimensat(&client, true, d_fd, "final", false, &ut, &reply)
-                    != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-                || micros_application_linkat(
+                app_utimensat(&client, true, d_fd, "final", false, &ut, &reply)
+                    != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+                || app_linkat(
                     &client, true, d_fd, "slink", true, d_fd, "hlink_sym", true, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-                || micros_application_linkat(
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+                || app_linkat(
                     &client, true, d_fd, "slink", true, d_fd, "hlink_tgt", false, &reply
-                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-                || micros_application_statat_info(&client, true, d_fd, "final", false, &si, &reply)
-                    != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+                ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+                || app_statat_info(&client, true, d_fd, "final", false, &si, &reply)
+                    != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
                 || si.atime_ns != UINT64_C(1700000101000000123)
                 || si.mtime_ns != UINT64_C(1700000102000000456)
                 || si.ctime_ns == 0
                 || si.nlink != 2U
-                || micros_application_close(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+                || app_close(d_fd, &reply) != APP_CLIENT_OK
                 || reply.result != VFS_RESULT_OK
             ) {
                 return false;
@@ -597,47 +597,47 @@ static bool check_mfs_mutations_and_fifo(bool write)
         struct vfs_stat_info si_hsym = {0};
 
         if (
-            micros_application_open(
+            app_open(
                 &client, "/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &reply
-            ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+            ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
         ) {
             return false;
         }
         root_fd = reply.descriptor;
         if (
-            micros_application_openat(
+            app_openat(
                 &client, true, root_fd, "mfsops",
                 VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &reply
-            ) != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+            ) != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
         ) {
             return false;
         }
         d_fd = reply.descriptor;
         if (
-            micros_application_fchdir(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            app_fchdir(d_fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_statat_info(&client, false, 0, "final", false, &si_final, &reply)
-                != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_statat_info(&client, false, 0, "final", false, &si_final, &reply)
+                != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             || si_final.atime_ns != UINT64_C(1700000101000000123)
             || si_final.mtime_ns != UINT64_C(1700000102000000456)
             || si_final.ctime_ns == 0
             || si_final.nlink != 2U
-            || micros_application_statat_info(&client, true, d_fd, "hlink_tgt", true, &si_htgt, &reply)
-                != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_statat_info(&client, true, d_fd, "hlink_tgt", true, &si_htgt, &reply)
+                != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             || si_htgt.ino != si_final.ino || si_htgt.nlink != 2U
-            || micros_application_statat_info(&client, true, d_fd, "hlink_sym", true, &si_hsym, &reply)
-                != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_statat_info(&client, true, d_fd, "hlink_sym", true, &si_hsym, &reply)
+                != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
             || (si_hsym.mode & RAMFS_MODE_TYPE_MASK) != VFS_MODE_SYMLINK
             || si_hsym.nlink != 2U
-            || micros_application_unlinkat(&client, true, d_fd, "hlink_sym", false, &reply)
-                != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-            || micros_application_unlinkat(&client, true, d_fd, "hlink_tgt", false, &reply)
-                != MICROS_APPLICATION_CLIENT_OK || reply.result != VFS_RESULT_OK
-            || micros_application_fchdir(root_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_unlinkat(&client, true, d_fd, "hlink_sym", false, &reply)
+                != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_unlinkat(&client, true, d_fd, "hlink_tgt", false, &reply)
+                != APP_CLIENT_OK || reply.result != VFS_RESULT_OK
+            || app_fchdir(root_fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_close(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_close(d_fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
-            || micros_application_close(root_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || app_close(root_fd, &reply) != APP_CLIENT_OK
             || reply.result != VFS_RESULT_OK
         ) {
             return false;
@@ -646,78 +646,78 @@ static bool check_mfs_mutations_and_fifo(bool write)
 
     /* Verify persisted mutations, FIFO, and symlink across reboot, then clean up! */
     if (
-        micros_application_stat(&client, "/mfsops/final", &reply) != MICROS_APPLICATION_CLIENT_OK
+        app_stat(&client, "/mfsops/final", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 5
-        || micros_application_lstat(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_lstat(&client, "/mfsops/slink", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
         || reply.mode != (VFS_MODE_SYMLINK | 0777U) || reply.count != 5
-        || micros_application_readlink(&client, "/mfsops/slink", 16, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+        || app_readlink(&client, "/mfsops/slink", 16, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 5
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"final", 5)
-        || micros_application_open(
+        || app_open(
             &client, "/mfsops/slink", VFS_OPEN_READ | VFS_OPEN_NOFOLLOW, 0, &reply
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_LOOP
-        || micros_application_stat(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_stat(&client, "/mfsops/slink", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 5
-        || micros_application_open(&client, "/mfsops/slink", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+        || app_open(&client, "/mfsops/slink", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
     ) {
         return false;
     }
     fd = reply.descriptor;
     if (
-        micros_application_read(&client, fd, 5, &reply) != MICROS_APPLICATION_CLIENT_OK
+        app_read(&client, fd, 5, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 5
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"hello", 5)
-        || micros_application_close(fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_close(fd, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_stat(&client, "/mfsops/p0", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_stat(&client, "/mfsops/p0", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
         || reply.mode != (VFS_MODE_FIFO | 0640U) || reply.count != 0
-        || micros_application_open(
+        || app_open(
             &client, "/mfsops/p0", VFS_OPEN_READ | VFS_OPEN_WRITE, 0, &reply
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
     ) {
         return false;
     }
     fd = reply.descriptor;
     if (
-        micros_application_write(&client, fd, (const uint8_t *)"ok", 2, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_write(&client, fd, (const uint8_t *)"ok", 2, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 2
-        || micros_application_read(&client, fd, 2, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_read(&client, fd, 2, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 2
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"ok", 2)
-        || micros_application_close(fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_close(fd, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_open(&client, "/mfsops/mmap", VFS_OPEN_READ, 0, &reply)
-            != MICROS_APPLICATION_CLIENT_OK
+        || app_open(&client, "/mfsops/mmap", VFS_OPEN_READ, 0, &reply)
+            != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
     ) {
         return false;
     }
     fd = reply.descriptor;
     if (
-        micros_application_read(&client, fd, 16, &reply) != MICROS_APPLICATION_CLIENT_OK
+        app_read(&client, fd, 16, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK || reply.count != 12
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"MAP_SHARED!\n", 12)
-        || micros_application_close(fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_close(fd, &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_unlink(&client, "/mfsops/mmap", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_unlink(&client, "/mfsops/mmap", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_rmdir(&client, "/mfsops", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_rmdir(&client, "/mfsops", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_NOT_EMPTY
-        || micros_application_unlink(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_unlink(&client, "/mfsops/slink", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_unlink(&client, "/mfsops/p0", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_unlink(&client, "/mfsops/p0", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_unlink(&client, "/mfsops/final", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_unlink(&client, "/mfsops/final", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
-        || micros_application_rmdir(&client, "/mfsops", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || app_rmdir(&client, "/mfsops", &reply) != APP_CLIENT_OK
         || reply.result != VFS_RESULT_OK
     ) {
         return false;
@@ -747,8 +747,8 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         || (write && !populate_listing())) {
         return 1;
     }
-    return micros_application_write_all(
+    return app_write_all(
         &client, 1, write ? written : found,
         write ? sizeof(written) - 1 : sizeof(found) - 1, &result
-    ) == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_OK ? 0 : 1;
+    ) == APP_CLIENT_OK && result == VFS_RESULT_OK ? 0 : 1;
 }

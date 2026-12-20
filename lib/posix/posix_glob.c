@@ -131,20 +131,20 @@ static int pgl_cmp_str(const void *a, const void *b)
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-int micros_posix_glob(
+int plibc_glob(
     const char *pattern,
     int flags,
     int (*errfunc)(const char *epath, int eerrno),
-    struct micros_posix_glob *pglob
+    struct plibc_glob *pglob
 )
 {
-    bool append = (flags & MICROS_POSIX_GLOB_APPEND) != 0;
-    bool dooffs = (flags & MICROS_POSIX_GLOB_DOOFFS) != 0;
-    bool noescape = (flags & MICROS_POSIX_GLOB_NOESCAPE) != 0;
-    bool mark = (flags & MICROS_POSIX_GLOB_MARK) != 0;
-    bool nosort = (flags & MICROS_POSIX_GLOB_NOSORT) != 0;
-    bool nocheck = (flags & MICROS_POSIX_GLOB_NOCHECK) != 0;
-    bool err_stop = (flags & MICROS_POSIX_GLOB_ERR) != 0;
+    bool append = (flags & PLIBC_GLOB_APPEND) != 0;
+    bool dooffs = (flags & PLIBC_GLOB_DOOFFS) != 0;
+    bool noescape = (flags & PLIBC_GLOB_NOESCAPE) != 0;
+    bool mark = (flags & PLIBC_GLOB_MARK) != 0;
+    bool nosort = (flags & PLIBC_GLOB_NOSORT) != 0;
+    bool nocheck = (flags & PLIBC_GLOB_NOCHECK) != 0;
+    bool err_stop = (flags & PLIBC_GLOB_ERR) != 0;
     size_t offs = 0U;
     struct pgl_list cur = {0};
     struct pgl_list next = {0};
@@ -154,7 +154,7 @@ int micros_posix_glob(
     int status = 0;
 
     if (pattern == NULL || pglob == NULL) {
-        return MICROS_POSIX_GLOB_NOMATCH;
+        return PLIBC_GLOB_NOMATCH;
     }
     if (!append) {
         offs = dooffs ? pglob->gl_offs : 0U;
@@ -166,7 +166,7 @@ int micros_posix_glob(
     }
     plen = strlen(pattern);
     if (plen == 0) {
-        return MICROS_POSIX_GLOB_NOMATCH;
+        return PLIBC_GLOB_NOMATCH;
     }
     trailing_slash = (pattern[plen - 1U] == '/');
 
@@ -174,14 +174,14 @@ int micros_posix_glob(
     p = pattern;
     if (*p == '/') {
         if (!pgl_list_push(&cur, pgl_strdup_n("/", 1U))) {
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
         while (*p == '/') {
             ++p;
         }
     } else {
         if (!pgl_list_push(&cur, pgl_strdup_n("", 0U))) {
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
     }
 
@@ -196,7 +196,7 @@ int micros_posix_glob(
         }
         seg = pgl_strdup_n(p, (size_t)(seg_end - p));
         if (seg == NULL) {
-            status = MICROS_POSIX_GLOB_NOSPACE;
+            status = PLIBC_GLOB_NOSPACE;
             break;
         }
         p = seg_end;
@@ -215,13 +215,13 @@ int micros_posix_glob(
                 struct stat st;
 
                 if (lit == NULL) {
-                    status = MICROS_POSIX_GLOB_NOSPACE;
+                    status = PLIBC_GLOB_NOSPACE;
                     break;
                 }
                 cand = pgl_join(prefix, lit);
                 free(lit);
                 if (cand == NULL) {
-                    status = MICROS_POSIX_GLOB_NOSPACE;
+                    status = PLIBC_GLOB_NOSPACE;
                     break;
                 }
                 if (
@@ -230,7 +230,7 @@ int micros_posix_glob(
                     : (lstat(cand, &st) == 0)
                 ) {
                     if (!pgl_list_push(&next, cand)) {
-                        status = MICROS_POSIX_GLOB_NOSPACE;
+                        status = PLIBC_GLOB_NOSPACE;
                         break;
                     }
                 } else {
@@ -240,27 +240,27 @@ int micros_posix_glob(
                 const char *dir_path = prefix[0] != '\0' ? prefix : ".";
                 DIR *dir = opendir(dir_path);
                 struct dirent *ent;
-                int fnm_flags = MICROS_POSIX_FNM_PERIOD
-                    | (noescape ? MICROS_POSIX_FNM_NOESCAPE : 0);
+                int fnm_flags = PLIBC_FNM_PERIOD
+                    | (noescape ? PLIBC_FNM_NOESCAPE : 0);
 
                 if (dir == NULL) {
                     int saved_err = errno;
 
                     if ((errfunc != NULL && errfunc(dir_path, saved_err) != 0) || err_stop) {
-                        status = MICROS_POSIX_GLOB_ABORTED;
+                        status = PLIBC_GLOB_ABORTED;
                         break;
                     }
                     continue;
                 }
                 while ((ent = readdir(dir)) != NULL) {
-                    if (micros_posix_fnmatch(seg, ent->d_name, fnm_flags) != 0) {
+                    if (plibc_fnmatch(seg, ent->d_name, fnm_flags) != 0) {
                         continue;
                     }
                     {
                         char *cand = pgl_join(prefix, ent->d_name);
 
                         if (cand == NULL) {
-                            status = MICROS_POSIX_GLOB_NOSPACE;
+                            status = PLIBC_GLOB_NOSPACE;
                             break;
                         }
                         if (!is_last || trailing_slash) {
@@ -272,7 +272,7 @@ int micros_posix_glob(
                             }
                         }
                         if (!pgl_list_push(&next, cand)) {
-                            status = MICROS_POSIX_GLOB_NOSPACE;
+                            status = PLIBC_GLOB_NOSPACE;
                             break;
                         }
                     }
@@ -317,7 +317,7 @@ int micros_posix_glob(
 
                 if (marked == NULL) {
                     pgl_list_free(&cur);
-                    return MICROS_POSIX_GLOB_NOSPACE;
+                    return PLIBC_GLOB_NOSPACE;
                 }
                 memcpy(marked, cur.items[i], len);
                 marked[len] = '/';
@@ -331,11 +331,11 @@ int micros_posix_glob(
     if (cur.count == 0) {
         if (!nocheck) {
             pgl_list_free(&cur);
-            return MICROS_POSIX_GLOB_NOMATCH;
+            return PLIBC_GLOB_NOMATCH;
         }
         if (!pgl_list_push(&cur, pgl_strdup_n(pattern, plen))) {
             pgl_list_free(&cur);
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
     } else if (!nosort && cur.count > 1) {
         qsort(cur.items, cur.count, sizeof(cur.items[0]), pgl_cmp_str);
@@ -353,17 +353,17 @@ int micros_posix_glob(
             || (offs + old_count + cur.count) > SIZE_MAX - 1U
         ) {
             pgl_list_free(&cur);
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
         total = offs + old_count + cur.count + 1U;
         if (total > SIZE_MAX / sizeof(char *)) {
             pgl_list_free(&cur);
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
         vec = (char **)calloc(total, sizeof(char *));
         if (vec == NULL) {
             pgl_list_free(&cur);
-            return MICROS_POSIX_GLOB_NOSPACE;
+            return PLIBC_GLOB_NOSPACE;
         }
         if (append && pglob->gl_pathv != NULL) {
             for (size_t i = 0; i < offs + old_count; ++i) {
@@ -382,7 +382,7 @@ int micros_posix_glob(
     }
 }
 
-void micros_posix_globfree(struct micros_posix_glob *pglob)
+void plibc_globfree(struct plibc_glob *pglob)
 {
     if (pglob == NULL || pglob->gl_pathv == NULL) {
         return;
@@ -396,16 +396,16 @@ void micros_posix_globfree(struct micros_posix_glob *pglob)
 }
 
 #ifndef MICROS_HOST_TEST
-_Static_assert(MICROS_POSIX_GLOB_APPEND == GLOB_APPEND, "GLOB_APPEND mismatch");
-_Static_assert(MICROS_POSIX_GLOB_DOOFFS == GLOB_DOOFFS, "GLOB_DOOFFS mismatch");
-_Static_assert(MICROS_POSIX_GLOB_ERR == GLOB_ERR, "GLOB_ERR mismatch");
-_Static_assert(MICROS_POSIX_GLOB_MARK == GLOB_MARK, "GLOB_MARK mismatch");
-_Static_assert(MICROS_POSIX_GLOB_NOCHECK == GLOB_NOCHECK, "GLOB_NOCHECK mismatch");
-_Static_assert(MICROS_POSIX_GLOB_NOESCAPE == GLOB_NOESCAPE, "GLOB_NOESCAPE mismatch");
-_Static_assert(MICROS_POSIX_GLOB_NOSORT == GLOB_NOSORT, "GLOB_NOSORT mismatch");
-_Static_assert(MICROS_POSIX_GLOB_ABORTED == GLOB_ABORTED, "GLOB_ABORTED mismatch");
-_Static_assert(MICROS_POSIX_GLOB_NOMATCH == GLOB_NOMATCH, "GLOB_NOMATCH mismatch");
-_Static_assert(MICROS_POSIX_GLOB_NOSPACE == GLOB_NOSPACE, "GLOB_NOSPACE mismatch");
+_Static_assert(PLIBC_GLOB_APPEND == GLOB_APPEND, "GLOB_APPEND mismatch");
+_Static_assert(PLIBC_GLOB_DOOFFS == GLOB_DOOFFS, "GLOB_DOOFFS mismatch");
+_Static_assert(PLIBC_GLOB_ERR == GLOB_ERR, "GLOB_ERR mismatch");
+_Static_assert(PLIBC_GLOB_MARK == GLOB_MARK, "GLOB_MARK mismatch");
+_Static_assert(PLIBC_GLOB_NOCHECK == GLOB_NOCHECK, "GLOB_NOCHECK mismatch");
+_Static_assert(PLIBC_GLOB_NOESCAPE == GLOB_NOESCAPE, "GLOB_NOESCAPE mismatch");
+_Static_assert(PLIBC_GLOB_NOSORT == GLOB_NOSORT, "GLOB_NOSORT mismatch");
+_Static_assert(PLIBC_GLOB_ABORTED == GLOB_ABORTED, "GLOB_ABORTED mismatch");
+_Static_assert(PLIBC_GLOB_NOMATCH == GLOB_NOMATCH, "GLOB_NOMATCH mismatch");
+_Static_assert(PLIBC_GLOB_NOSPACE == GLOB_NOSPACE, "GLOB_NOSPACE mismatch");
 int glob(
     const char *restrict pattern,
     int flags,
@@ -413,7 +413,7 @@ int glob(
     glob_t *restrict pglob
 )
 {
-    struct micros_posix_glob tmp;
+    struct plibc_glob tmp;
     int rc;
 
     if (pglob == NULL) {
@@ -422,7 +422,7 @@ int glob(
     tmp.gl_pathc = pglob->gl_pathc;
     tmp.gl_pathv = pglob->gl_pathv;
     tmp.gl_offs = pglob->gl_offs;
-    rc = micros_posix_glob(pattern, flags, errfunc, &tmp);
+    rc = plibc_glob(pattern, flags, errfunc, &tmp);
     pglob->gl_pathc = tmp.gl_pathc;
     pglob->gl_pathv = tmp.gl_pathv;
     pglob->gl_offs = tmp.gl_offs;
@@ -431,7 +431,7 @@ int glob(
 
 void globfree(glob_t *pglob)
 {
-    struct micros_posix_glob tmp;
+    struct plibc_glob tmp;
 
     if (pglob == NULL) {
         return;
@@ -439,7 +439,7 @@ void globfree(glob_t *pglob)
     tmp.gl_pathc = pglob->gl_pathc;
     tmp.gl_pathv = pglob->gl_pathv;
     tmp.gl_offs = pglob->gl_offs;
-    micros_posix_globfree(&tmp);
+    plibc_globfree(&tmp);
     pglob->gl_pathc = 0;
     pglob->gl_pathv = NULL;
 }

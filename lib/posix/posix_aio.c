@@ -16,14 +16,14 @@
 #include <unistd.h>
 
 _Static_assert(
-    sizeof(pthread_attr_t) <= MICROS_AIO_NOTIFY_ATTR_BYTES,
-    "pthread_attr_t must fit inside micros_aio_notify.attr_bytes"
+    sizeof(pthread_attr_t) <= PLIBC_AIO_NOTIFY_ATTR_BYTES,
+    "pthread_attr_t must fit inside plibc_aio_notify.attr_bytes"
 );
-_Static_assert(AIO_MAX == MICROS_POSIX_AIO_MAX, "AIO_MAX mismatch");
-_Static_assert(AIO_LISTIO_MAX == MICROS_POSIX_AIO_LISTIO_MAX, "AIO_LISTIO_MAX mismatch");
-_Static_assert(AIO_ALLDONE == MICROS_AIO_CANCEL_ALLDONE, "AIO_ALLDONE mismatch");
-_Static_assert(AIO_CANCELED == MICROS_AIO_CANCEL_CANCELED, "AIO_CANCELED mismatch");
-_Static_assert(AIO_NOTCANCELED == MICROS_AIO_CANCEL_NOTCANCELED, "AIO_NOTCANCELED mismatch");
+_Static_assert(AIO_MAX == PLIBC_AIO_MAX, "AIO_MAX mismatch");
+_Static_assert(AIO_LISTIO_MAX == PLIBC_AIO_LISTIO_MAX, "AIO_LISTIO_MAX mismatch");
+_Static_assert(AIO_ALLDONE == PLIBC_AIO_CANCEL_ALLDONE, "AIO_ALLDONE mismatch");
+_Static_assert(AIO_CANCELED == PLIBC_AIO_CANCEL_CANCELED, "AIO_CANCELED mismatch");
+_Static_assert(AIO_NOTCANCELED == PLIBC_AIO_CANCEL_NOTCANCELED, "AIO_NOTCANCELED mismatch");
 
 enum {
     AIO_WORKERS_MAX = 2,
@@ -40,7 +40,7 @@ struct aio_cb_thread_args {
 static pthread_mutex_t aio_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t aio_work_cond;
 static pthread_cond_t aio_done_cond;
-static struct micros_aio_queue *aio_queue;
+static struct plibc_aio_queue *aio_queue;
 static bool aio_initialized;
 static uint32_t aio_worker_count;
 static uint32_t aio_idle_workers;
@@ -53,7 +53,7 @@ static void aio_atfork_child(void)
     aio_worker_count = 0;
     aio_idle_workers = 0;
     if (aio_queue != NULL) {
-        micros_aio_queue_init(aio_queue);
+        plibc_aio_queue_init(aio_queue);
     }
 }
 
@@ -63,12 +63,12 @@ static bool aio_ensure_init_locked(void)
         return true;
     }
     if (aio_queue == NULL) {
-        aio_queue = (struct micros_aio_queue *)malloc(sizeof(*aio_queue));
+        aio_queue = (struct plibc_aio_queue *)malloc(sizeof(*aio_queue));
         if (aio_queue == NULL) {
             return false;
         }
     }
-    micros_aio_queue_init(aio_queue);
+    plibc_aio_queue_init(aio_queue);
     pthread_condattr_t cattr;
 
     if (pthread_condattr_init(&cattr) != 0) {
@@ -85,7 +85,7 @@ static bool aio_ensure_init_locked(void)
         return false;
     }
     (void)pthread_condattr_destroy(&cattr);
-    micros_posix_aio_atfork_child_hook = aio_atfork_child;
+    plibc_aio_atfork_child_hook = aio_atfork_child;
     aio_initialized = true;
     return true;
 }
@@ -105,7 +105,7 @@ static void lio_wait_cleanup(void *arg)
     struct lio_wait_cleanup_ctx *c = (struct lio_wait_cleanup_ctx *)arg;
 
     if (!c->released && aio_queue != NULL) {
-        micros_aio_queue_batch_release_or_orphan(aio_queue, c->batch_id);
+        plibc_aio_queue_batch_release_or_orphan(aio_queue, c->batch_id);
         c->released = true;
     }
     (void)pthread_mutex_unlock(&aio_mutex);
@@ -144,19 +144,19 @@ static bool aio_ts_ge(struct timespec a, struct timespec b)
 
 static bool aio_encode_sigevent(
     const struct sigevent *sev,
-    struct micros_aio_notify *out
+    struct plibc_aio_notify *out
 )
 {
     memset(out, 0, sizeof(*out));
     if (sev == NULL || sev->sigev_notify == SIGEV_NONE) {
-        out->kind = MICROS_AIO_NOTIFY_NONE;
+        out->kind = PLIBC_AIO_NOTIFY_NONE;
         return true;
     }
     if (sev->sigev_notify == SIGEV_SIGNAL) {
         if (sev->sigev_signo < 1 || sev->sigev_signo >= NSIG) {
             return false;
         }
-        out->kind = MICROS_AIO_NOTIFY_SIGNAL;
+        out->kind = PLIBC_AIO_NOTIFY_SIGNAL;
         out->signo = sev->sigev_signo;
         out->sival64 = (uint64_t)(uintptr_t)sev->sigev_value.sival_ptr;
         return true;
@@ -168,7 +168,7 @@ static bool aio_encode_sigevent(
             return false;
         }
         (void)pthread_sigmask(SIG_SETMASK, NULL, &cur_mask);
-        out->kind = MICROS_AIO_NOTIFY_THREAD;
+        out->kind = PLIBC_AIO_NOTIFY_THREAD;
         out->sival64 = (uint64_t)(uintptr_t)sev->sigev_value.sival_ptr;
         out->sigmask = (uint64_t)cur_mask;
         out->thread_fn = (uintptr_t)sev->sigev_notify_function;
@@ -194,20 +194,20 @@ static void *aio_cb_thread_trampoline(void *arg)
     return NULL;
 }
 
-static void aio_deliver_notify(const struct micros_aio_notify *n)
+static void aio_deliver_notify(const struct plibc_aio_notify *n)
 {
-    if (n == NULL || n->kind == MICROS_AIO_NOTIFY_NONE) {
+    if (n == NULL || n->kind == PLIBC_AIO_NOTIFY_NONE) {
         return;
     }
-    if (n->kind == MICROS_AIO_NOTIFY_SIGNAL) {
-        struct micros_application_pm_result res = {0};
+    if (n->kind == PLIBC_AIO_NOTIFY_SIGNAL) {
+        struct app_pm_result res = {0};
 
-        (void)micros_application_sigqueue(
+        (void)app_sigqueue(
             (uint64_t)getpid(), (uint32_t)n->signo, KSI_ASYNCIO, n->sival64, &res
         );
         return;
     }
-    if (n->kind == MICROS_AIO_NOTIFY_THREAD) {
+    if (n->kind == PLIBC_AIO_NOTIFY_THREAD) {
         void (*fn)(union sigval) = (void (*)(union sigval))n->thread_fn;
         union sigval val = {0};
         sigset_t cb_mask = (sigset_t)n->sigmask;
@@ -243,11 +243,11 @@ static void aio_deliver_notify(const struct micros_aio_notify *n)
     }
 }
 
-static ssize_t aio_execute_job(const struct micros_aio_job *job, int *err_out)
+static ssize_t aio_execute_job(const struct plibc_aio_job *job, int *err_out)
 {
     *err_out = 0;
-    if (job->op == MICROS_AIO_OP_FSYNC || job->op == MICROS_AIO_OP_FDATASYNC) {
-        int rc = job->op == MICROS_AIO_OP_FDATASYNC ? fdatasync(job->fd) : fsync(job->fd);
+    if (job->op == PLIBC_AIO_OP_FSYNC || job->op == PLIBC_AIO_OP_FDATASYNC) {
+        int rc = job->op == PLIBC_AIO_OP_FDATASYNC ? fdatasync(job->fd) : fsync(job->fd);
 
         if (rc != 0) {
             *err_out = errno;
@@ -261,7 +261,7 @@ static ssize_t aio_execute_job(const struct micros_aio_job *job, int *err_out)
     struct stat st;
     bool is_reg = (fstat(job->fd, &st) == 0 && S_ISREG(st.st_mode));
 
-    if (job->op == MICROS_AIO_OP_READ) {
+    if (job->op == PLIBC_AIO_OP_READ) {
         if (is_reg) {
             size_t done = 0;
 
@@ -307,7 +307,7 @@ static ssize_t aio_execute_job(const struct micros_aio_job *job, int *err_out)
             return n;
         }
     }
-    if (job->op == MICROS_AIO_OP_WRITE) {
+    if (job->op == PLIBC_AIO_OP_WRITE) {
         int fl = fcntl(job->fd, F_GETFL);
 
         if (fl < 0) {
@@ -390,12 +390,12 @@ static void *aio_worker_main(void *arg)
 {
     (void)arg;
     for (;;) {
-        struct micros_aio_job job;
+        struct plibc_aio_job job;
         bool got_job = false;
 
         (void)pthread_mutex_lock(&aio_mutex);
         for (;;) {
-            if (aio_queue != NULL && micros_aio_queue_dequeue_next(aio_queue, &job)) {
+            if (aio_queue != NULL && plibc_aio_queue_dequeue_next(aio_queue, &job)) {
                 got_job = true;
                 break;
             }
@@ -407,7 +407,7 @@ static void *aio_worker_main(void *arg)
             ++aio_idle_workers;
             int wrc = pthread_cond_timedwait(&aio_work_cond, &aio_mutex, &dl);
             --aio_idle_workers;
-            if (aio_queue != NULL && micros_aio_queue_dequeue_next(aio_queue, &job)) {
+            if (aio_queue != NULL && plibc_aio_queue_dequeue_next(aio_queue, &job)) {
                 got_job = true;
                 break;
             }
@@ -427,14 +427,14 @@ static void *aio_worker_main(void *arg)
         int io_err = 0;
         ssize_t io_ret = aio_execute_job(&job, &io_err);
         void *cb_ptr = NULL;
-        struct micros_aio_notify req_n;
+        struct plibc_aio_notify req_n;
         bool has_batch_n = false;
-        struct micros_aio_notify batch_n;
+        struct plibc_aio_notify batch_n;
         bool completed = false;
 
         (void)pthread_mutex_lock(&aio_mutex);
         if (aio_queue != NULL) {
-            completed = micros_aio_queue_complete(
+            completed = plibc_aio_queue_complete(
                 aio_queue, job.slot_idx, job.seq, io_err,
                 &cb_ptr, &req_n, &has_batch_n, &batch_n
             );
@@ -443,7 +443,7 @@ static void *aio_worker_main(void *arg)
 
                 __atomic_store_n(&cb->__aio_error, io_err, __ATOMIC_RELAXED);
                 __atomic_store_n(&cb->__aio_return, io_ret, __ATOMIC_RELAXED);
-                __atomic_store_n(&cb->__aio_state, MICROS_AIO_CB_DONE, __ATOMIC_RELEASE);
+                __atomic_store_n(&cb->__aio_state, PLIBC_AIO_CB_DONE, __ATOMIC_RELEASE);
                 (void)pthread_cond_broadcast(&aio_done_cond);
             }
         }
@@ -511,7 +511,7 @@ static bool aio_ensure_worker_started(void)
 static int aio_validate_submit(
     const struct aiocb *aiocbp,
     uint8_t op,
-    struct micros_aio_notify *notify_out
+    struct plibc_aio_notify *notify_out
 )
 {
     int fl;
@@ -528,16 +528,16 @@ static int aio_validate_submit(
         return EBADF;
     }
     acc = fl & O_ACCMODE;
-    if (op == MICROS_AIO_OP_READ && acc != O_RDONLY && acc != O_RDWR) {
+    if (op == PLIBC_AIO_OP_READ && acc != O_RDONLY && acc != O_RDWR) {
         return EBADF;
     }
     if (
-        (op == MICROS_AIO_OP_WRITE || op == MICROS_AIO_OP_FSYNC || op == MICROS_AIO_OP_FDATASYNC)
+        (op == PLIBC_AIO_OP_WRITE || op == PLIBC_AIO_OP_FSYNC || op == PLIBC_AIO_OP_FDATASYNC)
         && acc != O_WRONLY && acc != O_RDWR
     ) {
         return EBADF;
     }
-    if (op != MICROS_AIO_OP_FSYNC && op != MICROS_AIO_OP_FDATASYNC) {
+    if (op != PLIBC_AIO_OP_FSYNC && op != PLIBC_AIO_OP_FDATASYNC) {
         if (aiocbp->aio_reqprio < 0 || aiocbp->aio_reqprio > AIO_PRIO_DELTA_MAX) {
             return EINVAL;
         }
@@ -553,7 +553,7 @@ static int aio_validate_submit(
             if (
                 fstat(aiocbp->aio_fildes, &st) == 0
                 && S_ISREG(st.st_mode)
-                && !(op == MICROS_AIO_OP_WRITE && (fl & O_APPEND) != 0)
+                && !(op == PLIBC_AIO_OP_WRITE && (fl & O_APPEND) != 0)
             ) {
                 return EINVAL;
             }
@@ -564,19 +564,19 @@ static int aio_validate_submit(
 
 static int aio_submit_single(struct aiocb *aiocbp, uint8_t op)
 {
-    struct micros_aio_notify notify;
+    struct plibc_aio_notify notify;
     int err = aio_validate_submit(aiocbp, op, &notify);
     uint32_t seq = 0;
 
     if (err != 0) {
-        return micros_posix_set_errno(err);
+        return plibc_set_errno(err);
     }
     (void)pthread_mutex_lock(&aio_mutex);
     if (!aio_ensure_init_locked()) {
         (void)pthread_mutex_unlock(&aio_mutex);
-        return micros_posix_set_errno(EAGAIN);
+        return plibc_set_errno(EAGAIN);
     }
-    err = micros_aio_queue_enqueue(
+    err = plibc_aio_queue_enqueue(
         aio_queue, aiocbp, aiocbp->aio_fildes, op, aiocbp->aio_offset,
         (void *)(uintptr_t)aiocbp->aio_buf, aiocbp->aio_nbytes, &notify, -1, &seq
     );
@@ -584,11 +584,11 @@ static int aio_submit_single(struct aiocb *aiocbp, uint8_t op)
         __atomic_store_n(&aiocbp->__aio_error, EINPROGRESS, __ATOMIC_RELAXED);
         __atomic_store_n(&aiocbp->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
         aiocbp->__aio_seq = seq;
-        __atomic_store_n(&aiocbp->__aio_state, MICROS_AIO_CB_IN_PROGRESS, __ATOMIC_RELEASE);
+        __atomic_store_n(&aiocbp->__aio_state, PLIBC_AIO_CB_IN_PROGRESS, __ATOMIC_RELEASE);
     }
     (void)pthread_mutex_unlock(&aio_mutex);
     if (err != 0) {
-        return micros_posix_set_errno(err);
+        return plibc_set_errno(err);
     }
     if (!aio_ensure_worker_started()) {
         /* Roll back only if the request is still queued and was not already picked up. */
@@ -596,16 +596,16 @@ static int aio_submit_single(struct aiocb *aiocbp, uint8_t op)
 
         (void)pthread_mutex_lock(&aio_mutex);
         if (aio_queue != NULL) {
-            cst = micros_aio_queue_cancel(aio_queue, aiocbp->aio_fildes, aiocbp, NULL);
-            if (cst == MICROS_AIO_CANCEL_CANCELED) {
+            cst = plibc_aio_queue_cancel(aio_queue, aiocbp->aio_fildes, aiocbp, NULL);
+            if (cst == PLIBC_AIO_CANCEL_CANCELED) {
                 __atomic_store_n(&aiocbp->__aio_error, 0, __ATOMIC_RELAXED);
                 __atomic_store_n(&aiocbp->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
-                __atomic_store_n(&aiocbp->__aio_state, MICROS_AIO_CB_NONE, __ATOMIC_RELEASE);
+                __atomic_store_n(&aiocbp->__aio_state, PLIBC_AIO_CB_NONE, __ATOMIC_RELEASE);
             }
         }
         (void)pthread_mutex_unlock(&aio_mutex);
-        if (cst == MICROS_AIO_CANCEL_CANCELED) {
-            return micros_posix_set_errno(EAGAIN);
+        if (cst == PLIBC_AIO_CANCEL_CANCELED) {
+            return plibc_set_errno(EAGAIN);
         }
     }
     return 0;
@@ -613,23 +613,23 @@ static int aio_submit_single(struct aiocb *aiocbp, uint8_t op)
 
 int aio_read(struct aiocb *aiocbp)
 {
-    return aio_submit_single(aiocbp, MICROS_AIO_OP_READ);
+    return aio_submit_single(aiocbp, PLIBC_AIO_OP_READ);
 }
 
 int aio_write(struct aiocb *aiocbp)
 {
-    return aio_submit_single(aiocbp, MICROS_AIO_OP_WRITE);
+    return aio_submit_single(aiocbp, PLIBC_AIO_OP_WRITE);
 }
 
 int aio_fsync(int op, struct aiocb *aiocbp)
 {
     if (op == O_SYNC) {
-        return aio_submit_single(aiocbp, MICROS_AIO_OP_FSYNC);
+        return aio_submit_single(aiocbp, PLIBC_AIO_OP_FSYNC);
     }
     if (op == O_DSYNC) {
-        return aio_submit_single(aiocbp, MICROS_AIO_OP_FDATASYNC);
+        return aio_submit_single(aiocbp, PLIBC_AIO_OP_FDATASYNC);
     }
-    return micros_posix_set_errno(EINVAL);
+    return plibc_set_errno(EINVAL);
 }
 
 int aio_error(const struct aiocb *aiocbp)
@@ -640,10 +640,10 @@ int aio_error(const struct aiocb *aiocbp)
         return EINVAL;
     }
     state = __atomic_load_n(&aiocbp->__aio_state, __ATOMIC_ACQUIRE);
-    if (state == MICROS_AIO_CB_IN_PROGRESS) {
+    if (state == PLIBC_AIO_CB_IN_PROGRESS) {
         return EINPROGRESS;
     }
-    if (state == MICROS_AIO_CB_DONE || state == MICROS_AIO_CB_CANCELED) {
+    if (state == PLIBC_AIO_CB_DONE || state == PLIBC_AIO_CB_CANCELED) {
         return __atomic_load_n(&aiocbp->__aio_error, __ATOMIC_RELAXED);
     }
     return EINVAL;
@@ -656,21 +656,21 @@ ssize_t aio_return(struct aiocb *aiocbp)
     ssize_t ret;
 
     if (aiocbp == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     state = __atomic_load_n(&aiocbp->__aio_state, __ATOMIC_ACQUIRE);
-    if (state != MICROS_AIO_CB_DONE && state != MICROS_AIO_CB_CANCELED) {
-        return micros_posix_set_errno(EINVAL);
+    if (state != PLIBC_AIO_CB_DONE && state != PLIBC_AIO_CB_CANCELED) {
+        return plibc_set_errno(EINVAL);
     }
     err = __atomic_load_n(&aiocbp->__aio_error, __ATOMIC_RELAXED);
     ret = __atomic_load_n(&aiocbp->__aio_return, __ATOMIC_RELAXED);
     if (
         !__atomic_compare_exchange_n(
-            &aiocbp->__aio_state, &state, MICROS_AIO_CB_REAPED,
+            &aiocbp->__aio_state, &state, PLIBC_AIO_CB_REAPED,
             false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED
         )
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (ret == -1 && err != 0) {
         errno = err;
@@ -681,29 +681,29 @@ ssize_t aio_return(struct aiocb *aiocbp)
 int aio_cancel(int fildes, struct aiocb *aiocbp)
 {
     if (fcntl(fildes, F_GETFL) < 0) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (aiocbp != NULL && aiocbp->aio_fildes != fildes) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    struct micros_aio_cancel_list *clist =
-        (struct micros_aio_cancel_list *)malloc(sizeof(*clist));
+    struct plibc_aio_cancel_list *clist =
+        (struct plibc_aio_cancel_list *)malloc(sizeof(*clist));
 
     if (clist == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     int status = AIO_ALLDONE;
 
     (void)pthread_mutex_lock(&aio_mutex);
     if (aio_queue != NULL) {
-        status = micros_aio_queue_cancel(aio_queue, fildes, aiocbp, clist);
+        status = plibc_aio_queue_cancel(aio_queue, fildes, aiocbp, clist);
         for (size_t i = 0; i < clist->cb_count; ++i) {
             struct aiocb *cb = (struct aiocb *)clist->canceled_cbs[i];
 
             if (cb != NULL) {
                 __atomic_store_n(&cb->__aio_error, ECANCELED, __ATOMIC_RELAXED);
                 __atomic_store_n(&cb->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
-                __atomic_store_n(&cb->__aio_state, MICROS_AIO_CB_CANCELED, __ATOMIC_RELEASE);
+                __atomic_store_n(&cb->__aio_state, PLIBC_AIO_CB_CANCELED, __ATOMIC_RELEASE);
             }
         }
         if (clist->cb_count > 0) {
@@ -728,16 +728,16 @@ int aio_suspend(
 )
 {
     bool has_any = false;
-    sig_atomic_t entry_epoch = micros_posix_signal_epoch;
+    sig_atomic_t entry_epoch = plibc_signal_epoch;
     struct timespec deadline = {0, 0};
 
     pthread_testcancel();
     if (nent < 0 || (nent > 0 && list == NULL)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timeout != NULL) {
         if (timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1000000000L) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
     }
     /* Lock-free fast path (async-signal-safe when any entry is already completed). */
@@ -745,7 +745,7 @@ int aio_suspend(
         if (list[i] != NULL) {
             has_any = true;
             if (__atomic_load_n(&list[i]->__aio_state, __ATOMIC_ACQUIRE)
-                != MICROS_AIO_CB_IN_PROGRESS) {
+                != PLIBC_AIO_CB_IN_PROGRESS) {
                 return 0;
             }
         }
@@ -774,7 +774,7 @@ int aio_suspend(
                 if (
                     list[i] != NULL
                     && __atomic_load_n(&list[i]->__aio_state, __ATOMIC_ACQUIRE)
-                        != MICROS_AIO_CB_IN_PROGRESS
+                        != PLIBC_AIO_CB_IN_PROGRESS
                 ) {
                     any_done = true;
                     break;
@@ -784,7 +784,7 @@ int aio_suspend(
                 rc = 0;
                 break;
             }
-            if (micros_posix_signal_epoch != entry_epoch) {
+            if (plibc_signal_epoch != entry_epoch) {
                 rc = EINTR;
                 break;
             }
@@ -804,7 +804,7 @@ int aio_suspend(
         }
     }
     pthread_cleanup_pop(1);
-    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+    return rc == 0 ? 0 : plibc_set_errno(rc);
 }
 
 int lio_listio(
@@ -814,14 +814,14 @@ int lio_listio(
     struct sigevent *restrict sig
 )
 {
-    struct micros_aio_notify batch_notify;
+    struct plibc_aio_notify batch_notify;
     int16_t batch_id = -1;
     bool any_submit_failed = false;
     bool hit_eagain = false;
     bool immediate_notify = false;
-    struct micros_aio_notify imm_notify_val;
+    struct plibc_aio_notify imm_notify_val;
     int submitted = 0;
-    sig_atomic_t entry_epoch = micros_posix_signal_epoch;
+    sig_atomic_t entry_epoch = plibc_signal_epoch;
 
     if (
         (mode != LIO_WAIT && mode != LIO_NOWAIT)
@@ -829,11 +829,11 @@ int lio_listio(
         || nent > AIO_LISTIO_MAX
         || (nent > 0 && list == NULL)
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (mode == LIO_NOWAIT) {
         if (!aio_encode_sigevent(sig, &batch_notify)) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
     } else {
         memset(&batch_notify, 0, sizeof(batch_notify));
@@ -844,18 +844,18 @@ int lio_listio(
     bool item_submitted[AIO_LISTIO_MAX];
 
     for (int i = 0; i < nent; ++i) {
-        struct micros_aio_notify tmp_notify;
+        struct plibc_aio_notify tmp_notify;
 
         item_errs[i] = 0;
-        item_ops[i] = MICROS_AIO_OP_NONE;
+        item_ops[i] = PLIBC_AIO_OP_NONE;
         item_submitted[i] = false;
         if (list[i] == NULL || list[i]->aio_lio_opcode == LIO_NOP) {
             continue;
         }
         if (list[i]->aio_lio_opcode == LIO_READ) {
-            item_ops[i] = MICROS_AIO_OP_READ;
+            item_ops[i] = PLIBC_AIO_OP_READ;
         } else if (list[i]->aio_lio_opcode == LIO_WRITE) {
-            item_ops[i] = MICROS_AIO_OP_WRITE;
+            item_ops[i] = PLIBC_AIO_OP_WRITE;
         } else {
             item_errs[i] = EINVAL;
             continue;
@@ -866,16 +866,16 @@ int lio_listio(
     (void)pthread_mutex_lock(&aio_mutex);
     if (!aio_ensure_init_locked()) {
         (void)pthread_mutex_unlock(&aio_mutex);
-        return micros_posix_set_errno(EAGAIN);
+        return plibc_set_errno(EAGAIN);
     }
     if (
-        micros_aio_queue_batch_alloc(
+        plibc_aio_queue_batch_alloc(
             aio_queue, mode == LIO_WAIT, mode == LIO_NOWAIT && sig != NULL,
             &batch_notify, &batch_id
         ) != 0
     ) {
         (void)pthread_mutex_unlock(&aio_mutex);
-        return micros_posix_set_errno(EAGAIN);
+        return plibc_set_errno(EAGAIN);
     }
 
     for (int i = 0; i < nent; ++i) {
@@ -883,29 +883,29 @@ int lio_listio(
             continue;
         }
         if (item_errs[i] != 0) {
-            if (!micros_aio_queue_is_active(aio_queue, list[i])) {
+            if (!plibc_aio_queue_is_active(aio_queue, list[i])) {
                 __atomic_store_n(&list[i]->__aio_error, item_errs[i], __ATOMIC_RELAXED);
                 __atomic_store_n(&list[i]->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
-                __atomic_store_n(&list[i]->__aio_state, MICROS_AIO_CB_DONE, __ATOMIC_RELEASE);
+                __atomic_store_n(&list[i]->__aio_state, PLIBC_AIO_CB_DONE, __ATOMIC_RELEASE);
             }
             any_submit_failed = true;
             continue;
         }
-        struct micros_aio_notify item_notify;
+        struct plibc_aio_notify item_notify;
 
         (void)aio_encode_sigevent(&list[i]->aio_sigevent, &item_notify);
         uint32_t seq = 0;
-        int qerr = micros_aio_queue_enqueue(
+        int qerr = plibc_aio_queue_enqueue(
             aio_queue, list[i], list[i]->aio_fildes, item_ops[i], list[i]->aio_offset,
             (void *)(uintptr_t)list[i]->aio_buf, list[i]->aio_nbytes,
             &item_notify, batch_id, &seq
         );
 
         if (qerr != 0) {
-            if (!micros_aio_queue_is_active(aio_queue, list[i])) {
+            if (!plibc_aio_queue_is_active(aio_queue, list[i])) {
                 __atomic_store_n(&list[i]->__aio_error, qerr, __ATOMIC_RELAXED);
                 __atomic_store_n(&list[i]->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
-                __atomic_store_n(&list[i]->__aio_state, MICROS_AIO_CB_DONE, __ATOMIC_RELEASE);
+                __atomic_store_n(&list[i]->__aio_state, PLIBC_AIO_CB_DONE, __ATOMIC_RELEASE);
             }
             any_submit_failed = true;
             if (qerr == EAGAIN) {
@@ -916,11 +916,11 @@ int lio_listio(
         __atomic_store_n(&list[i]->__aio_error, EINPROGRESS, __ATOMIC_RELAXED);
         __atomic_store_n(&list[i]->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
         list[i]->__aio_seq = seq;
-        __atomic_store_n(&list[i]->__aio_state, MICROS_AIO_CB_IN_PROGRESS, __ATOMIC_RELEASE);
+        __atomic_store_n(&list[i]->__aio_state, PLIBC_AIO_CB_IN_PROGRESS, __ATOMIC_RELEASE);
         item_submitted[i] = true;
         ++submitted;
     }
-    micros_aio_queue_batch_finish_submit(aio_queue, batch_id, &immediate_notify, &imm_notify_val);
+    plibc_aio_queue_batch_finish_submit(aio_queue, batch_id, &immediate_notify, &imm_notify_val);
     (void)pthread_mutex_unlock(&aio_mutex);
 
     if (submitted > 0) {
@@ -941,25 +941,25 @@ int lio_listio(
                 for (int i = 0; i < nent; ++i) {
                     if (
                         item_submitted[i]
-                        && micros_aio_queue_cancel(
+                        && plibc_aio_queue_cancel(
                             aio_queue, list[i]->aio_fildes, list[i], NULL
-                        ) == MICROS_AIO_CANCEL_CANCELED
+                        ) == PLIBC_AIO_CANCEL_CANCELED
                     ) {
                         __atomic_store_n(&list[i]->__aio_error, EAGAIN, __ATOMIC_RELAXED);
                         __atomic_store_n(&list[i]->__aio_return, (ssize_t)-1, __ATOMIC_RELAXED);
                         __atomic_store_n(
-                            &list[i]->__aio_state, MICROS_AIO_CB_DONE, __ATOMIC_RELEASE
+                            &list[i]->__aio_state, PLIBC_AIO_CB_DONE, __ATOMIC_RELEASE
                         );
                         any_rolled_back = true;
                     }
                 }
                 if (any_rolled_back && mode == LIO_WAIT) {
-                    micros_aio_queue_batch_release_or_orphan(aio_queue, batch_id);
+                    plibc_aio_queue_batch_release_or_orphan(aio_queue, batch_id);
                 }
             }
             (void)pthread_mutex_unlock(&aio_mutex);
             if (any_rolled_back) {
-                return micros_posix_set_errno(EAGAIN);
+                return plibc_set_errno(EAGAIN);
             }
         }
     }
@@ -969,7 +969,7 @@ int lio_listio(
             aio_deliver_notify(&imm_notify_val);
         }
         if (any_submit_failed) {
-            return micros_posix_set_errno(hit_eagain ? EAGAIN : EIO);
+            return plibc_set_errno(hit_eagain ? EAGAIN : EIO);
         }
         return 0;
     }
@@ -982,10 +982,10 @@ int lio_listio(
     (void)pthread_mutex_lock(&aio_mutex);
     pthread_cleanup_push(lio_wait_cleanup, &wctx);
     for (;;) {
-        if (micros_aio_queue_batch_done(aio_queue, batch_id, &any_io_err)) {
+        if (plibc_aio_queue_batch_done(aio_queue, batch_id, &any_io_err)) {
             break;
         }
-        if (micros_posix_signal_epoch != entry_epoch) {
+        if (plibc_signal_epoch != entry_epoch) {
             wait_err = EINTR;
             break;
         }
@@ -996,15 +996,15 @@ int lio_listio(
 
         (void)pthread_cond_timedwait(&aio_done_cond, &aio_mutex, &step_dl);
     }
-    micros_aio_queue_batch_release_or_orphan(aio_queue, batch_id);
+    plibc_aio_queue_batch_release_or_orphan(aio_queue, batch_id);
     wctx.released = true;
     pthread_cleanup_pop(1);
 
     if (wait_err != 0) {
-        return micros_posix_set_errno(wait_err);
+        return plibc_set_errno(wait_err);
     }
     if (any_submit_failed || any_io_err) {
-        return micros_posix_set_errno(hit_eagain ? EAGAIN : EIO);
+        return plibc_set_errno(hit_eagain ? EAGAIN : EIO);
     }
     return 0;
 }

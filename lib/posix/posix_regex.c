@@ -77,7 +77,7 @@ struct prg_comp {
 static bool prg_emit(struct prg_comp *c, uint8_t op, uint8_t arg, uint16_t x, uint16_t y)
 {
     if (c->ninst >= PRG_MAX_INST) {
-        c->err = MICROS_POSIX_REG_ESPACE;
+        c->err = PLIBC_REG_ESPACE;
         return false;
     }
     c->inst[c->ninst].op = op;
@@ -91,7 +91,7 @@ static bool prg_emit(struct prg_comp *c, uint8_t op, uint8_t arg, uint16_t x, ui
 static bool prg_shift_range_right(struct prg_comp *c, uint16_t start, uint16_t end)
 {
     if (c->ninst >= PRG_MAX_INST) {
-        c->err = MICROS_POSIX_REG_ESPACE;
+        c->err = PLIBC_REG_ESPACE;
         return false;
     }
     for (uint16_t i = end; i > start; --i) {
@@ -116,7 +116,7 @@ static bool prg_clone_range(struct prg_comp *c, uint16_t start, uint16_t end)
     int delta = (int)dst - (int)start;
 
     if ((size_t)c->ninst + len > PRG_MAX_INST) {
-        c->err = MICROS_POSIX_REG_ESPACE;
+        c->err = PLIBC_REG_ESPACE;
         return false;
     }
     for (uint16_t i = 0; i < len; ++i) {
@@ -197,7 +197,7 @@ static bool prg_parse_class(struct prg_comp *c)
     bool first = true;
 
     if (c->nclass >= PRG_MAX_CLASS) {
-        c->err = MICROS_POSIX_REG_ESPACE;
+        c->err = PLIBC_REG_ESPACE;
         return false;
     }
     cls_id = c->nclass++;
@@ -219,11 +219,11 @@ static bool prg_parse_class(struct prg_comp *c)
                 ++end;
             }
             if (end[0] != ':' || end[1] != ']') {
-                c->err = MICROS_POSIX_REG_EBRACK;
+                c->err = PLIBC_REG_EBRACK;
                 return false;
             }
             if (!prg_add_posix_class(bm, start, (size_t)(end - start), c->icase)) {
-                c->err = MICROS_POSIX_REG_ECTYPE;
+                c->err = PLIBC_REG_ECTYPE;
                 return false;
             }
             c->p = end + 2;
@@ -237,7 +237,7 @@ static bool prg_parse_class(struct prg_comp *c)
 
                 c->p += 2;
                 if (lo > hi) {
-                    c->err = MICROS_POSIX_REG_ERANGE;
+                    c->err = PLIBC_REG_ERANGE;
                     return false;
                 }
                 for (unsigned int ch = lo; ch <= hi; ++ch) {
@@ -249,7 +249,7 @@ static bool prg_parse_class(struct prg_comp *c)
         }
     }
     if (*c->p != ']') {
-        c->err = MICROS_POSIX_REG_EBRACK;
+        c->err = PLIBC_REG_EBRACK;
         return false;
     }
     ++c->p;
@@ -280,13 +280,13 @@ static bool prg_parse_brace(struct prg_comp *c, int *min_out, int *max_out)
         has_min = true;
         min_v = min_v * 10 + (*c->p - '0');
         if (min_v > PRG_RE_DUP_MAX) {
-            c->err = MICROS_POSIX_REG_BADBR;
+            c->err = PLIBC_REG_BADBR;
             return false;
         }
         ++c->p;
     }
     if (!has_min) {
-        c->err = MICROS_POSIX_REG_BADBR;
+        c->err = PLIBC_REG_BADBR;
         return false;
     }
     if (*c->p == ',') {
@@ -296,13 +296,13 @@ static bool prg_parse_brace(struct prg_comp *c, int *min_out, int *max_out)
             while (isdigit((unsigned char)*c->p)) {
                 max_v = max_v * 10 + (*c->p - '0');
                 if (max_v > PRG_RE_DUP_MAX) {
-                    c->err = MICROS_POSIX_REG_BADBR;
+                    c->err = PLIBC_REG_BADBR;
                     return false;
                 }
                 ++c->p;
             }
             if (max_v < min_v) {
-                c->err = MICROS_POSIX_REG_BADBR;
+                c->err = PLIBC_REG_BADBR;
                 return false;
             }
         }
@@ -311,13 +311,13 @@ static bool prg_parse_brace(struct prg_comp *c, int *min_out, int *max_out)
     }
     if (c->ere) {
         if (*c->p != '}') {
-            c->err = (*c->p == '\0') ? MICROS_POSIX_REG_EBRACE : MICROS_POSIX_REG_BADBR;
+            c->err = (*c->p == '\0') ? PLIBC_REG_EBRACE : PLIBC_REG_BADBR;
             return false;
         }
         ++c->p;
     } else {
         if (c->p[0] != '\\' || c->p[1] != '}') {
-            c->err = (*c->p == '\0') ? MICROS_POSIX_REG_EBRACE : MICROS_POSIX_REG_BADBR;
+            c->err = (*c->p == '\0') ? PLIBC_REG_EBRACE : PLIBC_REG_BADBR;
             return false;
         }
         c->p += 2;
@@ -384,7 +384,7 @@ static bool prg_apply_quantifier(struct prg_comp *c, uint16_t atom_start, uint16
         uint16_t body_end = atom_end;
 
         if (opt_splits == NULL) {
-            c->err = MICROS_POSIX_REG_ESPACE;
+            c->err = PLIBC_REG_ESPACE;
             return false;
         }
         if (min_v == 0) {
@@ -459,7 +459,7 @@ static bool prg_compile_pattern(struct prg_comp *c)
 
         if (*c->p == '\0') {
             if (c->sp != 1U) {
-                c->err = MICROS_POSIX_REG_EPAREN;
+                c->err = PLIBC_REG_EPAREN;
                 return false;
             }
             if (fr->pending_jmp != 0) {
@@ -497,7 +497,7 @@ static bool prg_compile_pattern(struct prg_comp *c)
             uint16_t gid;
 
             if (!fr->is_group) {
-                c->err = MICROS_POSIX_REG_EPAREN;
+                c->err = PLIBC_REG_EPAREN;
                 return false;
             }
             c->p += c->ere ? 1 : 2;
@@ -522,7 +522,7 @@ static bool prg_compile_pattern(struct prg_comp *c)
             struct prg_frame *child;
 
             if (c->sp >= PRG_MAX_DEPTH || c->ngroups >= PRG_MAX_GROUPS) {
-                c->err = MICROS_POSIX_REG_ESPACE;
+                c->err = PLIBC_REG_ESPACE;
                 return false;
             }
             c->p += c->ere ? 1 : 2;
@@ -561,7 +561,7 @@ static bool prg_compile_pattern(struct prg_comp *c)
             continue;
         }
         if (c->ere && (*c->p == '*' || *c->p == '+' || *c->p == '?' || *c->p == '{')) {
-            c->err = MICROS_POSIX_REG_BADRPT;
+            c->err = PLIBC_REG_BADRPT;
             return false;
         }
         if (!c->ere && *c->p == '*') {
@@ -569,7 +569,7 @@ static bool prg_compile_pattern(struct prg_comp *c)
                 ++c->p;
                 if (!prg_emit(c, PRG_CHAR, (uint8_t)'*', 0, 0)) return false;
             } else {
-                c->err = MICROS_POSIX_REG_BADRPT;
+                c->err = PLIBC_REG_BADRPT;
                 return false;
             }
         } else if (*c->p == '.') {
@@ -579,15 +579,15 @@ static bool prg_compile_pattern(struct prg_comp *c)
             if (!prg_parse_class(c)) return false;
         } else if (*c->p == '\\') {
             if (c->p[1] == '\0') {
-                c->err = MICROS_POSIX_REG_EESCAPE;
+                c->err = PLIBC_REG_EESCAPE;
                 return false;
             }
             if (!c->ere && c->p[1] >= '1' && c->p[1] <= '9') {
-                c->err = MICROS_POSIX_REG_ESUBREG;
+                c->err = PLIBC_REG_ESUBREG;
                 return false;
             }
             if (!c->ere && c->p[1] == '{') {
-                c->err = MICROS_POSIX_REG_BADRPT;
+                c->err = PLIBC_REG_BADRPT;
                 return false;
             }
             if (!prg_emit(c, PRG_CHAR, (uint8_t)(unsigned char)c->p[1], 0, 0)) return false;
@@ -622,8 +622,8 @@ check_quantifier:
     }
 }
 
-int micros_posix_regcomp(
-    struct micros_posix_regex *preg,
+int plibc_regcomp(
+    struct plibc_regex *preg,
     const char *pattern,
     int cflags
 )
@@ -633,19 +633,19 @@ int micros_posix_regcomp(
     int err;
 
     if (preg == NULL || pattern == NULL) {
-        return MICROS_POSIX_REG_BADPAT;
+        return PLIBC_REG_BADPAT;
     }
     preg->re_nsub = 0;
     preg->impl = NULL;
     c = (struct prg_comp *)calloc(1, sizeof(*c));
     if (c == NULL) {
-        return MICROS_POSIX_REG_ESPACE;
+        return PLIBC_REG_ESPACE;
     }
     c->pat = pattern;
     c->p = pattern;
-    c->ere = (cflags & MICROS_POSIX_REG_EXTENDED) != 0;
-    c->icase = (cflags & MICROS_POSIX_REG_ICASE) != 0;
-    c->newline = (cflags & MICROS_POSIX_REG_NEWLINE) != 0;
+    c->ere = (cflags & PLIBC_REG_EXTENDED) != 0;
+    c->icase = (cflags & PLIBC_REG_ICASE) != 0;
+    c->newline = (cflags & PLIBC_REG_NEWLINE) != 0;
     c->ngroups = 1; /* group 0 = full match */
 
     if (!prg_emit(c, PRG_SAVE, 0, 0, 0)) {
@@ -654,7 +654,7 @@ int micros_posix_regcomp(
         return err;
     }
     if (!prg_compile_pattern(c)) {
-        err = c->err != 0 ? c->err : MICROS_POSIX_REG_BADPAT;
+        err = c->err != 0 ? c->err : PLIBC_REG_BADPAT;
         free(c);
         return err;
     }
@@ -667,13 +667,13 @@ int micros_posix_regcomp(
     prog = (struct prg_prog *)calloc(1, sizeof(*prog));
     if (prog == NULL) {
         free(c);
-        return MICROS_POSIX_REG_ESPACE;
+        return PLIBC_REG_ESPACE;
     }
     prog->inst = (struct prg_inst *)malloc((size_t)c->ninst * sizeof(*prog->inst));
     if (prog->inst == NULL) {
         free(prog);
         free(c);
-        return MICROS_POSIX_REG_ESPACE;
+        return PLIBC_REG_ESPACE;
     }
     memcpy(prog->inst, c->inst, (size_t)c->ninst * sizeof(*prog->inst));
     prog->ninst = c->ninst;
@@ -683,7 +683,7 @@ int micros_posix_regcomp(
             free(prog->inst);
             free(prog);
             free(c);
-            return MICROS_POSIX_REG_ESPACE;
+            return PLIBC_REG_ESPACE;
         }
         memcpy(prog->classes, c->classes, (size_t)c->nclass * 32U);
     }
@@ -719,17 +719,17 @@ struct prg_vm_state {
 static bool prg_is_bol(const char *str, size_t sp, int cflags, int eflags)
 {
     if (sp == 0) {
-        return (eflags & MICROS_POSIX_REG_NOTBOL) == 0;
+        return (eflags & PLIBC_REG_NOTBOL) == 0;
     }
-    return (cflags & MICROS_POSIX_REG_NEWLINE) != 0 && str[sp - 1U] == '\n';
+    return (cflags & PLIBC_REG_NEWLINE) != 0 && str[sp - 1U] == '\n';
 }
 
 static bool prg_is_eol(const char *str, size_t sp, size_t slen, int cflags, int eflags)
 {
     if (sp == slen) {
-        return (eflags & MICROS_POSIX_REG_NOTEOL) == 0;
+        return (eflags & PLIBC_REG_NOTEOL) == 0;
     }
-    return (cflags & MICROS_POSIX_REG_NEWLINE) != 0 && str[sp] == '\n';
+    return (cflags & PLIBC_REG_NEWLINE) != 0 && str[sp] == '\n';
 }
 
 static void prg_add_thread(
@@ -804,11 +804,11 @@ static void prg_add_thread(
     }
 }
 
-int micros_posix_regexec(
-    const struct micros_posix_regex *preg,
+int plibc_regexec(
+    const struct plibc_regex *preg,
     const char *string,
     size_t nmatch,
-    struct micros_posix_regmatch *pmatch,
+    struct plibc_regmatch *pmatch,
     int eflags
 )
 {
@@ -820,16 +820,16 @@ int micros_posix_regexec(
     bool newline;
 
     if (preg == NULL || preg->impl == NULL || string == NULL) {
-        return MICROS_POSIX_REG_BADPAT;
+        return PLIBC_REG_BADPAT;
     }
     prog = (const struct prg_prog *)preg->impl;
-    icase = (prog->cflags & MICROS_POSIX_REG_ICASE) != 0;
-    newline = (prog->cflags & MICROS_POSIX_REG_NEWLINE) != 0;
+    icase = (prog->cflags & PLIBC_REG_ICASE) != 0;
+    newline = (prog->cflags & PLIBC_REG_NEWLINE) != 0;
     slen = strlen(string);
 
     vm = (struct prg_vm_state *)calloc(1, sizeof(*vm));
     if (vm == NULL) {
-        return MICROS_POSIX_REG_ESPACE;
+        return PLIBC_REG_ESPACE;
     }
     vm->ninst = prog->ninst;
     vm->eps_cap = (uint16_t)(prog->ninst * 2U + 2U);
@@ -843,7 +843,7 @@ int micros_posix_regexec(
         free(vm->eps);
         free(vm->visited);
         free(vm);
-        return MICROS_POSIX_REG_ESPACE;
+        return PLIBC_REG_ESPACE;
     }
 
     for (size_t i = 0; i < PRG_MAX_SLOTS; ++i) {
@@ -919,7 +919,7 @@ int micros_posix_regexec(
         }
     }
 
-    if (have_match && (prog->cflags & MICROS_POSIX_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
+    if (have_match && (prog->cflags & PLIBC_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
         for (size_t i = 0; i < nmatch; ++i) {
             if (i < PRG_MAX_GROUPS && i < prog->ngroups) {
                 pmatch[i].rm_so = vm->best[i * 2U];
@@ -935,12 +935,12 @@ int micros_posix_regexec(
     free(vm->eps);
     free(vm->visited);
     free(vm);
-    return have_match ? 0 : MICROS_POSIX_REG_NOMATCH;
+    return have_match ? 0 : PLIBC_REG_NOMATCH;
 }
 
-size_t micros_posix_regerror(
+size_t plibc_regerror(
     int errcode,
-    const struct micros_posix_regex *preg,
+    const struct plibc_regex *preg,
     char *errbuf,
     size_t errbuf_size
 )
@@ -951,19 +951,19 @@ size_t micros_posix_regerror(
     (void)preg;
     switch (errcode) {
     case 0: msg = "Success"; break;
-    case MICROS_POSIX_REG_NOMATCH: msg = "No match"; break;
-    case MICROS_POSIX_REG_BADPAT: msg = "Invalid regular expression"; break;
-    case MICROS_POSIX_REG_ECOLLATE: msg = "Invalid collating element"; break;
-    case MICROS_POSIX_REG_ECTYPE: msg = "Invalid character class"; break;
-    case MICROS_POSIX_REG_EESCAPE: msg = "Trailing backslash"; break;
-    case MICROS_POSIX_REG_ESUBREG: msg = "Invalid backreference"; break;
-    case MICROS_POSIX_REG_EBRACK: msg = "Unmatched bracket"; break;
-    case MICROS_POSIX_REG_EPAREN: msg = "Unmatched parenthesis"; break;
-    case MICROS_POSIX_REG_EBRACE: msg = "Unmatched brace"; break;
-    case MICROS_POSIX_REG_BADBR: msg = "Invalid repetition count"; break;
-    case MICROS_POSIX_REG_ERANGE: msg = "Invalid character range"; break;
-    case MICROS_POSIX_REG_ESPACE: msg = "Out of memory"; break;
-    case MICROS_POSIX_REG_BADRPT: msg = "Invalid repetition operator"; break;
+    case PLIBC_REG_NOMATCH: msg = "No match"; break;
+    case PLIBC_REG_BADPAT: msg = "Invalid regular expression"; break;
+    case PLIBC_REG_ECOLLATE: msg = "Invalid collating element"; break;
+    case PLIBC_REG_ECTYPE: msg = "Invalid character class"; break;
+    case PLIBC_REG_EESCAPE: msg = "Trailing backslash"; break;
+    case PLIBC_REG_ESUBREG: msg = "Invalid backreference"; break;
+    case PLIBC_REG_EBRACK: msg = "Unmatched bracket"; break;
+    case PLIBC_REG_EPAREN: msg = "Unmatched parenthesis"; break;
+    case PLIBC_REG_EBRACE: msg = "Unmatched brace"; break;
+    case PLIBC_REG_BADBR: msg = "Invalid repetition count"; break;
+    case PLIBC_REG_ERANGE: msg = "Invalid character range"; break;
+    case PLIBC_REG_ESPACE: msg = "Out of memory"; break;
+    case PLIBC_REG_BADRPT: msg = "Invalid repetition operator"; break;
     default: msg = "Unknown regex error"; break;
     }
     len = strlen(msg);
@@ -976,7 +976,7 @@ size_t micros_posix_regerror(
     return len + 1U;
 }
 
-void micros_posix_regfree(struct micros_posix_regex *preg)
+void plibc_regfree(struct plibc_regex *preg)
 {
     struct prg_prog *prog;
 
@@ -992,29 +992,29 @@ void micros_posix_regfree(struct micros_posix_regex *preg)
 }
 
 #ifndef MICROS_HOST_TEST
-_Static_assert(MICROS_POSIX_REG_EXTENDED == REG_EXTENDED, "REG_EXTENDED mismatch");
-_Static_assert(MICROS_POSIX_REG_ICASE == REG_ICASE, "REG_ICASE mismatch");
-_Static_assert(MICROS_POSIX_REG_NOSUB == REG_NOSUB, "REG_NOSUB mismatch");
-_Static_assert(MICROS_POSIX_REG_NEWLINE == REG_NEWLINE, "REG_NEWLINE mismatch");
-_Static_assert(MICROS_POSIX_REG_NOTBOL == REG_NOTBOL, "REG_NOTBOL mismatch");
-_Static_assert(MICROS_POSIX_REG_NOTEOL == REG_NOTEOL, "REG_NOTEOL mismatch");
-_Static_assert(MICROS_POSIX_REG_NOMATCH == REG_NOMATCH, "REG_NOMATCH mismatch");
-_Static_assert(MICROS_POSIX_REG_BADPAT == REG_BADPAT, "REG_BADPAT mismatch");
-_Static_assert(MICROS_POSIX_REG_ECOLLATE == REG_ECOLLATE, "REG_ECOLLATE mismatch");
-_Static_assert(MICROS_POSIX_REG_ECTYPE == REG_ECTYPE, "REG_ECTYPE mismatch");
-_Static_assert(MICROS_POSIX_REG_EESCAPE == REG_EESCAPE, "REG_EESCAPE mismatch");
-_Static_assert(MICROS_POSIX_REG_ESUBREG == REG_ESUBREG, "REG_ESUBREG mismatch");
-_Static_assert(MICROS_POSIX_REG_EBRACK == REG_EBRACK, "REG_EBRACK mismatch");
-_Static_assert(MICROS_POSIX_REG_EPAREN == REG_EPAREN, "REG_EPAREN mismatch");
-_Static_assert(MICROS_POSIX_REG_EBRACE == REG_EBRACE, "REG_EBRACE mismatch");
-_Static_assert(MICROS_POSIX_REG_BADBR == REG_BADBR, "REG_BADBR mismatch");
-_Static_assert(MICROS_POSIX_REG_ERANGE == REG_ERANGE, "REG_ERANGE mismatch");
-_Static_assert(MICROS_POSIX_REG_ESPACE == REG_ESPACE, "REG_ESPACE mismatch");
-_Static_assert(MICROS_POSIX_REG_BADRPT == REG_BADRPT, "REG_BADRPT mismatch");
+_Static_assert(PLIBC_REG_EXTENDED == REG_EXTENDED, "REG_EXTENDED mismatch");
+_Static_assert(PLIBC_REG_ICASE == REG_ICASE, "REG_ICASE mismatch");
+_Static_assert(PLIBC_REG_NOSUB == REG_NOSUB, "REG_NOSUB mismatch");
+_Static_assert(PLIBC_REG_NEWLINE == REG_NEWLINE, "REG_NEWLINE mismatch");
+_Static_assert(PLIBC_REG_NOTBOL == REG_NOTBOL, "REG_NOTBOL mismatch");
+_Static_assert(PLIBC_REG_NOTEOL == REG_NOTEOL, "REG_NOTEOL mismatch");
+_Static_assert(PLIBC_REG_NOMATCH == REG_NOMATCH, "REG_NOMATCH mismatch");
+_Static_assert(PLIBC_REG_BADPAT == REG_BADPAT, "REG_BADPAT mismatch");
+_Static_assert(PLIBC_REG_ECOLLATE == REG_ECOLLATE, "REG_ECOLLATE mismatch");
+_Static_assert(PLIBC_REG_ECTYPE == REG_ECTYPE, "REG_ECTYPE mismatch");
+_Static_assert(PLIBC_REG_EESCAPE == REG_EESCAPE, "REG_EESCAPE mismatch");
+_Static_assert(PLIBC_REG_ESUBREG == REG_ESUBREG, "REG_ESUBREG mismatch");
+_Static_assert(PLIBC_REG_EBRACK == REG_EBRACK, "REG_EBRACK mismatch");
+_Static_assert(PLIBC_REG_EPAREN == REG_EPAREN, "REG_EPAREN mismatch");
+_Static_assert(PLIBC_REG_EBRACE == REG_EBRACE, "REG_EBRACE mismatch");
+_Static_assert(PLIBC_REG_BADBR == REG_BADBR, "REG_BADBR mismatch");
+_Static_assert(PLIBC_REG_ERANGE == REG_ERANGE, "REG_ERANGE mismatch");
+_Static_assert(PLIBC_REG_ESPACE == REG_ESPACE, "REG_ESPACE mismatch");
+_Static_assert(PLIBC_REG_BADRPT == REG_BADRPT, "REG_BADRPT mismatch");
 
 int regcomp(regex_t *restrict preg, const char *restrict pattern, int cflags)
 {
-    struct micros_posix_regex tmp;
+    struct plibc_regex tmp;
     int rc;
 
     if (preg == NULL) {
@@ -1022,7 +1022,7 @@ int regcomp(regex_t *restrict preg, const char *restrict pattern, int cflags)
     }
     tmp.re_nsub = 0;
     tmp.impl = NULL;
-    rc = micros_posix_regcomp(&tmp, pattern, cflags);
+    rc = plibc_regcomp(&tmp, pattern, cflags);
     preg->re_nsub = tmp.re_nsub;
     preg->__re_impl = tmp.impl;
     return rc;
@@ -1036,9 +1036,9 @@ int regexec(
     int eflags
 )
 {
-    struct micros_posix_regex tmp;
+    struct plibc_regex tmp;
     const struct prg_prog *prog;
-    struct micros_posix_regmatch *m = NULL;
+    struct plibc_regmatch *m = NULL;
     size_t cap = nmatch;
     int rc;
 
@@ -1048,16 +1048,16 @@ int regexec(
     prog = (const struct prg_prog *)preg->__re_impl;
     tmp.re_nsub = preg->re_nsub;
     tmp.impl = preg->__re_impl;
-    if ((prog->cflags & MICROS_POSIX_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
+    if ((prog->cflags & PLIBC_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
         if (cap > PRG_MAX_GROUPS) {
             cap = PRG_MAX_GROUPS;
         }
-        m = (struct micros_posix_regmatch *)malloc(cap * sizeof(*m));
+        m = (struct plibc_regmatch *)malloc(cap * sizeof(*m));
         if (m == NULL) {
             return REG_ESPACE;
         }
     }
-    rc = micros_posix_regexec(&tmp, string, m != NULL ? cap : 0U, m, eflags);
+    rc = plibc_regexec(&tmp, string, m != NULL ? cap : 0U, m, eflags);
     if (rc == 0 && m != NULL) {
         for (size_t i = 0; i < nmatch; ++i) {
             if (i < cap) {
@@ -1080,23 +1080,23 @@ size_t regerror(
     size_t errbuf_size
 )
 {
-    struct micros_posix_regex tmp;
+    struct plibc_regex tmp;
 
     tmp.re_nsub = preg != NULL ? preg->re_nsub : 0;
     tmp.impl = preg != NULL ? preg->__re_impl : NULL;
-    return micros_posix_regerror(errcode, preg != NULL ? &tmp : NULL, errbuf, errbuf_size);
+    return plibc_regerror(errcode, preg != NULL ? &tmp : NULL, errbuf, errbuf_size);
 }
 
 void regfree(regex_t *preg)
 {
-    struct micros_posix_regex tmp;
+    struct plibc_regex tmp;
 
     if (preg == NULL) {
         return;
     }
     tmp.re_nsub = preg->re_nsub;
     tmp.impl = preg->__re_impl;
-    micros_posix_regfree(&tmp);
+    plibc_regfree(&tmp);
     preg->__re_impl = NULL;
     preg->re_nsub = 0;
 }

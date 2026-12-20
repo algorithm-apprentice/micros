@@ -84,7 +84,7 @@ union sc_arg {
 };
 
 struct sc_in {
-    const struct micros_scanf_ops *ops;
+    const struct plibc_scanf_ops *ops;
     size_t consumed;
 };
 
@@ -1059,19 +1059,19 @@ static enum sc_status sc_scan_float(
         bool erange = false;
 
         if (kind == SC_ARG_FLOAT) {
-            uint32_t bits = micros_fpfmt_strtof_bits(tok.data, &end, &erange, in->ops->fenv);
+            uint32_t bits = plibc_fpfmt_strtof_bits(tok.data, &end, &erange, in->ops->fenv);
             float fval;
 
             memcpy(&fval, &bits, sizeof(fval));
             *arg.p_float = fval;
         } else {
-            uint64_t bits = micros_fpfmt_strtod_bits(tok.data, &end, &erange, in->ops->fenv);
+            uint64_t bits = plibc_fpfmt_strtod_bits(tok.data, &end, &erange, in->ops->fenv);
 
             if (kind == SC_ARG_LDOUBLE) {
 #if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113
                 uint64_t raw128[2];
 
-                micros_fpfmt_f64_to_f128_bits(bits, &raw128[0], &raw128[1]);
+                plibc_fpfmt_f64_to_f128_bits(bits, &raw128[0], &raw128[1]);
                 memcpy(arg.p_ldouble, raw128, sizeof(raw128));
 #else
                 double dval;
@@ -1340,10 +1340,10 @@ static enum sc_status sc_build_wscanset(
             }
             first = false;
             {
-                struct micros_mbstate st = {0};
+                struct plibc_mbstate st = {0};
                 int32_t wc = 0;
                 int mb_err = 0;
-                size_t r = micros_mbrtowc_core(&wc, p, strlen(p), &st, true, &mb_err);
+                size_t r = plibc_mbrtowc_core(&wc, p, strlen(p), &st, true, &mb_err);
 
                 if (r == (size_t)-1 || r == (size_t)-2 || r == 0) {
                     free(wchars);
@@ -1426,7 +1426,7 @@ static enum sc_status sc_scan_wide_str(
     size_t cap = 0;
     size_t wlen = 0;
     bool hit_eof = false;
-    struct micros_mbstate st = {0};
+    struct plibc_mbstate st = {0};
 
     if (is_set) {
         enum sc_status wst = sc_build_wscanset(sp->scanset_start, in->ops->utf8, &wset);
@@ -1484,7 +1484,7 @@ static enum sc_status sc_scan_wide_str(
                 }
                 raw[raw_len++] = (uint8_t)(unsigned char)ch;
                 byte = (char)(unsigned char)ch;
-                mrc = micros_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
+                mrc = plibc_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
                 if (mrc == (size_t)-2) {
                     continue;
                 }
@@ -1514,7 +1514,7 @@ static enum sc_status sc_scan_wide_str(
             ch = sc_getc(in);
             if (ch == SC_EOF) {
                 hit_eof = true;
-                if (!micros_mbsinit_core(&st)) {
+                if (!plibc_mbsinit_core(&st)) {
                     free(heap);
                     sc_wscanset_free(&wset);
                     return SC_ILSEQ_FAIL;
@@ -1526,7 +1526,7 @@ static enum sc_status sc_scan_wide_str(
                 }
                 break;
             }
-            if (micros_mbsinit_core(&st)) {
+            if (plibc_mbsinit_core(&st)) {
                 if (sp->conv == 's' && isspace((unsigned char)ch)) {
                     sc_ungetc(in, ch);
                     break;
@@ -1537,7 +1537,7 @@ static enum sc_status sc_scan_wide_str(
                 }
             }
             byte = (char)(unsigned char)ch;
-            mrc = micros_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
+            mrc = plibc_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
             if (mrc == (size_t)-2) {
                 continue;
             }
@@ -1584,7 +1584,7 @@ static enum sc_status sc_scan_wide_str(
     }
 
     sc_wscanset_free(&wset);
-    if (!micros_mbsinit_core(&st)) {
+    if (!plibc_mbsinit_core(&st)) {
         free(heap);
         return SC_ILSEQ_FAIL;
     }
@@ -1605,8 +1605,8 @@ static enum sc_status sc_scan_wide_str(
     return SC_OK;
 }
 
-int micros_scanf_run(
-    const struct micros_scanf_ops *ops,
+int plibc_scanf_run(
+    const struct plibc_scanf_ops *ops,
     const char *fmt,
     va_list ap,
     int *err_out

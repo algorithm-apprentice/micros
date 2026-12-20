@@ -48,7 +48,7 @@ static int run_wprintf_buf(
     ...
 )
 {
-    struct micros_wprintf_ops ops = {
+    struct plibc_wprintf_ops ops = {
         .ctx = s, .putwc_fn = wbuf_putwc, .utf8 = utf8, .fenv = NULL,
     };
     va_list ap;
@@ -57,7 +57,7 @@ static int run_wprintf_buf(
     s->len = 0;
     s->buf[0] = L'\0';
     va_start(ap, fmt);
-    rc = micros_wprintf_run(&ops, fmt, ap, err_out);
+    rc = plibc_wprintf_run(&ops, fmt, ap, err_out);
     va_end(ap);
     return rc;
 }
@@ -96,8 +96,8 @@ static int run_wscanf_str(
     ...
 )
 {
-    struct micros_fenv_state fenv = {0};
-    struct micros_wscanf_ops ops = {
+    struct plibc_fenv_state fenv = {0};
+    struct plibc_wscanf_ops ops = {
         .ctx = src, .getwc_fn = wstr_getwc, .ungetwc_fn = wstr_ungetwc,
         .utf8 = utf8, .fenv = &fenv,
     };
@@ -105,7 +105,7 @@ static int run_wscanf_str(
     int rc;
 
     va_start(ap, fmt);
-    rc = micros_wscanf_run(&ops, fmt, ap, err_out);
+    rc = plibc_wscanf_run(&ops, fmt, ap, err_out);
     va_end(ap);
     return rc;
 }
@@ -143,7 +143,7 @@ static int64_t twelve_then_err_getwc(void *ctx)
 }
 
 static int run_wscanf_ops(
-    const struct micros_wscanf_ops *ops,
+    const struct plibc_wscanf_ops *ops,
     int *err_out,
     const wchar_t *fmt,
     ...
@@ -153,7 +153,7 @@ static int run_wscanf_ops(
     int rc;
 
     va_start(ap, fmt);
-    rc = micros_wscanf_run(ops, fmt, ap, err_out);
+    rc = plibc_wscanf_run(ops, fmt, ap, err_out);
     va_end(ap);
     return rc;
 }
@@ -163,55 +163,55 @@ static int test_wmstream(void)
     wchar_t *buf = NULL;
     size_t sz = 99;
     int err = 0;
-    struct micros_wmstream_state *st;
+    struct plibc_wmstream_state *st;
 
-    CHECK(micros_wmstream_create(NULL, &sz, &err) == NULL && err == EINVAL);
-    CHECK(micros_wmstream_create(&buf, NULL, &err) == NULL && err == EINVAL);
+    CHECK(plibc_wmstream_create(NULL, &sz, &err) == NULL && err == EINVAL);
+    CHECK(plibc_wmstream_create(&buf, NULL, &err) == NULL && err == EINVAL);
 
-    st = micros_wmstream_create(&buf, &sz, &err);
+    st = plibc_wmstream_create(&buf, &sz, &err);
     CHECK(st != NULL && err == 0);
-    CHECK(micros_wmstream_flush(st) == 0 && buf != NULL && sz == 0 && buf[0] == L'\0');
+    CHECK(plibc_wmstream_flush(st) == 0 && buf != NULL && sz == 0 && buf[0] == L'\0');
 
     /* Write > 32 wchars including embedded NUL and non-ASCII codepoints (no multibyte encoding!) */
     for (int i = 0; i < 40; ++i) {
         wchar_t wc = (i == 5) ? L'\0' : (wchar_t)(0x03B1 + i);
 
-        CHECK(micros_wmstream_putwc(st, wc, &err) == 0);
+        CHECK(plibc_wmstream_putwc(st, wc, &err) == 0);
     }
-    CHECK(micros_wmstream_flush(st) == 0 && sz == 40 && buf[40] == L'\0');
+    CHECK(plibc_wmstream_flush(st) == 0 && sz == 40 && buf[40] == L'\0');
     CHECK(buf[0] == (wchar_t)0x03B1 && buf[5] == L'\0' && buf[39] == (wchar_t)(0x03B1 + 39));
 
     /* Seek back to 4, flush -> publishes size 4 and buf[4] == L'\0', preserving original buf[4]! */
-    CHECK(micros_wmstream_seek(st, 4, MICROS_MEM_SEEK_SET, &err) == 4);
-    CHECK(micros_wmstream_flush(st) == 0 && sz == 4 && buf[4] == L'\0');
+    CHECK(plibc_wmstream_seek(st, 4, PLIBC_MEM_SEEK_SET, &err) == 4);
+    CHECK(plibc_wmstream_flush(st) == 0 && sz == 4 && buf[4] == L'\0');
 
     /* Seek forward to END -> restores original buf[4] == 0x03B5! */
-    CHECK(micros_wmstream_seek(st, 0, MICROS_MEM_SEEK_END, &err) == 40);
-    CHECK(micros_wmstream_flush(st) == 0 && sz == 40 && buf[4] == (wchar_t)(0x03B1 + 4));
+    CHECK(plibc_wmstream_seek(st, 0, PLIBC_MEM_SEEK_END, &err) == 40);
+    CHECK(plibc_wmstream_flush(st) == 0 && sz == 40 && buf[4] == (wchar_t)(0x03B1 + 4));
 
     /* Seek past end (hole zero-fill) and write one wchar */
-    CHECK(micros_wmstream_seek(st, 3, MICROS_MEM_SEEK_CUR, &err) == 43);
-    CHECK(micros_wmstream_putwc(st, L'Z', &err) == 0);
-    CHECK(micros_wmstream_flush(st) == 0 && sz == 44);
+    CHECK(plibc_wmstream_seek(st, 3, PLIBC_MEM_SEEK_CUR, &err) == 43);
+    CHECK(plibc_wmstream_putwc(st, L'Z', &err) == 0);
+    CHECK(plibc_wmstream_flush(st) == 0 && sz == 44);
     CHECK(buf[40] == L'\0' && buf[41] == L'\0' && buf[42] == L'\0' && buf[43] == L'Z' && buf[44] == L'\0');
 
     /* Negative seek and invalid whence fail cleanly */
     err = 0;
-    CHECK(micros_wmstream_seek(st, -50, MICROS_MEM_SEEK_CUR, &err) == -1 && err == EINVAL);
+    CHECK(plibc_wmstream_seek(st, -50, PLIBC_MEM_SEEK_CUR, &err) == -1 && err == EINVAL);
     err = 0;
-    CHECK(micros_wmstream_seek(st, 0, 99, &err) == -1 && err == EINVAL);
+    CHECK(plibc_wmstream_seek(st, 0, 99, &err) == -1 && err == EINVAL);
     err = 0;
-    CHECK(micros_wmstream_seek(st, INT64_MAX, MICROS_MEM_SEEK_SET, &err) == -1 && err == EOVERFLOW);
+    CHECK(plibc_wmstream_seek(st, INT64_MAX, PLIBC_MEM_SEEK_SET, &err) == -1 && err == EOVERFLOW);
 
-    CHECK(micros_wmstream_close(st) == 0);
+    CHECK(plibc_wmstream_close(st) == 0);
     CHECK(sz == 44 && buf[43] == L'Z');
     free(buf);
 
     /* Destroy path frees buffer cleanly (EMFILE cleanup simulation) */
-    st = micros_wmstream_create(&buf, &sz, &err);
+    st = plibc_wmstream_create(&buf, &sz, &err);
     CHECK(st != NULL);
-    CHECK(micros_wmstream_putwc(st, L'X', &err) == 0);
-    micros_wmstream_destroy(st);
+    CHECK(plibc_wmstream_putwc(st, L'X', &err) == 0);
+    plibc_wmstream_destroy(st);
     return 0;
 }
 
@@ -432,8 +432,8 @@ static int test_wscanf(void)
     {
         int calls = 0;
         int x = 99;
-        struct micros_fenv_state fenv = {0};
-        struct micros_wscanf_ops eops = {
+        struct plibc_fenv_state fenv = {0};
+        struct plibc_wscanf_ops eops = {
             .ctx = &calls,
             .getwc_fn = err_then_five_getwc,
             .ungetwc_fn = err_then_five_ungetwc,

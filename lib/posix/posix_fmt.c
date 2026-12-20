@@ -49,7 +49,7 @@ static size_t pf_uint_to_buf(uint64_t val, unsigned int base, bool upper, char t
     return n;
 }
 
-int micros_posix_vsnprintf_ex(
+int plibc_vsnprintf_ex(
     char *restrict dst,
     size_t size,
     const char *restrict fmt,
@@ -337,7 +337,7 @@ int micros_posix_vsnprintf_ex(
                 uint64_t raw128[2];
 
                 memcpy(raw128, &ld, sizeof(raw128));
-                bits = micros_fpfmt_f128_to_f64_bits(raw128[0], raw128[1]);
+                bits = plibc_fpfmt_f128_to_f64_bits(raw128[0], raw128[1]);
 #else
                 double dval = (double)ld;
 
@@ -348,12 +348,12 @@ int micros_posix_vsnprintf_ex(
 
                 memcpy(&bits, &dval, sizeof(bits));
             }
-            if (left) fp_flags |= MICROS_FPFMT_MINUS;
-            if (plus) fp_flags |= MICROS_FPFMT_PLUS;
-            if (space) fp_flags |= MICROS_FPFMT_SPACE;
-            if (alt) fp_flags |= MICROS_FPFMT_HASH;
-            if (zero) fp_flags |= MICROS_FPFMT_ZERO;
-            micros_fpfmt_format_f64(bits, spec, prec, fp_flags, width, pf_fp_emit, &out);
+            if (left) fp_flags |= PLIBC_FPFMT_MINUS;
+            if (plus) fp_flags |= PLIBC_FPFMT_PLUS;
+            if (space) fp_flags |= PLIBC_FPFMT_SPACE;
+            if (alt) fp_flags |= PLIBC_FPFMT_HASH;
+            if (zero) fp_flags |= PLIBC_FPFMT_ZERO;
+            plibc_fpfmt_format_f64(bits, spec, prec, fp_flags, width, pf_fp_emit, &out);
         } else if (spec == 'n') {
             if (len_mod == 5) {
                 intmax_t *np = va_arg(ap, intmax_t *);
@@ -393,23 +393,23 @@ int micros_posix_vsnprintf_ex(
     return (int)out.pos;
 }
 
-int micros_posix_vsnprintf(
+int plibc_vsnprintf(
     char *restrict dst,
     size_t size,
     const char *restrict fmt,
     va_list ap
 )
 {
-    return micros_posix_vsnprintf_ex(dst, size, fmt, ap, true);
+    return plibc_vsnprintf_ex(dst, size, fmt, ap, true);
 }
 
-int micros_posix_snprintf(char *restrict dst, size_t size, const char *restrict fmt, ...)
+int plibc_snprintf(char *restrict dst, size_t size, const char *restrict fmt, ...)
 {
     va_list ap;
     int ret;
 
     va_start(ap, fmt);
-    ret = micros_posix_vsnprintf(dst, size, fmt, ap);
+    ret = plibc_vsnprintf(dst, size, fmt, ap);
     va_end(ap);
     return ret;
 }

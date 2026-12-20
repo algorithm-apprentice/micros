@@ -37,31 +37,31 @@ static uint64_t i8_bswap64(uint64_t v)
 }
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-uint16_t micros_htobe16(uint16_t v) { return v; }
-uint16_t micros_be16toh(uint16_t v) { return v; }
-uint16_t micros_htole16(uint16_t v) { return i8_bswap16(v); }
-uint16_t micros_le16toh(uint16_t v) { return i8_bswap16(v); }
-uint32_t micros_htobe32(uint32_t v) { return v; }
-uint32_t micros_be32toh(uint32_t v) { return v; }
-uint32_t micros_htole32(uint32_t v) { return i8_bswap32(v); }
-uint32_t micros_le32toh(uint32_t v) { return i8_bswap32(v); }
-uint64_t micros_htobe64(uint64_t v) { return v; }
-uint64_t micros_be64toh(uint64_t v) { return v; }
-uint64_t micros_htole64(uint64_t v) { return i8_bswap64(v); }
-uint64_t micros_le64toh(uint64_t v) { return i8_bswap64(v); }
+uint16_t plibc_htobe16(uint16_t v) { return v; }
+uint16_t plibc_be16toh(uint16_t v) { return v; }
+uint16_t plibc_htole16(uint16_t v) { return i8_bswap16(v); }
+uint16_t plibc_le16toh(uint16_t v) { return i8_bswap16(v); }
+uint32_t plibc_htobe32(uint32_t v) { return v; }
+uint32_t plibc_be32toh(uint32_t v) { return v; }
+uint32_t plibc_htole32(uint32_t v) { return i8_bswap32(v); }
+uint32_t plibc_le32toh(uint32_t v) { return i8_bswap32(v); }
+uint64_t plibc_htobe64(uint64_t v) { return v; }
+uint64_t plibc_be64toh(uint64_t v) { return v; }
+uint64_t plibc_htole64(uint64_t v) { return i8_bswap64(v); }
+uint64_t plibc_le64toh(uint64_t v) { return i8_bswap64(v); }
 #else
-uint16_t micros_htobe16(uint16_t v) { return i8_bswap16(v); }
-uint16_t micros_be16toh(uint16_t v) { return i8_bswap16(v); }
-uint16_t micros_htole16(uint16_t v) { return v; }
-uint16_t micros_le16toh(uint16_t v) { return v; }
-uint32_t micros_htobe32(uint32_t v) { return i8_bswap32(v); }
-uint32_t micros_be32toh(uint32_t v) { return i8_bswap32(v); }
-uint32_t micros_htole32(uint32_t v) { return v; }
-uint32_t micros_le32toh(uint32_t v) { return v; }
-uint64_t micros_htobe64(uint64_t v) { return i8_bswap64(v); }
-uint64_t micros_be64toh(uint64_t v) { return i8_bswap64(v); }
-uint64_t micros_htole64(uint64_t v) { return v; }
-uint64_t micros_le64toh(uint64_t v) { return v; }
+uint16_t plibc_htobe16(uint16_t v) { return i8_bswap16(v); }
+uint16_t plibc_be16toh(uint16_t v) { return i8_bswap16(v); }
+uint16_t plibc_htole16(uint16_t v) { return v; }
+uint16_t plibc_le16toh(uint16_t v) { return v; }
+uint32_t plibc_htobe32(uint32_t v) { return i8_bswap32(v); }
+uint32_t plibc_be32toh(uint32_t v) { return i8_bswap32(v); }
+uint32_t plibc_htole32(uint32_t v) { return v; }
+uint32_t plibc_le32toh(uint32_t v) { return v; }
+uint64_t plibc_htobe64(uint64_t v) { return i8_bswap64(v); }
+uint64_t plibc_be64toh(uint64_t v) { return i8_bswap64(v); }
+uint64_t plibc_htole64(uint64_t v) { return v; }
+uint64_t plibc_le64toh(uint64_t v) { return v; }
 #endif
 
 /* ---- UTF-16 / UTF-32 conversions ---- */
@@ -73,16 +73,16 @@ static void i8_normalize_wc_err(int raw_err, int *err_out)
     }
 }
 
-size_t micros_mbrtoc16_core(
+size_t plibc_mbrtoc16_core(
     uint16_t *pc16,
     const char *s,
     size_t n,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 )
 {
-    struct micros_mbstate dummy = {0};
+    struct plibc_mbstate dummy = {0};
     int32_t wc = 0;
     int raw_err = 0;
     size_t rc;
@@ -102,10 +102,10 @@ size_t micros_mbrtoc16_core(
         if (pc16 != NULL) {
             *pc16 = (uint16_t)ps->codepoint;
         }
-        *ps = (struct micros_mbstate){0};
+        *ps = (struct plibc_mbstate){0};
         return (size_t)-3;
     }
-    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
+    rc = plibc_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
     if (rc == (size_t)-1 || rc == (size_t)-2) {
         i8_normalize_wc_err(raw_err, err_out);
         return rc;
@@ -122,7 +122,7 @@ size_t micros_mbrtoc16_core(
         if (pc16 != NULL) {
             *pc16 = (uint16_t)(0xD800U | (u >> 10));
         }
-        *ps = (struct micros_mbstate){
+        *ps = (struct plibc_mbstate){
             .codepoint = 0xDC00U | (u & 0x3FFU),
             .reserved = 1U,
         };
@@ -131,19 +131,19 @@ size_t micros_mbrtoc16_core(
     if (err_out != NULL) {
         *err_out = EILSEQ;
     }
-    *ps = (struct micros_mbstate){0};
+    *ps = (struct plibc_mbstate){0};
     return (size_t)-1;
 }
 
-size_t micros_c16rtomb_core(
+size_t plibc_c16rtomb_core(
     char *s,
     uint16_t c16,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 )
 {
-    struct micros_mbstate dummy = {0};
+    struct plibc_mbstate dummy = {0};
     int raw_err = 0;
     size_t rc;
 
@@ -156,12 +156,12 @@ size_t micros_c16rtomb_core(
     if (s == NULL) {
         char scratch[4];
 
-        return micros_c16rtomb_core(scratch, 0U, ps, utf8, err_out);
+        return plibc_c16rtomb_core(scratch, 0U, ps, utf8, err_out);
     }
     if (ps->reserved == 1U) {
         uint32_t hi = ps->codepoint;
 
-        *ps = (struct micros_mbstate){0};
+        *ps = (struct plibc_mbstate){0};
         if (c16 < 0xDC00U || c16 > 0xDFFFU) {
             if (err_out != NULL) {
                 *err_out = EILSEQ;
@@ -171,7 +171,7 @@ size_t micros_c16rtomb_core(
         {
             uint32_t cp = 0x10000U + ((hi - 0xD800U) << 10) + ((uint32_t)c16 - 0xDC00U);
 
-            rc = micros_wcrtomb_core(s, (int32_t)cp, ps, utf8, &raw_err);
+            rc = plibc_wcrtomb_core(s, (int32_t)cp, ps, utf8, &raw_err);
             i8_normalize_wc_err(raw_err, err_out);
             return rc;
         }
@@ -187,21 +187,21 @@ size_t micros_c16rtomb_core(
         }
         return (size_t)-1;
     }
-    rc = micros_wcrtomb_core(s, (int32_t)c16, ps, utf8, &raw_err);
+    rc = plibc_wcrtomb_core(s, (int32_t)c16, ps, utf8, &raw_err);
     i8_normalize_wc_err(raw_err, err_out);
     return rc;
 }
 
-size_t micros_mbrtoc32_core(
+size_t plibc_mbrtoc32_core(
     uint32_t *pc32,
     const char *s,
     size_t n,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 )
 {
-    struct micros_mbstate dummy = {0};
+    struct plibc_mbstate dummy = {0};
     int32_t wc = 0;
     int raw_err = 0;
     size_t rc;
@@ -217,7 +217,7 @@ size_t micros_mbrtoc32_core(
         s = "";
         n = 1U;
     }
-    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
+    rc = plibc_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
     if (rc == (size_t)-1 || rc == (size_t)-2) {
         i8_normalize_wc_err(raw_err, err_out);
         return rc;
@@ -228,15 +228,15 @@ size_t micros_mbrtoc32_core(
     return rc;
 }
 
-size_t micros_c32rtomb_core(
+size_t plibc_c32rtomb_core(
     char *s,
     uint32_t c32,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 )
 {
-    struct micros_mbstate dummy = {0};
+    struct plibc_mbstate dummy = {0};
     int raw_err = 0;
     size_t rc;
 
@@ -249,7 +249,7 @@ size_t micros_c32rtomb_core(
     if (s == NULL) {
         char scratch[4];
 
-        return micros_c32rtomb_core(scratch, 0U, ps, utf8, err_out);
+        return plibc_c32rtomb_core(scratch, 0U, ps, utf8, err_out);
     }
     if (c32 > 0x10FFFFU || (c32 >= 0xD800U && c32 <= 0xDFFFU)) {
         if (err_out != NULL) {
@@ -257,7 +257,7 @@ size_t micros_c32rtomb_core(
         }
         return (size_t)-1;
     }
-    rc = micros_wcrtomb_core(s, (int32_t)c32, ps, utf8, &raw_err);
+    rc = plibc_wcrtomb_core(s, (int32_t)c32, ps, utf8, &raw_err);
     i8_normalize_wc_err(raw_err, err_out);
     return rc;
 }
@@ -312,7 +312,7 @@ static size_t fm_parse_size(const char **pp, bool *overflow_out)
     return v;
 }
 
-int64_t micros_vstrfmon_core(
+int64_t plibc_vstrfmon_core(
     char *s,
     size_t maxsize,
     const char *format,
@@ -451,7 +451,7 @@ int64_t micros_vstrfmon_core(
                     }
                 }
 
-                micros_fpfmt_format_f64(
+                plibc_fpfmt_format_f64(
                     abs_bits, 'f', is_special ? 0 : (int)right_prec, 0U, 0, fm_emit_fp, &num
                 );
                 if (num.overflow) {
@@ -463,7 +463,7 @@ int64_t micros_vstrfmon_core(
                         return -1;
                     }
                     num = (struct fm_buf){.data = heap_raw, .cap = need, .len = 0, .overflow = false};
-                    micros_fpfmt_format_f64(
+                    plibc_fpfmt_format_f64(
                         abs_bits, 'f', is_special ? 0 : (int)right_prec, 0U, 0, fm_emit_fp, &num
                     );
                     if (num.overflow) {
@@ -546,7 +546,7 @@ int64_t micros_vstrfmon_core(
 
 /* ---- Message catalogs (<nl_types.h>) ---- */
 
-void micros_cat_free_core(struct micros_cat_db *db)
+void plibc_cat_free_core(struct plibc_cat_db *db)
 {
     if (db == NULL) {
         return;
@@ -558,7 +558,7 @@ void micros_cat_free_core(struct micros_cat_db *db)
     free(db);
 }
 
-static bool cat_put_entry(struct micros_cat_db *db, int set_id, int msg_id, const char *txt, size_t n)
+static bool cat_put_entry(struct plibc_cat_db *db, int set_id, int msg_id, const char *txt, size_t n)
 {
     char *copy = (char *)malloc(n + 1U);
 
@@ -578,13 +578,13 @@ static bool cat_put_entry(struct micros_cat_db *db, int set_id, int msg_id, cons
     }
     if (db->count == db->cap) {
         size_t ncap = db->cap == 0 ? 16U : db->cap * 2U;
-        struct micros_cat_entry *grown;
+        struct plibc_cat_entry *grown;
 
         if (ncap > SIZE_MAX / sizeof(*grown)) {
             free(copy);
             return false;
         }
-        grown = (struct micros_cat_entry *)realloc(db->entries, ncap * sizeof(*grown));
+        grown = (struct plibc_cat_entry *)realloc(db->entries, ncap * sizeof(*grown));
         if (grown == NULL) {
             free(copy);
             return false;
@@ -592,7 +592,7 @@ static bool cat_put_entry(struct micros_cat_db *db, int set_id, int msg_id, cons
         db->entries = grown;
         db->cap = ncap;
     }
-    db->entries[db->count++] = (struct micros_cat_entry){
+    db->entries[db->count++] = (struct plibc_cat_entry){
         .set_id = set_id,
         .msg_id = msg_id,
         .text = copy,
@@ -600,7 +600,7 @@ static bool cat_put_entry(struct micros_cat_db *db, int set_id, int msg_id, cons
     return true;
 }
 
-static void cat_del_entry(struct micros_cat_db *db, int set_id, int msg_id)
+static void cat_del_entry(struct plibc_cat_db *db, int set_id, int msg_id)
 {
     for (size_t i = 0; i < db->count; ++i) {
         if (db->entries[i].set_id == set_id && db->entries[i].msg_id == msg_id) {
@@ -612,7 +612,7 @@ static void cat_del_entry(struct micros_cat_db *db, int set_id, int msg_id)
     }
 }
 
-static void cat_del_set(struct micros_cat_db *db, int set_id)
+static void cat_del_set(struct plibc_cat_db *db, int set_id)
 {
     size_t i = 0;
 
@@ -665,9 +665,9 @@ static char *cat_unescape(const char *s, size_t n, size_t *out_len)
     return buf;
 }
 
-struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *err_out)
+struct plibc_cat_db *plibc_cat_parse_core(const char *data, size_t len, int *err_out)
 {
-    struct micros_cat_db *db = (struct micros_cat_db *)calloc(1U, sizeof(*db));
+    struct plibc_cat_db *db = (struct plibc_cat_db *)calloc(1U, sizeof(*db));
     int cur_set = 1;
     char quote_ch = '\0';
     size_t pos = 0;
@@ -782,7 +782,7 @@ struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *e
 
                 free(unesc);
                 if (!ok) {
-                    micros_cat_free_core(db);
+                    plibc_cat_free_core(db);
                     if (err_out != NULL) *err_out = ENOMEM;
                     return NULL;
                 }
@@ -792,7 +792,7 @@ struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *e
     return db;
 }
 
-const char *micros_cat_lookup_core(const struct micros_cat_db *db, int set_id, int msg_id)
+const char *plibc_cat_lookup_core(const struct plibc_cat_db *db, int set_id, int msg_id)
 {
     if (db == NULL || set_id <= 0 || msg_id <= 0) {
         return NULL;
@@ -805,7 +805,7 @@ const char *micros_cat_lookup_core(const struct micros_cat_db *db, int set_id, i
     return NULL;
 }
 
-bool micros_nlspath_expand_core(
+bool plibc_nlspath_expand_core(
     const char *tmpl,
     size_t tmpl_len,
     const char *name,
@@ -890,7 +890,7 @@ bool micros_nlspath_expand_core(
 
 /* ---- String & memory utilities ---- */
 
-size_t micros_strlcpy_core(char *dst, const char *src, size_t dstsize)
+size_t plibc_strlcpy_core(char *dst, const char *src, size_t dstsize)
 {
     size_t slen = strlen(src);
 
@@ -905,7 +905,7 @@ size_t micros_strlcpy_core(char *dst, const char *src, size_t dstsize)
     return slen;
 }
 
-size_t micros_strlcat_core(char *dst, const char *src, size_t dstsize)
+size_t plibc_strlcat_core(char *dst, const char *src, size_t dstsize)
 {
     size_t dlen = 0;
     size_t slen = strlen(src);
@@ -928,7 +928,7 @@ size_t micros_strlcat_core(char *dst, const char *src, size_t dstsize)
     return dlen + slen;
 }
 
-void *micros_memmem_core(
+void *plibc_memmem_core(
     const void *haystack,
     size_t haystacklen,
     const void *needle,
@@ -952,7 +952,7 @@ void *micros_memmem_core(
     return NULL;
 }
 
-char *micros_stpcpy_core(char *dst, const char *src)
+char *plibc_stpcpy_core(char *dst, const char *src)
 {
     size_t len = strlen(src);
 
@@ -960,7 +960,7 @@ char *micros_stpcpy_core(char *dst, const char *src)
     return dst + len;
 }
 
-char *micros_stpncpy_core(char *dst, const char *src, size_t n)
+char *plibc_stpncpy_core(char *dst, const char *src, size_t n)
 {
     size_t i = 0;
 
@@ -978,7 +978,7 @@ char *micros_stpncpy_core(char *dst, const char *src, size_t n)
     }
 }
 
-void *micros_memccpy_core(void *dst, const void *src, int c, size_t n)
+void *plibc_memccpy_core(void *dst, const void *src, int c, size_t n)
 {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
@@ -1037,7 +1037,7 @@ enum {
     I8_SIGRTMAX = 63,
 };
 
-int micros_sig2str_core(int signum, char *str)
+int plibc_sig2str_core(int signum, char *str)
 {
     if (str == NULL) {
         return -1;
@@ -1090,7 +1090,7 @@ static bool i8_parse_nonneg_int(const char *s, int *out)
     return true;
 }
 
-int micros_str2sig_core(const char *str, int *pnum)
+int plibc_str2sig_core(const char *str, int *pnum)
 {
     int num = 0;
 
@@ -1148,7 +1148,7 @@ int micros_str2sig_core(const char *str, int *pnum)
     return -1;
 }
 
-const char *micros_strsignal_core(int signum, char *rt_buf, size_t rt_cap)
+const char *plibc_strsignal_core(int signum, char *rt_buf, size_t rt_cap)
 {
     for (size_t i = 0; i < sizeof(sig_table) / sizeof(sig_table[0]); ++i) {
         if (sig_table[i].num == signum) {
@@ -1164,11 +1164,11 @@ const char *micros_strsignal_core(int signum, char *rt_buf, size_t rt_cap)
 
 /* ---- Canonical path resolution (realpath) ---- */
 
-char *micros_realpath_core(
+char *plibc_realpath_core(
     const char *file_name,
     char *resolved_name,
     size_t path_max,
-    const struct micros_realpath_ops *ops,
+    const struct plibc_realpath_ops *ops,
     int *err_out
 )
 {
@@ -1237,7 +1237,7 @@ char *micros_realpath_core(
         size_t clen;
         bool trailing_slash = false;
         size_t prev_out_len = out_len;
-        enum micros_rp_kind kind = MICROS_RP_MISSING;
+        enum plibc_rp_kind kind = PLIBC_RP_MISSING;
 
         while (work_pos < work_len && work[work_pos] != '/') {
             ++work_pos;
@@ -1254,7 +1254,7 @@ char *micros_realpath_core(
             if (ops->lstat_fn(ops->ctx, out, &kind, &err) != 0) {
                 goto fail;
             }
-            if (kind != MICROS_RP_DIR) {
+            if (kind != PLIBC_RP_DIR) {
                 err = ENOTDIR;
                 goto fail;
             }
@@ -1289,7 +1289,7 @@ char *micros_realpath_core(
             if (err == 0) err = ENOENT;
             goto fail;
         }
-        if (kind == MICROS_RP_SYMLINK) {
+        if (kind == PLIBC_RP_SYMLINK) {
             int64_t llen;
             size_t rem_len = work_len - work_pos;
             bool need_slash = trailing_slash || rem_len > 0;
@@ -1342,7 +1342,7 @@ char *micros_realpath_core(
             }
             continue;
         }
-        if ((trailing_slash || work_pos < work_len) && kind != MICROS_RP_DIR) {
+        if ((trailing_slash || work_pos < work_len) && kind != PLIBC_RP_DIR) {
             err = ENOTDIR;
             goto fail;
         }
@@ -1350,7 +1350,7 @@ char *micros_realpath_core(
 
     /* Verify final resolved path exists (e.g., "." or "/"). */
     {
-        enum micros_rp_kind final_kind = MICROS_RP_MISSING;
+        enum plibc_rp_kind final_kind = PLIBC_RP_MISSING;
 
         if (ops->lstat_fn(ops->ctx, out, &final_kind, &err) != 0) {
             if (err == 0) err = ENOENT;
@@ -1377,7 +1377,7 @@ fail:
     return NULL;
 }
 
-size_t micros_parse_proc_net_dev_ifaces_core(
+size_t plibc_parse_proc_net_dev_ifaces_core(
     const char *text,
     size_t len,
     char names_out[][NET_DEV_NAME_CAP],

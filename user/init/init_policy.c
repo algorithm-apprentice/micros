@@ -31,11 +31,11 @@ bool micros_init_startup_valid(
 static bool init_reap_orphans_blocking(void)
 {
     for (;;) {
-        struct micros_application_pm_result orphan_result;
+        struct app_pm_result orphan_result;
 
         if (
-            micros_application_wait_flags(0, 0, &orphan_result)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_wait_flags(0, 0, &orphan_result)
+                != APP_CLIENT_OK
         ) {
             return false;
         }
@@ -51,11 +51,11 @@ static bool init_reap_orphans_blocking(void)
 static bool init_reap_orphans_nonblocking(void)
 {
     for (;;) {
-        struct micros_application_pm_result orphan_result;
+        struct app_pm_result orphan_result;
 
         if (
-            micros_application_wait_flags(0, PM_WAIT_NOHANG, &orphan_result)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_wait_flags(0, PM_WAIT_NOHANG, &orphan_result)
+                != APP_CLIENT_OK
         ) {
             return false;
         }
@@ -69,21 +69,21 @@ static bool init_reap_orphans_nonblocking(void)
 }
 
 static bool init_run_boot_rc(
-    struct micros_application_client *client,
+    struct app_client *client,
     const struct spawn_descriptor_action actions[3],
     bool *shutdown_active
 )
 {
     static const char *const rc_arguments[] = {"sh", "/etc/rc"};
     static const char *const rc_environment[] = {"PATH=/bin:/sbin"};
-    struct micros_application_vfs_result rc_stat;
-    struct micros_application_pm_result spawn_result;
-    struct micros_application_pm_result wait_result;
+    struct app_vfs_result rc_stat;
+    struct app_pm_result spawn_result;
+    struct app_pm_result wait_result;
 
     *shutdown_active = false;
     if (
-        micros_application_lstat(client, "/etc/rc", &rc_stat)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_lstat(client, "/etc/rc", &rc_stat)
+            != APP_CLIENT_OK
         || rc_stat.result != VFS_RESULT_OK
     ) {
         return true;
@@ -97,7 +97,7 @@ static bool init_run_boot_rc(
         return true;
     }
     if (
-        micros_application_spawn(
+        app_spawn(
             client,
             "/bin/sh",
             rc_arguments,
@@ -107,7 +107,7 @@ static bool init_run_boot_rc(
             actions,
             3,
             &spawn_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return false;
     }
@@ -120,8 +120,8 @@ static bool init_run_boot_rc(
         return true;
     }
     if (
-        micros_application_wait(spawn_result.pid, &wait_result)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_wait(spawn_result.pid, &wait_result)
+            != APP_CLIENT_OK
         || wait_result.result != PM_RESULT_OK
         || wait_result.pid != spawn_result.pid
     ) {
@@ -139,7 +139,7 @@ static bool init_run_boot_rc(
 }
 
 bool micros_init_run_session(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     static const char *const arguments[] = {"sh"};
@@ -149,8 +149,8 @@ bool micros_init_run_session(
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
         {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
-    struct micros_application_pm_result spawn_result;
-    struct micros_application_pm_result wait_result;
+    struct app_pm_result spawn_result;
+    struct app_pm_result wait_result;
 
     if (client == NULL) {
         return false;
@@ -168,7 +168,7 @@ bool micros_init_run_session(
         }
     }
     if (
-        micros_application_spawn(
+        app_spawn(
             client,
             "/bin/sh",
             arguments,
@@ -178,7 +178,7 @@ bool micros_init_run_session(
             actions,
             3,
             &spawn_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return false;
     }
@@ -191,8 +191,8 @@ bool micros_init_run_session(
     }
     for (;;) {
         if (
-            micros_application_wait_flags(0, 0, &wait_result)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_wait_flags(0, 0, &wait_result)
+                != APP_CLIENT_OK
             || wait_result.result != PM_RESULT_OK
         ) {
             return false;

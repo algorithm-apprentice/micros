@@ -13,7 +13,7 @@
 
 #include "lib/runtime/memory.h"
 
-struct micros_posix_allocator micros_posix_heap;
+struct plibc_allocator plibc_heap;
 static uint32_t sym_heap_lock_word;
 static uint32_t sym_env_lock_word;
 
@@ -39,29 +39,29 @@ static void sym_spin_unlock(uint32_t *lk)
     __atomic_store_n(lk, 0U, __ATOMIC_RELEASE);
 }
 
-void micros_posix_heap_lock(void)
+void plibc_heap_lock(void)
 {
     sym_spin_lock(&sym_heap_lock_word);
 }
 
-void micros_posix_heap_unlock(void)
+void plibc_heap_unlock(void)
 {
     sym_spin_unlock(&sym_heap_lock_word);
 }
 
-void micros_posix_libc_atfork_prepare(void)
+void plibc_libc_atfork_prepare(void)
 {
     sym_spin_lock(&sym_env_lock_word);
     sym_spin_lock(&sym_heap_lock_word);
 }
 
-void micros_posix_libc_atfork_parent(void)
+void plibc_libc_atfork_parent(void)
 {
     sym_spin_unlock(&sym_heap_lock_word);
     sym_spin_unlock(&sym_env_lock_word);
 }
 
-void micros_posix_libc_atfork_child(void)
+void plibc_libc_atfork_child(void)
 {
     __atomic_store_n(&sym_heap_lock_word, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&sym_env_lock_word, 0U, __ATOMIC_RELAXED);
@@ -85,7 +85,7 @@ static bool sym_env_owned;
 
 static void *sym_page_alloc(void *ctx, size_t size)
 {
-    struct micros_application_vm_result res = {0};
+    struct app_vm_result res = {0};
     size_t aligned;
 
     (void)ctx;
@@ -94,10 +94,10 @@ static void *sym_page_alloc(void *ctx, size_t size)
     }
     aligned = (size + 4095U) & ~(size_t)4095U;
     if (
-        micros_application_mmap(
+        app_mmap(
             0, aligned, VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || res.result != VM_USER_RESULT_OK
     ) {
         return NULL;
@@ -107,7 +107,7 @@ static void *sym_page_alloc(void *ctx, size_t size)
 
 static int sym_page_free(void *ctx, void *addr, size_t size)
 {
-    struct micros_application_vm_result res = {0};
+    struct app_vm_result res = {0};
     size_t aligned;
 
     (void)ctx;
@@ -116,18 +116,18 @@ static int sym_page_free(void *ctx, void *addr, size_t size)
     }
     aligned = (size + 4095U) & ~(size_t)4095U;
     return (
-        micros_application_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
+            == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
     ) ? 0 : -1;
 }
 
-void micros_posix_heap_init(void)
+void plibc_heap_init(void)
 {
-    micros_posix_alloc_init(&micros_posix_heap, sym_page_alloc, sym_page_free, NULL);
+    plibc_alloc_init(&plibc_heap, sym_page_alloc, sym_page_free, NULL);
 }
 
-void micros_posix_env_init(char **envp)
+void plibc_env_init(char **envp)
 {
     static char *empty_env[1] = {NULL};
 
@@ -144,9 +144,9 @@ void *malloc(size_t size)
 {
     void *p;
 
-    micros_posix_heap_lock();
-    p = micros_posix_alloc_malloc(&micros_posix_heap, size);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    p = plibc_alloc_malloc(&plibc_heap, size);
+    plibc_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -157,9 +157,9 @@ void *calloc(size_t nmemb, size_t size)
 {
     void *p;
 
-    micros_posix_heap_lock();
-    p = micros_posix_alloc_calloc(&micros_posix_heap, nmemb, size);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    p = plibc_alloc_calloc(&plibc_heap, nmemb, size);
+    plibc_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -170,9 +170,9 @@ void *realloc(void *ptr, size_t size)
 {
     void *p;
 
-    micros_posix_heap_lock();
-    p = micros_posix_alloc_realloc(&micros_posix_heap, ptr, size);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    p = plibc_alloc_realloc(&plibc_heap, ptr, size);
+    plibc_heap_unlock();
     if (p == NULL && size != 0) {
         errno = ENOMEM;
     }
@@ -184,9 +184,9 @@ void free(void *ptr)
     if (ptr == NULL) {
         return;
     }
-    micros_posix_heap_lock();
-    micros_posix_alloc_free(&micros_posix_heap, ptr);
-    micros_posix_heap_unlock();
+    plibc_heap_lock();
+    plibc_alloc_free(&plibc_heap, ptr);
+    plibc_heap_unlock();
 }
 
 /* ctype */
@@ -507,12 +507,12 @@ char *strndup(const char *s, size_t n)
 
 char *strerror(int errnum)
 {
-    return (char *)micros_posix_strerror_text(errnum);
+    return (char *)plibc_strerror_text(errnum);
 }
 
 int strerror_r(int errnum, char *buf, size_t buflen)
 {
-    const char *msg = micros_posix_strerror_text(errnum);
+    const char *msg = plibc_strerror_text(errnum);
     size_t len = strlen(msg);
 
     if (buf == NULL || buflen == 0 || len + 1U > buflen) {
@@ -526,7 +526,7 @@ int strerror_r(int errnum, char *buf, size_t buflen)
 long strtol(const char *restrict nptr, char **restrict endptr, int base)
 {
     int err = 0;
-    long v = micros_posix_strtol(nptr, endptr, base, &err);
+    long v = plibc_strtol(nptr, endptr, base, &err);
 
     if (err != 0) {
         errno = err;
@@ -537,7 +537,7 @@ long strtol(const char *restrict nptr, char **restrict endptr, int base)
 unsigned long strtoul(const char *restrict nptr, char **restrict endptr, int base)
 {
     int err = 0;
-    unsigned long v = micros_posix_strtoul(nptr, endptr, base, &err);
+    unsigned long v = plibc_strtoul(nptr, endptr, base, &err);
 
     if (err != 0) {
         errno = err;
@@ -548,7 +548,7 @@ unsigned long strtoul(const char *restrict nptr, char **restrict endptr, int bas
 long long strtoll(const char *restrict nptr, char **restrict endptr, int base)
 {
     int err = 0;
-    long long v = micros_posix_strtoll(nptr, endptr, base, &err);
+    long long v = plibc_strtoll(nptr, endptr, base, &err);
 
     if (err != 0) {
         errno = err;
@@ -559,7 +559,7 @@ long long strtoll(const char *restrict nptr, char **restrict endptr, int base)
 unsigned long long strtoull(const char *restrict nptr, char **restrict endptr, int base)
 {
     int err = 0;
-    unsigned long long v = micros_posix_strtoull(nptr, endptr, base, &err);
+    unsigned long long v = plibc_strtoull(nptr, endptr, base, &err);
 
     if (err != 0) {
         errno = err;
@@ -601,7 +601,7 @@ ldiv_t ldiv(long numer, long denom)
 
 void qsort(void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *))
 {
-    micros_posix_qsort(base, nmemb, size, compar);
+    plibc_qsort(base, nmemb, size, compar);
 }
 
 void *bsearch(
@@ -612,7 +612,7 @@ void *bsearch(
     int (*compar)(const void *, const void *)
 )
 {
-    return micros_posix_bsearch(key, base, nmemb, size, compar);
+    return plibc_bsearch(key, base, nmemb, size, compar);
 }
 
 int rand_r(unsigned int *seed)
@@ -723,14 +723,14 @@ int setenv(const char *name, const char *value, int overwrite)
     char *entry;
 
     if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL || value == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     nlen = strlen(name);
     vlen = strlen(value);
     sym_spin_lock(&sym_env_lock_word);
     if (!sym_env_ensure_owned()) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     for (size_t i = 0; i < sym_env_count; ++i) {
         if (strncmp(sym_env_storage[i], name, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
@@ -741,7 +741,7 @@ int setenv(const char *name, const char *value, int overwrite)
             entry = (char *)malloc(nlen + vlen + 2U);
             if (entry == NULL) {
                 sym_spin_unlock(&sym_env_lock_word);
-                return micros_posix_set_errno(ENOMEM);
+                return plibc_set_errno(ENOMEM);
             }
             (void)micros_runtime_memcpy(entry, name, nlen);
             entry[nlen] = '=';
@@ -757,12 +757,12 @@ int setenv(const char *name, const char *value, int overwrite)
     }
     if (sym_env_count + 1U >= sym_env_cap && !sym_env_grow()) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     entry = (char *)malloc(nlen + vlen + 2U);
     if (entry == NULL) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     (void)micros_runtime_memcpy(entry, name, nlen);
     entry[nlen] = '=';
@@ -781,13 +781,13 @@ int unsetenv(const char *name)
     size_t nlen;
 
     if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     nlen = strlen(name);
     sym_spin_lock(&sym_env_lock_word);
     if (!sym_env_ensure_owned()) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     for (size_t i = 0; i < sym_env_count; ) {
         if (strncmp(sym_env_storage[i], name, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
@@ -813,13 +813,13 @@ int putenv(char *string)
     size_t nlen;
 
     if (string == NULL || (eq = strchr(string, '=')) == NULL || eq == string) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     nlen = (size_t)(eq - string);
     sym_spin_lock(&sym_env_lock_word);
     if (!sym_env_ensure_owned()) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     for (size_t i = 0; i < sym_env_count; ++i) {
         if (strncmp(sym_env_storage[i], string, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
@@ -834,7 +834,7 @@ int putenv(char *string)
     }
     if (sym_env_count + 1U >= sym_env_cap && !sym_env_grow()) {
         sym_spin_unlock(&sym_env_lock_word);
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     sym_env_storage[sym_env_count] = string;
     sym_env_entry_owned[sym_env_count] = 0U;
@@ -857,7 +857,7 @@ int getopt(int argc, char *const argv[], const char *optstring)
             optind = 1;
         }
     }
-    struct micros_posix_getopt_state st = {
+    struct plibc_getopt_state st = {
         .optarg = optarg,
         .optind = optind,
         .opterr = opterr,
@@ -866,7 +866,7 @@ int getopt(int argc, char *const argv[], const char *optstring)
         .last_optind = sym_getopt_last_optind,
         .last_arg = sym_getopt_last_arg,
     };
-    int ret = micros_posix_getopt(argc, argv, optstring, &st);
+    int ret = plibc_getopt(argc, argv, optstring, &st);
 
     optarg = st.optarg;
     optind = st.optind;
@@ -880,7 +880,7 @@ int getopt(int argc, char *const argv[], const char *optstring)
 /* Formatter public wrappers */
 int vsnprintf(char *restrict str, size_t size, const char *restrict fmt, va_list ap)
 {
-    return micros_posix_vsnprintf(str, size, fmt, ap);
+    return plibc_vsnprintf(str, size, fmt, ap);
 }
 
 int snprintf(char *restrict str, size_t size, const char *restrict fmt, ...)
@@ -889,14 +889,14 @@ int snprintf(char *restrict str, size_t size, const char *restrict fmt, ...)
     int ret;
 
     va_start(ap, fmt);
-    ret = micros_posix_vsnprintf(str, size, fmt, ap);
+    ret = plibc_vsnprintf(str, size, fmt, ap);
     va_end(ap);
     return ret;
 }
 
 int vsprintf(char *restrict str, const char *restrict fmt, va_list ap)
 {
-    return micros_posix_vsnprintf(str, (size_t)INT32_MAX, fmt, ap);
+    return plibc_vsnprintf(str, (size_t)INT32_MAX, fmt, ap);
 }
 
 int sprintf(char *restrict str, const char *restrict fmt, ...)
@@ -905,7 +905,7 @@ int sprintf(char *restrict str, const char *restrict fmt, ...)
     int ret;
 
     va_start(ap, fmt);
-    ret = micros_posix_vsnprintf(str, (size_t)INT32_MAX, fmt, ap);
+    ret = plibc_vsnprintf(str, (size_t)INT32_MAX, fmt, ap);
     va_end(ap);
     return ret;
 }

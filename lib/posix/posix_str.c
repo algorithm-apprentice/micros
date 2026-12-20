@@ -47,7 +47,7 @@ static unsigned long long ps_parse_uint(
             *endptr = (char *)nptr;
         }
         if (err_out != NULL) {
-            *err_out = MICROS_POSIX_EINVAL;
+            *err_out = PLIBC_EINVAL;
         }
         return 0;
     }
@@ -101,12 +101,12 @@ static unsigned long long ps_parse_uint(
     *neg_out = neg;
     *overflow_out = overflow;
     if (overflow && err_out != NULL) {
-        *err_out = MICROS_POSIX_ERANGE;
+        *err_out = PLIBC_ERANGE;
     }
     return acc;
 }
 
-long long micros_posix_strtoll(
+long long plibc_strtoll(
     const char *restrict nptr,
     char **restrict endptr,
     int base,
@@ -129,7 +129,7 @@ long long micros_posix_strtoll(
     return (long long)val;
 }
 
-unsigned long long micros_posix_strtoull(
+unsigned long long plibc_strtoull(
     const char *restrict nptr,
     char **restrict endptr,
     int base,
@@ -146,24 +146,24 @@ unsigned long long micros_posix_strtoull(
     return neg ? (0ULL - val) : val;
 }
 
-long micros_posix_strtol(
+long plibc_strtol(
     const char *restrict nptr,
     char **restrict endptr,
     int base,
     int *err_out
 )
 {
-    return (long)micros_posix_strtoll(nptr, endptr, base, err_out);
+    return (long)plibc_strtoll(nptr, endptr, base, err_out);
 }
 
-unsigned long micros_posix_strtoul(
+unsigned long plibc_strtoul(
     const char *restrict nptr,
     char **restrict endptr,
     int base,
     int *err_out
 )
 {
-    return (unsigned long)micros_posix_strtoull(nptr, endptr, base, err_out);
+    return (unsigned long)plibc_strtoull(nptr, endptr, base, err_out);
 }
 
 static void ps_swap_bytes(uint8_t *a, uint8_t *b, size_t size)
@@ -206,7 +206,7 @@ static void ps_sift_down_r(
 }
 
 /* Iterative O(n log n) heapsort with O(1) stack space and user context. */
-void micros_posix_qsort_r(
+void plibc_qsort_r(
     void *base,
     size_t nmemb,
     size_t size,
@@ -236,7 +236,7 @@ static int ps_qsort_adapt(const void *a, const void *b, void *ctx)
 }
 
 /* Iterative O(n log n) heapsort with O(1) stack space. */
-void micros_posix_qsort(
+void plibc_qsort(
     void *base,
     size_t nmemb,
     size_t size,
@@ -246,10 +246,10 @@ void micros_posix_qsort(
     if (compar == NULL) {
         return;
     }
-    micros_posix_qsort_r(base, nmemb, size, ps_qsort_adapt, (void *)&compar);
+    plibc_qsort_r(base, nmemb, size, ps_qsort_adapt, (void *)&compar);
 }
 
-void *micros_posix_bsearch(
+void *plibc_bsearch(
     const void *key,
     const void *base,
     size_t nmemb,
@@ -281,11 +281,11 @@ void *micros_posix_bsearch(
     return NULL;
 }
 
-int micros_posix_getopt(
+int plibc_getopt(
     int argc,
     char *const argv[],
     const char *optstring,
-    struct micros_posix_getopt_state *state
+    struct plibc_getopt_state *state
 )
 {
     const char *arg;
@@ -403,7 +403,7 @@ static bool ps_append_component(
     return true;
 }
 
-bool micros_posix_normalize_path(
+bool plibc_normalize_path(
     const char *base_cwd,
     const char *path,
     char *out,
@@ -454,7 +454,7 @@ bool micros_posix_normalize_path(
     return true;
 }
 
-bool micros_posix_parse_shebang(
+bool plibc_parse_shebang(
     const char *buf,
     size_t len,
     bool truncated,
@@ -543,7 +543,7 @@ bool micros_posix_parse_shebang(
     return true;
 }
 
-uint64_t micros_posix_q16_to_f64_bits(uint32_t fixed)
+uint64_t plibc_q16_to_f64_bits(uint32_t fixed)
 {
     unsigned int msb;
     uint64_t exp;

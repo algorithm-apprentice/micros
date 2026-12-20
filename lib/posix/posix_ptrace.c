@@ -11,36 +11,36 @@ _Static_assert(
 
 long ptrace(int request, pid_t pid, void *addr, void *data)
 {
-    struct micros_application_pm_result res = {0};
+    struct app_pm_result res = {0};
     struct user_context regs;
     uint64_t word_out = 0;
     uint64_t wire_pid = 0;
     uint64_t wire_addr = 0;
     uint64_t wire_data = 0;
     struct user_context *regs_ptr = NULL;
-    enum micros_application_client_error err;
+    enum app_client_error err;
 
     if (request < PTRACE_TRACEME || request > PTRACE_GETEVENTMSG) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (request == PTRACE_TRACEME) {
         wire_pid = 0;
     } else {
         if (pid <= 0) {
-            return micros_posix_set_errno(ESRCH);
+            return plibc_set_errno(ESRCH);
         }
         wire_pid = (uint64_t)pid;
     }
     if (request == PTRACE_PEEKDATA || request == PTRACE_PEEKTEXT) {
         wire_addr = (uint64_t)(uintptr_t)addr;
         if (wire_addr == 0) {
-            return micros_posix_set_errno(EIO);
+            return plibc_set_errno(EIO);
         }
     } else if (request == PTRACE_POKEDATA || request == PTRACE_POKETEXT) {
         wire_addr = (uint64_t)(uintptr_t)addr;
         wire_data = (uint64_t)(uintptr_t)data;
         if (wire_addr == 0) {
-            return micros_posix_set_errno(EIO);
+            return plibc_set_errno(EIO);
         }
     } else if (
         request == PTRACE_CONT
@@ -49,17 +49,17 @@ long ptrace(int request, pid_t pid, void *addr, void *data)
     ) {
         wire_data = (uint64_t)(uintptr_t)data;
         if (wire_data > SIGNAL_MAX) {
-            return micros_posix_set_errno(EIO);
+            return plibc_set_errno(EIO);
         }
     } else if (request == PTRACE_SETOPTIONS) {
         wire_data = (uint64_t)(uintptr_t)data;
     } else if (request == PTRACE_GETEVENTMSG) {
         if (data == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
     } else if (request == PTRACE_GETREGS || request == PTRACE_SETREGS) {
         if (data == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (request == PTRACE_SETREGS) {
             memcpy(&regs, data, sizeof(regs));
@@ -69,14 +69,14 @@ long ptrace(int request, pid_t pid, void *addr, void *data)
         regs_ptr = &regs;
     }
 
-    err = micros_application_ptrace(
+    err = app_ptrace(
         (uint32_t)request, wire_pid, wire_addr, wire_data, regs_ptr, &word_out, &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_STATE) {
-            return micros_posix_set_errno(ESRCH);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
+        if (err == APP_CLIENT_OK && res.result == PM_RESULT_STATE) {
+            return plibc_set_errno(ESRCH);
         }
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     if (request == PTRACE_GETREGS) {
         memcpy(data, &regs, sizeof(regs));

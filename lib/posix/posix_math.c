@@ -8,9 +8,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#define M_FN(name) micros_m_##name
-static struct micros_fenv_state host_test_fenv = {MICROS_FE_TONEAREST, 0};
-static struct micros_fenv_state *math_fenv(void) { return &host_test_fenv; }
+#define M_FN(name) plibc_m_##name
+static struct plibc_fenv_state host_test_fenv = {PLIBC_FE_TONEAREST, 0};
+static struct plibc_fenv_state *math_fenv(void) { return &host_test_fenv; }
 #define M_HUGE_VAL (__builtin_huge_val())
 #define M_HUGE_VALF (__builtin_huge_valf())
 #define M_INF (__builtin_inff())
@@ -22,8 +22,8 @@ static struct micros_fenv_state *math_fenv(void) { return &host_test_fenv; }
 #define M_FP_NORMAL 4
 #define M_FP_ILOGB0 (-2147483647 - 1)
 #define M_FP_ILOGBNAN (-2147483647 - 1)
-int micros_m_signgam = 0;
-#define M_SIGNGAM micros_m_signgam
+int plibc_m_signgam = 0;
+#define M_SIGNGAM plibc_m_signgam
 #else
 #include "lib/posix/posix_internal.h"
 #include <errno.h>
@@ -34,7 +34,7 @@ int micros_m_signgam = 0;
 #include <stdint.h>
 #include <string.h>
 #define M_FN(name) name
-static struct micros_fenv_state *math_fenv(void) { return micros_posix_fenv_current(); }
+static struct plibc_fenv_state *math_fenv(void) { return plibc_fenv_current(); }
 #define M_HUGE_VAL HUGE_VAL
 #define M_HUGE_VALF HUGE_VALF
 #define M_INF INFINITY
@@ -84,10 +84,10 @@ static float u2f(uint32_t u)
 
 static void raise_ex(uint32_t ex)
 {
-    struct micros_fenv_state *st = math_fenv();
+    struct plibc_fenv_state *st = math_fenv();
 
     if (st != NULL) {
-        st->excepts |= (ex & MICROS_FE_ALL_EXCEPT);
+        st->excepts |= (ex & PLIBC_FE_ALL_EXCEPT);
     }
 }
 
@@ -228,7 +228,7 @@ double M_FN(nextafter)(double x, double y)
     uint64_t mag = ux & UINT64_C(0x7fffffffffffffff);
 
     if (mag == 0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return u2d((d2u(y) & UINT64_C(0x8000000000000000)) | UINT64_C(1));
     }
@@ -242,10 +242,10 @@ double M_FN(nextafter)(double x, double y)
     uint64_t exp = ux & UINT64_C(0x7ff0000000000000);
 
     if (exp == UINT64_C(0x7ff0000000000000)) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
     } else if (exp == 0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
     }
     return u2d(ux);
@@ -260,7 +260,7 @@ float M_FN(nextafterf)(float x, float y)
     uint32_t mag = ux & UINT32_C(0x7fffffff);
 
     if (mag == 0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return u2f((f2u(y) & UINT32_C(0x80000000)) | UINT32_C(1));
     }
@@ -271,10 +271,10 @@ float M_FN(nextafterf)(float x, float y)
     uint32_t exp = ux & UINT32_C(0x7f800000);
 
     if (exp == UINT32_C(0x7f800000)) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
     } else if (exp == 0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
     }
     return u2f(ux);
@@ -366,12 +366,12 @@ double M_FN(scalbn)(double x, int n)
         new_exp = -100;
     }
     uint64_t sig = (UINT64_C(0x0010000000000000) | frac) << 10;
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint64_t out = micros_sfp_f64_round_pack(sign, (int)new_exp, sig, &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint64_t out = plibc_sfp_f64_round_pack(sign, (int)new_exp, sig, &local);
 
     env->excepts |= local.excepts;
-    if ((local.excepts & (MICROS_FE_OVERFLOW | MICROS_FE_UNDERFLOW)) != 0) {
+    if ((local.excepts & (PLIBC_FE_OVERFLOW | PLIBC_FE_UNDERFLOW)) != 0) {
         errno = ERANGE;
     }
     return u2d(out);
@@ -405,12 +405,12 @@ float M_FN(scalbnf)(float x, int n)
         new_exp = -60;
     }
     uint32_t sig = (UINT32_C(0x00800000) | frac) << 7;
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint32_t out = micros_sfp_f32_round_pack(sign, (int)new_exp, sig, &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint32_t out = plibc_sfp_f32_round_pack(sign, (int)new_exp, sig, &local);
 
     env->excepts |= local.excepts;
-    if ((local.excepts & (MICROS_FE_OVERFLOW | MICROS_FE_UNDERFLOW)) != 0) {
+    if ((local.excepts & (PLIBC_FE_OVERFLOW | PLIBC_FE_UNDERFLOW)) != 0) {
         errno = ERANGE;
     }
     return u2f(out);
@@ -436,17 +436,17 @@ float M_FN(ldexpf)(float x, int exp) { return M_FN(scalbnf)(x, exp); }
 int M_FN(ilogb)(double x)
 {
     if (d_isnan(x)) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return M_FP_ILOGBNAN;
     }
     if (x == 0.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return M_FP_ILOGB0;
     }
     if (d_isinf(x)) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return INT_MAX;
     }
@@ -465,7 +465,7 @@ double M_FN(logb)(double x)
 {
     if (d_isnan(x)) return x;
     if (x == 0.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return -(double)M_INF;
     }
@@ -577,16 +577,16 @@ static double rint_impl(double x, bool raise_inexact)
     double r;
 
     switch (rm) {
-    case MICROS_FE_TOWARDZERO:
+    case PLIBC_FE_TOWARDZERO:
         r = M_FN(trunc)(x);
         break;
-    case MICROS_FE_DOWNWARD:
+    case PLIBC_FE_DOWNWARD:
         r = M_FN(floor)(x);
         break;
-    case MICROS_FE_UPWARD:
+    case PLIBC_FE_UPWARD:
         r = M_FN(ceil)(x);
         break;
-    case MICROS_FE_TONEAREST:
+    case PLIBC_FE_TONEAREST:
     default: {
         double ax = M_FN(fabs)(x);
         double t = M_FN(trunc)(ax);
@@ -607,7 +607,7 @@ static double rint_impl(double x, bool raise_inexact)
     }
     }
     if (raise_inexact && r != x) {
-        raise_ex(MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_INEXACT);
     }
     return r;
 }
@@ -622,7 +622,7 @@ long long M_FN(llround)(double x)
     double r = M_FN(round)(x);
 
     if (d_isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return r < 0.0 ? LLONG_MIN : LLONG_MAX;
     }
@@ -638,7 +638,7 @@ long long M_FN(llrint)(double x)
     double r = M_FN(rint)(x);
 
     if (d_isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return r < 0.0 ? LLONG_MIN : LLONG_MAX;
     }
@@ -653,7 +653,7 @@ double M_FN(fmod)(double x, double y)
 {
     if (d_isnan(x) || d_isnan(y)) return x + y;
     if (d_isinf(x) || y == 0.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -700,7 +700,7 @@ double M_FN(remquo)(double x, double y, int *quo)
     if (quo != NULL) *quo = 0;
     if (d_isnan(x) || d_isnan(y)) return x + y;
     if (d_isinf(x) || y == 0.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -815,12 +815,12 @@ double M_FN(fdim)(double x, double y)
 {
     if (d_isnan(x) || d_isnan(y)) return x + y;
     if (!(x > y)) return 0.0;
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint64_t r = micros_sfp_f64_sub(d2u(x), d2u(y), &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint64_t r = plibc_sfp_f64_sub(d2u(x), d2u(y), &local);
 
     env->excepts |= local.excepts;
-    if ((local.excepts & MICROS_FE_OVERFLOW) != 0) {
+    if ((local.excepts & PLIBC_FE_OVERFLOW) != 0) {
         errno = ERANGE;
     }
     return u2d(r);
@@ -830,12 +830,12 @@ float M_FN(fdimf)(float x, float y)
 {
     if (f_isnan(x) || f_isnan(y)) return x + y;
     if (!(x > y)) return 0.0f;
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint32_t r = micros_sfp_f32_sub(f2u(x), f2u(y), &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint32_t r = plibc_sfp_f32_sub(f2u(x), f2u(y), &local);
 
     env->excepts |= local.excepts;
-    if ((local.excepts & MICROS_FE_OVERFLOW) != 0) {
+    if ((local.excepts & PLIBC_FE_OVERFLOW) != 0) {
         errno = ERANGE;
     }
     return u2f(r);
@@ -843,12 +843,12 @@ float M_FN(fdimf)(float x, float y)
 
 double M_FN(fma)(double x, double y, double z)
 {
-    return u2d(micros_sfp_f64_fma(d2u(x), d2u(y), d2u(z), math_fenv()));
+    return u2d(plibc_sfp_f64_fma(d2u(x), d2u(y), d2u(z), math_fenv()));
 }
 
 float M_FN(fmaf)(float x, float y, float z)
 {
-    return u2f(micros_sfp_f32_fma(f2u(x), f2u(y), f2u(z), math_fenv()));
+    return u2f(plibc_sfp_f32_fma(f2u(x), f2u(y), f2u(z), math_fenv()));
 }
 
 /* ---------- Roots, powers, exponential & logarithmic ---------- */
@@ -858,7 +858,7 @@ double M_FN(sqrt)(double x)
     if (x < 0.0) {
         errno = EDOM;
     }
-    return u2d(micros_sfp_f64_sqrt(d2u(x), math_fenv()));
+    return u2d(plibc_sfp_f64_sqrt(d2u(x), math_fenv()));
 }
 
 float M_FN(sqrtf)(float x)
@@ -866,7 +866,7 @@ float M_FN(sqrtf)(float x)
     if (x < 0.0f) {
         errno = EDOM;
     }
-    return u2f(micros_sfp_f32_sqrt(f2u(x), math_fenv()));
+    return u2f(plibc_sfp_f32_sqrt(f2u(x), math_fenv()));
 }
 
 double M_FN(cbrt)(double x)
@@ -899,12 +899,12 @@ float M_FN(cbrtf)(float x) { return (float)M_FN(cbrt)((double)x); }
 
 static float narrow_f64_to_f32_erange(double d, bool finite_input)
 {
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint32_t fbits = micros_sfp_f64_to_f32(d2u(d), &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint32_t fbits = plibc_sfp_f64_to_f32(d2u(d), &local);
 
     env->excepts |= local.excepts;
-    if (finite_input && (local.excepts & (MICROS_FE_OVERFLOW | MICROS_FE_UNDERFLOW)) != 0) {
+    if (finite_input && (local.excepts & (PLIBC_FE_OVERFLOW | PLIBC_FE_UNDERFLOW)) != 0) {
         errno = ERANGE;
     }
     return u2f(fbits);
@@ -924,12 +924,12 @@ double M_FN(hypot)(double x, double y)
     if (ax == 0.0) return 0.0;
     double ratio = ay / ax;
     double s = M_FN(sqrt)(1.0 + ratio * ratio);
-    struct micros_fenv_state *env = math_fenv();
-    struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-    uint64_t rbits = micros_sfp_f64_mul(d2u(ax), d2u(s), &local);
+    struct plibc_fenv_state *env = math_fenv();
+    struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+    uint64_t rbits = plibc_sfp_f64_mul(d2u(ax), d2u(s), &local);
 
     env->excepts |= local.excepts;
-    if ((local.excepts & MICROS_FE_OVERFLOW) != 0) {
+    if ((local.excepts & PLIBC_FE_OVERFLOW) != 0) {
         errno = ERANGE;
     }
     return u2d(rbits);
@@ -972,12 +972,12 @@ static double exp_scaled(double x, int extra_exp2)
     double lo_lim = -745.13321910194122 - (double)extra_exp2 * FULL_LN2;
 
     if (x > hi_lim) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return M_HUGE_VAL;
     }
     if (x < lo_lim) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return 0.0;
     }
@@ -1010,12 +1010,12 @@ double M_FN(exp2)(double x)
     if (x == 0.0) return 1.0;
     if (d_isinf(x)) return d_signbit(x) ? 0.0 : x;
     if (x >= 1024.0) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return M_HUGE_VAL;
     }
     if (x <= -1075.0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return 0.0;
     }
@@ -1074,12 +1074,12 @@ double M_FN(log)(double x)
 {
     if (d_isnan(x)) return x;
     if (x == 0.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return -(double)M_INF;
     }
     if (x < 0.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1101,12 +1101,12 @@ double M_FN(log2)(double x)
 {
     if (d_isnan(x)) return x;
     if (x == 0.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return -(double)M_INF;
     }
     if (x < 0.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1135,12 +1135,12 @@ double M_FN(log1p)(double x)
 {
     if (d_isnan(x) || x == 0.0) return x;
     if (x == -1.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return -(double)M_INF;
     }
     if (x < -1.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1197,7 +1197,7 @@ double M_FN(pow)(double x, double y)
         bool odd = is_odd_integer(y);
 
         if (y < 0.0) {
-            raise_ex(MICROS_FE_DIVBYZERO);
+            raise_ex(PLIBC_FE_DIVBYZERO);
             errno = ERANGE;
             return (odd && d_signbit(x)) ? -(double)M_INF : (double)M_INF;
         }
@@ -1208,7 +1208,7 @@ double M_FN(pow)(double x, double y)
 
     if (x < 0.0) {
         if (M_FN(trunc)(y) != y) {
-            raise_ex(MICROS_FE_INVALID);
+            raise_ex(PLIBC_FE_INVALID);
             errno = EDOM;
             return (double)M_NAN;
         }
@@ -1242,11 +1242,11 @@ double M_FN(pow)(double x, double y)
 
     if (d_isinf(p)) {
         if (p > 0.0) {
-            raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+            raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
             errno = ERANGE;
             return neg_res ? -M_HUGE_VAL : M_HUGE_VAL;
         }
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return neg_res ? -0.0 : 0.0;
     }
@@ -1320,7 +1320,7 @@ double M_FN(sin)(double x)
 {
     if (d_isnan(x) || x == 0.0) return x;
     if (d_isinf(x)) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1342,7 +1342,7 @@ double M_FN(cos)(double x)
     if (d_isnan(x)) return x;
     if (x == 0.0) return 1.0;
     if (d_isinf(x)) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1363,7 +1363,7 @@ double M_FN(tan)(double x)
 {
     if (d_isnan(x) || x == 0.0) return x;
     if (d_isinf(x)) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1459,7 +1459,7 @@ double M_FN(asin)(double x)
     double ax = M_FN(fabs)(x);
 
     if (ax > 1.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1477,7 +1477,7 @@ double M_FN(acos)(double x)
 {
     if (d_isnan(x)) return x;
     if (x < -1.0 || x > 1.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1571,7 +1571,7 @@ double M_FN(acosh)(double x)
 {
     if (d_isnan(x)) return x;
     if (x < 1.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1591,12 +1591,12 @@ double M_FN(atanh)(double x)
     double ax = M_FN(fabs)(x);
 
     if (ax == 1.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return d_signbit(x) ? -(double)M_INF : (double)M_INF;
     }
     if (ax > 1.0) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1670,14 +1670,14 @@ double M_FN(erfc)(double x)
     }
     if (x < 1.25) return 1.0 - erf_series(x);
     if (x >= 27.5) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return 0.0;
     }
     double r = erfc_cf(x);
 
     if (r == 0.0 || (d2u(r) & UINT64_C(0x7ff0000000000000)) == 0) {
-        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_UNDERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
     }
     return r;
@@ -1735,7 +1735,7 @@ static double lgamma_core(double x, int *sg_out)
     if (d_isnan(x)) return x;
     if (d_isinf(x)) return (double)M_INF;
     if (x <= 0.0 && M_FN(trunc)(x) == x) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return (double)M_INF;
     }
@@ -1747,14 +1747,14 @@ static double lgamma_core(double x, int *sg_out)
 
         *sg_out = sg;
         if (d_isinf(r)) {
-            raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+            raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
             errno = ERANGE;
         }
         return r;
     }
     if (x == 1.0 || x == 2.0) return 0.0;
     if (x > 2.556348e305) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return M_HUGE_VAL;
     }
@@ -1786,20 +1786,20 @@ double M_FN(tgamma)(double x)
 
     if (d_isnan(x)) return x;
     if (x == 0.0) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return d_signbit(x) ? -(double)M_INF : (double)M_INF;
     }
     if (d_isinf(x)) {
         if (x < 0.0) {
-            raise_ex(MICROS_FE_INVALID);
+            raise_ex(PLIBC_FE_INVALID);
             errno = EDOM;
             return (double)M_NAN;
         }
         return x;
     }
     if (x < 0.0 && M_FN(trunc)(x) == x) {
-        raise_ex(MICROS_FE_INVALID);
+        raise_ex(PLIBC_FE_INVALID);
         errno = EDOM;
         return (double)M_NAN;
     }
@@ -1813,7 +1813,7 @@ double M_FN(tgamma)(double x)
         return acc;
     }
     if (x > 171.62437695630272) {
-        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        raise_ex(PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
         errno = ERANGE;
         return M_HUGE_VAL;
     }
@@ -1829,12 +1829,12 @@ double M_FN(tgamma)(double x)
             return sg < 0 ? -mag : mag;
         }
         double denom = abs_s * M_FN(tgamma)(1.0 - x);
-        struct micros_fenv_state *env = math_fenv();
-        struct micros_fenv_state local = {.round = env->round, .excepts = 0};
-        uint64_t rbits = micros_sfp_f64_div(d2u(PI), d2u(denom), &local);
+        struct plibc_fenv_state *env = math_fenv();
+        struct plibc_fenv_state local = {.round = env->round, .excepts = 0};
+        uint64_t rbits = plibc_sfp_f64_div(d2u(PI), d2u(denom), &local);
 
         env->excepts |= local.excepts;
-        if ((local.excepts & (MICROS_FE_OVERFLOW | MICROS_FE_UNDERFLOW)) != 0) {
+        if ((local.excepts & (PLIBC_FE_OVERFLOW | PLIBC_FE_UNDERFLOW)) != 0) {
             errno = ERANGE;
         }
         double mag = u2d(rbits);
@@ -1851,13 +1851,13 @@ float M_FN(tgammaf)(float x)
 {
     if (f_isnan(x)) return x;
     if (x == 0.0f) {
-        raise_ex(MICROS_FE_DIVBYZERO);
+        raise_ex(PLIBC_FE_DIVBYZERO);
         errno = ERANGE;
         return f_signbit(x) ? -M_INF : M_INF;
     }
     if (f_isinf(x)) {
         if (x < 0.0f) {
-            raise_ex(MICROS_FE_INVALID);
+            raise_ex(PLIBC_FE_INVALID);
             errno = EDOM;
             return M_NAN;
         }

@@ -203,7 +203,7 @@ static bool pt_parse_uint(const char **p_io, int max_digits, int *out)
     return true;
 }
 
-static bool pt_parse_tz_name(const char **p_io, char out[MICROS_TZ_NAME_CAPACITY])
+static bool pt_parse_tz_name(const char **p_io, char out[PLIBC_TZ_NAME_CAPACITY])
 {
     const char *p = *p_io;
     size_t len = 0;
@@ -222,7 +222,7 @@ static bool pt_parse_tz_name(const char **p_io, char out[MICROS_TZ_NAME_CAPACITY
         if (*p != '>' || len < 3U) {
             return false;
         }
-        pt_copy_str(out, MICROS_TZ_NAME_CAPACITY, start, len);
+        pt_copy_str(out, PLIBC_TZ_NAME_CAPACITY, start, len);
         *p_io = p + 1;
         return true;
     }
@@ -236,7 +236,7 @@ static bool pt_parse_tz_name(const char **p_io, char out[MICROS_TZ_NAME_CAPACITY
         if (len < 3U) {
             return false;
         }
-        pt_copy_str(out, MICROS_TZ_NAME_CAPACITY, start, len);
+        pt_copy_str(out, PLIBC_TZ_NAME_CAPACITY, start, len);
         *p_io = p;
         return true;
     }
@@ -276,10 +276,10 @@ static bool pt_parse_hms(const char **p_io, int max_hour, int64_t *sec_out)
     return true;
 }
 
-static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
+static bool pt_parse_rule(const char **p_io, struct plibc_tz_rule *out)
 {
     const char *p = *p_io;
-    struct micros_tz_rule r = {0};
+    struct plibc_tz_rule r = {0};
 
     r.time = 2 * PT_SECS_PER_HOUR;
     if (*p == 'M' || *p == 'm') {
@@ -299,7 +299,7 @@ static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
         if (!pt_parse_uint(&p, 1, &wday) || wday < 0 || wday > 6) {
             return false;
         }
-        r.kind = MICROS_TZ_RULE_MWD;
+        r.kind = PLIBC_TZ_RULE_MWD;
         r.month = mon;
         r.week = week;
         r.wday = wday;
@@ -310,7 +310,7 @@ static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
         if (!pt_parse_uint(&p, 3, &day) || day < 1 || day > 365) {
             return false;
         }
-        r.kind = MICROS_TZ_RULE_JULIAN_NO_LEAP;
+        r.kind = PLIBC_TZ_RULE_JULIAN_NO_LEAP;
         r.day = day;
     } else if (pt_is_digit(*p)) {
         int day = 0;
@@ -318,7 +318,7 @@ static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
         if (!pt_parse_uint(&p, 3, &day) || day < 0 || day > 365) {
             return false;
         }
-        r.kind = MICROS_TZ_RULE_JULIAN_ZERO;
+        r.kind = PLIBC_TZ_RULE_JULIAN_ZERO;
         r.day = day;
     } else {
         return false;
@@ -335,11 +335,11 @@ static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
     return true;
 }
 
-static const struct micros_tz_state pt_utc_state = {
+static const struct plibc_tz_state pt_utc_state = {
     .std_name = "UTC",
 };
 
-void micros_tz_init_utc(struct micros_tz_state *out)
+void plibc_tz_init_utc(struct plibc_tz_state *out)
 {
     if (out == NULL) {
         return;
@@ -347,15 +347,15 @@ void micros_tz_init_utc(struct micros_tz_state *out)
     *out = pt_utc_state;
 }
 
-void micros_tz_parse(const char *tz_env, struct micros_tz_state *out)
+void plibc_tz_parse(const char *tz_env, struct plibc_tz_state *out)
 {
-    struct micros_tz_state parsed = {0};
+    struct plibc_tz_state parsed = {0};
     const char *p;
 
     if (out == NULL) {
         return;
     }
-    micros_tz_init_utc(out);
+    plibc_tz_init_utc(out);
     if (tz_env == NULL || tz_env[0] == '\0') {
         return;
     }
@@ -398,11 +398,11 @@ void micros_tz_parse(const char *tz_env, struct micros_tz_state *out)
     }
     if (*p == '\0') {
         /* Default US rule when DST abbreviation is given without explicit transition rules. */
-        parsed.start_rule = (struct micros_tz_rule){
-            .kind = MICROS_TZ_RULE_MWD, .month = 3, .week = 2, .wday = 0, .time = 2 * PT_SECS_PER_HOUR,
+        parsed.start_rule = (struct plibc_tz_rule){
+            .kind = PLIBC_TZ_RULE_MWD, .month = 3, .week = 2, .wday = 0, .time = 2 * PT_SECS_PER_HOUR,
         };
-        parsed.end_rule = (struct micros_tz_rule){
-            .kind = MICROS_TZ_RULE_MWD, .month = 11, .week = 1, .wday = 0, .time = 2 * PT_SECS_PER_HOUR,
+        parsed.end_rule = (struct plibc_tz_rule){
+            .kind = PLIBC_TZ_RULE_MWD, .month = 11, .week = 1, .wday = 0, .time = 2 * PT_SECS_PER_HOUR,
         };
         *out = parsed;
         return;
@@ -421,9 +421,9 @@ void micros_tz_parse(const char *tz_env, struct micros_tz_state *out)
     *out = parsed;
 }
 
-static int64_t pt_rule_day_of_year(int64_t year, const struct micros_tz_rule *rule)
+static int64_t pt_rule_day_of_year(int64_t year, const struct plibc_tz_rule *rule)
 {
-    if (rule->kind == MICROS_TZ_RULE_JULIAN_NO_LEAP) {
+    if (rule->kind == PLIBC_TZ_RULE_JULIAN_NO_LEAP) {
         int yday = rule->day - 1;
 
         if (pt_is_leap_year(year) && rule->day >= 60) {
@@ -431,10 +431,10 @@ static int64_t pt_rule_day_of_year(int64_t year, const struct micros_tz_rule *ru
         }
         return (int64_t)yday;
     }
-    if (rule->kind == MICROS_TZ_RULE_JULIAN_ZERO) {
+    if (rule->kind == PLIBC_TZ_RULE_JULIAN_ZERO) {
         return (int64_t)rule->day;
     }
-    if (rule->kind == MICROS_TZ_RULE_MWD) {
+    if (rule->kind == PLIBC_TZ_RULE_MWD) {
         int64_t m1_days = pt_days_from_civil(year, rule->month, 1);
         int64_t y1_days = pt_days_from_civil(year, 1, 1);
         int m1_wday = pt_wday_from_days(m1_days);
@@ -452,7 +452,7 @@ static int64_t pt_rule_day_of_year(int64_t year, const struct micros_tz_rule *ru
 
 static bool pt_rule_utc_sec(
     int64_t year,
-    const struct micros_tz_rule *rule,
+    const struct plibc_tz_rule *rule,
     int64_t active_offset_west,
     int64_t *utc_out
 )
@@ -474,8 +474,8 @@ static bool pt_rule_utc_sec(
     return true;
 }
 
-bool micros_tz_eval(
-    const struct micros_tz_state *tz,
+bool plibc_tz_eval(
+    const struct plibc_tz_state *tz,
     int64_t utc_sec,
     int64_t *offset_west_out,
     const char **zone_out
@@ -569,7 +569,7 @@ static int pt_decompose_shifted(
     int isdst,
     long gmtoff,
     const char *zone,
-    struct micros_tm *out
+    struct plibc_tm *out
 )
 {
     int64_t days;
@@ -581,11 +581,11 @@ static int pt_decompose_shifted(
     int64_t tm_year;
 
     if (out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     days = pt_floor_div(shifted_sec, PT_SECS_PER_DAY);
     if (days < -PT_MAX_ABS_DAYS || days > PT_MAX_ABS_DAYS) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     rem = shifted_sec % PT_SECS_PER_DAY;
     if (rem < 0) {
@@ -594,7 +594,7 @@ static int pt_decompose_shifted(
     pt_civil_from_days(days, &year, &mon, &mday, &yday);
     tm_year = year - 1900;
     if (tm_year < (int64_t)INT_MIN || tm_year > (int64_t)INT_MAX) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     out->tm_sec = (int)(rem % PT_SECS_PER_MIN);
     out->tm_min = (int)((rem / PT_SECS_PER_MIN) % 60);
@@ -610,15 +610,15 @@ static int pt_decompose_shifted(
     return 0;
 }
 
-int micros_time_gmtime(int64_t utc_sec, struct micros_tm *out)
+int plibc_time_gmtime(int64_t utc_sec, struct plibc_tm *out)
 {
     return pt_decompose_shifted(utc_sec, 0, 0L, "UTC", out);
 }
 
-int micros_time_localtime(
+int plibc_time_localtime(
     int64_t utc_sec,
-    const struct micros_tz_state *tz,
-    struct micros_tm *out
+    const struct plibc_tz_state *tz,
+    struct plibc_tm *out
 )
 {
     int64_t offset_west = 0;
@@ -627,16 +627,16 @@ int micros_time_localtime(
     int64_t shifted;
 
     if (out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
-    is_dst = micros_tz_eval(tz, utc_sec, &offset_west, &zone);
+    is_dst = plibc_tz_eval(tz, utc_sec, &offset_west, &zone);
     if (!pt_sub_i64(utc_sec, offset_west, &shifted)) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     return pt_decompose_shifted(shifted, is_dst ? 1 : 0, (long)(-offset_west), zone, out);
 }
 
-static int pt_tm_to_linear_sec(const struct micros_tm *tm, int64_t *sec_out)
+static int pt_tm_to_linear_sec(const struct plibc_tm *tm, int64_t *sec_out)
 {
     int64_t base_year;
     int64_t mon_carry;
@@ -649,24 +649,24 @@ static int pt_tm_to_linear_sec(const struct micros_tm *tm, int64_t *sec_out)
     int64_t total;
 
     if (tm == NULL || sec_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     base_year = (int64_t)tm->tm_year + 1900;
     mon_carry = pt_floor_div((int64_t)tm->tm_mon, 12);
     norm_mon = (int)((int64_t)tm->tm_mon - mon_carry * 12) + 1;
     if (!pt_add_i64(base_year, mon_carry, &year)) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     /* Guard year before civil->days conversion. */
     if (year < -2200000000LL || year > 2200000000LL) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     days = pt_days_from_civil(year, norm_mon, 1);
     if (!pt_add_i64(days, (int64_t)tm->tm_mday - 1, &days)) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     if (!pt_mul_i64(days, PT_SECS_PER_DAY, &day_sec)) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     if (
         !pt_mul_i64((int64_t)tm->tm_hour, PT_SECS_PER_HOUR, &h_sec)
@@ -675,26 +675,26 @@ static int pt_tm_to_linear_sec(const struct micros_tm *tm, int64_t *sec_out)
         || !pt_add_i64(total, m_sec, &total)
         || !pt_add_i64(total, (int64_t)tm->tm_sec, &total)
     ) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     *sec_out = total;
     return 0;
 }
 
-int micros_time_timegm(struct micros_tm *tm, int64_t *utc_out)
+int plibc_time_timegm(struct plibc_tm *tm, int64_t *utc_out)
 {
     int64_t utc = 0;
-    struct micros_tm norm;
+    struct plibc_tm norm;
     int rc;
 
     if (tm == NULL || utc_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     rc = pt_tm_to_linear_sec(tm, &utc);
     if (rc != 0) {
         return rc;
     }
-    rc = micros_time_gmtime(utc, &norm);
+    rc = plibc_time_gmtime(utc, &norm);
     if (rc != 0) {
         return rc;
     }
@@ -703,19 +703,19 @@ int micros_time_timegm(struct micros_tm *tm, int64_t *utc_out)
     return 0;
 }
 
-int micros_time_mktime(
-    struct micros_tm *tm,
-    const struct micros_tz_state *tz,
+int plibc_time_mktime(
+    struct plibc_tm *tm,
+    const struct plibc_tz_state *tz,
     int64_t *utc_out
 )
 {
     int64_t local_sec = 0;
     int64_t utc = 0;
-    struct micros_tm norm;
+    struct plibc_tm norm;
     int rc;
 
     if (tm == NULL || utc_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (tz == NULL) {
         tz = &pt_utc_state;
@@ -726,15 +726,15 @@ int micros_time_mktime(
     }
     if (!tz->has_dst) {
         if (!pt_add_i64(local_sec, tz->std_offset, &utc)) {
-            return MICROS_POSIX_EOVERFLOW;
+            return PLIBC_EOVERFLOW;
         }
     } else if (tm->tm_isdst > 0) {
         if (!pt_add_i64(local_sec, tz->dst_offset, &utc)) {
-            return MICROS_POSIX_EOVERFLOW;
+            return PLIBC_EOVERFLOW;
         }
     } else if (tm->tm_isdst == 0) {
         if (!pt_add_i64(local_sec, tz->std_offset, &utc)) {
-            return MICROS_POSIX_EOVERFLOW;
+            return PLIBC_EOVERFLOW;
         }
     } else {
         int64_t cand_std = 0;
@@ -743,11 +743,11 @@ int micros_time_mktime(
         bool ok_dst = pt_add_i64(local_sec, tz->dst_offset, &cand_dst);
 
         if (!ok_std && !ok_dst) {
-            return MICROS_POSIX_EOVERFLOW;
+            return PLIBC_EOVERFLOW;
         }
-        if (ok_std && !micros_tz_eval(tz, cand_std, NULL, NULL)) {
+        if (ok_std && !plibc_tz_eval(tz, cand_std, NULL, NULL)) {
             utc = cand_std;
-        } else if (ok_dst && micros_tz_eval(tz, cand_dst, NULL, NULL)) {
+        } else if (ok_dst && plibc_tz_eval(tz, cand_dst, NULL, NULL)) {
             utc = cand_dst;
         } else if (ok_std) {
             /* Spring-forward gap: normalize forward via standard offset. */
@@ -756,7 +756,7 @@ int micros_time_mktime(
             utc = cand_dst;
         }
     }
-    rc = micros_time_localtime(utc, tz, &norm);
+    rc = plibc_time_localtime(utc, tz, &norm);
     if (rc != 0) {
         return rc;
     }
@@ -851,7 +851,7 @@ static void pt_buf_put_year4(struct pt_buf *b, int64_t y)
     }
 }
 
-static void pt_iso_week(const struct micros_tm *tm, int64_t *iso_year_out, int64_t *iso_week_out)
+static void pt_iso_week(const struct plibc_tm *tm, int64_t *iso_year_out, int64_t *iso_week_out)
 {
     int64_t y = (int64_t)tm->tm_year + 1900;
     int wday = pt_clamp_index(tm->tm_wday, 7);
@@ -877,8 +877,8 @@ static void pt_iso_week(const struct micros_tm *tm, int64_t *iso_year_out, int64
 static void pt_strftime_inner(
     struct pt_buf *b,
     const char *fmt,
-    const struct micros_tm *tm,
-    const struct micros_tz_state *tz,
+    const struct plibc_tm *tm,
+    const struct plibc_tz_state *tz,
     int depth
 )
 {
@@ -994,10 +994,10 @@ static void pt_strftime_inner(
             pt_strftime_inner(b, "%H:%M", tm, tz, depth + 1);
             break;
         case 's': {
-            struct micros_tm copy = *tm;
+            struct plibc_tm copy = *tm;
             int64_t epoch = 0;
 
-            if (micros_time_mktime(&copy, tz, &epoch) == 0) {
+            if (plibc_time_mktime(&copy, tz, &epoch) == 0) {
                 pt_buf_put_i64(b, epoch, 1, '0');
             }
             break;
@@ -1097,12 +1097,12 @@ static void pt_strftime_inner(
     }
 }
 
-size_t micros_time_strftime(
+size_t plibc_time_strftime(
     char *buf,
     size_t maxsize,
     const char *fmt,
-    const struct micros_tm *tm,
-    const struct micros_tz_state *tz
+    const struct plibc_tm *tm,
+    const struct plibc_tz_state *tz
 )
 {
     struct pt_buf b = {.dst = buf, .cap = maxsize, .len = 0, .overflow = false};
@@ -1118,20 +1118,20 @@ size_t micros_time_strftime(
     return b.len;
 }
 
-int micros_time_asctime(const struct micros_tm *tm, char *buf, size_t buf_size)
+int plibc_time_asctime(const struct plibc_tm *tm, char *buf, size_t buf_size)
 {
     struct pt_buf b = {.dst = buf, .cap = buf_size, .len = 0, .overflow = false};
     int64_t y;
 
     if (tm == NULL || buf == NULL || buf_size < 26U) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (tm->tm_wday < 0 || tm->tm_wday > 6 || tm->tm_mon < 0 || tm->tm_mon > 11) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     y = (int64_t)tm->tm_year + 1900;
     if (y < -999 || y > 9999) {
-        return MICROS_POSIX_EOVERFLOW;
+        return PLIBC_EOVERFLOW;
     }
     pt_buf_puts(&b, pt_wday_abbr[tm->tm_wday]);
     pt_buf_putc(&b, ' ');
@@ -1153,7 +1153,7 @@ int micros_time_asctime(const struct micros_tm *tm, char *buf, size_t buf_size)
     }
     pt_buf_putc(&b, '\n');
     if (b.overflow) {
-        return MICROS_POSIX_ERANGE;
+        return PLIBC_ERANGE;
     }
     b.dst[b.len] = '\0';
     return 0;

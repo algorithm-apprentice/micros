@@ -33,7 +33,7 @@ int system(const char *command)
     if (command == NULL) {
         return access("/bin/sh", X_OK) == 0 ? 1 : 0;
     }
-    micros_posix_testcancel_if_active();
+    plibc_testcancel_if_active();
 
     ign = (struct sigaction){0};
     ign.sa_handler = SIG_IGN;
@@ -205,7 +205,7 @@ int pclose(FILE *stream)
     int status = 0;
 
     if (stream == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     for (int i = 0; i < FOPEN_MAX; ++i) {
         if (popen_table[i].in_use && popen_table[i].stream == stream) {
@@ -214,7 +214,7 @@ int pclose(FILE *stream)
         }
     }
     if (slot < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     pid = popen_table[slot].pid;
     popen_table[slot] = (struct popen_entry){0};

@@ -62,8 +62,8 @@ static struct lconv plc_c_lconv = {
 
 static inline uint64_t plc_thread_key(void)
 {
-    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
-        return micros_posix_pthread_hooks->thread_key_hook();
+    if (plibc_pthread_hooks != NULL && plibc_pthread_hooks->thread_key_hook != NULL) {
+        return plibc_pthread_hooks->thread_key_hook();
     }
     return 0;
 }
@@ -126,12 +126,12 @@ static uint8_t plc_cat_bit(int category)
     return (uint8_t)(1U << (unsigned int)(category - LC_COLLATE));
 }
 
-uint8_t micros_posix_locale_mask(void)
+uint8_t plibc_locale_mask(void)
 {
     struct plc_thread_slot *slots = __atomic_load_n(&plc_thread_slots, __ATOMIC_ACQUIRE);
 
     if (slots != NULL) {
-        const struct micros_posix_pthread_hooks *h = micros_posix_pthread_hooks;
+        const struct plibc_pthread_hooks *h = plibc_pthread_hooks;
         uint64_t key = (h != NULL && h->thread_key_hook != NULL) ? h->thread_key_hook() : 0ULL;
         struct plc_thread_slot *s = &slots[key & 63U];
 
@@ -142,14 +142,14 @@ uint8_t micros_posix_locale_mask(void)
     return plc_global_mask;
 }
 
-uint8_t micros_posix_locale_obj_mask(struct __micros_locale *loc)
+uint8_t plibc_locale_obj_mask(struct __micros_locale *loc)
 {
     return plc_valid_obj(loc) ? loc->mask : plc_global_mask;
 }
 
 size_t __micros_mb_cur_max(void)
 {
-    return micros_posix_locale_is_utf8() ? 4U : 1U;
+    return plibc_locale_is_utf8() ? 4U : 1U;
 }
 
 static char *plc_format_all(uint8_t mask)
@@ -386,10 +386,10 @@ static char *plc_langinfo_impl(nl_item item, bool utf8)
 
 char *nl_langinfo(nl_item item)
 {
-    return plc_langinfo_impl(item, micros_posix_locale_is_utf8());
+    return plc_langinfo_impl(item, plibc_locale_is_utf8());
 }
 
 char *nl_langinfo_l(nl_item item, locale_t locale)
 {
-    return plc_langinfo_impl(item, micros_posix_locale_obj_is_utf8(locale));
+    return plc_langinfo_impl(item, plibc_locale_obj_is_utf8(locale));
 }

@@ -12,7 +12,7 @@ enum {
 int spawn_attr_init(struct spawn_attr_core *attr)
 {
     if (attr == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     memset(attr, 0, sizeof(*attr));
     return 0;
@@ -21,7 +21,7 @@ int spawn_attr_init(struct spawn_attr_core *attr)
 int spawn_attr_destroy(struct spawn_attr_core *attr)
 {
     if (attr == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     memset(attr, 0, sizeof(*attr));
     return 0;
@@ -30,7 +30,7 @@ int spawn_attr_destroy(struct spawn_attr_core *attr)
 int spawn_attr_getflags(const struct spawn_attr_core *attr, short *flags_out)
 {
     if (attr == NULL || flags_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     *flags_out = attr->flags;
     return 0;
@@ -39,7 +39,7 @@ int spawn_attr_getflags(const struct spawn_attr_core *attr, short *flags_out)
 int spawn_attr_setflags(struct spawn_attr_core *attr, short flags)
 {
     if (attr == NULL || ((unsigned int)(unsigned short)flags & ~(unsigned int)SPAWN_FLAG_DEFINED_MASK) != 0U) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     attr->flags = flags;
     return 0;
@@ -48,7 +48,7 @@ int spawn_attr_setflags(struct spawn_attr_core *attr, short flags)
 int spawn_attr_getpgroup(const struct spawn_attr_core *attr, int64_t *pgroup_out)
 {
     if (attr == NULL || pgroup_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     *pgroup_out = attr->pgroup;
     return 0;
@@ -57,7 +57,7 @@ int spawn_attr_getpgroup(const struct spawn_attr_core *attr, int64_t *pgroup_out
 int spawn_attr_setpgroup(struct spawn_attr_core *attr, int64_t pgroup)
 {
     if (attr == NULL || pgroup < 0) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     attr->pgroup = pgroup;
     return 0;
@@ -69,7 +69,7 @@ int spawn_attr_getsigdefault(
 )
 {
     if (attr == NULL || sigdefault_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     *sigdefault_out = attr->sigdefault;
     return 0;
@@ -78,7 +78,7 @@ int spawn_attr_getsigdefault(
 int spawn_attr_setsigdefault(struct spawn_attr_core *attr, uint64_t sigdefault)
 {
     if (attr == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     attr->sigdefault = sigdefault;
     return 0;
@@ -90,7 +90,7 @@ int spawn_attr_getsigmask(
 )
 {
     if (attr == NULL || sigmask_out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     *sigmask_out = attr->sigmask;
     return 0;
@@ -99,7 +99,7 @@ int spawn_attr_getsigmask(
 int spawn_attr_setsigmask(struct spawn_attr_core *attr, uint64_t sigmask)
 {
     if (attr == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     attr->sigmask = sigmask;
     return 0;
@@ -108,7 +108,7 @@ int spawn_attr_setsigmask(struct spawn_attr_core *attr, uint64_t sigmask)
 int spawn_actions_init(struct spawn_actions_core *fa)
 {
     if (fa == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     fa->count = 0U;
     fa->capacity = 0U;
@@ -119,7 +119,7 @@ int spawn_actions_init(struct spawn_actions_core *fa)
 int spawn_actions_destroy(struct spawn_actions_core *fa)
 {
     if (fa == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     for (size_t i = 0; i < fa->count; ++i) {
         free(fa->actions[i].path);
@@ -138,7 +138,7 @@ static int spn_append_slot(
 )
 {
     if (fa->count >= SPN_MAX_ACTIONS) {
-        return MICROS_POSIX_ENOMEM;
+        return PLIBC_ENOMEM;
     }
     if (fa->count >= fa->capacity) {
         size_t new_cap = fa->capacity == 0U ? (size_t)SPN_INITIAL_CAP : fa->capacity * 2U;
@@ -151,7 +151,7 @@ static int spn_append_slot(
             fa->actions, new_cap * sizeof(*grown)
         );
         if (grown == NULL) {
-            return MICROS_POSIX_ENOMEM;
+            return PLIBC_ENOMEM;
         }
         fa->actions = grown;
         fa->capacity = new_cap;
@@ -183,10 +183,10 @@ int spawn_actions_addclose(
     int rc;
 
     if (fa == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (fd < 0 || (max_fd > 0 && fd >= max_fd)) {
-        return MICROS_POSIX_EBADF;
+        return PLIBC_EBADF;
     }
     rc = spn_append_slot(fa, &slot);
     if (rc != 0) {
@@ -209,10 +209,10 @@ int spawn_actions_adddup2(
     int rc;
 
     if (fa == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (fd < 0 || newfd < 0 || (max_fd > 0 && (fd >= max_fd || newfd >= max_fd))) {
-        return MICROS_POSIX_EBADF;
+        return PLIBC_EBADF;
     }
     rc = spn_append_slot(fa, &slot);
     if (rc != 0) {
@@ -239,14 +239,14 @@ int spawn_actions_addopen(
     int rc;
 
     if (fa == NULL || path == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (fd < 0 || (max_fd > 0 && fd >= max_fd)) {
-        return MICROS_POSIX_EBADF;
+        return PLIBC_EBADF;
     }
     copy = spn_dup_string(path);
     if (copy == NULL) {
-        return MICROS_POSIX_ENOMEM;
+        return PLIBC_ENOMEM;
     }
     rc = spn_append_slot(fa, &slot);
     if (rc != 0) {
@@ -272,11 +272,11 @@ int spawn_actions_addchdir(
     int rc;
 
     if (fa == NULL || path == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     copy = spn_dup_string(path);
     if (copy == NULL) {
-        return MICROS_POSIX_ENOMEM;
+        return PLIBC_ENOMEM;
     }
     rc = spn_append_slot(fa, &slot);
     if (rc != 0) {
@@ -299,10 +299,10 @@ int spawn_actions_addfchdir(
     int rc;
 
     if (fa == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (fd < 0 || (max_fd > 0 && fd >= max_fd)) {
-        return MICROS_POSIX_EBADF;
+        return PLIBC_EBADF;
     }
     rc = spn_append_slot(fa, &slot);
     if (rc != 0) {

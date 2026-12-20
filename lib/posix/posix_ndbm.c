@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 struct __micros_dbm {
-    struct micros_ndbm_db core;
+    struct plibc_ndbm_db core;
     int dir_fd;
     int pag_fd;
 };
@@ -16,7 +16,7 @@ struct __micros_dbm {
 static int ndbm_read_all_fd(int fd, uint8_t **buf_out, size_t *len_out)
 {
     off_t sz = lseek(fd, 0, SEEK_END);
-    if (sz < 0 || (uint64_t)sz > (uint64_t)MICROS_NDBM_MAX_BYTES) {
+    if (sz < 0 || (uint64_t)sz > (uint64_t)PLIBC_NDBM_MAX_BYTES) {
         return -1;
     }
     if (lseek(fd, 0, SEEK_SET) < 0) {
@@ -81,7 +81,7 @@ static int ndbm_flush(DBM *db)
     uint8_t *pag_b = NULL;
     size_t dir_l = 0U;
     size_t pag_l = 0U;
-    if (micros_ndbm_serialize(&db->core, &dir_b, &dir_l, &pag_b, &pag_l) < 0) {
+    if (plibc_ndbm_serialize(&db->core, &dir_b, &dir_l, &pag_b, &pag_l) < 0) {
         db->core.err_flag = 1;
         errno = ENOMEM;
         return -1;
@@ -148,7 +148,7 @@ DBM *dbm_open(const char *file, int open_flags, mode_t file_mode)
         errno = ENOMEM;
         return NULL;
     }
-    micros_ndbm_init(&db->core, read_only);
+    plibc_ndbm_init(&db->core, read_only);
     db->dir_fd = dfd;
     db->pag_fd = pfd;
 
@@ -158,10 +158,10 @@ DBM *dbm_open(const char *file, int open_flags, mode_t file_mode)
     size_t pag_l = 0U;
     if (ndbm_read_all_fd(dfd, &dir_b, &dir_l) < 0
         || ndbm_read_all_fd(pfd, &pag_b, &pag_l) < 0
-        || micros_ndbm_deserialize(&db->core, dir_b, dir_l, pag_b, pag_l) < 0) {
+        || plibc_ndbm_deserialize(&db->core, dir_b, dir_l, pag_b, pag_l) < 0) {
         free(dir_b);
         free(pag_b);
-        micros_ndbm_destroy(&db->core);
+        plibc_ndbm_destroy(&db->core);
         (void)close(dfd);
         (void)close(pfd);
         free(db);
@@ -181,7 +181,7 @@ void dbm_close(DBM *db)
     (void)ndbm_flush(db);
     if (db->dir_fd >= 0) (void)close(db->dir_fd);
     if (db->pag_fd >= 0) (void)close(db->pag_fd);
-    micros_ndbm_destroy(&db->core);
+    plibc_ndbm_destroy(&db->core);
     free(db);
 }
 
@@ -192,7 +192,7 @@ datum dbm_fetch(DBM *db, datum key)
         return out;
     }
     size_t vlen = 0U;
-    const uint8_t *vp = micros_ndbm_fetch(&db->core, (const uint8_t *)key.dptr, key.dsize, &vlen);
+    const uint8_t *vp = plibc_ndbm_fetch(&db->core, (const uint8_t *)key.dptr, key.dsize, &vlen);
     if (vp != NULL) {
         out.dptr = (void *)vp;
         out.dsize = vlen;
@@ -206,7 +206,7 @@ int dbm_store(DBM *db, datum key, datum content, int store_mode)
         errno = EINVAL;
         return -1;
     }
-    int rc = micros_ndbm_store(
+    int rc = plibc_ndbm_store(
         &db->core,
         (const uint8_t *)key.dptr,
         key.dsize,
@@ -226,7 +226,7 @@ int dbm_delete(DBM *db, datum key)
         errno = EINVAL;
         return -1;
     }
-    int rc = micros_ndbm_delete(&db->core, (const uint8_t *)key.dptr, key.dsize);
+    int rc = plibc_ndbm_delete(&db->core, (const uint8_t *)key.dptr, key.dsize);
     if (rc == 0 && ndbm_flush(db) < 0) {
         return -1;
     }
@@ -240,7 +240,7 @@ datum dbm_firstkey(DBM *db)
         return out;
     }
     size_t klen = 0U;
-    const uint8_t *kp = micros_ndbm_firstkey(&db->core, &klen);
+    const uint8_t *kp = plibc_ndbm_firstkey(&db->core, &klen);
     if (kp != NULL) {
         out.dptr = (void *)kp;
         out.dsize = klen;
@@ -255,7 +255,7 @@ datum dbm_nextkey(DBM *db)
         return out;
     }
     size_t klen = 0U;
-    const uint8_t *kp = micros_ndbm_nextkey(&db->core, &klen);
+    const uint8_t *kp = plibc_ndbm_nextkey(&db->core, &klen);
     if (kp != NULL) {
         out.dptr = (void *)kp;
         out.dsize = klen;

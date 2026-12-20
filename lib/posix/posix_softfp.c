@@ -61,22 +61,22 @@ double __floatundidf(uint64_t v);
 
 double __adddf3(double a, double b)
 {
-    return u64_to_dbl(micros_sfp_f64_add(dbl_to_u64(a), dbl_to_u64(b), micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_f64_add(dbl_to_u64(a), dbl_to_u64(b), plibc_fenv_current()));
 }
 
 double __subdf3(double a, double b)
 {
-    return u64_to_dbl(micros_sfp_f64_sub(dbl_to_u64(a), dbl_to_u64(b), micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_f64_sub(dbl_to_u64(a), dbl_to_u64(b), plibc_fenv_current()));
 }
 
 double __muldf3(double a, double b)
 {
-    return u64_to_dbl(micros_sfp_f64_mul(dbl_to_u64(a), dbl_to_u64(b), micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_f64_mul(dbl_to_u64(a), dbl_to_u64(b), plibc_fenv_current()));
 }
 
 double __divdf3(double a, double b)
 {
-    return u64_to_dbl(micros_sfp_f64_div(dbl_to_u64(a), dbl_to_u64(b), micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_f64_div(dbl_to_u64(a), dbl_to_u64(b), plibc_fenv_current()));
 }
 
 double __negdf2(double a)
@@ -86,7 +86,7 @@ double __negdf2(double a)
 
 int __eqdf2(double a, double b)
 {
-    int c = micros_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), false, micros_posix_fenv_current());
+    int c = plibc_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), false, plibc_fenv_current());
 
     return c == 0 ? 0 : 1;
 }
@@ -98,75 +98,75 @@ int __nedf2(double a, double b)
 
 int __ltdf2(double a, double b)
 {
-    int c = micros_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, plibc_fenv_current());
 
     return c == 2 ? 1 : c;
 }
 
 int __ledf2(double a, double b)
 {
-    int c = micros_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, plibc_fenv_current());
 
     return c == 2 ? 1 : c;
 }
 
 int __gtdf2(double a, double b)
 {
-    int c = micros_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, plibc_fenv_current());
 
     return c == 2 ? -1 : c;
 }
 
 int __gedf2(double a, double b)
 {
-    int c = micros_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f64_cmp(dbl_to_u64(a), dbl_to_u64(b), true, plibc_fenv_current());
 
     return c == 2 ? -1 : c;
 }
 
 int __unorddf2(double a, double b)
 {
-    return micros_sfp_f64_unord(dbl_to_u64(a), dbl_to_u64(b), micros_posix_fenv_current()) ? 1 : 0;
+    return plibc_sfp_f64_unord(dbl_to_u64(a), dbl_to_u64(b), plibc_fenv_current()) ? 1 : 0;
 }
 
 int32_t __fixdfsi(double a)
 {
-    return micros_sfp_f64_to_i32(dbl_to_u64(a), micros_posix_fenv_current());
+    return plibc_sfp_f64_to_i32(dbl_to_u64(a), plibc_fenv_current());
 }
 
 int64_t __fixdfdi(double a)
 {
-    return micros_sfp_f64_to_i64(dbl_to_u64(a), micros_posix_fenv_current());
+    return plibc_sfp_f64_to_i64(dbl_to_u64(a), plibc_fenv_current());
 }
 
 uint32_t __fixunsdfsi(double a)
 {
-    return micros_sfp_f64_to_u32(dbl_to_u64(a), micros_posix_fenv_current());
+    return plibc_sfp_f64_to_u32(dbl_to_u64(a), plibc_fenv_current());
 }
 
 uint64_t __fixunsdfdi(double a)
 {
-    return micros_sfp_f64_to_u64(dbl_to_u64(a), micros_posix_fenv_current());
+    return plibc_sfp_f64_to_u64(dbl_to_u64(a), plibc_fenv_current());
 }
 
 double __floatsidf(int32_t v)
 {
-    return u64_to_dbl(micros_sfp_i32_to_f64(v, micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_i32_to_f64(v, plibc_fenv_current()));
 }
 
 double __floatdidf(int64_t v)
 {
-    return u64_to_dbl(micros_sfp_i64_to_f64(v, micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_i64_to_f64(v, plibc_fenv_current()));
 }
 
 double __floatunsidf(uint32_t v)
 {
-    return u64_to_dbl(micros_sfp_u32_to_f64(v, micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_u32_to_f64(v, plibc_fenv_current()));
 }
 
 double __floatundidf(uint64_t v)
 {
-    return u64_to_dbl(micros_sfp_u64_to_f64(v, micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_u64_to_f64(v, plibc_fenv_current()));
 }
 
 /* ---- Binary32 (float) GCC/LLVM soft-fp ABI ---- */
@@ -196,22 +196,22 @@ float __truncdfsf2(double a);
 
 float __addsf3(float a, float b)
 {
-    return u32_to_flt(micros_sfp_f32_add(flt_to_u32(a), flt_to_u32(b), micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_f32_add(flt_to_u32(a), flt_to_u32(b), plibc_fenv_current()));
 }
 
 float __subsf3(float a, float b)
 {
-    return u32_to_flt(micros_sfp_f32_sub(flt_to_u32(a), flt_to_u32(b), micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_f32_sub(flt_to_u32(a), flt_to_u32(b), plibc_fenv_current()));
 }
 
 float __mulsf3(float a, float b)
 {
-    return u32_to_flt(micros_sfp_f32_mul(flt_to_u32(a), flt_to_u32(b), micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_f32_mul(flt_to_u32(a), flt_to_u32(b), plibc_fenv_current()));
 }
 
 float __divsf3(float a, float b)
 {
-    return u32_to_flt(micros_sfp_f32_div(flt_to_u32(a), flt_to_u32(b), micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_f32_div(flt_to_u32(a), flt_to_u32(b), plibc_fenv_current()));
 }
 
 float __negsf2(float a)
@@ -221,7 +221,7 @@ float __negsf2(float a)
 
 int __eqsf2(float a, float b)
 {
-    int c = micros_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), false, micros_posix_fenv_current());
+    int c = plibc_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), false, plibc_fenv_current());
 
     return c == 0 ? 0 : 1;
 }
@@ -233,85 +233,85 @@ int __nesf2(float a, float b)
 
 int __ltsf2(float a, float b)
 {
-    int c = micros_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, plibc_fenv_current());
 
     return c == 2 ? 1 : c;
 }
 
 int __lesf2(float a, float b)
 {
-    int c = micros_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, plibc_fenv_current());
 
     return c == 2 ? 1 : c;
 }
 
 int __gtsf2(float a, float b)
 {
-    int c = micros_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, plibc_fenv_current());
 
     return c == 2 ? -1 : c;
 }
 
 int __gesf2(float a, float b)
 {
-    int c = micros_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, micros_posix_fenv_current());
+    int c = plibc_sfp_f32_cmp(flt_to_u32(a), flt_to_u32(b), true, plibc_fenv_current());
 
     return c == 2 ? -1 : c;
 }
 
 int __unordsf2(float a, float b)
 {
-    return micros_sfp_f32_unord(flt_to_u32(a), flt_to_u32(b), micros_posix_fenv_current()) ? 1 : 0;
+    return plibc_sfp_f32_unord(flt_to_u32(a), flt_to_u32(b), plibc_fenv_current()) ? 1 : 0;
 }
 
 int32_t __fixsfsi(float a)
 {
-    return micros_sfp_f32_to_i32(flt_to_u32(a), micros_posix_fenv_current());
+    return plibc_sfp_f32_to_i32(flt_to_u32(a), plibc_fenv_current());
 }
 
 int64_t __fixsfdi(float a)
 {
-    return micros_sfp_f32_to_i64(flt_to_u32(a), micros_posix_fenv_current());
+    return plibc_sfp_f32_to_i64(flt_to_u32(a), plibc_fenv_current());
 }
 
 uint32_t __fixunssfsi(float a)
 {
-    return micros_sfp_f32_to_u32(flt_to_u32(a), micros_posix_fenv_current());
+    return plibc_sfp_f32_to_u32(flt_to_u32(a), plibc_fenv_current());
 }
 
 uint64_t __fixunssfdi(float a)
 {
-    return micros_sfp_f32_to_u64(flt_to_u32(a), micros_posix_fenv_current());
+    return plibc_sfp_f32_to_u64(flt_to_u32(a), plibc_fenv_current());
 }
 
 float __floatsisf(int32_t v)
 {
-    return u32_to_flt(micros_sfp_i32_to_f32(v, micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_i32_to_f32(v, plibc_fenv_current()));
 }
 
 float __floatdisf(int64_t v)
 {
-    return u32_to_flt(micros_sfp_i64_to_f32(v, micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_i64_to_f32(v, plibc_fenv_current()));
 }
 
 float __floatunsisf(uint32_t v)
 {
-    return u32_to_flt(micros_sfp_u32_to_f32(v, micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_u32_to_f32(v, plibc_fenv_current()));
 }
 
 float __floatundisf(uint64_t v)
 {
-    return u32_to_flt(micros_sfp_u64_to_f32(v, micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_u64_to_f32(v, plibc_fenv_current()));
 }
 
 double __extendsfdf2(float a)
 {
-    return u64_to_dbl(micros_sfp_f32_to_f64(flt_to_u32(a), micros_posix_fenv_current()));
+    return u64_to_dbl(plibc_sfp_f32_to_f64(flt_to_u32(a), plibc_fenv_current()));
 }
 
 float __truncdfsf2(double a)
 {
-    return u32_to_flt(micros_sfp_f64_to_f32(dbl_to_u64(a), micros_posix_fenv_current()));
+    return u32_to_flt(plibc_sfp_f64_to_f32(dbl_to_u64(a), plibc_fenv_current()));
 }
 
 /* ---- Binary128 (long double on RV64 lp64) bridge via binary64 ---- */
@@ -321,7 +321,7 @@ struct f128_bits {
     uint64_t hi;
 };
 
-static long double f64_bits_to_ld(uint64_t u, struct micros_fenv_state *env)
+static long double f64_bits_to_ld(uint64_t u, struct plibc_fenv_state *env)
 {
     struct f128_bits q = {0, 0};
     uint64_t sign = u >> 63;
@@ -332,7 +332,7 @@ static long double f64_bits_to_ld(uint64_t u, struct micros_fenv_state *env)
     if (exp == 0x7ff) {
         if (frac != 0) {
             if ((frac & (UINT64_C(1) << 51)) == 0 && env != NULL) {
-                env->excepts |= MICROS_FE_INVALID;
+                env->excepts |= PLIBC_FE_INVALID;
             }
             frac |= (UINT64_C(1) << 51);
         }
@@ -365,7 +365,7 @@ static long double f64_bits_to_ld(uint64_t u, struct micros_fenv_state *env)
     return out;
 }
 
-static uint64_t ld_to_f64_bits(long double ld, struct micros_fenv_state *env)
+static uint64_t ld_to_f64_bits(long double ld, struct plibc_fenv_state *env)
 {
     struct f128_bits q;
     uint64_t sign;
@@ -379,7 +379,7 @@ static uint64_t ld_to_f64_bits(long double ld, struct micros_fenv_state *env)
     if (qexp == 0x7fff) {
         if (frac_hi != 0 || q.lo != 0) {
             if ((frac_hi & (UINT64_C(1) << 47)) == 0 && env != NULL) {
-                env->excepts |= MICROS_FE_INVALID;
+                env->excepts |= PLIBC_FE_INVALID;
             }
             uint64_t payload = ((frac_hi << 4) | (q.lo >> 60)) & UINT64_C(0x000fffffffffffff);
 
@@ -391,7 +391,7 @@ static uint64_t ld_to_f64_bits(long double ld, struct micros_fenv_state *env)
         if (frac_hi == 0 && q.lo == 0) {
             return sign << 63;
         }
-        return micros_sfp_f64_round_pack(sign, -100, UINT64_C(1) << 62, env);
+        return plibc_sfp_f64_round_pack(sign, -100, UINT64_C(1) << 62, env);
     }
     int dexp = qexp - 16383 + 1023;
     uint64_t sig = (UINT64_C(1) << 62)
@@ -404,7 +404,7 @@ static uint64_t ld_to_f64_bits(long double ld, struct micros_fenv_state *env)
     } else if (dexp < -100) {
         dexp = -100;
     }
-    return micros_sfp_f64_round_pack(sign, dexp, sig, env);
+    return plibc_sfp_f64_round_pack(sign, dexp, sig, env);
 }
 
 long double __extenddftf2(double a);
@@ -432,9 +432,9 @@ long double __floatditf(int64_t v);
 long double __floatunsitf(uint32_t v);
 long double __floatunditf(uint64_t v);
 
-long double __extenddftf2(double a) { return f64_bits_to_ld(dbl_to_u64(a), micros_posix_fenv_current()); }
+long double __extenddftf2(double a) { return f64_bits_to_ld(dbl_to_u64(a), plibc_fenv_current()); }
 long double __extendsftf2(float a) { return __extenddftf2(__extendsfdf2(a)); }
-double __trunctfdf2(long double a) { return u64_to_dbl(ld_to_f64_bits(a, micros_posix_fenv_current())); }
+double __trunctfdf2(long double a) { return u64_to_dbl(ld_to_f64_bits(a, plibc_fenv_current())); }
 float __trunctfsf2(long double a) { return __truncdfsf2(__trunctfdf2(a)); }
 long double __addtf3(long double a, long double b) { return __extenddftf2(__adddf3(__trunctfdf2(a), __trunctfdf2(b))); }
 long double __subtf3(long double a, long double b) { return __extenddftf2(__subdf3(__trunctfdf2(a), __trunctfdf2(b))); }

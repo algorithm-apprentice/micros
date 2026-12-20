@@ -20,7 +20,7 @@ enum { LS_NAME_CAPACITY = BOUNDED_SORT_COUNT_MAX };
 
 _Static_assert(LS_NAME_CAPACITY >= RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory capacity");
 
-static struct micros_application_client ls_client;
+static struct app_client ls_client;
 static struct ls_name ls_names[LS_NAME_CAPACITY];
 static struct ls_name ls_after;
 static struct vfs_directory_record ls_record;
@@ -42,13 +42,13 @@ static bool ls_write_error(void)
 {
     enum vfs_result result;
 
-    return micros_application_write_all(
+    return app_write_all(
         &ls_client,
         2,
         (const uint8_t *)"ls: error\n",
         10,
         &result
-    ) == MICROS_APPLICATION_CLIENT_OK
+    ) == APP_CLIENT_OK
         && result == VFS_RESULT_OK;
 }
 
@@ -253,7 +253,7 @@ static int ls_collect(
     uint32_t descriptor, const struct ls_name *after, size_t *name_count, bool *more
 )
 {
-    struct micros_application_vfs_result result;
+    struct app_vfs_result result;
     size_t records = 0;
     const size_t request_bytes = sizeof(ls_client.page) / VFS_DIRECTORY_RECORD_SIZE
         * VFS_DIRECTORY_RECORD_SIZE;
@@ -264,12 +264,12 @@ static int ls_collect(
         size_t offset;
 
         if (
-            micros_application_getdents(
+            app_getdents(
                 &ls_client,
                 descriptor,
                 request_bytes,
                 &result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }
@@ -319,13 +319,13 @@ static int ls_write_names(size_t count)
         }
         ls_line[entry->length] = '\n';
         if (
-            micros_application_write_all(
+            app_write_all(
                 &ls_client,
                 1,
                 ls_line,
                 entry->length + 1,
                 &result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }
@@ -340,18 +340,18 @@ static int ls_read_batch(
     const char *path, const struct ls_name *after, size_t *name_count, bool *more
 )
 {
-    struct micros_application_vfs_result open_result;
-    struct micros_application_vfs_result close_result;
+    struct app_vfs_result open_result;
+    struct app_vfs_result close_result;
     int result;
 
     if (
-        micros_application_open(
+        app_open(
             &ls_client,
             path,
             VFS_OPEN_READ | VFS_OPEN_DIRECTORY,
             0,
             &open_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }
@@ -360,10 +360,10 @@ static int ls_read_batch(
     }
     result = ls_collect(open_result.descriptor, after, name_count, more);
     if (
-        micros_application_close(
+        app_close(
             open_result.descriptor,
             &close_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }

@@ -111,31 +111,31 @@ static int fcn_open_impl(int dirfd_arg, const char *path, int oflag, mode_t mode
     uint32_t vfs_flags = 0;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
-    if (!micros_posix_resolve_dirfd(dirfd_arg, path, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(dirfd_arg, path, &has_dirfd, &dirfd)) {
         return -1;
     }
     if (!fcn_translate_open_flags(oflag, &vfs_flags)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_openat(
+    err = app_openat(
         client, has_dirfd, dirfd, path, vfs_flags,
         (oflag & O_CREAT) != 0 ? (mode & UINT32_C(0777)) : 0U, &res
     );
-    micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+    plibc_release_client(slot);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -175,19 +175,19 @@ int creat(const char *path, mode_t mode)
 
 int fcntl(int fd, int cmd, ...)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
     int arg = 0;
 
     if (cmd == F_MAXFD) {
         int max_fd = -1;
 
         for (int i = SPAWN_DESCRIPTOR_CAPACITY - 1; i >= 0; --i) {
-            struct micros_application_vfs_result probe = {0};
+            struct app_vfs_result probe = {0};
 
             if (
-                micros_application_fcntl((uint32_t)i, VFS_FCNTL_GETFD, 0U, &probe)
-                    == MICROS_APPLICATION_CLIENT_OK
+                app_fcntl((uint32_t)i, VFS_FCNTL_GETFD, 0U, &probe)
+                    == APP_CLIENT_OK
                 && probe.result == VFS_RESULT_OK
             ) {
                 max_fd = i;
@@ -195,12 +195,12 @@ int fcntl(int fd, int cmd, ...)
             }
         }
         if (max_fd < 0) {
-            return micros_posix_set_errno(EBADF);
+            return plibc_set_errno(EBADF);
         }
         return max_fd;
     }
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (cmd == F_SETFD || cmd == F_SETFL || cmd == F_DUPFD
         || cmd == F_DUPFD_CLOEXEC || cmd == F_DUPFD_CLOFORK) {
@@ -224,10 +224,10 @@ int fcntl(int fd, int cmd, ...)
         } else if (cmd == F_SETFL) {
             vfs_arg = (uint32_t)(arg & (O_APPEND | O_NONBLOCK)) >> 3;
         }
-        err = micros_application_fcntl(
+        err = app_fcntl(
             (uint32_t)fd, (enum vfs_fcntl_command)cmd, vfs_arg, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
             goto vfs_fail;
         }
         if (cmd == F_GETFD) {
@@ -267,7 +267,7 @@ int fcntl(int fd, int cmd, ...)
         fl = va_arg(ap, struct flock *);
         va_end(ap);
         if (fl == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if ((is_ofd && fl->l_pid != 0)
             || fl->l_type < F_RDLCK || fl->l_type > F_UNLCK
@@ -277,12 +277,12 @@ int fcntl(int fd, int cmd, ...)
         vcmd = (enum vfs_flock_command)(is_ofd
             ? (VFS_FLOCK_OFD_GETLK + (cmd - F_OFD_GETLK))
             : (VFS_FLOCK_GETLK + (cmd - F_GETLK)));
-        err = micros_application_flock(
+        err = app_flock(
             (uint32_t)fd, vcmd, (enum vfs_lock_type)(fl->l_type + 1),
             (enum vfs_seek_whence)fl->l_whence, (int64_t)fl->l_start, (int64_t)fl->l_len,
             &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
             goto vfs_fail;
         }
         if (cmd == F_GETLK || cmd == F_OFD_GETLK) {
@@ -309,8 +309,8 @@ int fcntl(int fd, int cmd, ...)
         if (arg < 0 || arg >= SPAWN_DESCRIPTOR_CAPACITY) {
             goto einval;
         }
-        err = micros_application_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);
-        if (err != MICROS_APPLICATION_CLIENT_OK) {
+        err = app_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);
+        if (err != APP_CLIENT_OK) {
             goto vfs_fail;
         }
         if (res.result == VFS_RESULT_RANGE) {
@@ -320,7 +320,7 @@ int fcntl(int fd, int cmd, ...)
             res.result == VFS_RESULT_NO_SPACE
             || res.result == VFS_RESULT_DESCRIPTOR_LIMIT
         ) {
-            return micros_posix_set_errno(EMFILE);
+            return plibc_set_errno(EMFILE);
         }
         if (res.result != VFS_RESULT_OK) {
             goto vfs_fail;
@@ -328,7 +328,7 @@ int fcntl(int fd, int cmd, ...)
         return (int)res.descriptor;
     }
 einval:
-    return micros_posix_set_errno(EINVAL);
+    return plibc_set_errno(EINVAL);
 vfs_fail:
-    return micros_posix_fail_vfs(err, res.result);
+    return plibc_fail_vfs(err, res.result);
 }

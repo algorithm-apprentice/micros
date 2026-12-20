@@ -84,7 +84,7 @@ DIR *opendir(const char *name)
     int fd;
     DIR *dir;
 
-    if (!micros_posix_check_path(name)) {
+    if (!plibc_check_path(name)) {
         return NULL;
     }
     fd = open(name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -110,26 +110,26 @@ struct dirent *readdir(DIR *dirp)
         return NULL;
     }
     if (dirp->index >= dirp->count) {
-        struct micros_application_vfs_result res = {0};
-        struct micros_application_client *client;
-        enum micros_application_client_error err;
+        struct app_vfs_result res = {0};
+        struct app_client *client;
+        enum app_client_error err;
         int slot = -1;
 
-        client = micros_posix_acquire_client(&slot);
+        client = plibc_acquire_client(&slot);
         if (client == NULL) {
             return NULL;
         }
-        err = micros_application_getdents(
+        err = app_getdents(
             client, (uint32_t)dirp->fd,
             DIR_RECORD_BATCH_MAX * VFS_DIRECTORY_RECORD_SIZE, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-            micros_posix_release_client(slot);
-            (void)micros_posix_fail_vfs(err, res.result);
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            plibc_release_client(slot);
+            (void)plibc_fail_vfs(err, res.result);
             return NULL;
         }
         if (res.count == 0) {
-            micros_posix_release_client(slot);
+            plibc_release_client(slot);
             return NULL;
         }
         dirp->count = res.count / VFS_DIRECTORY_RECORD_SIZE;
@@ -141,7 +141,7 @@ struct dirent *readdir(DIR *dirp)
             client->page,
             dirp->count * sizeof(dirp->records[0])
         );
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
         dirp->index = 0;
         if (dirp->count == 0) {
             return NULL;
@@ -181,7 +181,7 @@ int closedir(DIR *dirp)
     int fd;
 
     if (dirp == NULL) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     fd = dirp->fd;
     free(dirp);
@@ -191,52 +191,52 @@ int closedir(DIR *dirp)
 int dirfd(DIR *dirp)
 {
     if (dirp == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return dirp->fd;
 }
 
 ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
 {
-    struct micros_application_vfs_result res = {0};
-    struct micros_application_client *client = NULL;
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    struct app_client *client = NULL;
+    enum app_client_error err;
     size_t chunk;
     int slot = -1;
 
     if (flags != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (fildes < 0 || fildes >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (nbyte > 0 && buf == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     chunk = nbyte > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : nbyte;
     if (chunk > 0) {
-        client = micros_posix_acquire_client(&slot);
+        client = plibc_acquire_client(&slot);
         if (client == NULL) {
             return -1;
         }
     }
-    err = micros_application_getdents_posix(client, (uint32_t)fildes, chunk, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
+    err = app_getdents_posix(client, (uint32_t)fildes, chunk, &res);
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     if (slot >= 0) {
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK) {
             if (res.result == VFS_RESULT_ACCESS) {
-                return micros_posix_set_errno(EBADF);
+                return plibc_set_errno(EBADF);
             }
             if (res.result == VFS_RESULT_RANGE) {
-                return micros_posix_set_errno(EINVAL);
+                return plibc_set_errno(EINVAL);
             }
         }
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (ssize_t)res.count;
 }

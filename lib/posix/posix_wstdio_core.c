@@ -18,7 +18,7 @@ _Static_assert(sizeof(wchar_t) == sizeof(int32_t), "wchar_t must be 32-bit");
 /*  1. Wide growing memory stream (open_wmemstream)                           */
 /* ========================================================================== */
 
-static void wmstream_restore_saved(struct micros_wmstream_state *st)
+static void wmstream_restore_saved(struct plibc_wmstream_state *st)
 {
     if (st->has_saved) {
         st->buf[st->saved_pos] = st->saved_wc;
@@ -26,13 +26,13 @@ static void wmstream_restore_saved(struct micros_wmstream_state *st)
     }
 }
 
-struct micros_wmstream_state *micros_wmstream_create(
+struct plibc_wmstream_state *plibc_wmstream_create(
     wchar_t **bufp,
     size_t *sizep,
     int *err_out
 )
 {
-    struct micros_wmstream_state *st;
+    struct plibc_wmstream_state *st;
 
     if (err_out != NULL) {
         *err_out = 0;
@@ -43,7 +43,7 @@ struct micros_wmstream_state *micros_wmstream_create(
         }
         return NULL;
     }
-    st = (struct micros_wmstream_state *)calloc(1U, sizeof(*st));
+    st = (struct plibc_wmstream_state *)calloc(1U, sizeof(*st));
     if (st == NULL) {
         if (err_out != NULL) {
             *err_out = ENOMEM;
@@ -64,7 +64,7 @@ struct micros_wmstream_state *micros_wmstream_create(
     return st;
 }
 
-int micros_wmstream_putwc(struct micros_wmstream_state *st, wchar_t wc, int *err_out)
+int plibc_wmstream_putwc(struct plibc_wmstream_state *st, wchar_t wc, int *err_out)
 {
     size_t end;
 
@@ -118,8 +118,8 @@ int micros_wmstream_putwc(struct micros_wmstream_state *st, wchar_t wc, int *err
     return 0;
 }
 
-int64_t micros_wmstream_seek(
-    struct micros_wmstream_state *st,
+int64_t plibc_wmstream_seek(
+    struct plibc_wmstream_state *st,
     int64_t offset,
     int whence,
     int *err_out
@@ -135,11 +135,11 @@ int64_t micros_wmstream_seek(
         }
         return -1;
     }
-    if (whence == MICROS_MEM_SEEK_SET) {
+    if (whence == PLIBC_MEM_SEEK_SET) {
         base = 0;
-    } else if (whence == MICROS_MEM_SEEK_CUR) {
+    } else if (whence == PLIBC_MEM_SEEK_CUR) {
         base = st->pos;
-    } else if (whence == MICROS_MEM_SEEK_END) {
+    } else if (whence == PLIBC_MEM_SEEK_END) {
         base = st->len;
     } else {
         if (err_out != NULL) {
@@ -172,7 +172,7 @@ int64_t micros_wmstream_seek(
     return (int64_t)st->pos;
 }
 
-int micros_wmstream_flush(struct micros_wmstream_state *st)
+int plibc_wmstream_flush(struct plibc_wmstream_state *st)
 {
     size_t pub_len;
 
@@ -192,17 +192,17 @@ int micros_wmstream_flush(struct micros_wmstream_state *st)
     return 0;
 }
 
-int micros_wmstream_close(struct micros_wmstream_state *st)
+int plibc_wmstream_close(struct plibc_wmstream_state *st)
 {
     if (st == NULL) {
         return -1;
     }
-    (void)micros_wmstream_flush(st);
+    (void)plibc_wmstream_flush(st);
     free(st);
     return 0;
 }
 
-void micros_wmstream_destroy(struct micros_wmstream_state *st)
+void plibc_wmstream_destroy(struct plibc_wmstream_state *st)
 {
     if (st != NULL) {
         free(st->buf);
@@ -276,7 +276,7 @@ struct wp_spec {
 };
 
 struct wp_out {
-    const struct micros_wprintf_ops *ops;
+    const struct plibc_wprintf_ops *ops;
     size_t written;
     bool failed;
     int err;
@@ -356,11 +356,11 @@ static bool wp_parse_spec(const wchar_t *p, struct wp_spec *sp)
     }
 
     for (;;) {
-        if (*p == L'-') sp->flags |= MICROS_FPFMT_MINUS;
-        else if (*p == L'+') sp->flags |= MICROS_FPFMT_PLUS;
-        else if (*p == L' ') sp->flags |= MICROS_FPFMT_SPACE;
-        else if (*p == L'#') sp->flags |= MICROS_FPFMT_HASH;
-        else if (*p == L'0') sp->flags |= MICROS_FPFMT_ZERO;
+        if (*p == L'-') sp->flags |= PLIBC_FPFMT_MINUS;
+        else if (*p == L'+') sp->flags |= PLIBC_FPFMT_PLUS;
+        else if (*p == L' ') sp->flags |= PLIBC_FPFMT_SPACE;
+        else if (*p == L'#') sp->flags |= PLIBC_FPFMT_HASH;
+        else if (*p == L'0') sp->flags |= PLIBC_FPFMT_ZERO;
         else if (*p == L'\'') { /* POSIX [CX] grouping flag (no-op in C/C.UTF-8) */ }
         else break;
         ++p;
@@ -664,9 +664,9 @@ static void wp_format_int(
     wchar_t sign_ch = 0;
     const wchar_t *pfx = L"";
     size_t pfx_len = 0;
-    bool left = (sp->flags & MICROS_FPFMT_MINUS) != 0;
-    bool alt = (sp->flags & MICROS_FPFMT_HASH) != 0;
-    bool zero_pad = (sp->flags & MICROS_FPFMT_ZERO) != 0 && !left && !sp->has_prec;
+    bool left = (sp->flags & PLIBC_FPFMT_MINUS) != 0;
+    bool alt = (sp->flags & PLIBC_FPFMT_HASH) != 0;
+    bool zero_pad = (sp->flags & PLIBC_FPFMT_ZERO) != 0 && !left && !sp->has_prec;
     size_t zero_prec = 0;
     size_t total;
     size_t pad = 0;
@@ -680,8 +680,8 @@ static void wp_format_int(
 
     if (is_signed) {
         if (neg) sign_ch = L'-';
-        else if ((sp->flags & MICROS_FPFMT_PLUS) != 0) sign_ch = L'+';
-        else if ((sp->flags & MICROS_FPFMT_SPACE) != 0) sign_ch = L' ';
+        else if ((sp->flags & PLIBC_FPFMT_PLUS) != 0) sign_ch = L'+';
+        else if ((sp->flags & PLIBC_FPFMT_SPACE) != 0) sign_ch = L' ';
     }
 
     if (uval == 0) {
@@ -736,7 +736,7 @@ static void wp_format_int(
 
 static int wp_next_mb_wc(
     const char **pp,
-    struct micros_mbstate *st,
+    struct plibc_mbstate *st,
     bool utf8,
     wchar_t *wc_out
 )
@@ -744,7 +744,7 @@ static int wp_next_mb_wc(
     for (;;) {
         int32_t wc = 0;
         int err = 0;
-        size_t r = micros_mbrtowc_core(&wc, *pp, 1U, st, utf8, &err);
+        size_t r = plibc_mbrtowc_core(&wc, *pp, 1U, st, utf8, &err);
 
         if (r == (size_t)-1) {
             return -1;
@@ -768,12 +768,12 @@ static void wp_format_cstr(
     const char *s
 )
 {
-    struct micros_mbstate st = {0};
+    struct plibc_mbstate st = {0};
     const char *p;
     size_t wlen = 0;
     size_t limit = sp->has_prec ? (size_t)sp->prec : SIZE_MAX;
     size_t pad = 0;
-    bool left = (sp->flags & MICROS_FPFMT_MINUS) != 0;
+    bool left = (sp->flags & PLIBC_FPFMT_MINUS) != 0;
 
     if (s == NULL) {
         s = "(null)";
@@ -799,7 +799,7 @@ static void wp_format_cstr(
     if (!left) {
         wp_emit_rep(out, L' ', pad);
     }
-    st = (struct micros_mbstate){0};
+    st = (struct plibc_mbstate){0};
     p = s;
     for (size_t i = 0; i < wlen && !out->failed; ++i) {
         wchar_t wc = 0;
@@ -821,7 +821,7 @@ static void wp_format_wstr(
     size_t limit = sp->has_prec ? (size_t)sp->prec : SIZE_MAX;
     size_t wlen = 0;
     size_t pad = 0;
-    bool left = (sp->flags & MICROS_FPFMT_MINUS) != 0;
+    bool left = (sp->flags & PLIBC_FPFMT_MINUS) != 0;
 
     if (ws == NULL) {
         ws = L"(null)";
@@ -843,8 +843,8 @@ static void wp_format_wstr(
     }
 }
 
-int micros_wprintf_run(
-    const struct micros_wprintf_ops *ops,
+int plibc_wprintf_run(
+    const struct plibc_wprintf_ops *ops,
     const wchar_t *fmt,
     va_list ap,
     int *err_out
@@ -894,7 +894,7 @@ int micros_wprintf_run(
             int w = uses_pos ? (int)pos_args[sp.width_pos - 1U].v_uint : va_arg(ap_copy, int);
 
             if (w < 0) {
-                sp.flags |= MICROS_FPFMT_MINUS;
+                sp.flags |= PLIBC_FPFMT_MINUS;
                 sp.width = (w == INT_MIN) ? INT_MAX : -w;
             } else {
                 sp.width = w;
@@ -959,7 +959,7 @@ int micros_wprintf_run(
                 uint64_t raw128[2];
 
                 memcpy(raw128, &a.v_ldouble, sizeof(raw128));
-                bits = micros_fpfmt_f128_to_f64_bits(raw128[0], raw128[1]);
+                bits = plibc_fpfmt_f128_to_f64_bits(raw128[0], raw128[1]);
 #else
                 double dv = (double)a.v_ldouble;
 
@@ -968,14 +968,14 @@ int micros_wprintf_run(
             } else {
                 memcpy(&bits, &a.v_double, sizeof(bits));
             }
-            micros_fpfmt_format_f64(
+            plibc_fpfmt_format_f64(
                 bits, (char)sp.conv, sp.has_prec ? sp.prec : -1,
                 sp.flags, sp.width, wp_fp_emit, &out
             );
         } else if (sp.conv == L'c') {
             wchar_t ch;
             size_t pad = sp.width > 1 ? (size_t)(sp.width - 1) : 0U;
-            bool left = (sp.flags & MICROS_FPFMT_MINUS) != 0;
+            bool left = (sp.flags & PLIBC_FPFMT_MINUS) != 0;
 
             if (sp.len_mod == WP_LEN_L) {
                 ch = (wchar_t)a.v_wint;
@@ -1086,7 +1086,7 @@ union ws_arg {
 };
 
 struct ws_in {
-    const struct micros_wscanf_ops *ops;
+    const struct plibc_wscanf_ops *ops;
     size_t consumed;
     bool eof;
 };
@@ -1165,7 +1165,7 @@ static bool ws_is_space(int64_t wc, bool utf8)
     if (wc == WS_WEOF) {
         return false;
     }
-    return micros_iswctype_core((uint32_t)wc, MICROS_WCTYPE_SPACE, utf8) != 0;
+    return plibc_iswctype_core((uint32_t)wc, PLIBC_WCTYPE_SPACE, utf8) != 0;
 }
 
 static wchar_t ws_ascii_lower(int64_t wc)
@@ -2099,19 +2099,19 @@ static __attribute__((noinline)) enum ws_status ws_scan_float(
         bool erange = false;
 
         if (kind == WS_ARG_FLOAT) {
-            uint32_t bits = micros_fpfmt_strtof_bits(tok.data, &end, &erange, in->ops->fenv);
+            uint32_t bits = plibc_fpfmt_strtof_bits(tok.data, &end, &erange, in->ops->fenv);
             float fval;
 
             memcpy(&fval, &bits, sizeof(fval));
             *arg.p_float = fval;
         } else {
-            uint64_t bits = micros_fpfmt_strtod_bits(tok.data, &end, &erange, in->ops->fenv);
+            uint64_t bits = plibc_fpfmt_strtod_bits(tok.data, &end, &erange, in->ops->fenv);
 
             if (kind == WS_ARG_LDOUBLE) {
 #if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113
                 uint64_t raw128[2];
 
-                micros_fpfmt_f64_to_f128_bits(bits, &raw128[0], &raw128[1]);
+                plibc_fpfmt_f64_to_f128_bits(bits, &raw128[0], &raw128[1]);
                 memcpy(arg.p_ldouble, raw128, sizeof(raw128));
 #else
                 double dval;
@@ -2233,7 +2233,7 @@ static __attribute__((noinline)) enum ws_status ws_scan_chars(
     wchar_t *wc_alloc = NULL;
     size_t wc_cap = 0;
     size_t wc_len = 0;
-    struct micros_mbstate mbst = {0};
+    struct plibc_mbstate mbst = {0};
 
     if (sp->conv == L's') {
         ws_skip_ws(in);
@@ -2272,7 +2272,7 @@ static __attribute__((noinline)) enum ws_status ws_scan_chars(
             } else {
                 char enc[4];
                 int err = 0;
-                size_t elen = micros_wcrtomb_core(enc, (int32_t)wc, &mbst, in->ops->utf8, &err);
+                size_t elen = plibc_wcrtomb_core(enc, (int32_t)wc, &mbst, in->ops->utf8, &err);
 
                 if (elen == (size_t)-1) {
                     free(mb_alloc);
@@ -2352,8 +2352,8 @@ static void ws_free_allocs(struct ws_alloc_list *allocs)
     allocs->cap = 0;
 }
 
-int micros_wscanf_run(
-    const struct micros_wscanf_ops *ops,
+int plibc_wscanf_run(
+    const struct plibc_wscanf_ops *ops,
     const wchar_t *fmt,
     va_list ap,
     int *err_out

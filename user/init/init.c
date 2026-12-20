@@ -3,18 +3,18 @@
 #include "micros/application_runtime.h"
 
 #ifndef MICROS_USERLAND_TEST
-static struct micros_application_client init_client;
+static struct app_client init_client;
 
 #ifndef MICROS_BUILD_SHELL_TEST
 void micros_init_checkpoint_baseline(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     (void)client;
 }
 
 void micros_init_checkpoint_reaped(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     (void)client;

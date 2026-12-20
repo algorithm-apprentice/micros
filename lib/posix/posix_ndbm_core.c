@@ -42,13 +42,13 @@ static void ndbm_wr64(uint8_t *p, uint64_t v)
     ndbm_wr32(p + 4U, (uint32_t)(v >> 32));
 }
 
-void micros_ndbm_init(struct micros_ndbm_db *db, bool read_only)
+void plibc_ndbm_init(struct plibc_ndbm_db *db, bool read_only)
 {
     memset(db, 0, sizeof(*db));
     db->read_only = read_only;
 }
 
-void micros_ndbm_destroy(struct micros_ndbm_db *db)
+void plibc_ndbm_destroy(struct plibc_ndbm_db *db)
 {
     if (db == NULL) {
         return;
@@ -61,7 +61,7 @@ void micros_ndbm_destroy(struct micros_ndbm_db *db)
     memset(db, 0, sizeof(*db));
 }
 
-static int ndbm_find_index(const struct micros_ndbm_db *db, const uint8_t *key, size_t klen, uint64_t h)
+static int ndbm_find_index(const struct plibc_ndbm_db *db, const uint8_t *key, size_t klen, uint64_t h)
 {
     for (size_t i = 0U; i < db->count; ++i) {
         if (db->entries[i].hash == h && db->entries[i].klen == klen
@@ -86,8 +86,8 @@ static uint8_t *ndbm_dup_bytes(const uint8_t *src, size_t len)
     return out;
 }
 
-int micros_ndbm_store(
-    struct micros_ndbm_db *db,
+int plibc_ndbm_store(
+    struct plibc_ndbm_db *db,
     const uint8_t *key,
     size_t klen,
     const uint8_t *val,
@@ -96,22 +96,22 @@ int micros_ndbm_store(
 )
 {
     if (db == NULL || db->read_only || (key == NULL && klen > 0U) || (val == NULL && vlen > 0U)
-        || (mode != MICROS_NDBM_INSERT && mode != MICROS_NDBM_REPLACE)) {
+        || (mode != PLIBC_NDBM_INSERT && mode != PLIBC_NDBM_REPLACE)) {
         if (db != NULL) db->err_flag = 1;
         return -1;
     }
-    if (klen > MICROS_NDBM_MAX_BYTES || vlen > MICROS_NDBM_MAX_BYTES) {
+    if (klen > PLIBC_NDBM_MAX_BYTES || vlen > PLIBC_NDBM_MAX_BYTES) {
         db->err_flag = 1;
         return -1;
     }
     uint64_t h = ndbm_fnv1a(key, klen);
     int idx = ndbm_find_index(db, key, klen, h);
     if (idx >= 0) {
-        if (mode == MICROS_NDBM_INSERT) {
+        if (mode == PLIBC_NDBM_INSERT) {
             return 1;
         }
         size_t base_bytes = db->total_pag_bytes - db->entries[idx].vlen;
-        if (vlen > MICROS_NDBM_MAX_BYTES - base_bytes) {
+        if (vlen > PLIBC_NDBM_MAX_BYTES - base_bytes) {
             db->err_flag = 1;
             return -1;
         }
@@ -127,10 +127,10 @@ int micros_ndbm_store(
         db->dirty = true;
         return 0;
     }
-    if (db->count >= MICROS_NDBM_MAX_RECORDS
-        || klen > MICROS_NDBM_MAX_BYTES - 8U
-        || vlen > MICROS_NDBM_MAX_BYTES - 8U - klen
-        || 8U + klen + vlen > MICROS_NDBM_MAX_BYTES - db->total_pag_bytes) {
+    if (db->count >= PLIBC_NDBM_MAX_RECORDS
+        || klen > PLIBC_NDBM_MAX_BYTES - 8U
+        || vlen > PLIBC_NDBM_MAX_BYTES - 8U - klen
+        || 8U + klen + vlen > PLIBC_NDBM_MAX_BYTES - db->total_pag_bytes) {
         db->err_flag = 1;
         return -1;
     }
@@ -144,7 +144,7 @@ int micros_ndbm_store(
     }
     if (db->count >= db->cap) {
         size_t nc = db->cap == 0U ? 16U : db->cap * 2U;
-        struct micros_ndbm_entry *ne = (struct micros_ndbm_entry *)realloc(db->entries, nc * sizeof(*ne));
+        struct plibc_ndbm_entry *ne = (struct plibc_ndbm_entry *)realloc(db->entries, nc * sizeof(*ne));
         if (ne == NULL) {
             free(nk);
             free(nv);
@@ -154,7 +154,7 @@ int micros_ndbm_store(
         db->entries = ne;
         db->cap = nc;
     }
-    db->entries[db->count++] = (struct micros_ndbm_entry){
+    db->entries[db->count++] = (struct plibc_ndbm_entry){
         .key = nk,
         .klen = klen,
         .val = nv,
@@ -166,8 +166,8 @@ int micros_ndbm_store(
     return 0;
 }
 
-const uint8_t *micros_ndbm_fetch(
-    const struct micros_ndbm_db *db,
+const uint8_t *plibc_ndbm_fetch(
+    const struct plibc_ndbm_db *db,
     const uint8_t *key,
     size_t klen,
     size_t *vlen_out
@@ -186,7 +186,7 @@ const uint8_t *micros_ndbm_fetch(
     return db->entries[idx].val;
 }
 
-int micros_ndbm_delete(struct micros_ndbm_db *db, const uint8_t *key, size_t klen)
+int plibc_ndbm_delete(struct plibc_ndbm_db *db, const uint8_t *key, size_t klen)
 {
     if (db == NULL || db->read_only || (key == NULL && klen > 0U)) {
         if (db != NULL) db->err_flag = 1;
@@ -212,7 +212,7 @@ int micros_ndbm_delete(struct micros_ndbm_db *db, const uint8_t *key, size_t kle
     return 0;
 }
 
-const uint8_t *micros_ndbm_firstkey(struct micros_ndbm_db *db, size_t *klen_out)
+const uint8_t *plibc_ndbm_firstkey(struct plibc_ndbm_db *db, size_t *klen_out)
 {
     if (klen_out != NULL) *klen_out = 0U;
     if (db == NULL || db->count == 0U) {
@@ -223,7 +223,7 @@ const uint8_t *micros_ndbm_firstkey(struct micros_ndbm_db *db, size_t *klen_out)
     return db->entries[0].key;
 }
 
-const uint8_t *micros_ndbm_nextkey(struct micros_ndbm_db *db, size_t *klen_out)
+const uint8_t *plibc_ndbm_nextkey(struct plibc_ndbm_db *db, size_t *klen_out)
 {
     if (klen_out != NULL) *klen_out = 0U;
     if (db == NULL || db->iter_pos >= db->count) {
@@ -234,8 +234,8 @@ const uint8_t *micros_ndbm_nextkey(struct micros_ndbm_db *db, size_t *klen_out)
     return db->entries[pos].key;
 }
 
-int micros_ndbm_deserialize(
-    struct micros_ndbm_db *db,
+int plibc_ndbm_deserialize(
+    struct plibc_ndbm_db *db,
     const uint8_t *dir_bytes,
     size_t dir_len,
     const uint8_t *pag_bytes,
@@ -248,7 +248,7 @@ int micros_ndbm_deserialize(
     if (dir_len == 0U && pag_len == 0U) {
         return 0;
     }
-    if (dir_bytes == NULL || dir_len < MICROS_NDBM_DIR_HEADER_SIZE) {
+    if (dir_bytes == NULL || dir_len < PLIBC_NDBM_DIR_HEADER_SIZE) {
         return -1;
     }
     if (memcmp(dir_bytes, NDBM_MAGIC, 8U) != 0) {
@@ -259,8 +259,8 @@ int micros_ndbm_deserialize(
     uint64_t expected_pag_len = ndbm_rd64(dir_bytes + 16U);
     uint64_t expected_hash = ndbm_rd64(dir_bytes + 24U);
 
-    if (ver != 1U || cnt > MICROS_NDBM_MAX_RECORDS || expected_pag_len != (uint64_t)pag_len
-        || pag_len > MICROS_NDBM_MAX_BYTES) {
+    if (ver != 1U || cnt > PLIBC_NDBM_MAX_RECORDS || expected_pag_len != (uint64_t)pag_len
+        || pag_len > PLIBC_NDBM_MAX_BYTES) {
         return -1;
     }
     if (pag_len > 0U && pag_bytes == NULL) {
@@ -275,31 +275,31 @@ int micros_ndbm_deserialize(
     size_t off = 0U;
     for (uint32_t i = 0U; i < cnt; ++i) {
         if (pag_len - off < 8U) {
-            micros_ndbm_destroy(db);
-            micros_ndbm_init(db, saved_ro);
+            plibc_ndbm_destroy(db);
+            plibc_ndbm_init(db, saved_ro);
             return -1;
         }
         uint32_t klen = ndbm_rd32(pag_bytes + off);
         uint32_t vlen = ndbm_rd32(pag_bytes + off + 4U);
         off += 8U;
         if ((size_t)klen > pag_len - off || (size_t)vlen > pag_len - off - (size_t)klen) {
-            micros_ndbm_destroy(db);
-            micros_ndbm_init(db, saved_ro);
+            plibc_ndbm_destroy(db);
+            plibc_ndbm_init(db, saved_ro);
             return -1;
         }
         const uint8_t *kp = pag_bytes + off;
         off += (size_t)klen;
         const uint8_t *vp = pag_bytes + off;
         off += (size_t)vlen;
-        if (micros_ndbm_store(db, kp, (size_t)klen, vp, (size_t)vlen, MICROS_NDBM_REPLACE) < 0) {
-            micros_ndbm_destroy(db);
-            micros_ndbm_init(db, saved_ro);
+        if (plibc_ndbm_store(db, kp, (size_t)klen, vp, (size_t)vlen, PLIBC_NDBM_REPLACE) < 0) {
+            plibc_ndbm_destroy(db);
+            plibc_ndbm_init(db, saved_ro);
             return -1;
         }
     }
     if (off != pag_len) {
-        micros_ndbm_destroy(db);
-        micros_ndbm_init(db, saved_ro);
+        plibc_ndbm_destroy(db);
+        plibc_ndbm_init(db, saved_ro);
         return -1;
     }
     db->read_only = saved_ro;
@@ -307,8 +307,8 @@ int micros_ndbm_deserialize(
     return 0;
 }
 
-int micros_ndbm_serialize(
-    const struct micros_ndbm_db *db,
+int plibc_ndbm_serialize(
+    const struct plibc_ndbm_db *db,
     uint8_t **dir_out,
     size_t *dir_len_out,
     uint8_t **pag_out,
@@ -320,15 +320,15 @@ int micros_ndbm_serialize(
     }
     size_t total = 0U;
     for (size_t i = 0U; i < db->count; ++i) {
-        if (db->entries[i].klen > MICROS_NDBM_MAX_BYTES
-            || db->entries[i].vlen > MICROS_NDBM_MAX_BYTES
-            || 8U + db->entries[i].klen + db->entries[i].vlen > MICROS_NDBM_MAX_BYTES - total) {
+        if (db->entries[i].klen > PLIBC_NDBM_MAX_BYTES
+            || db->entries[i].vlen > PLIBC_NDBM_MAX_BYTES
+            || 8U + db->entries[i].klen + db->entries[i].vlen > PLIBC_NDBM_MAX_BYTES - total) {
             return -1;
         }
         total += 8U + db->entries[i].klen + db->entries[i].vlen;
     }
 
-    uint8_t *dir_buf = (uint8_t *)calloc(1U, MICROS_NDBM_DIR_HEADER_SIZE);
+    uint8_t *dir_buf = (uint8_t *)calloc(1U, PLIBC_NDBM_DIR_HEADER_SIZE);
     uint8_t *pag_buf = (uint8_t *)malloc(total > 0U ? total : 1U);
     if (dir_buf == NULL || pag_buf == NULL) {
         free(dir_buf);
@@ -358,7 +358,7 @@ int micros_ndbm_serialize(
     ndbm_wr64(dir_buf + 24U, ndbm_fnv1a(pag_buf, total));
 
     *dir_out = dir_buf;
-    *dir_len_out = MICROS_NDBM_DIR_HEADER_SIZE;
+    *dir_len_out = PLIBC_NDBM_DIR_HEADER_SIZE;
     *pag_out = pag_buf;
     *pag_len_out = total;
     return 0;

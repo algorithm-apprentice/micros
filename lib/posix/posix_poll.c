@@ -67,15 +67,15 @@ static int poll_sleep_monotonic(const struct timespec *slice, sig_atomic_t signa
 {
     int rc;
 
-    if (micros_posix_signal_epoch != signal_epoch) {
-        return micros_posix_set_errno(EINTR);
+    if (plibc_signal_epoch != signal_epoch) {
+        return plibc_set_errno(EINTR);
     }
     rc = clock_nanosleep(CLOCK_MONOTONIC, 0, slice, NULL);
     if (rc != 0) {
-        return micros_posix_set_errno(rc);
+        return plibc_set_errno(rc);
     }
-    if (micros_posix_signal_epoch != signal_epoch) {
-        return micros_posix_set_errno(EINTR);
+    if (plibc_signal_epoch != signal_epoch) {
+        return plibc_set_errno(EINTR);
     }
     return 0;
 }
@@ -85,13 +85,13 @@ static int poll_validate_args(
 )
 {
     if (nfds > 1024UL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (nfds != 0 && fds == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (timeout != NULL && !timespec_is_valid(timeout)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return 0;
 }
@@ -104,8 +104,8 @@ static int poll_core(
     uint32_t want_out = 0;
     uint32_t check_valid = 0;
     bool has_oor_nval = false;
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
     uint32_t got_in = 0;
     uint32_t got_out = 0;
     uint32_t got_hup = 0;
@@ -133,8 +133,8 @@ static int poll_core(
         }
     }
     if (check_valid == 0 && !has_oor_nval) {
-        if (micros_posix_signal_epoch != signal_epoch) {
-            return micros_posix_set_errno(EINTR);
+        if (plibc_signal_epoch != signal_epoch) {
+            return plibc_set_errno(EINTR);
         }
         if (timeout == NULL) {
             return pause();
@@ -168,23 +168,23 @@ static int poll_core(
     }
     if (has_oor_nval || (timeout != NULL && timeout->tv_sec == 0 && timeout->tv_nsec == 0)) {
         if (check_valid != 0) {
-            err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-                return micros_posix_fail_vfs(err, res.result);
+            err = app_poll(want_in, want_out, check_valid, 0, &res);
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+                return plibc_fail_vfs(err, res.result);
             }
         }
     } else if (timeout == NULL) {
-        uint32_t poll_flags = micros_posix_pthread_hooks != NULL ? 0U : VFS_POLL_BLOCK;
+        uint32_t poll_flags = plibc_pthread_hooks != NULL ? 0U : VFS_POLL_BLOCK;
 
         for (;;) {
-            micros_posix_testcancel_if_active();
-            if (micros_posix_signal_epoch != signal_epoch) {
-                return micros_posix_set_errno(EINTR);
+            plibc_testcancel_if_active();
+            if (plibc_signal_epoch != signal_epoch) {
+                return plibc_set_errno(EINTR);
             }
-            err = micros_application_poll(
+            err = app_poll(
                 want_in, want_out, check_valid, poll_flags, &res
             );
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
+            if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK
                 && poll_flags == 0U && (res.position | res.count | (uint64_t)res.mode) == 0) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
@@ -193,7 +193,7 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_AGAIN) {
+            if (err == APP_CLIENT_OK && res.result == VFS_RESULT_AGAIN) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 5000000L};
 
                 if (poll_sleep_monotonic(&slice, signal_epoch) != 0) {
@@ -201,8 +201,8 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-                return micros_posix_fail_vfs(err, res.result);
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+                return plibc_fail_vfs(err, res.result);
             }
             break;
         }
@@ -215,15 +215,15 @@ static int poll_core(
         }
         timespec_add_sat(&now, timeout, &deadline);
         for (;;) {
-            err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-                return micros_posix_fail_vfs(err, res.result);
+            err = app_poll(want_in, want_out, check_valid, 0, &res);
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+                return plibc_fail_vfs(err, res.result);
             }
             if ((res.position | res.count | (uint64_t)res.mode) != 0) {
                 break;
             }
-            if (micros_posix_signal_epoch != signal_epoch) {
-                return micros_posix_set_errno(EINTR);
+            if (plibc_signal_epoch != signal_epoch) {
+                return plibc_set_errno(EINTR);
             }
             if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
                 return -1;
@@ -284,7 +284,7 @@ static int poll_core(
 
 int poll(struct pollfd fds[], nfds_t nfds, int timeout)
 {
-    sig_atomic_t epoch = micros_posix_signal_epoch;
+    sig_atomic_t epoch = plibc_signal_epoch;
     struct timespec ts;
 
     if (timeout < 0) {
@@ -331,7 +331,7 @@ int ppoll(
             return sigsuspend(sigmask);
         }
     }
-    epoch = micros_posix_signal_epoch;
+    epoch = plibc_signal_epoch;
     if (sigmask != NULL && sigprocmask(SIG_SETMASK, sigmask, &saved) != 0) {
         return -1;
     }
@@ -364,10 +364,10 @@ int pselect(
     int ready_bits = 0;
 
     if (nfds < 0 || nfds > FD_SETSIZE) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timeout != NULL && !timespec_is_valid(timeout)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (readfds != NULL) {
         orig_r = *readfds;
@@ -392,7 +392,7 @@ int pselect(
             continue;
         }
         if (fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-            return micros_posix_set_errno(EBADF);
+            return plibc_set_errno(EBADF);
         }
         if (ev == 0) {
             except_only_mask |= UINT32_C(1) << (unsigned int)fd;
@@ -404,16 +404,16 @@ int pselect(
         ++count;
     }
     if (except_only_mask != 0) {
-        struct micros_application_vfs_result probe = {0};
-        enum micros_application_client_error err = micros_application_poll(
+        struct app_vfs_result probe = {0};
+        enum app_client_error err = app_poll(
             0, 0, except_only_mask, 0, &probe
         );
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || probe.result != VFS_RESULT_OK) {
-            return micros_posix_fail_vfs(err, probe.result);
+        if (err != APP_CLIENT_OK || probe.result != VFS_RESULT_OK) {
+            return plibc_fail_vfs(err, probe.result);
         }
         if (probe.mode != 0) {
-            return micros_posix_set_errno(EBADF);
+            return plibc_set_errno(EBADF);
         }
     }
     rc = ppoll(pfds, count, timeout, sigmask);
@@ -422,7 +422,7 @@ int pselect(
     }
     for (nfds_t i = 0; i < count; ++i) {
         if ((pfds[i].revents & POLLNVAL) != 0) {
-            return micros_posix_set_errno(EBADF);
+            return plibc_set_errno(EBADF);
         }
     }
     if (readfds != NULL) {
@@ -462,7 +462,7 @@ int select(
 
     if (timeout != NULL) {
         if (timeout->tv_sec < 0 || timeout->tv_usec < 0 || timeout->tv_usec >= 1000000L) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         ts.tv_sec = timeout->tv_sec;
         ts.tv_nsec = (long)timeout->tv_usec * 1000L;

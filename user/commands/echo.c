@@ -8,7 +8,7 @@
 #include "micros/application_runtime.h"
 #include "user/common/text.h"
 
-static struct micros_application_client echo_client;
+static struct app_client echo_client;
 static uint8_t echo_chunk[256];
 
 static bool echo_startup_valid(
@@ -30,13 +30,13 @@ static int echo_flush(size_t *buffered)
         return 0;
     }
     if (
-        micros_application_write_all(
+        app_write_all(
             &echo_client,
             1,
             echo_chunk,
             *buffered,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }

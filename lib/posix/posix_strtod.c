@@ -9,7 +9,7 @@ double strtod(const char *restrict nptr, char **restrict endptr)
 {
     const char *end = NULL;
     bool erange = false;
-    uint64_t bits = micros_fpfmt_strtod_bits(nptr, &end, &erange, micros_posix_fenv_current());
+    uint64_t bits = plibc_fpfmt_strtod_bits(nptr, &end, &erange, plibc_fenv_current());
     double out;
 
     if (endptr != NULL) {
@@ -26,7 +26,7 @@ float strtof(const char *restrict nptr, char **restrict endptr)
 {
     const char *end = NULL;
     bool erange = false;
-    uint32_t bits = micros_fpfmt_strtof_bits(nptr, &end, &erange, micros_posix_fenv_current());
+    uint32_t bits = plibc_fpfmt_strtof_bits(nptr, &end, &erange, plibc_fenv_current());
     float out;
 
     if (endptr != NULL) {

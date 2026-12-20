@@ -223,7 +223,7 @@ static int pwe_fnmatch(const char *pattern, const char *str)
 
 int wordexp(const char *restrict words, wordexp_t *restrict pwordexp, int flags)
 {
-    static const struct micros_wordexp_ops ops = {
+    static const struct plibc_wordexp_ops ops = {
         .ctx = NULL,
         .get_env = pwe_get_env,
         .set_env = pwe_set_env,
@@ -233,10 +233,10 @@ int wordexp(const char *restrict words, wordexp_t *restrict pwordexp, int flags)
         .fnmatch_fn = pwe_fnmatch,
     };
 
-    return micros_wordexp_run(words, pwordexp, flags, &ops);
+    return plibc_wordexp_run(words, pwordexp, flags, &ops);
 }
 
 void wordfree(wordexp_t *pwordexp)
 {
-    micros_wordfree_run(pwordexp);
+    plibc_wordfree_run(pwordexp);
 }

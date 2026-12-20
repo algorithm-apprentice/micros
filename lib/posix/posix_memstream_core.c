@@ -45,7 +45,7 @@ static bool fmem_parse_mode(
     return true;
 }
 
-struct micros_fmem_state *micros_fmem_create(
+struct plibc_fmem_state *plibc_fmem_create(
     void *buf,
     size_t size,
     const char *mode,
@@ -58,7 +58,7 @@ struct micros_fmem_state *micros_fmem_create(
     bool binary = false;
     bool update = false;
     char kind = '\0';
-    struct micros_fmem_state *st;
+    struct plibc_fmem_state *st;
 
     if (err_out != NULL) {
         *err_out = 0;
@@ -75,7 +75,7 @@ struct micros_fmem_state *micros_fmem_create(
         }
         return NULL;
     }
-    st = (struct micros_fmem_state *)calloc(1U, sizeof(*st));
+    st = (struct plibc_fmem_state *)calloc(1U, sizeof(*st));
     if (st == NULL) {
         if (err_out != NULL) {
             *err_out = ENOMEM;
@@ -124,7 +124,7 @@ struct micros_fmem_state *micros_fmem_create(
     return st;
 }
 
-int64_t micros_fmem_read(struct micros_fmem_state *st, uint8_t *dst, size_t len)
+int64_t plibc_fmem_read(struct plibc_fmem_state *st, uint8_t *dst, size_t len)
 {
     size_t avail;
     size_t take;
@@ -142,8 +142,8 @@ int64_t micros_fmem_read(struct micros_fmem_state *st, uint8_t *dst, size_t len)
     return (int64_t)take;
 }
 
-int64_t micros_fmem_write(
-    struct micros_fmem_state *st,
+int64_t plibc_fmem_write(
+    struct plibc_fmem_state *st,
     const uint8_t *src,
     size_t len,
     int *err_out
@@ -187,8 +187,8 @@ int64_t micros_fmem_write(
     return (int64_t)take;
 }
 
-int64_t micros_fmem_seek(
-    struct micros_fmem_state *st,
+int64_t plibc_fmem_seek(
+    struct plibc_fmem_state *st,
     int64_t offset,
     int whence,
     int *err_out
@@ -203,11 +203,11 @@ int64_t micros_fmem_seek(
         }
         return -1;
     }
-    if (whence == MICROS_MEM_SEEK_SET) {
+    if (whence == PLIBC_MEM_SEEK_SET) {
         base = 0;
-    } else if (whence == MICROS_MEM_SEEK_CUR) {
+    } else if (whence == PLIBC_MEM_SEEK_CUR) {
         base = st->pos;
-    } else if (whence == MICROS_MEM_SEEK_END) {
+    } else if (whence == PLIBC_MEM_SEEK_END) {
         base = st->len;
     } else {
         if (err_out != NULL) {
@@ -244,7 +244,7 @@ int64_t micros_fmem_seek(
     return (int64_t)target;
 }
 
-int micros_fmem_flush(struct micros_fmem_state *st)
+int plibc_fmem_flush(struct plibc_fmem_state *st)
 {
     if (st == NULL) {
         return 0;
@@ -262,12 +262,12 @@ int micros_fmem_flush(struct micros_fmem_state *st)
     return 0;
 }
 
-int micros_fmem_close(struct micros_fmem_state *st)
+int plibc_fmem_close(struct plibc_fmem_state *st)
 {
     if (st == NULL) {
         return 0;
     }
-    (void)micros_fmem_flush(st);
+    (void)plibc_fmem_flush(st);
     if (st->owned) {
         free(st->buf);
     }
@@ -277,7 +277,7 @@ int micros_fmem_close(struct micros_fmem_state *st)
 
 /* ---- open_memstream() dynamic growing memory stream ---- */
 
-static void mstream_restore_saved(struct micros_mstream_state *st)
+static void mstream_restore_saved(struct plibc_mstream_state *st)
 {
     if (st->has_saved) {
         st->buf[st->saved_pos] = st->saved_byte;
@@ -285,13 +285,13 @@ static void mstream_restore_saved(struct micros_mstream_state *st)
     }
 }
 
-struct micros_mstream_state *micros_mstream_create(
+struct plibc_mstream_state *plibc_mstream_create(
     char **bufp,
     size_t *sizep,
     int *err_out
 )
 {
-    struct micros_mstream_state *st;
+    struct plibc_mstream_state *st;
 
     if (err_out != NULL) {
         *err_out = 0;
@@ -302,7 +302,7 @@ struct micros_mstream_state *micros_mstream_create(
         }
         return NULL;
     }
-    st = (struct micros_mstream_state *)calloc(1U, sizeof(*st));
+    st = (struct plibc_mstream_state *)calloc(1U, sizeof(*st));
     if (st == NULL) {
         if (err_out != NULL) {
             *err_out = ENOMEM;
@@ -323,8 +323,8 @@ struct micros_mstream_state *micros_mstream_create(
     return st;
 }
 
-int64_t micros_mstream_write(
-    struct micros_mstream_state *st,
+int64_t plibc_mstream_write(
+    struct plibc_mstream_state *st,
     const uint8_t *src,
     size_t len,
     int *err_out
@@ -385,8 +385,8 @@ int64_t micros_mstream_write(
     return (int64_t)len;
 }
 
-int64_t micros_mstream_seek(
-    struct micros_mstream_state *st,
+int64_t plibc_mstream_seek(
+    struct plibc_mstream_state *st,
     int64_t offset,
     int whence,
     int *err_out
@@ -401,11 +401,11 @@ int64_t micros_mstream_seek(
         }
         return -1;
     }
-    if (whence == MICROS_MEM_SEEK_SET) {
+    if (whence == PLIBC_MEM_SEEK_SET) {
         base = 0;
-    } else if (whence == MICROS_MEM_SEEK_CUR) {
+    } else if (whence == PLIBC_MEM_SEEK_CUR) {
         base = st->pos;
-    } else if (whence == MICROS_MEM_SEEK_END) {
+    } else if (whence == PLIBC_MEM_SEEK_END) {
         base = st->len;
     } else {
         if (err_out != NULL) {
@@ -439,7 +439,7 @@ int64_t micros_mstream_seek(
     return (int64_t)target;
 }
 
-int micros_mstream_flush(struct micros_mstream_state *st)
+int plibc_mstream_flush(struct plibc_mstream_state *st)
 {
     size_t eff;
 
@@ -461,17 +461,17 @@ int micros_mstream_flush(struct micros_mstream_state *st)
     return 0;
 }
 
-int micros_mstream_close(struct micros_mstream_state *st)
+int plibc_mstream_close(struct plibc_mstream_state *st)
 {
     if (st == NULL) {
         return 0;
     }
-    (void)micros_mstream_flush(st);
+    (void)plibc_mstream_flush(st);
     free(st);
     return 0;
 }
 
-void micros_mstream_destroy(struct micros_mstream_state *st)
+void plibc_mstream_destroy(struct plibc_mstream_state *st)
 {
     if (st == NULL) {
         return;

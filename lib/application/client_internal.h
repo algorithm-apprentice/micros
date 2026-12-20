@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_APPLICATION_CLIENT_INTERNAL_H
-#define MICROS_LIB_APPLICATION_CLIENT_INTERNAL_H
+#ifndef APP_CLIENT_INTERNAL_H
+#define APP_CLIENT_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -148,20 +148,20 @@ micros_runtime_result_t application_client_runtime_call(
     endpoint_t endpoint,
     struct ipc_message *message
 );
-enum micros_application_client_error application_client_pm_call(
+enum app_client_error application_client_pm_call(
     struct ipc_message *message
 );
-enum micros_application_client_error application_client_vfs_call(
+enum app_client_error application_client_vfs_call(
     struct ipc_message *message,
     uint32_t request_type,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
-enum micros_application_client_error application_client_write_staged(
-    struct micros_application_client *client,
+enum app_client_error application_client_write_staged(
+    struct app_client *client,
     uint32_t descriptor,
     size_t page_offset,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 );
 
 #endif
