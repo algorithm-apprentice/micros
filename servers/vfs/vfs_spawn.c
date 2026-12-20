@@ -245,7 +245,7 @@ static enum vfs_core_error call_spawn_lookup(
     if (
         response->failure == VFS_RESULT_ACCESS
         || response->result == RAMFS_RESULT_NOT_DIRECTORY
-        || (state->mfs_root && response->result == RAMFS_RESULT_RANGE)
+        || response->result == RAMFS_RESULT_RANGE
     ) {
         *result = VFS_CONTROL_RESULT_ACCESS;
         return VFS_CORE_OK;

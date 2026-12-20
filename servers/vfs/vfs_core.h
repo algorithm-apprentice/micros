@@ -414,6 +414,11 @@ struct vfs_tmpfs_inode {
     uint8_t blocks[VFS_TMPFS_DIRECT_BLOCKS];
 };
 
+_Static_assert(
+    VFS_SYMLINK_MAX >= VFS_NAME_MAX + 1,
+    "path_walk_comp_buf must fit a NUL-terminated VFS_NAME_MAX component"
+);
+
 struct vfs_tmpfs_dirent {
     uint16_t parent_ino;
     uint16_t child_ino;
@@ -422,6 +427,7 @@ struct vfs_tmpfs_dirent {
     uint8_t name_len;
     uint8_t reserved;
     uint8_t name[VFS_NAME_MAX];
+    uint8_t name_pad;
 };
 
 struct vfs_tmpfs_state {

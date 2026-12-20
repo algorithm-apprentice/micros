@@ -15,8 +15,8 @@ static bool probe_directory_record_matches(const uint8_t *record, const char *na
             probe_read_u32_le(&record[4]) == mode && probe_read_u32_le(&record[8]) == name_length &&
             probe_read_u32_le(&record[12]) == 0 &&
             probe_bytes_equal(&record[16], (const uint8_t *)name, name_length) &&
-            probe_bytes_are_zero(&record[16 + name_length], VFS_NAME_MAX - name_length) &&
-            probe_bytes_are_zero(&record[76], 4));
+            probe_bytes_are_zero(&record[16 + name_length],
+                                 VFS_DIRECTORY_RECORD_SIZE - 16 - name_length));
 }
 
 bool probe_enumerate_root(struct vfs_service_probe_context *context,

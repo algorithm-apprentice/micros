@@ -22,7 +22,7 @@ static struct ext2_inode e2_ino_main;
 static struct ext2_inode e2_ino_aux0;
 static struct ext2_inode e2_ino_aux1;
 static struct ext2_inode e2_ino_aux2;
-static char e2_name_tmp[RAMFS_NAME_MAX + 1U];
+static char e2_name_tmp[VFS_NAME_MAX + 1U];
 
 static uint16_t e2v_r16(const uint8_t *p)
 {
@@ -1638,7 +1638,7 @@ enum vfs_backend_status vfs_ext2_call(
         if (nlen > 0U && name[nlen - 1U] == '\0') {
             --nlen;
         }
-        if (nlen == 0U || nlen > RAMFS_NAME_MAX) {
+        if (nlen == 0U || nlen > VFS_NAME_MAX) {
             e2v_fail(resp, VFS_RESULT_MALFORMED);
             return VFS_BACKEND_OK;
         }
@@ -1856,7 +1856,7 @@ enum vfs_backend_status vfs_ext2_call(
         if (nlen > 0U && name[nlen - 1U] == '\0') {
             --nlen;
         }
-        if (nlen == 0U || nlen > RAMFS_NAME_MAX) {
+        if (nlen == 0U || nlen > VFS_NAME_MAX) {
             e2v_fail(resp, VFS_RESULT_MALFORMED);
             return VFS_BACKEND_OK;
         }
@@ -2019,7 +2019,7 @@ enum vfs_backend_status vfs_ext2_call(
 
     case VFS_RAMFS_GETDENTS: {
         uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-        size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
+        size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
         uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
         r = e2v_resolve_inode(state, io, req->node, &vol, &ino, &e2_ino_main);
@@ -2069,7 +2069,7 @@ enum vfs_backend_status vfs_ext2_call(
                 }
                 off += rec_len;
                 byte_cursor = (uint64_t)lb * bs + off;
-                if (de_ino == 0U || d_nlen == 0U || d_nlen > RAMFS_NAME_MAX
+                if (de_ino == 0U || d_nlen == 0U || d_nlen > VFS_NAME_MAX
                     || 8U + (uint32_t)d_nlen > rec_len) {
                     continue;
                 }
@@ -2227,7 +2227,7 @@ enum vfs_backend_status vfs_ext2_call(
         size_t old_len = (size_t)(req->length - 1U);
         const char *new_name = (const char *)(rbuf + req->length);
         size_t new_len = (size_t)(req->count - 1U);
-        if (new_len == 0U || new_len > RAMFS_NAME_MAX) {
+        if (new_len == 0U || new_len > VFS_NAME_MAX) {
             e2v_fail(resp, VFS_RESULT_MALFORMED);
             return VFS_BACKEND_OK;
         }

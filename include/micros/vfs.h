@@ -60,14 +60,14 @@ enum {
     VFS_TRANSFER_MAX = 4096,
     VFS_PIPE_BUF = VFS_TRANSFER_MAX,
     VFS_PATH_MAX = 4096,
-    VFS_NAME_MAX = 60,
+    VFS_NAME_MAX = 255,
     VFS_SYMLINK_MAX = 256,
     VFS_SYMLOOP_MAX = 8,
-    VFS_DIRECTORY_RECORD_SIZE = 80,
+    VFS_DIRECTORY_RECORD_SIZE = 272,
     VFS_POSIX_DENT_HEADER_SIZE = 11,
     VFS_POSIX_DENT_ALIGN = 8,
     VFS_POSIX_DENT_MIN_SIZE = 16,
-    VFS_POSIX_DENT_MAX_SIZE = 72,
+    VFS_POSIX_DENT_MAX_SIZE = 272,
     MICROS_VFS_RESIDENT_PAGE_LIMIT = 512,
     VFS_SERVICE_ID = 6,
     VFS_PROCESS_SLOT = 5,
@@ -555,7 +555,7 @@ struct vfs_directory_record {
     uint32_t name_length;
     uint32_t reserved0;
     uint8_t name[VFS_NAME_MAX];
-    uint32_t reserved1;
+    uint8_t reserved1;
 };
 
 _Static_assert(
@@ -578,7 +578,7 @@ _Static_assert(
         && offsetof(
             struct vfs_directory_record,
             reserved1
-        ) == 76,
+        ) == 271,
     "VFS directory record offsets changed"
 );
 

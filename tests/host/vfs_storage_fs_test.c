@@ -234,7 +234,7 @@ static bool two_path_op(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, type);
-    uint8_t buf[512] = {0};
+    uint8_t buf[1024] = {0};
     size_t l1 = strlen(p1) + 1U;
     size_t l2 = strlen(p2) + 1U;
     memcpy(buf, p1, l1);
@@ -1276,9 +1276,168 @@ static bool test_review_regressions(void)
     return true;
 }
 
+static bool test_name_max_255(void)
+{
+    static struct storage_harness h;
+    struct vfs_result_action act;
+    enum micros_vfs_result mres = VFS_RESULT_OK;
+    char long_name[VFS_NAME_MAX + 1];
+    char over_name[VFS_NAME_MAX + 2];
+    char ramfs_over[RAMFS_NAME_MAX + 2];
+    char path[300];
+    char path2[300];
+
+    CHECK(init_sh(&h));
+    memset(long_name, 'a', VFS_NAME_MAX);
+    long_name[0] = 'L';
+    long_name[VFS_NAME_MAX - 1] = 'Z';
+    long_name[VFS_NAME_MAX] = '\0';
+    memset(over_name, 'b', VFS_NAME_MAX + 1);
+    over_name[VFS_NAME_MAX + 1] = '\0';
+    memset(ramfs_over, 'r', RAMFS_NAME_MAX + 1);
+    ramfs_over[RAMFS_NAME_MAX + 1] = '\0';
+
+    /* 1. Legacy RAMFS root rejects >60-byte components cleanly with VFS_RESULT_RANGE
+     *    (including direct UNLINK/RMDIR/RENAME mutations guarded in vfs_backend_call). */
+    snprintf(path, sizeof(path), "/%s", ramfs_over);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, path, VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_RANGE);
+    CHECK(path_op(&h, VFS_MESSAGE_UNLINK, path, 0U, 0U, &act)
+          && act.result == VFS_RESULT_RANGE);
+    CHECK(path_op(&h, VFS_MESSAGE_RMDIR, path, 0U, 0U, &act)
+          && act.result == VFS_RESULT_RANGE);
+    CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, path, "/short", &act)
+          && act.result == VFS_RESULT_RANGE);
+    CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, "/short", path, &act)
+          && act.result == VFS_RESULT_RANGE);
+
+    /* 2. Mount tmpfs, vfat (/dev/vdb1), and ext2 (/dev/vdb2) and verify 255-byte names + getdents + 256-byte rejection. */
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mtmp", 0U, 0755U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mfat", 0U, 0755U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mext", 0U, 0755U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(mount_fs(&h, "tmpfs", "tmpfs", "/mtmp", 0U, &mres) && mres == VFS_RESULT_OK);
+    CHECK(mount_fs(&h, "vfat", "/dev/vdb1", "/mfat", 0U, &mres) && mres == VFS_RESULT_OK);
+    CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres) && mres == VFS_RESULT_OK);
+
+    const char *mounts[3] = {"/mtmp", "/mfat", "/mext"};
+    for (size_t mi = 0U; mi < 3U; ++mi) {
+        /* 256-byte name MUST fail with VFS_RESULT_RANGE (ENAMETOOLONG). */
+        snprintf(path, sizeof(path), "%s/%s", mounts[mi], over_name);
+        CHECK(path_op(&h, VFS_MESSAGE_OPEN, path, VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == VFS_RESULT_RANGE);
+
+        /* 255-byte name MUST succeed for create, write, read, legacy getdents, POSIX getdents, rename, and unlink! */
+        snprintf(path, sizeof(path), "%s/%s", mounts[mi], long_name);
+        CHECK(path_op(&h, VFS_MESSAGE_OPEN, path,
+                      VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == VFS_RESULT_OK);
+        uint32_t fd = act.descriptor;
+        CHECK(write_all(&h, fd, (const uint8_t *)"NAME255!", 8U));
+        uint8_t rbuf[16];
+        size_t nread = 0U;
+        memset(rbuf, 0, sizeof(rbuf));
+        CHECK(pread_fd(&h, fd, 0, rbuf, sizeof(rbuf), &nread)
+              && nread == 8U && memcmp(rbuf, "NAME255!", 8U) == 0);
+        CHECK(close_fd(&h, fd));
+
+        /* Legacy getdents (272-byte vfs_directory_record) must return the exact 255-byte name! */
+        CHECK(path_op(&h, VFS_MESSAGE_OPEN, mounts[mi], VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0U, &act)
+              && act.result == VFS_RESULT_OK);
+        uint32_t dfd = act.descriptor;
+        bool found_legacy = false;
+        static uint8_t gd_zeros[VFS_TRANSFER_MAX];
+        for (int round = 0; round < 16; ++round) {
+            struct vfs_request gd = vfs_core_test_request(&h.vfs, VFS_MESSAGE_GETDENTS);
+            grant_t g = vfs_test_fixture_add_application_grant(
+                &h.vfs.fixture, h.vfs.application_endpoint, GRANT_PERMISSION_WRITE,
+                gd_zeros, sizeof(gd_zeros)
+            );
+            CHECK(g != GRANT_NONE);
+            gd.descriptor = dfd;
+            gd.grant = g;
+            gd.count = (VFS_TRANSFER_MAX / VFS_DIRECTORY_RECORD_SIZE) * VFS_DIRECTORY_RECORD_SIZE;
+            CHECK(vfs_call(&h, &gd, &act) && act.active && act.result == VFS_RESULT_OK);
+            const uint8_t *out = vfs_test_fixture_application_bytes(&h.vfs.fixture, g);
+            CHECK(out != NULL);
+            if (act.transferred_count == 0U) {
+                CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+                break;
+            }
+            CHECK(act.transferred_count % VFS_DIRECTORY_RECORD_SIZE == 0U);
+            for (size_t off = 0U; off < act.transferred_count; off += VFS_DIRECTORY_RECORD_SIZE) {
+                const struct vfs_directory_record *rec =
+                    (const struct vfs_directory_record *)(out + off);
+                CHECK(rec->size == VFS_DIRECTORY_RECORD_SIZE && rec->reserved1 == 0U);
+                if (rec->name_length == VFS_NAME_MAX
+                    && memcmp(rec->name, long_name, VFS_NAME_MAX) == 0) {
+                    found_legacy = true;
+                }
+            }
+            CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+        }
+        CHECK(found_legacy);
+        CHECK(close_fd(&h, dfd));
+
+        /* POSIX getdents (VFS_GETDENTS_POSIX) must return exact 255-byte NUL-terminated d_name! */
+        CHECK(path_op(&h, VFS_MESSAGE_OPEN, mounts[mi], VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0U, &act)
+              && act.result == VFS_RESULT_OK);
+        dfd = act.descriptor;
+        bool found_posix = false;
+        for (int round = 0; round < 16; ++round) {
+            struct vfs_request gd = vfs_core_test_request(&h.vfs, VFS_MESSAGE_GETDENTS);
+            grant_t g = vfs_test_fixture_add_application_grant(
+                &h.vfs.fixture, h.vfs.application_endpoint, GRANT_PERMISSION_WRITE,
+                gd_zeros, sizeof(gd_zeros)
+            );
+            CHECK(g != GRANT_NONE);
+            gd.descriptor = dfd;
+            gd.grant = g;
+            gd.count = VFS_TRANSFER_MAX;
+            gd.flags = VFS_GETDENTS_POSIX;
+            CHECK(vfs_call(&h, &gd, &act) && act.active && act.result == VFS_RESULT_OK);
+            const uint8_t *out = vfs_test_fixture_application_bytes(&h.vfs.fixture, g);
+            CHECK(out != NULL);
+            if (act.transferred_count == 0U) {
+                CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+                break;
+            }
+            for (size_t off = 0U; off < act.transferred_count;) {
+                uint16_t rlen = (uint16_t)((uint16_t)out[off + 8U]
+                    | ((uint16_t)out[off + 9U] << 8));
+                CHECK(rlen >= VFS_POSIX_DENT_MIN_SIZE && rlen <= VFS_POSIX_DENT_MAX_SIZE
+                      && off + rlen <= act.transferred_count);
+                const char *dname = (const char *)(out + off + 11U);
+                if (strlen(dname) == VFS_NAME_MAX && memcmp(dname, long_name, VFS_NAME_MAX) == 0) {
+                    found_posix = true;
+                }
+                off += rlen;
+            }
+            CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+        }
+        CHECK(found_posix);
+        CHECK(close_fd(&h, dfd));
+
+        /* Rename 255-byte name -> another 255-byte name and unlink! */
+        long_name[0] = 'R';
+        snprintf(path2, sizeof(path2), "%s/%s", mounts[mi], long_name);
+        CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, path, path2, &act) && act.result == VFS_RESULT_OK);
+        CHECK(path_op(&h, VFS_MESSAGE_UNLINK, path2, 0U, 0U, &act) && act.result == VFS_RESULT_OK);
+        long_name[0] = 'L';
+    }
+
+    CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mext", 0U, 0U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mfat", 0U, 0U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mtmp", 0U, 0U, &act) && act.result == VFS_RESULT_OK);
+    CHECK(run_e2fsck_slice(h.disk0 + PART2_START * 512U, PART2_SECS * 512U));
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
+    return true;
+}
+
 int main(void)
 {
-    if (!test_multidisk_vfat_and_ext2_full_lifecycle() || !test_review_regressions()) {
+    if (!test_multidisk_vfat_and_ext2_full_lifecycle()
+        || !test_review_regressions()
+        || !test_name_max_255()) {
         return 1;
     }
     printf("vfs-storage-fs: all tests passed\n");

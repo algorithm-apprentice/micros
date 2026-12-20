@@ -13,7 +13,7 @@ static uint8_t vfat_sec0[FAT32_SECTOR_SIZE];
 static uint8_t vfat_sec1[FAT32_SECTOR_SIZE];
 static uint8_t vfat_fat_sec[FAT32_SECTOR_SIZE];
 static uint8_t vfat_lfn_entries[FAT32_MAX_LFN_ENTRIES + 1U][FAT32_DIRENT_SIZE];
-static char vfat_scan_name[RAMFS_NAME_MAX + 1U];
+static char vfat_scan_name[VFS_NAME_MAX + 1U];
 static char vfat_lfn_accum[264];
 
 static uint16_t vf_r16(const uint8_t *p)
@@ -718,7 +718,7 @@ static enum micros_vfs_result vf_dir_find(
 
                 bool have_lfn = lfn_active && lfn_expect_seq == 0U
                     && fat32_lfn_checksum(de) == lfn_cksum
-                    && lfn_max_len > 0U && lfn_max_len <= RAMFS_NAME_MAX;
+                    && lfn_max_len > 0U && lfn_max_len <= VFS_NAME_MAX;
                 uint32_t ent_lfn_start = have_lfn ? lfn_start : cur_slot;
                 lfn_active = false;
 
@@ -858,7 +858,7 @@ static enum micros_vfs_result vf_dir_find_by_cluster(
                 }
                 bool have_lfn = lfn_active && lfn_expect_seq == 0U
                     && fat32_lfn_checksum(de) == lfn_cksum
-                    && lfn_max_len > 0U && lfn_max_len <= RAMFS_NAME_MAX;
+                    && lfn_max_len > 0U && lfn_max_len <= VFS_NAME_MAX;
                 uint32_t ent_lfn_start = have_lfn ? lfn_start : cur_slot;
                 lfn_active = false;
 
@@ -2045,7 +2045,7 @@ enum vfs_backend_status vfs_vfat_call(
 
     case VFS_RAMFS_GETDENTS: {
         uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-        size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
+        size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
         uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
         node = vf_resolve_node(state, req->node, &vol);
@@ -2161,7 +2161,7 @@ enum vfs_backend_status vfs_vfat_call(
                         }
                         bool have_lfn = lfn_active && lfn_expect_seq == 0U
                             && fat32_lfn_checksum(de) == lfn_cksum
-                            && lfn_max_len > 0U && lfn_max_len <= RAMFS_NAME_MAX;
+                            && lfn_max_len > 0U && lfn_max_len <= VFS_NAME_MAX;
                         lfn_active = false;
 
                         const char *ename = NULL;
@@ -2175,7 +2175,7 @@ enum vfs_backend_status vfs_vfat_call(
                             );
                             ename = vfat_scan_name;
                         }
-                        if (elen == 0U || elen > RAMFS_NAME_MAX) {
+                        if (elen == 0U || elen > VFS_NAME_MAX) {
                             continue;
                         }
                         if (cur_idx < target_idx) {

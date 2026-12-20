@@ -29,8 +29,8 @@ bool vfs_core_state_constants_and_initialization_run(
         && VFS_VNODE_CAPACITY == 512
         && VFS_TRANSFER_MAX == 4096
         && VFS_PATH_MAX == 4096
-        && VFS_NAME_MAX == 60
-        && VFS_DIRECTORY_RECORD_SIZE == 80
+        && VFS_NAME_MAX == 255
+        && VFS_DIRECTORY_RECORD_SIZE == 272
         && VFS_BACKEND_REFERENCE_THRESHOLD == 256
         && VFS_PENDING_OPERATION_CAPACITY == 32
         && MICROS_VFS_RESIDENT_PAGE_LIMIT == 512

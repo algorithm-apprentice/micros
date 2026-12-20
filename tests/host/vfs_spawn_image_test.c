@@ -378,10 +378,12 @@ static bool
 overlong_path_is_rejected_before_backend_lookup(struct vfs_spawn_test_context *context) {
     struct vfs_control_request request;
     struct vfs_control_result_action action;
-    char overlong_path[VFS_NAME_MAX + 3];
+    char overlong_path[SPAWN_PATH_SIZE_MAX + 2];
+    char overlong_ramfs_path[RAMFS_NAME_MAX + 3];
     size_t request_size;
     size_t index;
 
+    /* 1. Path exceeding SPAWN_PATH_SIZE_MAX (256) is rejected before backend lookup. */
     overlong_path[0] = '/';
     for (index = 1; index < sizeof(overlong_path) - 1; ++index) {
         overlong_path[index] = 'a';
@@ -392,9 +394,34 @@ overlong_path_is_rejected_before_backend_lookup(struct vfs_spawn_test_context *c
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x404));
     EXPECT_TRUE(
         vfs_handle_control(&context->state, &request, &context->fixture.io, &action) ==
+            VFS_CORE_ERROR_INVARIANT &&
+        context->fixture.ramfs_calls == 1 && context->fixture.putnode_count == 0 &&
+        vfs_spawn_test_bytes_are_zero(&context->state.spawn, sizeof(context->state.spawn)));
+
+    /* 2. Component in (RAMFS_NAME_MAX, VFS_NAME_MAX] on RAMFS root fails cleanly without leaking
+     *    (both ordinary parent spawn and trusted_init caller_proc == NULL path). */
+    overlong_ramfs_path[0] = '/';
+    for (index = 1; index < sizeof(overlong_ramfs_path) - 1; ++index) {
+        overlong_ramfs_path[index] = 'b';
+    }
+    overlong_ramfs_path[sizeof(overlong_ramfs_path) - 1] = 0;
+    EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    request_size = vfs_spawn_test_build_request(context, overlong_ramfs_path);
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x405));
+    EXPECT_TRUE(
+        vfs_handle_control(&context->state, &request, &context->fixture.io, &action) ==
             VFS_CORE_OK &&
-        action.result == VFS_CONTROL_RESULT_TOO_BIG && context->fixture.ramfs_calls == 1 &&
-        context->fixture.putnode_count == 0 &&
+        action.result == VFS_CONTROL_RESULT_ACCESS && context->fixture.putnode_count == 0 &&
+        vfs_spawn_test_bytes_are_zero(&context->state.spawn, sizeof(context->state.spawn)) &&
+        vfs_spawn_test_bytes_are_zero(context->state.spawn_request_bytes,
+                                      sizeof(context->state.spawn_request_bytes)));
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x406));
+    request.parent_endpoint = 0;
+    request.trusted_init = true;
+    EXPECT_TRUE(
+        vfs_handle_control(&context->state, &request, &context->fixture.io, &action) ==
+            VFS_CORE_OK &&
+        action.result == VFS_CONTROL_RESULT_ACCESS && context->fixture.putnode_count == 0 &&
         vfs_spawn_test_bytes_are_zero(&context->state.spawn, sizeof(context->state.spawn)) &&
         vfs_spawn_test_bytes_are_zero(context->state.spawn_request_bytes,
                                       sizeof(context->state.spawn_request_bytes)));

@@ -87,13 +87,14 @@ static bool execute_directory_phase(struct vfs_model *selected, size_t phase, ui
                                VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, 3, false);
     case 18:
         record_operation(selected, MODEL_OPERATION_GETDENTS, (uint32_t)random);
-        return model_getdents(selected, false, 3, 160);
+        return model_getdents(selected, false, 3, 2U * VFS_DIRECTORY_RECORD_SIZE);
     case 19:
         record_operation(selected, MODEL_OPERATION_GRANT_FAILURE, (uint32_t)random);
         return model_getdents(selected, true, 3, 0);
     case 20:
         record_operation(selected, MODEL_OPERATION_GETDENTS, (uint32_t)random);
-        if (!model_getdents(selected, false, RAMFS_DIRECTORY_CURSOR_END, 160)) {
+        if (!model_getdents(selected, false, RAMFS_DIRECTORY_CURSOR_END,
+                            2U * VFS_DIRECTORY_RECORD_SIZE)) {
             return false;
         }
         return model_close(selected, VFS_MODEL_FIRST_ENDPOINT, 3);

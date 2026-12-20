@@ -558,7 +558,7 @@ static int check_core_libc(void)
 
     /* 0. limits.h RISC-V64 unsigned char + promoted UCHAR_MAX + NAME_MAX + assert.h */
     check_assert_ndebug();
-    assert(CHAR_MIN == 0 && CHAR_MAX == 255 && EOF < UCHAR_MAX && NAME_MAX == 60 && ATEXIT_MAX >= 32);
+    assert(CHAR_MIN == 0 && CHAR_MAX == 255 && EOF < UCHAR_MAX && NAME_MAX == 255 && ATEXIT_MAX >= 32);
 
     /* 1. malloc / calloc / realloc / free + mmap / mprotect / munmap */
     p = (char *)malloc(128);

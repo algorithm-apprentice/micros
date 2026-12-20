@@ -1369,7 +1369,7 @@ static enum vfs_backend_status p9_handle_getdents(
     struct vfs_9p_vol *vol = NULL;
     struct vfs_9p_node *node = p9_resolve_node(state, req->node, &vol, NULL);
     uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-    size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
+    size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
     uint64_t dir_end = vfs_node_directory_end(state, req->node);
     enum micros_vfs_result r;
 
@@ -1443,7 +1443,7 @@ static enum vfs_backend_status p9_handle_getdents(
                 break;
             }
             uint32_t dmode = p9_dirent_mode(ev.type, ev.qid.type);
-            bool name_ok = ev.name_len > 0U && ev.name_len <= RAMFS_NAME_MAX;
+            bool name_ok = ev.name_len > 0U && ev.name_len <= VFS_NAME_MAX;
             for (uint16_t k = 0U; name_ok && k < ev.name_len; ++k) {
                 if (ev.name[k] == 0U || ev.name[k] == (uint8_t)'/') {
                     name_ok = false;
