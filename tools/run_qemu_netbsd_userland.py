@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 /bin/sh, 21 coreutils, and bmake (M21.3)."""
+"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 /bin/sh, 45 coreutils, and bmake (M21.3/M21.4)."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _run_boot(
             "--exact-transcript-line", "# " + command,
         ))
         for line in lines:
-            argv_run.extend(("--exact-transcript-line", line))
+            argv_run.append(f"--exact-transcript-line={line}")
     return qemu_smoke_cli.main(argv_run)
 
 
@@ -111,7 +111,7 @@ def main(argv=None) -> int:
         for sub in ("bin", "usr/bin", "usr/share/mk", "usr/share/nbtest"):
             (staging / sub).mkdir(parents=True, exist_ok=True)
 
-        # Install unmodified NetBSD 10 /bin/sh, 21 coreutils, and bmake into /bin.
+        # Install unmodified NetBSD 10 /bin/sh, 45 coreutils, and bmake into /bin.
         # Unlink any existing symlink/hardlink first so underlying multi-call binaries are untouched.
         for item in sorted((nb_rootfs / "bin").iterdir()):
             dst = staging / "bin" / item.name
@@ -155,10 +155,52 @@ def main(argv=None) -> int:
                 ),
             ),
             (
-                "umask 0022 && mkdir -m =rx /tmp/nbd && ls -ld /tmp/nbd | cut -d' ' -f1 && ln -s /tmp/nbd /tmp/nbl && test -L /tmp/nbl && rm /tmp/nbl && rmdir /tmp/nbd && echo NB_FS_OK",
+                "uname -s && uname -m && uname -p && hostname && id -un && logname && env NB_K=42 printenv NB_K && sleep 0.05 && echo NB_SYS_OK",
+                (
+                    "micros",
+                    "riscv64",
+                    "riscv64",
+                    "micros",
+                    "root",
+                    "root",
+                    "42",
+                    "NB_SYS_OK",
+                ),
+            ),
+            (
+                "umask 0022 && mkdir -m =rx /tmp/nbd && ls -ld /tmp/nbd | cut -d' ' -f1 && ln -s /tmp/nbd /tmp/nbl && test -L /tmp/nbl && rm -f /tmp/nbl && rmdir /tmp/nbd && echo NB_FS_OK",
                 (
                     "dr-xr-xr-x",
                     "NB_FS_OK",
+                ),
+            ),
+            (
+                "f=$(mktemp /tmp/nbt.XXXXXX) && chmod 0640 \"$f\" && ls -l \"$f\" | cut -d' ' -f1 && mkfifo /tmp/nbfifo && test -p /tmp/nbfifo && rm -f \"$f\" /tmp/nbfifo && echo NB_PERM_OK",
+                (
+                    "-rw-r-----",
+                    "NB_PERM_OK",
+                ),
+            ),
+            (
+                "seq 1 3 | sort -rn | nl -ba | tr -s ' \\t' ' ' && printf 'a\\nb\\n' > /tmp/j1 && printf 'a 1\\nb 2\\n' > /tmp/j2 && join /tmp/j1 /tmp/j2 && paste -d: /tmp/j1 /tmp/j1 && rm -f /tmp/j1 /tmp/j2 && echo NB_TEXT_OK",
+                (
+                    " 1 3",
+                    " 2 2",
+                    " 3 1",
+                    "a 1",
+                    "b 2",
+                    "a:a",
+                    "b:b",
+                    "NB_TEXT_OK",
+                ),
+            ),
+            (
+                "printf 'a\\nhello ed\\n.\\nw /tmp/ed.out\\nq\\n' | ed -s && cat /tmp/ed.out && printf '123456\\n' | fold -w 3 && rm -f /tmp/ed.out && echo NB_ED_OK",
+                (
+                    "hello ed",
+                    "123",
+                    "456",
+                    "NB_ED_OK",
                 ),
             ),
             (
