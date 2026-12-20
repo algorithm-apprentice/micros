@@ -115,6 +115,9 @@ enum vfs_virtual_id {
     VFS_DEV_FULL = 3,
     VFS_DEV_URANDOM = 4,
     VFS_DEV_RANDOM = 5,
+    VFS_DEV_STDIN = 6,
+    VFS_DEV_STDOUT = 7,
+    VFS_DEV_STDERR = 8,
 
     VFS_VIRT_DEV_DIR = 0x0001,
     VFS_VIRT_DEV_PTS_DIR = 0x0002,
