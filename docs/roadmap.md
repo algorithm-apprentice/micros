@@ -13,9 +13,9 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 18 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+Milestones 0 through 20 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
 (Phases S0-S4c across `kernel/` and `servers/`) are **complete** and verified
-by `119` host ASan/UBSan CTests (`113` fast + `6` slow), `tools/check_docs.py`
+by `122` host ASan/UBSan CTests (`116` fast + `6` slow), `tools/check_docs.py`
 (`267` ADRs), `tools/check_posix_conformance.py` (`35` pure-POSIX targets),
 hosted Ubuntu 24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across
 `virt` and `sifive_u` from the single-hart v0.1 shell baseline
@@ -851,7 +851,7 @@ Status: **Complete**.
 
 ### Milestone 21: Clang/LLD RV64 sysroot, NetBSD userland reuse, and self-authored userland retirement
 
-Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
+Status: **In progress (M21.1 Clang/LLD RV64 `--sysroot` + BSD compatibility layer + `test-qemu-sysroot-pie` delivered; M21.2-M21.4 remaining per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
 
 #### Deliverables
 

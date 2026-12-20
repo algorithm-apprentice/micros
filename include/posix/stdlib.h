@@ -129,4 +129,23 @@ int wctomb(char *s, wchar_t wc);
 size_t mbstowcs(wchar_t *restrict pwcs, const char *restrict s, size_t n);
 size_t wcstombs(char *restrict s, const wchar_t *restrict pwcs, size_t n);
 
+const char *getprogname(void);
+void setprogname(const char *progname);
+long long strtonum(const char *numstr, long long minval, long long maxval, const char **errstrp);
+int mergesort(
+    void *base,
+    size_t nmemb,
+    size_t size,
+    int (*compar)(const void *, const void *)
+);
+int heapsort(
+    void *base,
+    size_t nmemb,
+    size_t size,
+    int (*compar)(const void *, const void *)
+);
+unsigned int arc4random(void);
+void arc4random_buf(void *buf, size_t nbytes);
+unsigned int arc4random_uniform(unsigned int upper_bound);
+
 #endif

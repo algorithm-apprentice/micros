@@ -81,6 +81,7 @@ static uint32_t dl_init_seq = 0;
 static uint32_t dl_search_seq = 0;
 static const struct micros_dl_host_export *dl_host_exports = NULL;
 static size_t dl_host_export_count = 0U;
+static bool dl_host_exports_sorted = false;
 static bool dl_secure_mode = false;
 static const char *dl_cli_library_path = NULL;
 
@@ -312,8 +313,46 @@ void micros_dl_register_host_exports(
     size_t count
 )
 {
+    bool sorted = true;
+
     dl_host_exports = entries;
     dl_host_export_count = entries != NULL ? count : 0U;
+    for (size_t i = 1U; i < dl_host_export_count; ++i) {
+        if (strcmp(entries[i - 1U].name, entries[i].name) >= 0) {
+            sorted = false;
+            break;
+        }
+    }
+    dl_host_exports_sorted = sorted;
+}
+
+static bool dl_is_builtin_runtime_soname(const char *name)
+{
+    static const char *const k_builtin[] = {
+        "libc.so",
+        "libc.so.0",
+        "libc.so.12",
+        "libm.so",
+        "libm.so.0",
+        "libpthread.so",
+        "libpthread.so.0",
+        "libdl.so",
+        "libdl.so.0",
+        "librt.so",
+        "librt.so.0",
+        "libutil.so",
+        "libmicros.so",
+    };
+
+    if (name == NULL) {
+        return false;
+    }
+    for (size_t i = 0U; i < sizeof(k_builtin) / sizeof(k_builtin[0]); ++i) {
+        if (strcmp(name, k_builtin[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool dl_is_secure(void)
@@ -323,11 +362,31 @@ static bool dl_is_secure(void)
 
 static uintptr_t dl_lookup_libc_export(const char *name, bool *found_out)
 {
-    if (dl_host_exports != NULL) {
-        for (size_t i = 0; i < dl_host_export_count; ++i) {
-            if (strcmp(dl_host_exports[i].name, name) == 0) {
-                *found_out = true;
-                return dl_host_exports[i].addr;
+    if (dl_host_exports != NULL && dl_host_export_count > 0U) {
+        if (dl_host_exports_sorted) {
+            size_t lo = 0U;
+            size_t hi = dl_host_export_count;
+
+            while (lo < hi) {
+                size_t mid = lo + (hi - lo) / 2U;
+                int cmp = strcmp(dl_host_exports[mid].name, name);
+
+                if (cmp == 0) {
+                    *found_out = true;
+                    return dl_host_exports[mid].addr;
+                }
+                if (cmp < 0) {
+                    lo = mid + 1U;
+                } else {
+                    hi = mid;
+                }
+            }
+        } else {
+            for (size_t i = 0; i < dl_host_export_count; ++i) {
+                if (strcmp(dl_host_exports[i].name, name) == 0) {
+                    *found_out = true;
+                    return dl_host_exports[i].addr;
+                }
             }
         }
     }
@@ -1071,6 +1130,9 @@ static int dl_load_recursive_ex(
             snprintf(err, err_cap, "invalid DT_NEEDED string");
             goto fail_self;
         }
+        if (dl_is_builtin_runtime_soname(dep_name)) {
+            continue;
+        }
         dep_slot = dl_load_recursive_ex(
             dep_name, -1, slot, make_global, false, pin_loaded, batch, err, err_cap
         );
@@ -1287,7 +1349,7 @@ void *dlopen(const char *file, int mode)
         dl_set_error("invalid dlopen mode");
         return NULL;
     }
-    if (file == NULL) {
+    if (file == NULL || dl_is_builtin_runtime_soname(file)) {
         return DL_MAIN_HANDLE;
     }
     if (file[0] == '\0') {

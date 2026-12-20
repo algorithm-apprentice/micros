@@ -1,0 +1,566 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "include/bsd/err.h"
+#include "include/bsd/fts.h"
+#include "include/bsd/getopt.h"
+#include "include/bsd/paths.h"
+#include "include/bsd/sys/queue.h"
+#include "include/bsd/sysexits.h"
+
+extern const char *getprogname(void);
+extern void setprogname(const char *progname);
+extern char *strsep(char **stringp, const char *delim);
+extern int timingsafe_bcmp(const void *b1, const void *b2, size_t len);
+extern long long strtonum(
+    const char *numstr, long long minval, long long maxval, const char **errstrp
+);
+extern char *fgetln(FILE *stream, size_t *len);
+extern void setlinebuf(FILE *stream);
+extern int mergesort(
+    void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *)
+);
+extern int heapsort(
+    void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *)
+);
+extern unsigned int arc4random(void);
+extern void arc4random_buf(void *buf, size_t nbytes);
+extern unsigned int arc4random_uniform(unsigned int upper_bound);
+
+#define CHECK(expr) \
+    do { \
+        if (!(expr)) { \
+            fprintf(stderr, "%s:%d: FAILED: %s\n", __FILE__, __LINE__, #expr); \
+            return false; \
+        } \
+    } while (false)
+
+struct qnode {
+    int id;
+    SLIST_ENTRY(qnode) slist;
+    STAILQ_ENTRY(qnode) stailq;
+    LIST_ENTRY(qnode) list;
+    TAILQ_ENTRY(qnode) tailq;
+};
+
+static bool test_queue_macros(void)
+{
+    SLIST_HEAD(shead, qnode) sh = SLIST_HEAD_INITIALIZER(sh);
+    STAILQ_HEAD(sqhead, qnode) sqh = STAILQ_HEAD_INITIALIZER(sqh);
+    LIST_HEAD(lhead, qnode) lh = LIST_HEAD_INITIALIZER(lh);
+    TAILQ_HEAD(thead, qnode) th = TAILQ_HEAD_INITIALIZER(th);
+    struct qnode nodes[4] = {{.id = 1}, {.id = 2}, {.id = 3}, {.id = 4}};
+    struct qnode *it;
+    struct qnode *tmp;
+    int sum = 0;
+
+    CHECK(SLIST_EMPTY(&sh) && STAILQ_EMPTY(&sqh) && LIST_EMPTY(&lh) && TAILQ_EMPTY(&th));
+    for (int i = 0; i < 4; ++i) {
+        SLIST_INSERT_HEAD(&sh, &nodes[i], slist);
+        STAILQ_INSERT_TAIL(&sqh, &nodes[i], stailq);
+        LIST_INSERT_HEAD(&lh, &nodes[i], list);
+        TAILQ_INSERT_TAIL(&th, &nodes[i], tailq);
+    }
+    SLIST_REMOVE(&sh, &nodes[1], qnode, slist);
+    SLIST_FOREACH(it, &sh, slist) {
+        sum += it->id;
+    }
+    CHECK(sum == 1 + 3 + 4);
+
+    sum = 0;
+    STAILQ_REMOVE(&sqh, &nodes[2], qnode, stailq);
+    STAILQ_FOREACH_SAFE(it, &sqh, stailq, tmp) {
+        sum = sum * 10 + it->id;
+    }
+    CHECK(sum == 124);
+
+    LIST_REMOVE(&nodes[0], list);
+    sum = 0;
+    LIST_FOREACH(it, &lh, list) {
+        sum += it->id;
+    }
+    CHECK(sum == 2 + 3 + 4);
+
+    TAILQ_REMOVE(&th, &nodes[1], tailq);
+    sum = 0;
+    TAILQ_FOREACH_REVERSE(it, &th, thead, tailq) {
+        sum = sum * 10 + it->id;
+    }
+    CHECK(sum == 431);
+    return true;
+}
+
+struct sort_item {
+    int key;
+    int seq;
+};
+
+static int cmp_item(const void *a, const void *b)
+{
+    const struct sort_item *ia = a;
+    const struct sort_item *ib = b;
+
+    return (ia->key > ib->key) - (ia->key < ib->key);
+}
+
+static bool test_strings_and_stdlib_helpers(void)
+{
+    char buf[] = "alpha,beta,,delta";
+    char *cursor = buf;
+    const char *errstr = NULL;
+
+    setprogname("/usr/bin/bsdtest");
+    CHECK(strcmp(getprogname(), "bsdtest") == 0);
+    setprogname("plain");
+    CHECK(strcmp(getprogname(), "plain") == 0);
+
+    CHECK(strcmp(strsep(&cursor, ","), "alpha") == 0);
+    CHECK(strcmp(strsep(&cursor, ","), "beta") == 0);
+    CHECK(strcmp(strsep(&cursor, ","), "") == 0);
+    CHECK(strcmp(strsep(&cursor, ","), "delta") == 0);
+    CHECK(strsep(&cursor, ",") == NULL);
+
+    CHECK(timingsafe_bcmp("abcd", "abcd", 4U) == 0);
+    CHECK(timingsafe_bcmp("abcd", "abce", 4U) != 0);
+
+    CHECK(strtonum("42", 0, 100, &errstr) == 42 && errstr == NULL);
+    CHECK(strtonum("-10", -100, 0, &errstr) == -10 && errstr == NULL);
+    CHECK(strtonum("101", 0, 100, &errstr) == 0 && strcmp(errstr, "too large") == 0);
+    CHECK(strtonum("-1", 0, 100, &errstr) == 0 && strcmp(errstr, "too small") == 0);
+    CHECK(strtonum("12x", 0, 100, &errstr) == 0 && strcmp(errstr, "invalid") == 0);
+    CHECK(strtonum("5", 10, 5, &errstr) == 0 && strcmp(errstr, "invalid") == 0);
+
+    /* Stable mergesort preserves relative order of equal keys. */
+    struct sort_item ms[6] = {{3, 0}, {1, 1}, {2, 2}, {1, 3}, {3, 4}, {1, 5}};
+    CHECK(mergesort(ms, 6U, sizeof(ms[0]), cmp_item) == 0);
+    CHECK(ms[0].key == 1 && ms[0].seq == 1);
+    CHECK(ms[1].key == 1 && ms[1].seq == 3);
+    CHECK(ms[2].key == 1 && ms[2].seq == 5);
+    CHECK(ms[3].key == 2 && ms[3].seq == 2);
+    CHECK(ms[4].key == 3 && ms[4].seq == 0);
+    CHECK(ms[5].key == 3 && ms[5].seq == 4);
+
+    /* Heapsort sorts arbitrary keys in O(N log N) with O(1) space. */
+    struct sort_item hs[6] = {{9, 0}, {2, 1}, {7, 2}, {1, 3}, {5, 4}, {4, 5}};
+    CHECK(heapsort(hs, 6U, sizeof(hs[0]), cmp_item) == 0);
+    for (size_t i = 1U; i < 6U; ++i) {
+        CHECK(hs[i - 1U].key <= hs[i].key);
+    }
+
+    /* arc4random_uniform bounds + arc4random_buf non-zero entropy. */
+    uint8_t rnd[32] = {0};
+    bool any_nz = false;
+    arc4random_buf(rnd, sizeof(rnd));
+    for (size_t i = 0U; i < sizeof(rnd); ++i) {
+        if (rnd[i] != 0U) {
+            any_nz = true;
+        }
+    }
+    CHECK(any_nz);
+    for (int i = 0; i < 64; ++i) {
+        CHECK(arc4random_uniform(7U) < 7U);
+    }
+    CHECK(arc4random_uniform(0U) == 0U && arc4random_uniform(1U) == 0U);
+    CHECK(EX_OK == 0 && EX_USAGE == 64 && strcmp(_PATH_DEVNULL, "/dev/null") == 0);
+    return true;
+}
+
+static bool test_fgetln_and_err_warn(void)
+{
+    FILE *fp = tmpfile();
+    size_t len = 0U;
+    char *line;
+
+    CHECK(fp != NULL);
+    setlinebuf(fp);
+    CHECK(fputs("line-one\nline-two-no-nl", fp) >= 0);
+    rewind(fp);
+    line = fgetln(fp, &len);
+    CHECK(line != NULL && len == 9U && memcmp(line, "line-one\n", 9U) == 0);
+    line = fgetln(fp, &len);
+    CHECK(line != NULL && len == 14U && memcmp(line, "line-two-no-nl", 14U) == 0);
+    CHECK(fgetln(fp, &len) == NULL && len == 0U);
+    (void)fclose(fp);
+
+    /* Interleaved fgetln across two independent streams must not alias/UAF. */
+    FILE *fp1 = tmpfile();
+    FILE *fp2 = tmpfile();
+    CHECK(fp1 != NULL && fp2 != NULL);
+    CHECK(fputs("stream1-first-line\n", fp1) >= 0);
+    for (int i = 0; i < 300; ++i) {
+        CHECK(fputc('Z', fp2) != EOF);
+    }
+    CHECK(fputc('\n', fp2) != EOF);
+    rewind(fp1);
+    rewind(fp2);
+    size_t l1 = 0U, l2 = 0U;
+    char *p1 = fgetln(fp1, &l1);
+    char *p2 = fgetln(fp2, &l2);
+    CHECK(p1 != NULL && p2 != NULL && p1 != p2);
+    CHECK(l1 == 19U && memcmp(p1, "stream1-first-line\n", 19U) == 0);
+    CHECK(l2 == 301U && p2[0] == 'Z' && p2[299] == 'Z' && p2[300] == '\n');
+    (void)fclose(fp1);
+    (void)fclose(fp2);
+
+    /* arc4random_buf preserves errno across call. */
+    errno = EEXIST;
+    uint8_t rb[8] = {0};
+    arc4random_buf(rb, sizeof(rb));
+    CHECK(errno == EEXIST);
+
+    /* Verify errx exits with expected code via fork/waitpid. */
+    int pipefd[2];
+    CHECK(pipe(pipefd) == 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        (void)close(pipefd[0]);
+        (void)dup2(pipefd[1], STDERR_FILENO);
+        (void)close(pipefd[1]);
+        setprogname("/bin/errdemo");
+        warnx("hello %d", 7);
+        errx(42, "boom %s", "now");
+    }
+    (void)close(pipefd[1]);
+    char msg[256] = {0};
+    size_t total = 0U;
+    for (;;) {
+        ssize_t r = read(pipefd[0], msg + total, sizeof(msg) - 1U - total);
+
+        if (r <= 0) {
+            break;
+        }
+        total += (size_t)r;
+        if (total >= sizeof(msg) - 1U) {
+            break;
+        }
+    }
+    (void)close(pipefd[0]);
+    int st = 0;
+    pid_t wr = waitpid(pid, &st, 0);
+    if (wr != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 42) {
+        fprintf(stderr, "child errx failed: wr=%d st=0x%x msg=[%s]\n", (int)wr, st, msg);
+        return false;
+    }
+    CHECK(total > 0U && strstr(msg, "errdemo: hello 7\n") != NULL);
+    CHECK(strstr(msg, "errdemo: boom now\n") != NULL);
+    return true;
+}
+
+static bool test_getopt_long(void)
+{
+    int verbose = 0;
+    const struct option opts[] = {
+        {"verbose", no_argument, &verbose, 1},
+        {"output", required_argument, NULL, 'o'},
+        {"color", optional_argument, NULL, 1000},
+        {NULL, 0, NULL, 0},
+    };
+    char a0[] = "prog";
+    char a1[] = "pos1";
+    char a2[] = "--verbose";
+    char a3[] = "--out=file.txt";
+    char a4[] = "-n";
+    char a5[] = "5";
+    char a6[] = "--color=auto";
+    char a7[] = "--";
+    char a8[] = "-notopt";
+    char *argv[] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, NULL};
+    int argc = 9;
+    int idx = -1;
+    int c;
+    bool saw_o = false;
+    bool saw_n = false;
+    bool saw_color = false;
+
+    optind = 0;
+    opterr = 0;
+    while ((c = getopt_long(argc, argv, "o:n:", opts, &idx)) != -1) {
+        if (c == 0) {
+            CHECK(idx == 0 && verbose == 1);
+        } else if (c == 'o') {
+            CHECK(strcmp(optarg, "file.txt") == 0);
+            saw_o = true;
+        } else if (c == 'n') {
+            CHECK(strcmp(optarg, "5") == 0);
+            saw_n = true;
+        } else if (c == 1000) {
+            CHECK(strcmp(optarg, "auto") == 0);
+            saw_color = true;
+        } else {
+            return false;
+        }
+    }
+    CHECK(verbose == 1 && saw_o && saw_n && saw_color);
+    CHECK(optind == 7 && strcmp(argv[optind], "pos1") == 0 && strcmp(argv[optind + 1], "-notopt") == 0);
+
+    /* Abbreviated long option and clustered short option with separate argument after positional. */
+    {
+        char b0[] = "prog";
+        char b1[] = "pos1";
+        char b2[] = "--out";
+        char b3[] = "file.txt";
+        char b4[] = "pos2";
+        char b5[] = "-vn";
+        char b6[] = "99";
+        char *bargv[] = {b0, b1, b2, b3, b4, b5, b6, NULL};
+        int bargc = 7;
+        bool b_o = false, b_v = false, b_n = false;
+
+        optind = 0;
+        opterr = 0;
+        while ((c = getopt_long(bargc, bargv, "vo:n:", opts, NULL)) != -1) {
+            if (c == 'o') {
+                CHECK(strcmp(optarg, "file.txt") == 0);
+                b_o = true;
+            } else if (c == 'v') {
+                b_v = true;
+            } else if (c == 'n') {
+                CHECK(strcmp(optarg, "99") == 0);
+                b_n = true;
+            } else {
+                return false;
+            }
+        }
+        CHECK(b_o && b_v && b_n);
+        CHECK(optind == 5 && strcmp(bargv[optind], "pos1") == 0 && strcmp(bargv[optind + 1], "pos2") == 0);
+    }
+
+    /* getopt_long_only permutation with separate argument after positional. */
+    {
+        char c0[] = "prog";
+        char c1[] = "pos1";
+        char c2[] = "-out";
+        char c3[] = "only.txt";
+        char *cargv[] = {c0, c1, c2, c3, NULL};
+
+        optind = 0;
+        opterr = 0;
+        CHECK(getopt_long_only(4, cargv, "n:", opts, NULL) == 'o');
+        CHECK(strcmp(optarg, "only.txt") == 0);
+        CHECK(getopt_long_only(4, cargv, "n:", opts, NULL) == -1);
+        CHECK(optind == 3 && strcmp(cargv[optind], "pos1") == 0);
+    }
+
+    /* Empty "--=foo" must not match any long option; '-' optstring returns 1 for positionals. */
+    {
+        char d0[] = "prog";
+        char d1[] = "--=foo";
+        char *dargv[] = {d0, d1, NULL};
+
+        optind = 0;
+        opterr = 0;
+        CHECK(getopt_long(2, dargv, "a", opts, NULL) == '?');
+
+        char e0[] = "prog";
+        char e1[] = "posA";
+        char e2[] = "-n";
+        char e3[] = "7";
+        char *eargv[] = {e0, e1, e2, e3, NULL};
+
+        optind = 0;
+        CHECK(getopt_long(4, eargv, "-n:", opts, NULL) == 1 && strcmp(optarg, "posA") == 0);
+        CHECK(getopt_long(4, eargv, "-n:", opts, NULL) == 'n' && strcmp(optarg, "7") == 0);
+        CHECK(getopt_long(4, eargv, "-n:", opts, NULL) == -1);
+    }
+
+    /* Early abort mid-cluster followed by fresh parse with optind = 1 and shorter argv. */
+    {
+        char f0[] = "prog";
+        char f1[] = "-vx";
+        char *fargv[] = {f0, f1, NULL};
+        char g0[] = "prog";
+        char *gargv[] = {g0, NULL};
+
+        optind = 0;
+        opterr = 0;
+        CHECK(getopt_long(2, fargv, "v", opts, NULL) == 'v');
+        optind = 1;
+        CHECK(getopt_long(1, gargv, "v", opts, NULL) == -1);
+    }
+    return true;
+}
+
+static int fts_name_cmp(const FTSENT **a, const FTSENT **b)
+{
+    return strcmp((*a)->fts_name, (*b)->fts_name);
+}
+
+static bool test_fts_traversal_and_cycle(void)
+{
+    char tmpl[] = "/tmp/micros-fts-test-XXXXXX";
+    char *root = mkdtemp(tmpl);
+    char p1[PATH_MAX];
+    char p2[PATH_MAX];
+    char p3[PATH_MAX];
+    char plink[PATH_MAX];
+
+    CHECK(root != NULL);
+    snprintf(p1, sizeof(p1), "%s/sub", root);
+    snprintf(p2, sizeof(p2), "%s/a.txt", root);
+    snprintf(p3, sizeof(p3), "%s/sub/b.txt", root);
+    snprintf(plink, sizeof(plink), "%s/sub/loop", root);
+    CHECK(mkdir(p1, 0755) == 0);
+    {
+        int fd = open(p2, O_CREAT | O_WRONLY, 0644);
+        CHECK(fd >= 0);
+        (void)close(fd);
+        fd = open(p3, O_CREAT | O_WRONLY, 0644);
+        CHECK(fd >= 0);
+        (void)close(fd);
+    }
+    CHECK(symlink(root, plink) == 0);
+
+    /* 1. FTS_PHYSICAL walk sees symlink as FTS_SL and visits sorted entries pre/post order. */
+    char *paths[] = {root, NULL};
+    FTS *fts = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, fts_name_cmp);
+    CHECK(fts != NULL);
+    int seen_d = 0, seen_dp = 0, seen_f = 0, seen_sl = 0;
+    FTSENT *ent;
+    while ((ent = fts_read(fts)) != NULL) {
+        CHECK(ent->fts_parent != NULL);
+        if (ent->fts_level == FTS_ROOTLEVEL) {
+            CHECK(ent->fts_parent->fts_level == FTS_ROOTPARENTLEVEL);
+        }
+        if (ent->fts_info == FTS_D) {
+            ++seen_d;
+            if (ent->fts_level == 0) {
+                FTSENT *ch = fts_children(fts, 0);
+                CHECK(ch != NULL && strcmp(ch->fts_name, "a.txt") == 0);
+                CHECK(ch->fts_link != NULL && strcmp(ch->fts_link->fts_name, "sub") == 0);
+                ch->fts_number = 99;
+            }
+        } else if (ent->fts_info == FTS_DP) {
+            ++seen_dp;
+        } else if (ent->fts_info == FTS_F) {
+            if (strcmp(ent->fts_name, "a.txt") == 0) {
+                CHECK(ent->fts_number == 99);
+            }
+            ++seen_f;
+        } else if (ent->fts_info == FTS_SL) {
+            ++seen_sl;
+        }
+    }
+    CHECK(fts_close(fts) == 0);
+    CHECK(seen_d == 2 && seen_dp == 2 && seen_f == 2 && seen_sl == 1);
+
+    /* 2. FTS_LOGICAL detects symlink loop back to root as FTS_DC without infinite recursion! */
+    fts = fts_open(paths, FTS_LOGICAL | FTS_NOCHDIR, fts_name_cmp);
+    CHECK(fts != NULL);
+    int seen_dc = 0;
+    while ((ent = fts_read(fts)) != NULL) {
+        if (ent->fts_info == FTS_DC) {
+            ++seen_dc;
+        }
+    }
+    CHECK(fts_close(fts) == 0);
+    CHECK(seen_dc == 1);
+
+    /* 3. FTS_SKIP on fts_children() live entry omits child completely from fts_read(). */
+    fts = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, fts_name_cmp);
+    CHECK(fts != NULL);
+    bool saw_sub = false;
+    bool saw_b = false;
+    while ((ent = fts_read(fts)) != NULL) {
+        if (ent->fts_info == FTS_D && ent->fts_level == FTS_ROOTLEVEL) {
+            for (FTSENT *ch = fts_children(fts, 0); ch != NULL; ch = ch->fts_link) {
+                if (strcmp(ch->fts_name, "sub") == 0) {
+                    CHECK(fts_set(fts, ch, FTS_SKIP) == 0);
+                }
+            }
+        }
+        if (strcmp(ent->fts_name, "sub") == 0) {
+            saw_sub = true;
+        }
+        if (strcmp(ent->fts_name, "b.txt") == 0) {
+            saw_b = true;
+        }
+    }
+    CHECK(fts_close(fts) == 0);
+    CHECK(!saw_sub && !saw_b);
+
+    /* 4. Unreadable directory after fts_children() still delivers FTS_DNR via fts_read(). */
+    if (geteuid() != 0) {
+        CHECK(chmod(p1, 0000) == 0);
+        fts = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, fts_name_cmp);
+        CHECK(fts != NULL);
+        int seen_dnr = 0;
+        while ((ent = fts_read(fts)) != NULL) {
+            if (ent->fts_info == FTS_D && strcmp(ent->fts_name, "sub") == 0) {
+                CHECK(fts_children(fts, 0) == NULL && errno == EACCES);
+            } else if (ent->fts_info == FTS_DNR && strcmp(ent->fts_name, "sub") == 0) {
+                ++seen_dnr;
+            }
+        }
+        CHECK(fts_close(fts) == 0);
+        CHECK(chmod(p1, 0755) == 0);
+        CHECK(seen_dnr == 1);
+    }
+
+    /* 5. Multi-entry bottom-up linked-list mergesort exercises multiple merge passes cleanly. */
+    {
+        static const char *const names[7] = {"z.f", "m.f", "a.f", "q.f", "d.f", "k.f", "b.f"};
+        char sdir[PATH_MAX];
+        char fpath[PATH_MAX];
+
+        snprintf(sdir, sizeof(sdir), "%s/sortdir", root);
+        CHECK(mkdir(sdir, 0755) == 0);
+        for (size_t i = 0U; i < 7U; ++i) {
+            snprintf(fpath, sizeof(fpath), "%s/%s", sdir, names[i]);
+            int fd = open(fpath, O_CREAT | O_WRONLY, 0644);
+            CHECK(fd >= 0);
+            (void)close(fd);
+        }
+        char *spaths[] = {sdir, NULL};
+        fts = fts_open(spaths, FTS_PHYSICAL | FTS_NOCHDIR, fts_name_cmp);
+        CHECK(fts != NULL);
+        const char *prev = "";
+        int cnt = 0;
+        while ((ent = fts_read(fts)) != NULL) {
+            if (ent->fts_info == FTS_F) {
+                CHECK(strcmp(prev, ent->fts_name) < 0);
+                prev = ent->fts_name;
+                ++cnt;
+            }
+        }
+        CHECK(fts_close(fts) == 0 && cnt == 7);
+        for (size_t i = 0U; i < 7U; ++i) {
+            snprintf(fpath, sizeof(fpath), "%s/%s", sdir, names[i]);
+            (void)unlink(fpath);
+        }
+        (void)rmdir(sdir);
+    }
+
+    (void)unlink(plink);
+    (void)unlink(p3);
+    (void)unlink(p2);
+    (void)rmdir(p1);
+    (void)rmdir(root);
+    return true;
+}
+
+int main(void)
+{
+    if (
+        !test_queue_macros()
+        || !test_strings_and_stdlib_helpers()
+        || !test_fgetln_and_err_warn()
+        || !test_getopt_long()
+        || !test_fts_traversal_and_cycle()
+    ) {
+        return EXIT_FAILURE;
+    }
+    printf("bsd_compat_test: PASS\n");
+    return EXIT_SUCCESS;
+}

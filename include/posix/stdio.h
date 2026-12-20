@@ -109,4 +109,7 @@ int remove(const char *pathname);
 int rename(const char *oldpath, const char *newpath);
 int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath);
 
+char *fgetln(FILE *stream, size_t *len);
+void setlinebuf(FILE *stream);
+
 #endif

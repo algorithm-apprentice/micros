@@ -47,4 +47,7 @@ int strerror_r(int errnum, char *buf, size_t buflen);
 char *strerror_l(int errnum, locale_t locale);
 char *strsignal(int signum);
 
+char *strsep(char **stringp, const char *delim);
+int timingsafe_bcmp(const void *b1, const void *b2, size_t len);
+
 #endif

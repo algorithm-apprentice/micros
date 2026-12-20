@@ -10,12 +10,20 @@ if(
     get_filename_component(_micros_app_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
     get_filename_component(_micros_app_clang_name "${CMAKE_C_COMPILER}" NAME)
     set(_micros_objcopy_names llvm-objcopy)
+    set(_micros_nm_names llvm-nm)
     if(_micros_app_clang_name MATCHES "clang(-[0-9]+)$")
         list(PREPEND _micros_objcopy_names "llvm-objcopy${CMAKE_MATCH_1}")
+        list(PREPEND _micros_nm_names "llvm-nm${CMAKE_MATCH_1}")
     endif()
     find_program(
         _MICROS_LLVM_OBJCOPY
         NAMES ${_micros_objcopy_names}
+        HINTS "${_micros_app_llvm_bin}"
+        NO_CMAKE_FIND_ROOT_PATH
+    )
+    find_program(
+        _MICROS_LLVM_NM
+        NAMES ${_micros_nm_names}
         HINTS "${_micros_app_llvm_bin}"
         NO_CMAKE_FIND_ROOT_PATH
     )
@@ -633,12 +641,92 @@ if(
                 user/posix_c17/c17_main.c
             )
             target_compile_options(micros_posix_c17 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            if(NOT _MICROS_LLVM_NM)
+                message(FATAL_ERROR "llvm-nm is required to generate /lib/ld.so and sysroot exports")
+            endif()
+            set(MICROS_BSD_COMPAT_SOURCES
+                lib/bsd/bsd_compat.c
+                lib/bsd/bsd_getopt_long.c
+                lib/bsd/bsd_fts.c
+            )
+            add_library(
+                micros_sysroot_libc STATIC
+                lib/runtime/memory_symbols.c
+                ${MICROS_POSIX_LIBC_SOURCES}
+                ${MICROS_BSD_COMPAT_SOURCES}
+            )
+            target_include_directories(
+                micros_sysroot_libc PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            )
+            target_include_directories(
+                micros_sysroot_libc SYSTEM PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd"
+            )
+            target_compile_features(micros_sysroot_libc PRIVATE c_std_17)
+            target_compile_options(
+                micros_sysroot_libc PRIVATE
+                    ${MICROS_RISCV_ARCH_FLAGS}
+                    -mcmodel=medany
+                    -msmall-data-limit=0
+                    -mno-save-restore
+                    -ffunction-sections
+                    -fdata-sections
+                    -g0
+                    -Oz
+                    -mno-outline
+                    "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables>"
+                    "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=768>"
+            )
+            set(MICROS_LDSO_EXPORTS_C "${CMAKE_BINARY_DIR}/generated/ldso_exports.c")
+            set(MICROS_LIBC_STUB_ASM "${CMAKE_BINARY_DIR}/generated/libc_stub.S")
+            add_custom_command(
+                OUTPUT "${MICROS_LDSO_EXPORTS_C}" "${MICROS_LIBC_STUB_ASM}"
+                COMMAND
+                    "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_sysroot_exports.py"
+                    --nm "${_MICROS_LLVM_NM}"
+                    --archive "$<TARGET_FILE:micros_sysroot_libc>"
+                    --out-c "${MICROS_LDSO_EXPORTS_C}"
+                    --out-stub-asm "${MICROS_LIBC_STUB_ASM}"
+                DEPENDS micros_sysroot_libc "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_sysroot_exports.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
             micros_add_posix_application(
                 micros_c17_crt0
                 crt0
                 user/posix_c17/c17_crt0.c
+                ${MICROS_BSD_COMPAT_SOURCES}
+                "${MICROS_LDSO_EXPORTS_C}"
+            )
+            target_include_directories(
+                micros_c17_crt0 SYSTEM PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd"
             )
             target_compile_options(micros_c17_crt0 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            add_custom_target(
+                micros_sysroot
+                COMMAND
+                    "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sysroot.py"
+                    --repo-root "${CMAKE_CURRENT_SOURCE_DIR}"
+                    --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+                    --clang "${CMAKE_C_COMPILER}"
+                    --lld "${MICROS_LD_LLD}"
+                    --stub-asm "${MICROS_LIBC_STUB_ASM}"
+                    --ldso "$<TARGET_FILE:micros_c17_crt0>"
+                DEPENDS
+                    micros_c17_crt0
+                    "${MICROS_LIBC_STUB_ASM}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/lib/bsd/crt0_pie.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sysroot.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/micros-rv64-cc"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
             micros_add_posix_application(
                 micros_posix_lex_yacc
                 lyutils

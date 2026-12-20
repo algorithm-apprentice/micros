@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Clang/LLD RV64IMAC LP64 soft-float cross-compiler driver for micros --sysroot (ADR-0259, ADR-0267)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+SOURCE_SUFFIXES = (".c", ".S", ".s", ".i")
+ALLOWED_MARCH_RE = re.compile(r"^rv64i(?:m)?(?:a)?(?:c)?(?:_zicsr)?(?:_zifencei)?$")
+TWO_ARG_LINK_FLAGS = (
+    "-L", "-l", "-u", "-e", "-T", "-soname", "-rpath", "-rpath-link", "-z",
+)
+TWO_ARG_COMPILE_FLAGS = (
+    "-I", "-isystem", "-iquote", "-idirafter", "-imacros", "-iprefix",
+    "-iwithprefix", "-iwithprefixbefore", "-isysroot", "-include",
+    "-D", "-U", "-MF", "-MT", "-MQ", "-x", "-Xpreprocessor", "-Xclang",
+    "-mllvm", "--param",
+)
+
+
+def _clang_resource_include(clang: str) -> str:
+    proc = subprocess.run(
+        [clang, "-print-resource-dir"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    return str(Path(proc.stdout.strip()) / "include")
+
+
+def _validate_abi_flags(args: list[str]) -> None:
+    for arg in args:
+        if arg.startswith("-mabi=") and arg != "-mabi=lp64":
+            raise SystemExit(
+                f"micros-rv64-cc: forbidden ABI flag {arg!r} "
+                "(ADR-0259 locks micros to RV64IMAC LP64 soft-float)"
+            )
+        if arg in ("-no-pie", "-fno-pie", "-fno-PIE", "-fno-pic", "-fno-PIC"):
+            raise SystemExit(
+                f"micros-rv64-cc: forbidden non-PIE/non-PIC flag {arg!r} "
+                "(micros userland requires RV64 PIE/PIC binaries via /lib/ld.so)"
+            )
+        if arg.startswith("-march="):
+            arch = arg[7:]
+            if ALLOWED_MARCH_RE.fullmatch(arch) is None:
+                raise SystemExit(
+                    f"micros-rv64-cc: forbidden -march flag {arg!r} "
+                    "(ADR-0259 locks micros to RV64IMAC LP64 soft-float)"
+                )
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    _validate_abi_flags(raw_args)
+
+    script_dir = Path(__file__).resolve().parent
+    default_sysroot = script_dir.parent
+    sysroot = Path(os.environ.get("MICROS_SYSROOT", str(default_sysroot)))
+    clang = os.environ.get("MICROS_CLANG", "/usr/lib/llvm-18/bin/clang")
+    lld = os.environ.get("MICROS_LD_LLD", "/usr/lib/llvm-18/bin/ld.lld")
+
+    if not Path(clang).exists():
+        clang = shutil.which("clang-18") or shutil.which("clang") or clang
+    if not Path(lld).exists():
+        lld = shutil.which("ld.lld-18") or shutil.which("ld.lld") or lld
+
+    # Parse --sysroot overrides and mode flags cleanly.
+    compile_only = False
+    shared_mode = False
+    pic_mode = False
+    nostdlib = False
+    nodefaultlibs = False
+    nostartfiles = False
+    output_path: str | None = None
+    compile_flags: list[str] = []
+    link_inputs: list[tuple[str, str]] = []  # ("src"|"obj"|"raw", val)
+
+    if len(raw_args) == 1:
+        q = raw_args[0]
+        if q in ("-v", "--version", "-dumpmachine", "-dumpversion", "-print-resource-dir"):
+            return subprocess.run([clang, "--target=riscv64-unknown-elf", q]).returncode
+        if q == "-print-sysroot":
+            print(sysroot)
+            return 0
+        if q == "-print-multi-directory":
+            print(".")
+            return 0
+        if q == "-print-search-dirs":
+            print(f"install: {sysroot}/")
+            print(f"programs: ={sysroot}/bin")
+            print(f"libraries: ={sysroot}/usr/lib")
+            return 0
+        if q.startswith("-print-file-name="):
+            fname = q.split("=", 1)[1]
+            cand = sysroot / "usr" / "lib" / fname
+            print(cand if cand.exists() else fname)
+            return 0
+        if q.startswith("-print-prog-name="):
+            pname = q.split("=", 1)[1]
+            cand = sysroot / "bin" / pname
+            print(cand if cand.exists() else (shutil.which(pname) or pname))
+            return 0
+
+    i = 0
+    while i < len(raw_args):
+        arg = raw_args[i]
+        if arg in ("-c", "-S", "-E", "-M", "-MM", "-fsyntax-only"):
+            compile_only = True
+            compile_flags.append(arg)
+        elif arg == "-shared":
+            shared_mode = True
+        elif arg in ("-fPIC", "-fpic"):
+            pic_mode = True
+        elif arg in ("-pie", "-fPIE", "-fpie"):
+            pass
+        elif arg == "-rdynamic":
+            link_inputs.append(("raw", "--export-dynamic"))
+        elif arg == "-nostdlib":
+            nostdlib = True
+        elif arg == "-nodefaultlibs":
+            nodefaultlibs = True
+        elif arg == "-nostartfiles":
+            nostartfiles = True
+        elif arg == "--sysroot" and i + 1 < len(raw_args):
+            sysroot = Path(raw_args[i + 1])
+            i += 1
+        elif arg.startswith("--sysroot="):
+            sysroot = Path(arg.split("=", 1)[1])
+        elif arg == "-o" and i + 1 < len(raw_args):
+            output_path = raw_args[i + 1]
+            i += 1
+        elif arg.startswith("-o") and len(arg) > 2:
+            output_path = arg[2:]
+        elif arg.startswith("-Wl,"):
+            parts = arg[4:].split(",")
+            for part in parts:
+                if part:
+                    link_inputs.append(("raw", part))
+        elif arg == "-Xlinker" and i + 1 < len(raw_args):
+            link_inputs.append(("raw", raw_args[i + 1]))
+            i += 1
+        elif arg in TWO_ARG_LINK_FLAGS and i + 1 < len(raw_args):
+            link_inputs.append(("raw", arg))
+            link_inputs.append(("raw", raw_args[i + 1]))
+            i += 1
+        elif arg.startswith(("-L", "-l")):
+            link_inputs.append(("raw", arg))
+        elif arg in TWO_ARG_COMPILE_FLAGS and i + 1 < len(raw_args):
+            compile_flags.extend((arg, raw_args[i + 1]))
+            i += 1
+        elif arg == "-":
+            link_inputs.append(("src", "-"))
+        elif arg.startswith("-"):
+            if arg == "-pthread":
+                pass
+            elif arg == "-s":
+                link_inputs.append(("raw", "-s"))
+            elif arg == "-static":
+                raise SystemExit("micros-rv64-cc: -static is unsupported; link dynamic PIE via /lib/ld.so")
+            else:
+                compile_flags.append(arg)
+        else:
+            if arg.endswith(SOURCE_SUFFIXES):
+                link_inputs.append(("src", arg))
+            else:
+                link_inputs.append(("obj", arg))
+        i += 1
+
+    inc_dir = sysroot / "usr" / "include"
+    lib_dir = sysroot / "usr" / "lib"
+    res_inc = _clang_resource_include(clang)
+
+    base_cc = [
+        clang,
+        "--target=riscv64-unknown-elf",
+        "-march=rv64imac_zicsr_zifencei",
+        "-mabi=lp64",
+        "-mcmodel=medany",
+        "-mno-save-restore",
+        "-fno-stack-protector",
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
+        "-D__micros__",
+        "-fPIC" if (shared_mode or pic_mode) else "-fPIE",
+        "-nostdinc",
+        "-isystem",
+        str(inc_dir),
+        "-isystem",
+        res_inc,
+    ]
+
+    if compile_only:
+        cmd = [*base_cc, *compile_flags]
+        for kind, val in link_inputs:
+            if kind in ("src", "obj"):
+                cmd.append(val)
+        if output_path is not None:
+            cmd.extend(("-o", output_path))
+        return subprocess.run(cmd).returncode
+
+    with tempfile.TemporaryDirectory(prefix="micros-cc-") as tmp:
+        tmp_dir = Path(tmp)
+        resolved_inputs: list[str] = []
+        src_idx = 0
+        for kind, val in link_inputs:
+            if kind == "src":
+                obj = tmp_dir / f"in_{src_idx}.o"
+                src_idx += 1
+                cc_cmd = [*base_cc, *compile_flags, "-c", val, "-o", str(obj)]
+                rc = subprocess.run(cc_cmd).returncode
+                if rc != 0:
+                    return rc
+                resolved_inputs.append(str(obj))
+            else:
+                resolved_inputs.append(val)
+
+        out = output_path or "a.out"
+        ld_cmd = [
+            lld,
+            "-shared" if shared_mode else "-pie",
+            "-z", "relro",
+            "-z", "now",
+            "-z", "max-page-size=4096",
+            "-z", "common-page-size=4096",
+            "--no-relax",
+            f"-L{lib_dir}",
+        ]
+        if not shared_mode:
+            ld_cmd.extend(["--dynamic-linker=/lib/ld.so", "-e", "_start"])
+            if not nostdlib and not nostartfiles:
+                ld_cmd.append(str(lib_dir / "crt0.o"))
+        ld_cmd.extend(resolved_inputs)
+        if not nostdlib and not nodefaultlibs:
+            ld_cmd.append("-lc")
+        ld_cmd.extend(["-o", out])
+        return subprocess.run(ld_cmd).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
