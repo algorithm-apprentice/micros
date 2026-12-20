@@ -38,6 +38,7 @@ int main(void)
         {"parses QEMU virt platform topology", test_platform_parses_qemu_virt_topology},
         {"parses SiFive sifive_u platform topology", test_platform_parses_sifive_u_topology},
         {"parses DW-APB UART and console config pack", test_platform_parses_dw_apb_uart_and_console_config_pack},
+        {"hardens PCIe/SPI/GEM FDT parsing against overlap and clobber", test_platform_bus_hardening_and_edge_cases},
     };
     size_t index;
     size_t failures = 0;

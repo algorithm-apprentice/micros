@@ -511,6 +511,27 @@ static bool page_is_platform_device(uint64_t page)
             return true;
         }
     }
+    if (platform_pcie_info()->present) {
+        const struct fdt_pcie_info *pcie = platform_pcie_info();
+
+        if (page >= pcie->mmio32_base && page < pcie->mmio32_base + pcie->mmio32_size) {
+            return true;
+        }
+    }
+    if (platform_spi_info()->present) {
+        const struct fdt_spi_info *spi = platform_spi_info();
+
+        if (page >= spi->base && page < spi->base + spi->size) {
+            return true;
+        }
+    }
+    if (platform_gem_info()->present) {
+        const struct fdt_gem_info *gem = platform_gem_info();
+
+        if (page >= gem->base && page < gem->base + gem->size) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -569,6 +590,33 @@ fixed_mappings_are_valid(const struct kernel_address_space_private_state *state,
             platform_virtio_slot(virtio_count - 1U);
 
         if (!guard_page_is_absent(state, last->base + last->size)) {
+            return false;
+        }
+    }
+    if (platform_pcie_info()->present) {
+        const struct fdt_pcie_info *pcie = platform_pcie_info();
+
+        if (!physmap_range_matches(state, pcie->mmio32_base, pcie->mmio32_base + pcie->mmio32_size,
+                                   SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)) {
+            return false;
+        }
+    }
+    if (platform_spi_info()->present) {
+        const struct fdt_spi_info *spi = platform_spi_info();
+
+        if (!physmap_range_matches(state, spi->base, spi->base + spi->size,
+                                   SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)) {
+            return false;
+        }
+    }
+    if (platform_gem_info()->present) {
+        const struct fdt_gem_info *gem = platform_gem_info();
+
+        if (!physmap_range_matches(state, gem->base, gem->base + gem->size,
+                                   SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)) {
             return false;
         }
     }

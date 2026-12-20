@@ -283,7 +283,7 @@ enum endpoint_error endpoint_canonicalize_profile(
     destination->kernel_operations = source->kernel_operations;
 
     if (
-        (destination->irq_mask & UINT32_C(1)) != 0U
+        (destination->irq_mask & UINT64_C(1)) != 0U
         || (destination->irq_mask != 0U
             && (destination->operations & PRIVILEGE_OPERATION_RECEIVE) == 0U)
         || (destination->call_targets != 0U

@@ -295,10 +295,125 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
     return true;
 }
 
+static bool test_bus_windows_pcie_spi_gem(void)
+{
+    struct device_core_state state;
+    struct privilege_profile drv_prof = {
+        .id = PRIVILEGE_PROFILE_BLK,
+        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
+    };
+    struct privilege_profile dyn_prof = {
+        .id = PRIVILEGE_PROFILE_APPLICATION,
+        .kernel_operations = 0U,
+    };
+    struct process_handle proc = {.slot = 6U, .generation = 1U};
+    endpoint_t drv_ep = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 6U;
+    endpoint_t dyn_ep = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 7U;
+    struct device_slot_snapshot snap;
+    struct device_mmio_map_request req;
+    struct device_policy_spec spec;
+    const uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
+    size_t slot = 0U;
+    uint64_t va = 0U;
+
+    device_core_init(&state);
+    device_core_set_timebase(&state, UINT64_C(10000000));
+    /* Register 8 VirtIO slots + PCIe ECAM (256 MiB) + PCIe MMIO32 (1 GiB) + SPI + GEM = 12 slots */
+    for (uint32_t i = 0U; i < 8U; ++i) {
+        CHECK(device_core_register_slot_ex(
+            &state, UINT64_C(0x10001000) + (uint64_t)i * 0x1000U, 0x1000U,
+            i + 1U, DEVICE_BUS_VIRTIO_MMIO, 0U
+        ));
+    }
+    uint32_t intx_aux = 32U | (33U << 8) | (34U << 16) | (35U << 24);
+    CHECK(device_core_register_slot_ex(
+        &state, UINT64_C(0x30000000), UINT64_C(0x10000000), 32U, DEVICE_BUS_PCIE_ECAM, intx_aux
+    ));
+    CHECK(device_core_register_slot_ex(
+        &state, UINT64_C(0x40000000), UINT64_C(0x40000000), 32U, DEVICE_BUS_PCIE_MMIO, 0xff00U
+    ));
+    CHECK(device_core_register_slot_ex(
+        &state, UINT64_C(0x10050000), 0x1000U, 6U, DEVICE_BUS_SPI, 0U
+    ));
+    CHECK(device_core_register_slot_ex(
+        &state, UINT64_C(0x10090000), 0x2000U, 53U, DEVICE_BUS_GEM, 0U
+    ));
+    device_core_set_gem_mac(&state, mac);
+
+    device_core_query_slots(&state, &snap);
+    CHECK(snap.slot_count == 12U);
+    CHECK(snap.slots[8].bus_kind == DEVICE_BUS_PCIE_ECAM && snap.slots[8].aux == intx_aux);
+    CHECK(snap.slots[9].bus_kind == DEVICE_BUS_PCIE_MMIO && snap.slots[9].length == UINT64_C(0x40000000));
+    CHECK(snap.slots[10].bus_kind == DEVICE_BUS_SPI && snap.slots[10].irq_source == 6U);
+    CHECK(snap.slots[11].bus_kind == DEVICE_BUS_GEM && snap.slots[11].irq_source == 53U);
+    CHECK(snap.gem_mac_valid == 1U && memcmp(snap.gem_mac, mac, 6U) == 0);
+
+    /* Mapping > 1 MiB sub-window of PCIe ECAM must be rejected by aperture bound. */
+    req = (struct device_mmio_map_request){
+        .version = DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x30000000),
+        .length = UINT64_C(0x00200000),
+        .quiesce_offset = DEVICE_QUIESCE_NONE,
+    };
+    CHECK(device_core_prepare_mmio_map(&state, &drv_prof, proc, drv_ep, &req, &slot, &va)
+          == SYSCALL_ABI_ARGUMENT);
+
+    /* Requesting kernel quiesce on PCIe ECAM (not in kernel physmap) must be rejected. */
+    req.length = 4096U;
+    req.quiesce_offset = 0x4U;
+    CHECK(device_core_prepare_mmio_map(&state, &drv_prof, proc, drv_ep, &req, &slot, &va)
+          == SYSCALL_ABI_ARGUMENT);
+
+    /* Bounded 4 KiB ECAM mapping with DEVICE_QUIESCE_NONE succeeds! */
+    req.quiesce_offset = DEVICE_QUIESCE_NONE;
+    CHECK(device_core_prepare_mmio_map(&state, &drv_prof, proc, drv_ep, &req, &slot, &va)
+          == SYSCALL_ABI_OK);
+    device_core_commit_mmio_map(&state, slot, proc, drv_ep, va, &req);
+
+    /* Bounded 16 KiB NVMe BAR0 inside 1 GiB PCIe MMIO32 WITH quiesce_offset=0x14 succeeds! */
+    req = (struct device_mmio_map_request){
+        .version = DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x40000000),
+        .length = 16384U,
+        .quiesce_offset = 0x14U,
+        .quiesce_value = 0U,
+    };
+    CHECK(device_core_prepare_mmio_map(&state, &drv_prof, proc, drv_ep, &req, &slot, &va)
+          == SYSCALL_ABI_OK);
+    device_core_commit_mmio_map(&state, slot, proc, drv_ep, va, &req);
+
+    /* RS policy delegation of a 256 MiB ECAM window fails with quiesce, succeeds without. */
+    memset(&spec, 0, sizeof(spec));
+    spec.version = DEVICE_CONTROL_VERSION;
+    spec.window_count = 1U;
+    spec.max_dma_pages = 4U;
+    spec.windows[0] = (struct device_mmio_window){
+        .physical_base = UINT64_C(0x30000000),
+        .length = UINT64_C(0x10000000),
+        .quiesce_offset = 0x4U,
+        .irq_source = 32U,
+    };
+    CHECK(device_core_set_policy(&state, dyn_ep, &spec, NULL) == SYSCALL_ABI_RANGE);
+    spec.windows[0].quiesce_offset = DEVICE_QUIESCE_NONE;
+    CHECK(device_core_set_policy(&state, dyn_ep, &spec, NULL) == SYSCALL_ABI_OK);
+
+    /* Delegated driver maps a disjoint 4 KiB ECAM function page cleanly. */
+    req = (struct device_mmio_map_request){
+        .version = DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x30008000),
+        .length = 4096U,
+        .quiesce_offset = DEVICE_QUIESCE_NONE,
+    };
+    CHECK(device_core_prepare_mmio_map(&state, &dyn_prof, proc, dyn_ep, &req, &slot, &va)
+          == SYSCALL_ABI_OK);
+    return true;
+}
+
 int main(void)
 {
     if (!test_static_driver_mmio_and_dma()
-        || !test_dynamic_rs_policy_delegation_and_revocation()) {
+        || !test_dynamic_rs_policy_delegation_and_revocation()
+        || !test_bus_windows_pcie_spi_gem()) {
         return 1;
     }
     printf("device_control_test: PASS\n");

@@ -43,7 +43,7 @@ static bool quiesce_rule_is_valid(uint32_t quiesce_offset, uint64_t length)
         && (uint64_t)quiesce_offset + 4U <= length;
 }
 
-static bool range_is_valid_mmio_pages(uint64_t base, uint64_t length)
+static bool range_is_valid_bus_range(uint64_t base, uint64_t length)
 {
     if (
         base == 0U
@@ -54,10 +54,18 @@ static bool range_is_valid_mmio_pages(uint64_t base, uint64_t length)
     ) {
         return false;
     }
+    return length <= (UINT64_C(1) << 30);
+}
+
+static bool range_is_valid_mmio_pages(uint64_t base, uint64_t length)
+{
+    if (!range_is_valid_bus_range(base, length)) {
+        return false;
+    }
     return (length / SV39_PAGE_SIZE) <= DEVICE_MMIO_PAGE_COUNT;
 }
 
-static bool range_matches_registered_slot(
+static const struct device_slot_entry *find_registered_slot(
     const struct device_core_state *state,
     uint64_t physical_base,
     uint64_t length
@@ -68,10 +76,22 @@ static bool range_matches_registered_slot(
             physical_base, length,
             state->slots[i].physical_base, state->slots[i].length
         )) {
-            return true;
+            return &state->slots[i];
         }
     }
-    return false;
+    return NULL;
+}
+
+static bool slot_allows_quiesce(
+    const struct device_slot_entry *slot,
+    uint32_t quiesce_offset
+)
+{
+    if (quiesce_offset == DEVICE_QUIESCE_NONE) {
+        return true;
+    }
+    /* PCIe ECAM is config space (not mapped in kernel physmap); DMA quiesce belongs on BAR MMIO. */
+    return slot != NULL && slot->bus_kind != (uint32_t)DEVICE_BUS_PCIE_ECAM;
 }
 
 static const struct device_policy_record *find_policy_const(
@@ -241,18 +261,19 @@ void device_core_init(struct device_core_state *state)
     zero_bytes(state, sizeof(*state));
 }
 
-bool device_core_register_slot(
+bool device_core_register_slot_ex(
     struct device_core_state *state,
     uint64_t physical_base,
     uint64_t length,
     uint32_t irq_source,
-    enum device_bus_kind bus_kind
+    enum device_bus_kind bus_kind,
+    uint32_t aux
 )
 {
     if (
         state == NULL
         || state->slot_count >= DEVICE_MAX_SLOTS
-        || !range_is_valid_mmio_pages(physical_base, length)
+        || !range_is_valid_bus_range(physical_base, length)
         || bus_kind == DEVICE_BUS_NONE
     ) {
         return false;
@@ -271,10 +292,37 @@ bool device_core_register_slot(
         .irq_source = irq_source,
         .bus_kind = (uint32_t)bus_kind,
         .flags = 0U,
-        .reserved = 0U,
+        .aux = aux,
     };
     ++state->slot_count;
     return true;
+}
+
+bool device_core_register_slot(
+    struct device_core_state *state,
+    uint64_t physical_base,
+    uint64_t length,
+    uint32_t irq_source,
+    enum device_bus_kind bus_kind
+)
+{
+    return device_core_register_slot_ex(
+        state, physical_base, length, irq_source, bus_kind, 0U
+    );
+}
+
+void device_core_set_gem_mac(
+    struct device_core_state *state,
+    const uint8_t mac[6]
+)
+{
+    if (state == NULL || mac == NULL) {
+        return;
+    }
+    for (size_t i = 0U; i < 6U; ++i) {
+        state->gem_mac[i] = mac[i];
+    }
+    state->gem_mac_valid = true;
 }
 
 void device_core_set_timebase(
@@ -324,6 +372,12 @@ void device_core_query_slots(
     snapshot_out->version = DEVICE_CONTROL_VERSION;
     snapshot_out->slot_count = state->slot_count;
     snapshot_out->timebase_hz = state->timebase_hz;
+    if (state->gem_mac_valid) {
+        for (size_t i = 0U; i < 6U; ++i) {
+            snapshot_out->gem_mac[i] = state->gem_mac[i];
+        }
+        snapshot_out->gem_mac_valid = 1U;
+    }
     for (uint32_t i = 0U; i < state->slot_count; ++i) {
         struct device_slot_entry entry = state->slots[i];
 
@@ -365,12 +419,15 @@ enum syscall_abi_result device_core_set_policy(
     }
     for (uint32_t i = 0U; i < spec->window_count; ++i) {
         const struct device_mmio_window *w = &spec->windows[i];
+        const struct device_slot_entry *slot =
+            find_registered_slot(state, w->physical_base, w->length);
 
         if (
             w->reserved != 0U
-            || !range_is_valid_mmio_pages(w->physical_base, w->length)
+            || !range_is_valid_bus_range(w->physical_base, w->length)
             || !quiesce_rule_is_valid(w->quiesce_offset, w->length)
-            || !range_matches_registered_slot(state, w->physical_base, w->length)
+            || slot == NULL
+            || !slot_allows_quiesce(slot, w->quiesce_offset)
         ) {
             return SYSCALL_ABI_RANGE;
         }
@@ -528,12 +585,26 @@ enum syscall_abi_result device_core_prepare_mmio_map(
     }
 
     if (static_auth) {
-        if (!range_matches_registered_slot(state, req->physical_base, req->length)) {
+        const struct device_slot_entry *slot =
+            find_registered_slot(state, req->physical_base, req->length);
+
+        if (slot == NULL) {
             return SYSCALL_ABI_RANGE;
         }
+        if (!slot_allows_quiesce(slot, req->quiesce_offset)) {
+            return SYSCALL_ABI_ARGUMENT;
+        }
     } else {
+        const struct device_slot_entry *slot =
+            find_registered_slot(state, req->physical_base, req->length);
         bool matched = false;
 
+        if (slot == NULL) {
+            return SYSCALL_ABI_RANGE;
+        }
+        if (!slot_allows_quiesce(slot, req->quiesce_offset)) {
+            return SYSCALL_ABI_ARGUMENT;
+        }
         for (uint32_t i = 0U; i < pol->window_count; ++i) {
             const struct device_mmio_window *w = &pol->windows[i];
 

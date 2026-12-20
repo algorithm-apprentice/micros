@@ -19,6 +19,9 @@
 #error "MICROS_VERSION must be defined by the build"
 #endif
 
+extern char __kernel_start[];
+extern char __kernel_end[];
+
 static struct fdt_platform_info boot_fdt_platform;
 
 static void early_sbi_write(const char *text)
@@ -126,7 +129,6 @@ void boot_initialize_objects(struct boot_context *boot)
     if (!trap_install()) {
         KERNEL_PANIC(boot->hart_id, "trap-install");
     }
-    device_runtime_reset();
     thread_control_runtime_reset();
     boot->kernel_objects = kernel_object_runtime_registry();
     boot->boot_hart = kernel_object_runtime_boot_hart();
@@ -245,6 +247,39 @@ void boot_initialize_memory(struct boot_context *boot)
     ) {
         KERNEL_PANIC(boot->hart_id, "frame-ownership-init");
     }
+
+    /* Strictly exclude kernel image, FDT RAM/reservations, and managed ranges from bus MMIO. */
+    {
+        uint64_t ksize = (uint64_t)((uintptr_t)__kernel_end - (uintptr_t)__kernel_start);
+
+        if (ksize != 0U) {
+            platform_info_exclude_bus_range(kernel_phys_base, ksize);
+        }
+        for (size_t i = 0U; i < boot->memory_map.memory_range_count; ++i) {
+            platform_info_exclude_bus_range(
+                boot->memory_map.memory_ranges[i].base,
+                boot->memory_map.memory_ranges[i].size
+            );
+        }
+        for (size_t i = 0U; i < boot->memory_map.reservation_range_count; ++i) {
+            platform_info_exclude_bus_range(
+                boot->memory_map.reservation_ranges[i].base,
+                boot->memory_map.reservation_ranges[i].size
+            );
+        }
+        for (size_t i = 0U; i < boot->memory_map.reserved_memory_range_count; ++i) {
+            platform_info_exclude_bus_range(
+                boot->memory_map.reserved_memory_ranges[i].base,
+                boot->memory_map.reserved_memory_ranges[i].size
+            );
+        }
+        for (size_t i = 0U; i < boot->frame_allocator->managed_range_count; ++i) {
+            const struct managed_frame_range *mr = &boot->frame_allocator->managed_ranges[i];
+
+            platform_info_exclude_bus_range(mr->base, mr->frame_count * FRAME_SIZE);
+        }
+    }
+    device_runtime_reset();
 
     if (
         kernel_address_space_initialize()

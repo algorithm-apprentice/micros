@@ -637,7 +637,8 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
     if (hw == NULL || hw->reserved != 0U) {
         return false;
     }
-    if (hw->mmio_base == 0U && hw->max_dma_pages == 0U && hw->irq_mask == 0U) {
+    if (hw->mmio_base == 0U && hw->max_dma_pages == 0U
+        && hw->irq_mask == 0U && hw->irq_mask_hi == 0U) {
         return false;
     }
     if (hw->max_dma_pages > DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {

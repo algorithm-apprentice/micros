@@ -161,12 +161,94 @@ static bool probe_blk_device(void)
     return false;
 }
 
+static bool verify_pcie_bus_and_high_irq(void)
+{
+    struct device_slot_snapshot snap;
+    const struct device_slot_entry *ecam = NULL;
+    const struct device_slot_entry *mmio = NULL;
+    struct device_mmio_map_request req;
+    uint64_t va = 0U;
+    uint32_t id_reg;
+    irq_hook_t pcie_hook = IRQ_HOOK_NONE;
+    struct irq_source_info info;
+
+    clear_bytes(&snap, sizeof(snap));
+    if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
+        return false;
+    }
+    for (uint32_t i = 0U; i < snap.slot_count; ++i) {
+        if (snap.slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
+            ecam = &snap.slots[i];
+        } else if (snap.slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
+            mmio = &snap.slots[i];
+        }
+    }
+    if (
+        ecam == NULL
+        || mmio == NULL
+        || ecam->physical_base != UINT64_C(0x30000000)
+        || ecam->length != UINT64_C(0x10000000)
+        || ecam->irq_source != 32U
+        || ecam->aux != (32U | (33U << 8) | (34U << 16) | (35U << 24))
+        || mmio->physical_base != UINT64_C(0x40000000)
+        || mmio->length != UINT64_C(0x40000000)
+    ) {
+        return false;
+    }
+    /* Kernel quiesce on ECAM config space must be rejected cleanly. */
+    clear_bytes(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = ecam->physical_base;
+    req.length = 4096U;
+    req.quiesce_offset = 4U;
+    req.quiesce_value = 0U;
+    if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_ARGUMENT) {
+        return false;
+    }
+    /* Map Bus 0 Dev 0 Fn 0 ECAM config page and read real QEMU PCIe host bridge ID (0x1b36:0x0008). */
+    req.quiesce_offset = DEVICE_QUIESCE_NONE;
+    va = 0U;
+    if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+        return false;
+    }
+    id_reg = *(const volatile uint32_t *)(uintptr_t)va;
+    if (micros_runtime_device_mmio_unmap(va) != SYSCALL_ABI_OK) {
+        return false;
+    }
+    if ((id_reg & 0xffffU) != 0x1b36U || ((id_reg >> 16) & 0xffffU) != 0x0008U) {
+        return false;
+    }
+    /* Verify 64-source IRQ_CONTROL arms real PLIC source 32 (word 1 bit 0) and rejects source 64. */
+    if (micros_runtime_irq_register(64U, IRQ_FLAG_SHARED,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &pcie_hook)
+            != SYSCALL_ABI_ARGUMENT) {
+        return false;
+    }
+    if (micros_runtime_irq_register(32U, IRQ_FLAG_SHARED,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &pcie_hook)
+            != SYSCALL_ABI_OK || pcie_hook == IRQ_HOOK_NONE) {
+        return false;
+    }
+    clear_bytes(&info, sizeof(info));
+    if (micros_runtime_irq_query(32U, &info) != SYSCALL_ABI_OK
+        || info.source != 32U
+        || info.phase != IRQ_SOURCE_ARMED
+        || (info.flags & IRQ_INFO_FLAG_PLIC_ENABLED) == 0U) {
+        (void)micros_runtime_irq_unregister(pcie_hook);
+        return false;
+    }
+    return micros_runtime_irq_unregister(pcie_hook) == SYSCALL_ABI_OK;
+}
+
 static int32_t handle_init(void)
 {
     irq_hook_t bad_hook = 0;
 
     if (!probe_blk_device()) {
         return -101;
+    }
+    if (!verify_pcie_bus_and_high_irq()) {
+        return -102;
     }
     if (blk_irq_source < 1U || blk_irq_source > 8U) {
         return -103;

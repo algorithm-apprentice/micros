@@ -76,6 +76,24 @@ static bool runtime_ranges_overlap(uint64_t a_base, uint64_t a_len, uint64_t b_b
     return a_base < b_base + b_len && b_base < a_base + a_len;
 }
 
+static bool runtime_range_safe_from_core_mmio(
+    const struct platform_info *plat,
+    uint64_t base,
+    uint64_t len
+)
+{
+    uint64_t uart_base = plat->uart.page_base != 0U
+        ? plat->uart.page_base : platform_uart_physical_base();
+    uint64_t uart_len = plat->uart.mapped_length >= SV39_PAGE_SIZE
+        ? (uint64_t)plat->uart.mapped_length : SV39_PAGE_SIZE;
+    uint64_t plic_len = plat->plic.size >= SV39_PAGE_SIZE
+        ? plat->plic.size : SV39_PAGE_SIZE;
+
+    return !runtime_ranges_overlap(base, len, uart_base, uart_len)
+        && (plat->plic.base == 0U
+            || !runtime_ranges_overlap(base, len, plat->plic.base, plic_len));
+}
+
 void device_runtime_reset(void)
 {
     const struct platform_info *plat = platform_info();
@@ -93,30 +111,69 @@ void device_runtime_reset(void)
             continue;
         }
         len = (len + SV39_PAGE_SIZE - 1U) & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
-        /* Strictly exclude UART0 and PLIC ranges even if a malformed FDT overlaps them. */
-        {
-            uint64_t uart_base = plat->uart.page_base != 0U
-                ? plat->uart.page_base : platform_uart_physical_base();
-            uint64_t uart_len = plat->uart.mapped_length >= SV39_PAGE_SIZE
-                ? (uint64_t)plat->uart.mapped_length : SV39_PAGE_SIZE;
-            uint64_t plic_len = plat->plic.size >= SV39_PAGE_SIZE
-                ? plat->plic.size : SV39_PAGE_SIZE;
-
-            if (
-                runtime_ranges_overlap(slot->base, len, uart_base, uart_len)
-                || (plat->plic.base != 0U
-                    && runtime_ranges_overlap(slot->base, len, plat->plic.base, plic_len))
-            ) {
-                continue;
-            }
+        if (!runtime_range_safe_from_core_mmio(plat, slot->base, len)) {
+            continue;
         }
-        (void)device_core_register_slot(
+        (void)device_core_register_slot_ex(
             &device_state,
             slot->base,
             len,
             slot->irq_source,
-            DEVICE_BUS_VIRTIO_MMIO
+            DEVICE_BUS_VIRTIO_MMIO,
+            0U
         );
+    }
+    if (plat->pcie.present) {
+        const struct fdt_pcie_info *p = &plat->pcie;
+        uint32_t intx_aux = (p->intx_irqs[0] & 0xffU)
+            | ((p->intx_irqs[1] & 0xffU) << 8)
+            | ((p->intx_irqs[2] & 0xffU) << 16)
+            | ((p->intx_irqs[3] & 0xffU) << 24);
+        uint32_t bus_aux = (uint32_t)p->bus_start | ((uint32_t)p->bus_end << 8);
+
+        if (runtime_range_safe_from_core_mmio(plat, p->ecam_base, p->ecam_size)) {
+            (void)device_core_register_slot_ex(
+                &device_state,
+                p->ecam_base,
+                p->ecam_size,
+                p->intx_irqs[0],
+                DEVICE_BUS_PCIE_ECAM,
+                intx_aux
+            );
+        }
+        if (runtime_range_safe_from_core_mmio(plat, p->mmio32_base, p->mmio32_size)) {
+            (void)device_core_register_slot_ex(
+                &device_state,
+                p->mmio32_base,
+                p->mmio32_size,
+                p->intx_irqs[0],
+                DEVICE_BUS_PCIE_MMIO,
+                bus_aux
+            );
+        }
+    }
+    if (plat->spi.present && runtime_range_safe_from_core_mmio(plat, plat->spi.base, plat->spi.size)) {
+        (void)device_core_register_slot_ex(
+            &device_state,
+            plat->spi.base,
+            plat->spi.size,
+            plat->spi.irq_source,
+            DEVICE_BUS_SPI,
+            plat->spi.chip_select
+        );
+    }
+    if (plat->gem.present && runtime_range_safe_from_core_mmio(plat, plat->gem.base, plat->gem.size)) {
+        (void)device_core_register_slot_ex(
+            &device_state,
+            plat->gem.base,
+            plat->gem.size,
+            plat->gem.irq_source,
+            DEVICE_BUS_GEM,
+            0U
+        );
+        if (plat->gem.has_mac) {
+            device_core_set_gem_mac(&device_state, plat->gem.mac);
+        }
     }
 }
 

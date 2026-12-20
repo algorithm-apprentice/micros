@@ -532,6 +532,45 @@ kernel_address_space_initialize(void)
             return error;
         }
     }
+    if (platform_pcie_info()->present) {
+        const struct fdt_pcie_info *pcie = platform_pcie_info();
+
+        error = map_physmap_range(
+            pcie->mmio32_base,
+            pcie->mmio32_base + pcie->mmio32_size,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+        );
+        if (error != KERNEL_ADDRESS_SPACE_OK) {
+            return error;
+        }
+    }
+    if (platform_spi_info()->present) {
+        const struct fdt_spi_info *spi = platform_spi_info();
+
+        error = map_physmap_range(
+            spi->base,
+            spi->base + spi->size,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+        );
+        if (error != KERNEL_ADDRESS_SPACE_OK) {
+            return error;
+        }
+    }
+    if (platform_gem_info()->present) {
+        const struct fdt_gem_info *gem = platform_gem_info();
+
+        error = map_physmap_range(
+            gem->base,
+            gem->base + gem->size,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+        );
+        if (error != KERNEL_ADDRESS_SPACE_OK) {
+            return error;
+        }
+    }
     error = map_physmap_range(
         platform_plic_priority_page_base(),
         platform_plic_priority_page_base()

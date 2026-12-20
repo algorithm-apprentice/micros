@@ -19,7 +19,7 @@
 #define DEVICE_SLOT_FLAG_CLAIMED UINT32_C(0x1)
 
 enum {
-    DEVICE_MAX_SLOTS = 8,
+    DEVICE_MAX_SLOTS = 16,
     DEVICE_POLICY_MAX_WINDOWS = 4,
     DEVICE_POLICY_CAPACITY = 16,
     DEVICE_MMIO_BINDING_CAPACITY = 16,
@@ -34,6 +34,7 @@ enum device_bus_kind {
     DEVICE_BUS_PCIE_ECAM = 2,
     DEVICE_BUS_SPI = 3,
     DEVICE_BUS_GEM = 4,
+    DEVICE_BUS_PCIE_MMIO = 5,
 };
 
 enum device_control_command {
@@ -53,13 +54,16 @@ struct device_slot_entry {
     uint32_t irq_source;
     uint32_t bus_kind;
     uint32_t flags;
-    uint32_t reserved;
+    uint32_t aux;
 };
 
 struct device_slot_snapshot {
     uint32_t version;
     uint32_t slot_count;
     uint64_t timebase_hz;
+    uint8_t gem_mac[6];
+    uint8_t gem_mac_valid;
+    uint8_t reserved;
     struct device_slot_entry slots[DEVICE_MAX_SLOTS];
 };
 
@@ -90,7 +94,7 @@ struct device_mmio_map_request {
 };
 
 _Static_assert(sizeof(struct device_slot_entry) == 32, "device slot entry ABI");
-_Static_assert(sizeof(struct device_slot_snapshot) == 272, "device slot snapshot ABI");
+_Static_assert(sizeof(struct device_slot_snapshot) == 536, "device slot snapshot ABI");
 _Static_assert(sizeof(struct device_mmio_window) == 32, "device MMIO window ABI");
 _Static_assert(sizeof(struct device_policy_spec) == 144, "device policy spec ABI");
 _Static_assert(sizeof(struct device_mmio_map_request) == 32, "device MMIO map request ABI");

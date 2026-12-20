@@ -274,7 +274,7 @@ static bool irq_caller_authorized_for_source(
     uint32_t source
 )
 {
-    uint32_t bit = UINT32_C(1) << source;
+    uint64_t bit = UINT64_C(1) << source;
 
     if ((profile->operations & PRIVILEGE_OPERATION_RECEIVE) == 0) {
         return false;
@@ -768,7 +768,7 @@ enum syscall_abi_result irq_router_set_policy(
     const struct kernel_objects *objects,
     struct process_handle caller_process,
     endpoint_t target_endpoint,
-    uint32_t allowed_irq_mask,
+    uint64_t allowed_irq_mask,
     const struct irq_ops *ops
 )
 {
@@ -776,12 +776,12 @@ enum syscall_abi_result irq_router_set_policy(
     const struct privilege_profile *target_profile = NULL;
     struct process_handle target_process;
     const struct process *target_proc_rec = NULL;
-    uint32_t affected_sources = 0;
+    uint64_t affected_sources = 0;
 
     if (router == NULL || router->magic != IRQ_ROUTER_MAGIC || !irq_ops_valid(ops)) {
         return SYSCALL_ABI_STATE;
     }
-    if ((allowed_irq_mask & UINT32_C(1)) != 0) {
+    if ((allowed_irq_mask & UINT64_C(1)) != 0) {
         return SYSCALL_ABI_ARGUMENT;
     }
     if (!irq_resolve_caller_profile(registry, objects, caller_process, &caller_profile)) {
@@ -833,13 +833,13 @@ enum syscall_abi_result irq_router_set_policy(
                 router, target_profile, target_process, target_endpoint, source
             )) {
             irq_unlink_and_reclaim_hook(router, slot);
-            affected_sources |= UINT32_C(1) << source;
+            affected_sources |= UINT64_C(1) << source;
         }
         cur = next;
     }
     if (affected_sources != 0) {
         for (uint32_t s = 1U; s <= IRQ_SOURCE_MAX; ++s) {
-            if ((affected_sources & (UINT32_C(1) << s)) != 0) {
+            if ((affected_sources & (UINT64_C(1) << s)) != 0) {
                 if (!irq_reconcile_source_after_change(router, s, ops)) {
                     return SYSCALL_ABI_STATE;
                 }
@@ -1101,7 +1101,7 @@ bool irq_router_detach_endpoint(
 {
     struct process_handle owner_proc;
     uint16_t owner_slot;
-    uint32_t affected_sources = 0;
+    uint64_t affected_sources = 0;
 
     if (router == NULL || router->magic != IRQ_ROUTER_MAGIC || !irq_ops_valid(ops)) {
         return false;
@@ -1130,13 +1130,13 @@ bool irq_router_detach_endpoint(
 
         if (hook->owner_endpoint == endpoint) {
             irq_unlink_and_reclaim_hook(router, slot);
-            affected_sources |= UINT32_C(1) << source;
+            affected_sources |= UINT64_C(1) << source;
         }
         cur = next;
     }
     if (affected_sources != 0) {
         for (uint32_t s = 1U; s <= IRQ_SOURCE_MAX; ++s) {
-            if ((affected_sources & (UINT32_C(1) << s)) != 0) {
+            if ((affected_sources & (UINT64_C(1) << s)) != 0) {
                 if (!irq_reconcile_source_after_change(router, s, ops)) {
                     return false;
                 }

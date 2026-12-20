@@ -47,7 +47,8 @@ struct rs_hw_policy {
     uint32_t quiesce_value;
     uint32_t max_dma_pages;
     uint32_t irq_mask;
-    uint64_t reserved;
+    uint32_t irq_mask_hi;
+    uint32_t reserved;
 };
 
 _Static_assert(

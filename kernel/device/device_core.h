@@ -40,6 +40,8 @@ struct device_policy_record {
 struct device_core_state {
     uint32_t slot_count;
     uint64_t timebase_hz;
+    uint8_t gem_mac[6];
+    bool gem_mac_valid;
     struct device_slot_entry slots[DEVICE_MAX_SLOTS];
     struct device_policy_record policies[DEVICE_POLICY_CAPACITY];
     struct device_mmio_binding mmio[DEVICE_MMIO_BINDING_CAPACITY];
@@ -71,6 +73,20 @@ bool device_core_register_slot(
     uint64_t length,
     uint32_t irq_source,
     enum device_bus_kind bus_kind
+);
+
+bool device_core_register_slot_ex(
+    struct device_core_state *state,
+    uint64_t physical_base,
+    uint64_t length,
+    uint32_t irq_source,
+    enum device_bus_kind bus_kind,
+    uint32_t aux
+);
+
+void device_core_set_gem_mac(
+    struct device_core_state *state,
+    const uint8_t mac[6]
 );
 
 void device_core_set_timebase(

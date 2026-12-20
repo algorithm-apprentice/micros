@@ -74,13 +74,13 @@ struct privilege_profile {
     uint32_t call_targets;
     uint32_t send_targets;
     uint32_t notify_targets;
-    uint32_t irq_mask;
+    uint64_t irq_mask;
     uint64_t kernel_operations;
 };
 
 _Static_assert(
-    sizeof(struct privilege_profile) == 64,
-    "privilege profile size must remain 64 bytes"
+    sizeof(struct privilege_profile) == 72,
+    "privilege profile size must remain 72 bytes"
 );
 
 struct endpoint_record {

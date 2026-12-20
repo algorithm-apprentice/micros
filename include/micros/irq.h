@@ -8,7 +8,7 @@
 
 enum {
     IRQ_ABI_VERSION = 1,
-    IRQ_SOURCE_MAX = 31,
+    IRQ_SOURCE_MAX = 63,
     IRQ_HOOK_CAPACITY = 16,
     IRQ_SHARED_LIMIT = 4,
     IRQ_HOOK_SLOT_BITS = 8,
