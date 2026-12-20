@@ -2280,6 +2280,14 @@ add_executable(
     tests/host/spi_gem_test.c
 )
 add_executable(
+    bsd_compat_test
+    lib/bsd/bsd_compat.c
+    lib/bsd/bsd_getopt_long.c
+    lib/bsd/bsd_fts.c
+    tests/host/bsd_compat_test.c
+)
+target_compile_definitions(bsd_compat_test PRIVATE MICROS_BSD_HOST_TEST=1 _POSIX_C_SOURCE=200809L)
+add_executable(
     net_control_test
     lib/virtio/virtio_net.c
     tests/host/net_control_test.c
@@ -2564,6 +2572,7 @@ foreach(
         blk_control_test
         pcie_nvme_test
         spi_gem_test
+        bsd_compat_test
         net_control_test
         virtio_periph_test
         p9_wire_test
@@ -2667,6 +2676,7 @@ add_test(NAME grant-ext COMMAND grant_ext_test)
 add_test(NAME blk-control COMMAND blk_control_test)
 add_test(NAME pcie-nvme COMMAND pcie_nvme_test)
 add_test(NAME spi-gem COMMAND spi_gem_test)
+add_test(NAME bsd-compat COMMAND bsd_compat_test)
 add_test(NAME net-control COMMAND net_control_test)
 add_test(NAME virtio-periph COMMAND virtio_periph_test)
 add_test(NAME p9-wire COMMAND p9_wire_test)
@@ -2750,6 +2760,7 @@ add_dependencies(
     blk_control_test
     pcie_nvme_test
     spi_gem_test
+    bsd_compat_test
     net_control_test
     virtio_periph_test
     p9_wire_test
@@ -2832,6 +2843,7 @@ add_dependencies(
     blk_control_test
     pcie_nvme_test
     spi_gem_test
+    bsd_compat_test
     net_control_test
     virtio_periph_test
     p9_wire_test
