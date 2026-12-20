@@ -336,13 +336,13 @@ void smp_lock_note_steal_success(struct smp_lock_table *table)
 void smp_lockstat_capture(
     const struct smp_lock_table *table,
     uint32_t online_harts,
-    struct micros_lockstat_snapshot *out
+    struct lockstat_snapshot *out
 )
 {
     if (out == NULL) {
         return;
     }
-    out->version = MICROS_LOCKSTAT_VERSION;
+    out->version = LOCKSTAT_VERSION;
     out->size = (uint32_t)sizeof(*out);
     out->online_harts = online_harts;
     out->reserved0 = 0U;

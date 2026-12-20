@@ -422,7 +422,7 @@ static void test_netns_isolation_and_veth(void)
     }
     for (size_t s = 0U; s < NET_SOCKET_CAPACITY; ++s) {
         if (host->sockets[s].in_use) {
-            CHECK(host->sockets[s].net_ns == 0U && host->sockets[s].tcp_state == MICROS_TCP_TIME_WAIT);
+            CHECK(host->sockets[s].net_ns == 0U && host->sockets[s].tcp_state == NET_TCP_TIME_WAIT);
         }
     }
     lan->clock_ms += 5000U;

@@ -1,10 +1,10 @@
-#ifndef MICROS_LOCKSTAT_H
-#define MICROS_LOCKSTAT_H
+#ifndef LOCKSTAT_H
+#define LOCKSTAT_H
 
 #include <stdint.h>
 
 enum {
-    MICROS_LOCKSTAT_VERSION = 3U,
+    LOCKSTAT_VERSION = 3U,
     LOCK_DOMAIN_KERNEL = 0U,
     LOCK_DOMAIN_OBJECTS = 1U,
     LOCK_DOMAIN_MM = 2U,
@@ -31,7 +31,7 @@ enum lock_rank {
     LOCK_RANK_COUNT = 7,
 };
 
-struct micros_lockstat_entry {
+struct lockstat_entry {
     uint64_t acquisitions;
     uint64_t contentions;
     uint64_t max_spins;
@@ -39,7 +39,7 @@ struct micros_lockstat_entry {
     uint32_t reserved;
 };
 
-struct micros_lockstat_snapshot {
+struct lockstat_snapshot {
     uint32_t version;
     uint32_t size;
     uint32_t online_harts;
@@ -52,17 +52,17 @@ struct micros_lockstat_snapshot {
     uint64_t affinity_migrations;
     uint64_t steal_successes;
     uint64_t order_violations;
-    struct micros_lockstat_entry locks[LOCK_DOMAIN_COUNT];
+    struct lockstat_entry locks[LOCK_DOMAIN_COUNT];
 };
 
 _Static_assert(
-    sizeof(struct micros_lockstat_entry) == 32U,
-    "micros_lockstat_entry ABI must remain 32 bytes"
+    sizeof(struct lockstat_entry) == 32U,
+    "lockstat_entry ABI must remain 32 bytes"
 );
 
 _Static_assert(
-    sizeof(struct micros_lockstat_snapshot) == 592U,
-    "micros_lockstat_snapshot ABI must remain 592 bytes"
+    sizeof(struct lockstat_snapshot) == 592U,
+    "lockstat_snapshot ABI must remain 592 bytes"
 );
 
 #endif

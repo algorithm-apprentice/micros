@@ -17,7 +17,7 @@ enum blk_part_scheme {
 };
 
 struct blk_part_entry {
-    uint8_t part_number; /* 1..MICROS_BLK_PART_MAX */
+    uint8_t part_number; /* 1..BLK_PART_MAX */
     uint8_t mbr_type;    /* MBR partition type byte, or 0xEE for GPT */
     uint8_t active;      /* 1 if MBR bootable (0x80), else 0 */
     uint8_t reserved0;
@@ -42,9 +42,9 @@ uint32_t blk_crc32(const uint8_t *data, size_t len);
 
 /* Scans LBA 0 (and GPT LBA 1 + entry array when protective MBR 0xEE is present).
  * Returns true if the disk either has a valid MBR/GPT table or has no partition
- * table (scheme == MICROS_BLK_PART_NONE, e.g. raw superfloppy filesystem).
+ * table (scheme == BLK_PART_NONE, e.g. raw superfloppy filesystem).
  * Returns false on I/O failure or structurally corrupt/overlapping/bad-CRC table
- * (leaving out zeroed with scheme == MICROS_BLK_PART_NONE). */
+ * (leaving out zeroed with scheme == BLK_PART_NONE). */
 bool blk_part_scan(
     uint64_t total_sectors,
     blk_part_read_sector_fn read_sector,

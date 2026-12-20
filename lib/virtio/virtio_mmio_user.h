@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VIRTIO_VIRTIO_MMIO_USER_H
-#define MICROS_LIB_VIRTIO_VIRTIO_MMIO_USER_H
+#ifndef VIRTIO_MMIO_USER_H
+#define VIRTIO_MMIO_USER_H
 
 #include <stdbool.h>
 #include <stddef.h>

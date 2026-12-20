@@ -878,7 +878,7 @@ size_t vfs_proc_sys_format_file(
         if (io != NULL && io->query_lockstat != NULL) {
             ok = io->query_lockstat(io->context, &vfs_net_snap_scratch.lockstat);
         }
-        const struct micros_lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
+        const struct lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
         uint32_t harts = (ok && ls->online_harts > 0U && ls->online_harts <= LOCK_DOMAIN_RQ_COUNT)
             ? ls->online_harts : 1U;
 

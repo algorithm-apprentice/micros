@@ -48,7 +48,7 @@ micros_runtime_result_t sched_control_perf_drain_syscall(
 );
 
 micros_runtime_result_t sched_control_lockstat_syscall(
-    struct micros_lockstat_snapshot *snap_out
+    struct lockstat_snapshot *snap_out
 );
 
 #endif

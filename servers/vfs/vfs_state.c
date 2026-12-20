@@ -408,7 +408,7 @@ bool vfs_filesystem_node_is_valid(const struct vfs_state *state, uint64_t node)
 
 uint64_t vfs_file_size_limit(const struct vfs_state *state)
 {
-    return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
+    return state->mfs_root ? MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
 }
 
 uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
@@ -420,7 +420,7 @@ uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
-                return MICROS_MFS_FILE_SIZE_MAX;
+                return MFS_FILE_SIZE_MAX;
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 return UINT64_C(0x40000000);

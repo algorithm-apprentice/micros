@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_SPAWN_REQUEST_H
-#define MICROS_LIB_SPAWN_REQUEST_H
+#ifndef SPAWN_REQUEST_H
+#define SPAWN_REQUEST_H
 
 #include <stddef.h>
 #include <stdint.h>

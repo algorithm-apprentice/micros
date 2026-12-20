@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_SPI_SD_SPI_H
-#define MICROS_LIB_SPI_SD_SPI_H
+#ifndef SPI_SD_SPI_H
+#define SPI_SD_SPI_H
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VM_BOOT_INTERNAL_H
-#define MICROS_LIB_VM_BOOT_INTERNAL_H
+#ifndef VM_BOOT_INTERNAL_H
+#define VM_BOOT_INTERNAL_H
 
 #include <stdbool.h>
 #include "micros/vm_bootstrap.h"

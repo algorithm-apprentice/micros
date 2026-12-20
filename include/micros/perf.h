@@ -54,11 +54,11 @@ struct perf_hart_info {
 
 _Static_assert(
     sizeof(struct perf_hart_info) == PERF_HART_INFO_SIZE,
-    "micros_perf_hart_info ABI size changed"
+    "perf_hart_info ABI size changed"
 );
 _Static_assert(
     _Alignof(struct perf_hart_info) == 8,
-    "micros_perf_hart_info alignment changed"
+    "perf_hart_info alignment changed"
 );
 
 struct perf_snapshot {
@@ -85,15 +85,15 @@ struct perf_snapshot {
 
 _Static_assert(
     sizeof(struct perf_snapshot) == PERF_SNAPSHOT_SIZE,
-    "micros_perf_snapshot ABI size changed"
+    "perf_snapshot ABI size changed"
 );
 _Static_assert(
     offsetof(struct perf_snapshot, syscall_counts) == 96,
-    "micros_perf_snapshot syscall_counts offset changed"
+    "perf_snapshot syscall_counts offset changed"
 );
 _Static_assert(
     offsetof(struct perf_snapshot, harts) == 352,
-    "micros_perf_snapshot harts offset changed"
+    "perf_snapshot harts offset changed"
 );
 
 struct perf_sample {
@@ -109,11 +109,11 @@ struct perf_sample {
 
 _Static_assert(
     sizeof(struct perf_sample) == PERF_SAMPLE_SIZE,
-    "micros_perf_sample ABI size changed"
+    "perf_sample ABI size changed"
 );
 _Static_assert(
     _Alignof(struct perf_sample) == 8,
-    "micros_perf_sample alignment changed"
+    "perf_sample alignment changed"
 );
 
 struct perf_sample_batch {
@@ -128,11 +128,11 @@ struct perf_sample_batch {
 
 _Static_assert(
     sizeof(struct perf_sample_batch) == PERF_SAMPLE_BATCH_SIZE,
-    "micros_perf_sample_batch ABI size changed"
+    "perf_sample_batch ABI size changed"
 );
 _Static_assert(
     offsetof(struct perf_sample_batch, samples) == 32,
-    "micros_perf_sample_batch samples offset changed"
+    "perf_sample_batch samples offset changed"
 );
 
 struct perf_control_req {
@@ -146,7 +146,7 @@ struct perf_control_req {
 
 _Static_assert(
     sizeof(struct perf_control_req) == PERF_CONTROL_REQ_SIZE,
-    "micros_perf_control_req ABI size changed"
+    "perf_control_req ABI size changed"
 );
 
 struct vm_stats_snapshot {
@@ -183,11 +183,11 @@ struct vm_stats_snapshot {
 
 _Static_assert(
     sizeof(struct vm_stats_snapshot) == VM_STATS_SNAPSHOT_SIZE,
-    "micros_vm_stats_snapshot ABI size changed"
+    "vm_stats_snapshot ABI size changed"
 );
 _Static_assert(
     _Alignof(struct vm_stats_snapshot) == 8,
-    "micros_vm_stats_snapshot alignment changed"
+    "vm_stats_snapshot alignment changed"
 );
 
 #endif

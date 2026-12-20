@@ -379,7 +379,7 @@ static bool read_directory(void)
             || sv_path.files != MFS_INODE_CAPACITY - 1U
             || sv_path.ffree >= sv_path.files
             || sv_path.fsid != MFS_FSID
-            || sv_path.namemax != MICROS_MFS_NAME_MAX
+            || sv_path.namemax != MFS_NAME_MAX
             || sv_fd.blocks != sv_path.blocks
             || sv_fd.bfree != sv_path.bfree
             || sv_fd.ffree != sv_path.ffree) {

@@ -560,7 +560,7 @@ bool net_port_in_use(
         }
         /* Allow reuse when both sockets set SO_REUSEADDR and existing socket is in TIME_WAIT
          * (or when non-overlapping concrete addresses). */
-        if (reuseaddr && s->tcp_state == MICROS_TCP_TIME_WAIT) {
+        if (reuseaddr && s->tcp_state == NET_TCP_TIME_WAIT) {
             continue;
         }
         if (s->domain == domain) {
@@ -581,7 +581,7 @@ bool net_port_in_use(
                     continue;
                 }
             }
-            if (reuseaddr && s->reuseaddr && !s->listening && s->tcp_state != MICROS_TCP_LISTEN) {
+            if (reuseaddr && s->reuseaddr && !s->listening && s->tcp_state != NET_TCP_LISTEN) {
                 continue;
             }
             return true;
@@ -884,8 +884,8 @@ uint64_t net_next_timeout_ms(
             earliest = s->retrans_deadline_ms;
         }
         if (
-            (s->tcp_state == MICROS_TCP_TIME_WAIT
-             || (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->owner_closed))
+            (s->tcp_state == NET_TCP_TIME_WAIT
+             || (s->tcp_state == NET_TCP_FIN_WAIT_2 && s->owner_closed))
             && s->timewait_deadline_ms != 0U
             && (earliest == 0U || s->timewait_deadline_ms < earliest)
         ) {
@@ -1109,7 +1109,7 @@ enum micros_vfs_result net_socket_listen(
     }
     s->backlog = (uint8_t)backlog;
     s->listening = true;
-    s->tcp_state = MICROS_TCP_LISTEN;
+    s->tcp_state = NET_TCP_LISTEN;
     return VFS_RESULT_OK;
 }
 
@@ -1128,7 +1128,7 @@ enum micros_vfs_result net_socket_accept(
     if (ls->sock_type != VFS_SOCK_STREAM) {
         return VFS_RESULT_NOT_SUPPORTED;
     }
-    if (ls->tcp_state != MICROS_TCP_LISTEN) {
+    if (ls->tcp_state != NET_TCP_LISTEN) {
         return VFS_RESULT_MALFORMED;
     }
     while (ls->accept_count > 0U) {
@@ -1273,11 +1273,11 @@ enum micros_vfs_result net_socket_recv(
             s->peer_reset = false;
             return VFS_RESULT_CONN_RESET;
         }
-        if (s->rx_eof || s->tcp_state == MICROS_TCP_CLOSE_WAIT || s->tcp_state == MICROS_TCP_CLOSED) {
+        if (s->rx_eof || s->tcp_state == NET_TCP_CLOSE_WAIT || s->tcp_state == NET_TCP_CLOSED) {
             return s->connected ? VFS_RESULT_OK : VFS_RESULT_NOT_CONN;
         }
-        if (s->tcp_state != MICROS_TCP_ESTABLISHED && s->tcp_state != MICROS_TCP_FIN_WAIT_1
-            && s->tcp_state != MICROS_TCP_FIN_WAIT_2) {
+        if (s->tcp_state != NET_TCP_ESTABLISHED && s->tcp_state != NET_TCP_FIN_WAIT_1
+            && s->tcp_state != NET_TCP_FIN_WAIT_2) {
             return VFS_RESULT_NOT_CONN;
         }
         return VFS_RESULT_AGAIN;
@@ -1552,13 +1552,13 @@ uint16_t net_socket_poll_mask(
         return NET_POLL_ERR;
     }
     if (s->sock_type == VFS_SOCK_STREAM) {
-        if (s->tcp_state == MICROS_TCP_LISTEN) {
+        if (s->tcp_state == NET_TCP_LISTEN) {
             if (s->accept_count > 0U) {
                 mask |= NET_POLL_IN;
             }
             return mask;
         }
-        if (s->tcp_state == MICROS_TCP_SYN_SENT) {
+        if (s->tcp_state == NET_TCP_SYN_SENT) {
             return 0U;
         }
         if (s->so_error != 0 || s->peer_reset) {
@@ -1574,12 +1574,12 @@ uint16_t net_socket_poll_mask(
         if (
             !s->shut_wr
             && !s->fin_queued
-            && (s->tcp_state == MICROS_TCP_ESTABLISHED || s->tcp_state == MICROS_TCP_CLOSE_WAIT)
+            && (s->tcp_state == NET_TCP_ESTABLISHED || s->tcp_state == NET_TCP_CLOSE_WAIT)
             && s->tx_len < NET_TCP_BUF_SIZE
         ) {
             mask |= NET_POLL_OUT;
         }
-        if (s->tcp_state == MICROS_TCP_CLOSED || s->tcp_state == MICROS_TCP_TIME_WAIT) {
+        if (s->tcp_state == NET_TCP_CLOSED || s->tcp_state == NET_TCP_TIME_WAIT) {
             mask |= NET_POLL_HUP | NET_POLL_IN;
         }
         return mask;
@@ -1664,7 +1664,7 @@ void net_fill_info_snapshot_ns(
             continue;
         }
         /* Hide internal unaccepted backlog children until accept(), and skip closed orphans. */
-        if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == MICROS_TCP_CLOSED)) {
+        if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == NET_TCP_CLOSED)) {
             continue;
         }
         struct net_socket_info *dst = &out->sockets[out->socket_count++];

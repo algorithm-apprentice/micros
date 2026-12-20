@@ -5,7 +5,7 @@
  * VFS is single-threaded and strictly non-reentrant. */
 
 enum {
-    VFS_VFAT_FILE_SIZE_MAX = MICROS_MFS_FILE_SIZE_MAX, /* 64 MiB bounded POSIX ceiling */
+    VFS_VFAT_FILE_SIZE_MAX = MFS_FILE_SIZE_MAX, /* 64 MiB bounded POSIX ceiling */
     VFS_VFAT_DIR_MAX_CLUSTERS = 1024,
 };
 

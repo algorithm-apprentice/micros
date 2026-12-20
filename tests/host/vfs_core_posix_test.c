@@ -5414,7 +5414,7 @@ static bool mock_query_net_info(
             si->domain = VFS_AF_INET6;
             si->sock_type = VFS_SOCK_STREAM;
             si->protocol = VFS_IPPROTO_TCP;
-            si->tcp_state = MICROS_TCP_ESTABLISHED;
+            si->tcp_state = NET_TCP_ESTABLISHED;
             si->local_port = (uint16_t)(40000U + i);
             si->peer_port = (uint16_t)(50000U + i);
             memset(si->local_ip, 0xab, 16U);
@@ -5430,7 +5430,7 @@ static bool mock_query_net_info(
         .domain = VFS_AF_INET,
         .sock_type = VFS_SOCK_STREAM,
         .protocol = VFS_IPPROTO_TCP,
-        .tcp_state = MICROS_TCP_LISTEN,
+        .tcp_state = NET_TCP_LISTEN,
         .local_port = 8080U,
         .flags = NET_SOCK_INFO_BOUND | NET_SOCK_INFO_LISTENING,
     };
@@ -5438,7 +5438,7 @@ static bool mock_query_net_info(
         .domain = VFS_AF_INET6,
         .sock_type = VFS_SOCK_STREAM,
         .protocol = VFS_IPPROTO_TCP,
-        .tcp_state = MICROS_TCP_ESTABLISHED,
+        .tcp_state = NET_TCP_ESTABLISHED,
         .local_port = 2323U,
         .peer_port = 51000U,
         .local_ip = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},

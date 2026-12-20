@@ -1453,11 +1453,11 @@ static bool valid_ramfs_directory_record(
 static uint32_t mfs_directory_mode(uint32_t type)
 {
     switch (type) {
-    case MICROS_MFS_DTYPE_REG: return MFS_MODE_REGULAR;
-    case MICROS_MFS_DTYPE_DIR: return MFS_MODE_DIRECTORY;
-    case MICROS_MFS_DTYPE_SYMLINK: return VFS_MODE_SYMLINK;
-    case MICROS_MFS_DTYPE_FIFO: return VFS_MODE_FIFO;
-    case MICROS_MFS_DTYPE_SOCK: return VFS_MODE_SOCK;
+    case MFS_DTYPE_REG: return MFS_MODE_REGULAR;
+    case MFS_DTYPE_DIR: return MFS_MODE_DIRECTORY;
+    case MFS_DTYPE_SYMLINK: return VFS_MODE_SYMLINK;
+    case MFS_DTYPE_FIFO: return VFS_MODE_FIFO;
+    case MFS_DTYPE_SOCK: return VFS_MODE_SOCK;
     default: return 0;
     }
 }
@@ -1506,8 +1506,8 @@ static bool parse_backend_directory_record(
             name_length = fields & UINT16_MAX;
             name = source + 16;
             if (inode == 0 || inode >= MFS_INODE_CAPACITY || generation == 0
-                || reserved != 0 || mode == 0 || name_length > MICROS_MFS_NAME_MAX
-                || !vfs_bytes_are_zero(name + name_length, MICROS_MFS_NAME_MAX - name_length)) {
+                || reserved != 0 || mode == 0 || name_length > MFS_NAME_MAX
+                || !vfs_bytes_are_zero(name + name_length, MFS_NAME_MAX - name_length)) {
                 return false;
             }
             ino = ((uint64_t)generation << 32) | (uint64_t)(inode - 1U);
@@ -1517,8 +1517,8 @@ static bool parse_backend_directory_record(
             name_length = fields & UINT16_MAX;
             name = source + 8;
             if (inode == 0 || inode >= MFS_INODE_CAPACITY || mode == 0
-                || name_length > MICROS_MFS_NAME_MAX
-                || !vfs_bytes_are_zero(name + name_length, MICROS_MFS_NAME_MAX - name_length)) {
+                || name_length > MFS_NAME_MAX
+                || !vfs_bytes_are_zero(name + name_length, MFS_NAME_MAX - name_length)) {
                 return false;
             }
             ino = 0;

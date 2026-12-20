@@ -562,7 +562,7 @@ bool vfs_periph_p9_transact(
 
 bool vfs_periph_blk_info(
     uint32_t device_index,
-    struct micros_platform_blk_info *out
+    struct platform_blk_info *out
 )
 {
     const struct virtio_blk_device *dev;

@@ -82,24 +82,24 @@ struct blk_crypt_tag_entry {
 
 _Static_assert(sizeof(struct blk_crypt_tag_entry) == 32, "tag entry size must be 32 bytes");
 
-/* VFS BLKCTL protocol (MICROS_VFS_MESSAGE_BLKCTL = 0x00040035) */
-enum micros_blkctl_op {
-    MICROS_BLKCTL_LOOP_ATTACH = 1,
-    MICROS_BLKCTL_LOOP_DETACH = 2,
-    MICROS_BLKCTL_LOOP_FIND = 3,
-    MICROS_BLKCTL_LOOP_STATUS = 4,
-    MICROS_BLKCTL_CRYPT_OPEN = 5,
-    MICROS_BLKCTL_CRYPT_CLOSE = 6,
-    MICROS_BLKCTL_CRYPT_STATUS = 7,
-    MICROS_BLKCTL_RESCAN = 8,
+/* VFS BLKCTL protocol (VFS_MESSAGE_BLKCTL = 0x00040035) */
+enum blkctl_op {
+    BLKCTL_LOOP_ATTACH = 1,
+    BLKCTL_LOOP_DETACH = 2,
+    BLKCTL_LOOP_FIND = 3,
+    BLKCTL_LOOP_STATUS = 4,
+    BLKCTL_CRYPT_OPEN = 5,
+    BLKCTL_CRYPT_CLOSE = 6,
+    BLKCTL_CRYPT_STATUS = 7,
+    BLKCTL_RESCAN = 8,
 };
 
-#define MICROS_BLKCTL_FLAG_RDONLY UINT32_C(0x00000001)
-#define MICROS_BLKCTL_FLAG_MOUNTED UINT32_C(0x00000002)
-#define MICROS_BLKCTL_FLAG_ACTIVE UINT32_C(0x00000004)
-#define MICROS_BLKCTL_LOOP_AUTO UINT32_C(0xffffffff)
+#define BLKCTL_FLAG_RDONLY UINT32_C(0x00000001)
+#define BLKCTL_FLAG_MOUNTED UINT32_C(0x00000002)
+#define BLKCTL_FLAG_ACTIVE UINT32_C(0x00000004)
+#define BLKCTL_LOOP_AUTO UINT32_C(0xffffffff)
 
-struct micros_blkctl_wire {
+struct blkctl_wire {
     uint32_t op;
     uint32_t flags;
     uint32_t index;
@@ -119,7 +119,7 @@ struct micros_blkctl_wire {
     uint8_t passphrase[VFS_BLK_PASS_MAX];
 };
 
-_Static_assert(sizeof(struct micros_blkctl_wire) == 368, "blkctl wire struct size must be fixed");
+_Static_assert(sizeof(struct blkctl_wire) == 368, "blkctl wire struct size must be fixed");
 
 void blk_crypt_zeroize(void *ptr, size_t len);
 bool blk_crypt_ct_eq(const uint8_t *a, const uint8_t *b, size_t len);
@@ -250,8 +250,8 @@ enum blk_crypt_error blk_crypt_decrypt_block(
     uint8_t pt[BLK_CRYPT_BLOCK_SIZE]
 );
 
-void micros_mcrypt_zeroize(void *ptr, size_t len);
-int micros_mcrypt_format_block(
+void mcrypt_zeroize(void *ptr, size_t len);
+int mcrypt_format_block(
     uint64_t backing_blocks,
     uint32_t iterations,
     const uint8_t uuid[16],
@@ -263,7 +263,7 @@ int micros_mcrypt_format_block(
     uint8_t header_block_out[4096],
     uint64_t *data_blocks_out
 );
-int micros_mcrypt_inspect_block(
+int mcrypt_inspect_block(
     const uint8_t header_block[4096],
     uint32_t *version_out,
     uint32_t *sector_size_out,
@@ -274,7 +274,7 @@ int micros_mcrypt_inspect_block(
     uint32_t slot_state_out[2],
     uint32_t slot_iters_out[2]
 );
-int micros_mcrypt_add_keyslot_block(
+int mcrypt_add_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,
@@ -285,7 +285,7 @@ int micros_mcrypt_add_keyslot_block(
     const uint8_t new_nonce[12],
     uint32_t *new_slot_out
 );
-int micros_mcrypt_kill_keyslot_block(
+int mcrypt_kill_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,

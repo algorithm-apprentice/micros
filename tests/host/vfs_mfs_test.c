@@ -31,7 +31,7 @@ static bool fail_second;
 static bool exhaust_second_grant;
 static bool bad_root_stat;
 static uint32_t expected_permission = GRANT_PERMISSION_READ;
-static struct micros_mfs_stat *stat_target;
+static struct mfs_stat *stat_target;
 static struct vfs_state state;
 
 static enum vfs_backend_grant_result stub_grant_create(
@@ -189,7 +189,7 @@ static micros_runtime_result_t exchange_mount(
         store32(message->payload + 16, 9);
         store32(message->payload + 40, 1);
     } else {
-        struct micros_mfs_stat stat = {
+        struct mfs_stat stat = {
             .ino = MFS_ROOT_INODE, .generation = 9,
             .mode = MFS_MODE_DIRECTORY | 0750, .nlink = 2,
             .size = MFS_BLOCK_SIZE, .blocks = 8,
@@ -241,7 +241,7 @@ static micros_runtime_result_t exchange_symlink(endpoint_t peer, struct ipc_mess
             result_message(message, MFS_RESULT_OK);
             store32(message->payload + 12, 3);
             store32(message->payload + 16, 9);
-            store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777);
+            store32(message->payload + 20, MFS_MODE_SYMLINK | 0777);
             store32(message->payload + 24, 5);
         } else if (load32(message->payload + 8) == 1 && component_size == 4
                    && memcmp(component, "file", 4) == 0) {
@@ -379,7 +379,7 @@ static void test_symlink_policy(void)
         CHECK(vfs_handle_request(&state, &request, &backend, &action) == VFS_CORE_OK);
         CHECK(action.active && action.result == cases[index].result);
         if (cases[index].type == VFS_MESSAGE_STAT && cases[index].req_flags == VFS_STAT_NOFOLLOW) {
-            CHECK(action.mode == (MICROS_MFS_MODE_SYMLINK | 0777) && action.transferred_count == 5);
+            CHECK(action.mode == (MFS_MODE_SYMLINK | 0777) && action.transferred_count == 5);
         } else if (cases[index].type == VFS_MESSAGE_STAT) {
             CHECK(action.mode == (MFS_MODE_REGULAR | 0644) && action.transferred_count == 12);
         } else if (cases[index].type == VFS_MESSAGE_READLINK) {
@@ -415,7 +415,7 @@ static micros_runtime_result_t exchange_mutations(
         result_message(message, MFS_RESULT_OK);
         store32(message->payload + 12, 5);
         store32(message->payload + 16, 2);
-        store32(message->payload + 20, MICROS_MFS_MODE_FIFO | 0640U);
+        store32(message->payload + 20, MFS_MODE_FIFO | 0640U);
         return SYSCALL_ABI_OK;
     case 2:
         CHECK(type == MFS_MESSAGE_PUTNODE
@@ -500,7 +500,7 @@ static micros_runtime_result_t exchange_mutations(
         result_message(message, MFS_RESULT_OK);
         store32(message->payload + 12, 7);
         store32(message->payload + 16, 4);
-        store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777U);
+        store32(message->payload + 20, MFS_MODE_SYMLINK | 0777U);
         store32(message->payload + 24, 7);
         store32(message->payload + 32, 1000);
         store32(message->payload + 36, 2000);
@@ -536,7 +536,7 @@ static micros_runtime_result_t exchange_mutations(
         CHECK(type == MFS_MESSAGE_STATVFS);
         result_message(message, MFS_RESULT_OK);
         store32(message->payload + 12, MFS_BLOCK_SIZE);
-        store32(message->payload + 16, MICROS_MFS_NAME_MAX);
+        store32(message->payload + 16, MFS_NAME_MAX);
         store32(message->payload + 20, MFS_FSID);
         store32(message->payload + 24, 200U);
         store32(message->payload + 28, 150U);
@@ -555,7 +555,7 @@ static micros_runtime_result_t exchange_mutations(
         result_message(message, MFS_RESULT_OK);
         return SYSCALL_ABI_OK;
     case 19: {
-        struct micros_mfs_stat info = {
+        struct mfs_stat info = {
             .ino = 5, .generation = 2, .mode = MFS_MODE_REGULAR | 0640U, .nlink = 3,
             .uid = 1000, .gid = 2000, .size = 128, .blocks = 8,
             .atime = UINT64_C(1700000005000000111),
@@ -587,7 +587,7 @@ static enum vfs_backend_grant_result multi_grant_create(
           && (direction == GRANT_PERMISSION_READ
               || direction == GRANT_PERMISSION_WRITE));
     if (direction == GRANT_PERMISSION_WRITE) {
-        stat_target = (struct micros_mfs_stat *)data;
+        stat_target = (struct mfs_stat *)data;
     }
     *grant = (grant_t)++grants;
     return VFS_BACKEND_GRANT_OK;
@@ -738,7 +738,7 @@ static void test_mfs_mutations_and_fifo(void)
               && (uint32_t)(reply.file_size >> 32) == 150U
               && (uint32_t)reply.position == 127U
               && (uint32_t)(reply.position >> 32) == 120U
-              && reply.count == MICROS_MFS_NAME_MAX
+              && reply.count == MFS_NAME_MAX
               && reply.mode == MFS_FSID);
     }
     {
@@ -767,27 +767,27 @@ static void test_mfs_mutations_and_fifo(void)
     }
     CHECK(calls == 19 && grants == 0);
     {
-        /* Component lengths in (MICROS_MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
+        /* Component lengths in (MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
         static const uint8_t long_rename[VFS_NAME_MAX + 8] = {0};
         const struct vfs_ramfs_request over_mfs[] = {
             {.operation = VFS_RAMFS_CREATE, .node = root, .mode = RAMFS_MODE_REGULAR | 0600U,
-             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+             .grant = 1, .length = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_MKDIR, .node = root, .mode = RAMFS_MODE_DIRECTORY | 0755U,
-             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+             .grant = 1, .length = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_MKFIFO, .node = root, .mode = RAMFS_MODE_FIFO | 0640U,
-             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+             .grant = 1, .length = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_MKSOCK, .node = root, .mode = RAMFS_MODE_SOCKET | 0750U,
-             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
-            {.operation = VFS_RAMFS_UNLINK, .node = root, .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
-            {.operation = VFS_RAMFS_RMDIR, .node = root, .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+             .grant = 1, .length = MFS_NAME_MAX + 2},
+            {.operation = VFS_RAMFS_UNLINK, .node = root, .grant = 1, .length = MFS_NAME_MAX + 2},
+            {.operation = VFS_RAMFS_RMDIR, .node = root, .grant = 1, .length = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_LINK, .node = root, .start = node5, .grant = 1,
-             .length = MICROS_MFS_NAME_MAX + 2},
+             .length = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_RENAME, .start = root, .root = root, .path = long_rename,
-             .length = MICROS_MFS_NAME_MAX + 2, .count = 5},
+             .length = MFS_NAME_MAX + 2, .count = 5},
             {.operation = VFS_RAMFS_RENAME, .start = root, .root = root, .path = long_rename,
-             .length = 5, .count = MICROS_MFS_NAME_MAX + 2},
+             .length = 5, .count = MFS_NAME_MAX + 2},
             {.operation = VFS_RAMFS_SYMLINK, .node = root, .path = long_rename,
-             .length = MICROS_MFS_NAME_MAX + 2, .count = 4},
+             .length = MFS_NAME_MAX + 2, .count = 4},
         };
         const struct vfs_ramfs_request over_vfs = {
             .operation = VFS_RAMFS_UNLINK, .node = root, .grant = 1,
@@ -2427,7 +2427,7 @@ static void test_vfs_mfs_swap_and_proc(void)
 
         /* Loopback-pinned /swapfile must reject swapon with BUSY! */
         {
-            struct micros_blkctl_wire bw = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
+            struct blkctl_wire bw = {.op = BLKCTL_LOOP_ATTACH, .index = 0U};
 
             memcpy(bw.path, "/swapfile", 10);
             bw.path_len = 9U;
@@ -2448,7 +2448,7 @@ static void test_vfs_mfs_swap_and_proc(void)
                   && action.result == VFS_RESULT_BUSY);
 
             memset(&bw, 0, sizeof(bw));
-            bw.op = MICROS_BLKCTL_LOOP_DETACH;
+            bw.op = BLKCTL_LOOP_DETACH;
             bw.index = 0U;
             memcpy(real_client_buf, &bw, sizeof(bw));
             req = (struct vfs_request){
@@ -4197,7 +4197,7 @@ static void test_ext2_root_edge_cases(void)
                 CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep)
                       == MFS_RESULT_CORRUPT);
             }
-            /* Case 3: oversized symlink (512 bytes > MICROS_MFS_SYMLINK_MAX) -> LOOKUP returns CORRUPT */
+            /* Case 3: oversized symlink (512 bytes > MFS_SYMLINK_MAX) -> LOOKUP returns CORRUPT */
             {
                 uint8_t *blk_ptr = ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE;
                 memcpy(blk_ptr, saved_blk, MFS_BLOCK_SIZE);
@@ -4222,7 +4222,7 @@ static void test_ext2_root_edge_cases(void)
                 CHECK(ext2_grant_revoke(NULL, tg) == VFS_BACKEND_OK);
                 req = mfs_test_request(MFS_MESSAGE_PUTNODE, sn);
                 CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
-                /* Patch on-disk i_size to 512 (> MICROS_MFS_SYMLINK_MAX) */
+                /* Patch on-disk i_size to 512 (> MFS_SYMLINK_MAX) */
                 uint8_t *sin_raw = ext2_disk_global.bytes + (size_t)itbl_blk * MFS_BLOCK_SIZE
                     + (size_t)(sn.ino - 1U) * ino_sz;
                 mfs_test_put32(sin_raw + 4U, 512U);

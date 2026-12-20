@@ -27,7 +27,7 @@ static bool superblock_valid(const struct mfs_state *state)
         && sb->imap_block == MFS_IMAP_BLOCK && sb->zmap_block == MFS_ZMAP_BLOCK
         && sb->inode_table_block == MFS_INODE_TABLE_BLOCK
         && sb->first_data_block == MFS_FIRST_DATA_BLOCK
-        && (sb->mount_state == MICROS_MFS_STATE_CLEAN || sb->mount_state == MICROS_MFS_STATE_DIRTY)
+        && (sb->mount_state == MFS_STATE_CLEAN || sb->mount_state == MFS_STATE_DIRTY)
         && sb->commit_seq != 0 && mfs_bytes_are_zero(sb->reserved, sizeof(sb->reserved))
         && sb->checksum == mfs_checksum(sb, offsetof(struct mfs_superblock, checksum));
 }
@@ -69,7 +69,7 @@ enum mfs_result mfs_mkfs(struct mfs_request *request)
     state->sb.zmap_block = MFS_ZMAP_BLOCK;
     state->sb.inode_table_block = MFS_INODE_TABLE_BLOCK;
     state->sb.first_data_block = MFS_FIRST_DATA_BLOCK;
-    state->sb.mount_state = MICROS_MFS_STATE_CLEAN;
+    state->sb.mount_state = MFS_STATE_CLEAN;
     state->sb.commit_seq = 1;
     state->block_alloc_hint = MFS_FIRST_DATA_BLOCK;
     mfs_invalidate_cache(state);
@@ -170,7 +170,7 @@ enum mfs_result mfs_mount(struct mfs_request *request)
     if (state->sb.mount_generation == UINT64_MAX || state->sb.commit_seq == UINT64_MAX) {
         return MFS_RESULT_RANGE;
     }
-    dirty = state->sb.mount_state == MICROS_MFS_STATE_DIRTY;
+    dirty = state->sb.mount_state == MFS_STATE_DIRTY;
     mfs_invalidate_cache(state);
     if (!mfs_load_metadata(request)) {
         return MFS_RESULT_IO;
@@ -183,7 +183,7 @@ enum mfs_result mfs_mount(struct mfs_request *request)
     if (result != MFS_RESULT_OK) {
         return result;
     }
-    state->sb.mount_state = MICROS_MFS_STATE_DIRTY;
+    state->sb.mount_state = MFS_STATE_DIRTY;
     ++state->sb.mount_generation;
     ++state->sb.commit_seq;
     result = write_superblock(request);
@@ -218,7 +218,7 @@ static enum mfs_result commit_volume(struct mfs_request *request, bool clean)
     }
     ++state->sb.commit_seq;
     if (clean) {
-        state->sb.mount_state = MICROS_MFS_STATE_CLEAN;
+        state->sb.mount_state = MFS_STATE_CLEAN;
     }
     result = write_superblock(request);
     request->reply.value[0] = state->sb.commit_seq;

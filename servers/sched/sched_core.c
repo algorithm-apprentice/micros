@@ -608,7 +608,7 @@ static void handle_query_load(
 static union {
     struct perf_snapshot snap;
     struct perf_sample_batch batch;
-    struct micros_lockstat_snapshot lockstat;
+    struct lockstat_snapshot lockstat;
 } sched_perf_buf;
 
 static void handle_perf_query(

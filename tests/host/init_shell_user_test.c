@@ -592,7 +592,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_MFS_MODE_SYMLINK | UINT32_C(0777);
+    fake.rc_mode = MFS_MODE_SYMLINK | UINT32_C(0777);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)

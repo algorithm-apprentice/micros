@@ -95,30 +95,30 @@ static bool e2r_name_valid(const char *bytes, size_t length)
 
 static bool e2r_mode_supported(uint32_t mode)
 {
-    uint32_t type = mode & MICROS_MFS_MODE_TYPE_MASK;
+    uint32_t type = mode & MFS_MODE_TYPE_MASK;
 
-    if ((mode & ~(MICROS_MFS_MODE_TYPE_MASK | MFS_MODE_PERMISSIONS)) != 0U) {
+    if ((mode & ~(MFS_MODE_TYPE_MASK | MFS_MODE_PERMISSIONS)) != 0U) {
         return false;
     }
     return type == MFS_MODE_REGULAR
         || type == MFS_MODE_DIRECTORY
-        || type == MICROS_MFS_MODE_SYMLINK
-        || type == MICROS_MFS_MODE_FIFO
+        || type == MFS_MODE_SYMLINK
+        || type == MFS_MODE_FIFO
         || type == MFS_MODE_SOCKET;
 }
 
 static bool e2r_inode_valid(const struct ext2_root_state *e2, const struct ext2_inode *in)
 {
-    uint32_t type = in->mode & MICROS_MFS_MODE_TYPE_MASK;
+    uint32_t type = in->mode & MFS_MODE_TYPE_MASK;
 
-    if (!e2r_mode_supported(in->mode) || in->size > MICROS_MFS_FILE_SIZE_MAX) {
+    if (!e2r_mode_supported(in->mode) || in->size > MFS_FILE_SIZE_MAX) {
         return false;
     }
-    if ((type == MICROS_MFS_MODE_FIFO || type == MFS_MODE_SOCKET) && in->size != 0U) {
+    if ((type == MFS_MODE_FIFO || type == MFS_MODE_SOCKET) && in->size != 0U) {
         return false;
     }
-    if (type == MICROS_MFS_MODE_SYMLINK
-        && (in->size == 0U || in->size > MICROS_MFS_SYMLINK_MAX)) {
+    if (type == MFS_MODE_SYMLINK
+        && (in->size == 0U || in->size > MFS_SYMLINK_MAX)) {
         return false;
     }
     if (type == MFS_MODE_DIRECTORY
@@ -131,7 +131,7 @@ static bool e2r_inode_valid(const struct ext2_root_state *e2, const struct ext2_
 
 static bool e2r_is_fast_symlink(const struct ext2_inode *in)
 {
-    return (in->mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SYMLINK
+    return (in->mode & MFS_MODE_TYPE_MASK) == MFS_MODE_SYMLINK
         && in->blocks_512 == 0U
         && in->size <= EXT2_FAST_SYMLINK_MAX;
 }
@@ -495,7 +495,7 @@ static enum mfs_result e2r_get_dir(
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if (mfs_dirent_type(in_out->mode) != MICROS_MFS_DTYPE_DIR) {
+    if (mfs_dirent_type(in_out->mode) != MFS_DTYPE_DIR) {
         return MFS_RESULT_NOT_DIRECTORY;
     }
     if (in_out->links_count == 0U) {
@@ -1219,7 +1219,7 @@ static enum mfs_result e2r_reclaim_inode(
     struct mfs_request *request, uint32_t ino, struct ext2_inode *in, uint64_t ts_ns
 )
 {
-    bool was_dir = mfs_dirent_type(in->mode) == MICROS_MFS_DTYPE_DIR;
+    bool was_dir = mfs_dirent_type(in->mode) == MFS_DTYPE_DIR;
     enum mfs_result r;
 
     if (!e2r_is_fast_symlink(in)) {
@@ -1702,7 +1702,7 @@ enum mfs_result ext2_root_mount(
         return r;
     }
     if (!e2r_inode_valid(e2, &root_in)
-        || mfs_dirent_type(root_in.mode) != MICROS_MFS_DTYPE_DIR
+        || mfs_dirent_type(root_in.mode) != MFS_DTYPE_DIR
         || root_in.links_count < 2U) {
         state->is_ext2 = false;
         return MFS_RESULT_CORRUPT;
@@ -1847,7 +1847,7 @@ static enum mfs_result e2r_create(struct mfs_request *request)
     uint64_t ts_ns = mfs_read_u64_le(payload + (symlink ? 40U : 32U));
     uint32_t now_s = e2r_nonzero_sec(ts_ns, e2->sb.wtime);
     uint32_t mode = directory ? MFS_MODE_DIRECTORY
-        : (fifo ? MICROS_MFS_MODE_FIFO
+        : (fifo ? MFS_MODE_FIFO
             : (sock ? MFS_MODE_SOCKET : MFS_MODE_REGULAR));
     uint32_t target_len = 0U;
     uint32_t dir_ino;
@@ -1882,7 +1882,7 @@ static enum mfs_result e2r_create(struct mfs_request *request)
         grant_t target_grant = mfs_read_u32_le(payload + 24U);
 
         target_len = mfs_read_u32_le(payload + 28U);
-        if (target_grant == GRANT_NONE || target_len == 0U || target_len > MICROS_MFS_SYMLINK_MAX) {
+        if (target_grant == GRANT_NONE || target_len == 0U || target_len > MFS_SYMLINK_MAX) {
             return MFS_RESULT_MALFORMED;
         }
         if (!request->backend->copy_from_caller(
@@ -1896,7 +1896,7 @@ static enum mfs_result e2r_create(struct mfs_request *request)
                 return MFS_RESULT_MALFORMED;
             }
         }
-        mode = MICROS_MFS_MODE_SYMLINK;
+        mode = MFS_MODE_SYMLINK;
         permissions = 0777U;
     }
     if (e2->open_count >= EXT2_ROOT_OPEN_CAP - 1U) {
@@ -1986,7 +1986,7 @@ static enum mfs_result e2r_link(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if (mfs_dirent_type(target_in.mode) == MICROS_MFS_DTYPE_DIR) {
+    if (mfs_dirent_type(target_in.mode) == MFS_DTYPE_DIR) {
         return MFS_RESULT_IS_DIRECTORY;
     }
     if (target_in.links_count == 0U) {
@@ -2092,7 +2092,7 @@ static enum mfs_result e2r_unlink(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if ((mfs_dirent_type(child_in.mode) == MICROS_MFS_DTYPE_DIR) != directory) {
+    if ((mfs_dirent_type(child_in.mode) == MFS_DTYPE_DIR) != directory) {
         return directory ? MFS_RESULT_NOT_DIRECTORY : MFS_RESULT_IS_DIRECTORY;
     }
     if (directory) {
@@ -2190,7 +2190,7 @@ static enum mfs_result e2r_rename(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    directory = mfs_dirent_type(src_in.mode) == MICROS_MFS_DTYPE_DIR;
+    directory = mfs_dirent_type(src_in.mode) == MFS_DTYPE_DIR;
 
     r = e2r_dir_find(request, new_dir, &new_dir_in, e2->name_buf1, new_nlen, &dst_loc);
     if (r == MFS_RESULT_OK) {
@@ -2205,7 +2205,7 @@ static enum mfs_result e2r_rename(struct mfs_request *request)
         if (r != MFS_RESULT_OK) {
             return r;
         }
-        if ((mfs_dirent_type(dst_in.mode) == MICROS_MFS_DTYPE_DIR) != directory) {
+        if ((mfs_dirent_type(dst_in.mode) == MFS_DTYPE_DIR) != directory) {
             return directory ? MFS_RESULT_NOT_DIRECTORY : MFS_RESULT_IS_DIRECTORY;
         }
         if (directory) {
@@ -2346,8 +2346,8 @@ static enum mfs_result e2r_read(struct mfs_request *request)
         return r;
     }
     switch (mfs_dirent_type(in.mode)) {
-    case MICROS_MFS_DTYPE_REG: break;
-    case MICROS_MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
+    case MFS_DTYPE_REG: break;
+    case MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
     default: return MFS_RESULT_INVALID_OP;
     }
     if (offset >= in.size) {
@@ -2390,14 +2390,14 @@ static enum mfs_result e2r_write(struct mfs_request *request)
         return r;
     }
     switch (mfs_dirent_type(in.mode)) {
-    case MICROS_MFS_DTYPE_REG: break;
-    case MICROS_MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
+    case MFS_DTYPE_REG: break;
+    case MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
     default: return MFS_RESULT_INVALID_OP;
     }
     if (request->state->swap_pinned_ino != 0U && ino == request->state->swap_pinned_ino) {
         return MFS_RESULT_BUSY;
     }
-    if (offset > MICROS_MFS_FILE_SIZE_MAX - length) {
+    if (offset > MFS_FILE_SIZE_MAX - length) {
         return MFS_RESULT_RANGE;
     }
     if (!request->backend->copy_from_caller(
@@ -2430,10 +2430,10 @@ static enum mfs_result e2r_readlink(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if (mfs_dirent_type(in.mode) != MICROS_MFS_DTYPE_SYMLINK) {
+    if (mfs_dirent_type(in.mode) != MFS_DTYPE_SYMLINK) {
         return MFS_RESULT_INVALID_OP;
     }
-    if (in.size == 0U || in.size > MICROS_MFS_SYMLINK_MAX) {
+    if (in.size == 0U || in.size > MFS_SYMLINK_MAX) {
         return MFS_RESULT_CORRUPT;
     }
     copy_len = in.size < length ? (uint32_t)in.size : length;
@@ -2468,7 +2468,7 @@ static enum mfs_result e2r_truncate(struct mfs_request *request)
     if (mfs_read_u32_le(payload + 4U) != 0U || !mfs_bytes_are_zero(payload + 32U, 16U)) {
         return MFS_RESULT_MALFORMED;
     }
-    if (new_size > MICROS_MFS_FILE_SIZE_MAX) {
+    if (new_size > MFS_FILE_SIZE_MAX) {
         return MFS_RESULT_RANGE;
     }
     r = e2r_get_node(request, 8U, &ino, &in);
@@ -2476,8 +2476,8 @@ static enum mfs_result e2r_truncate(struct mfs_request *request)
         return r;
     }
     switch (mfs_dirent_type(in.mode)) {
-    case MICROS_MFS_DTYPE_REG: break;
-    case MICROS_MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
+    case MFS_DTYPE_REG: break;
+    case MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
     default: return MFS_RESULT_INVALID_OP;
     }
     if (request->state->swap_pinned_ino != 0U && ino == request->state->swap_pinned_ino) {
@@ -2500,7 +2500,7 @@ static enum mfs_result e2r_stat(struct mfs_request *request)
     grant_t grant = mfs_read_u32_le(payload + 16U);
     uint32_t ino;
     struct ext2_inode in;
-    struct micros_mfs_stat st;
+    struct mfs_stat st;
     enum mfs_result r;
 
     if (mfs_read_u32_le(payload + 4U) != 0U || !mfs_bytes_are_zero(payload + 24U, 24U)
@@ -2569,7 +2569,7 @@ static enum mfs_result e2r_setattr(struct mfs_request *request)
         in.ctime = e2r_ts_sec(mfs_read_u64_le(payload + 16U));
     } else {
         if ((mask & MFS_SETATTR_MODE) != 0U) {
-            in.mode = (uint16_t)(((uint32_t)in.mode & MICROS_MFS_MODE_TYPE_MASK) | mode);
+            in.mode = (uint16_t)(((uint32_t)in.mode & MFS_MODE_TYPE_MASK) | mode);
         }
         if ((mask & MFS_SETATTR_UID) != 0U) {
             in.uid = mfs_read_u32_le(payload + 20U);
@@ -2675,7 +2675,7 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
                         return r;
                     }
                     ftype = mfs_dirent_type(child_in.mode);
-                    if (ftype == MICROS_MFS_DTYPE_UNKNOWN) {
+                    if (ftype == MFS_DTYPE_UNKNOWN) {
                         return MFS_RESULT_CORRUPT;
                     }
                     micros_runtime_memset(dst, 0, MFS_DIRENT_EXT256_SIZE);
@@ -2743,7 +2743,7 @@ static enum mfs_result e2r_lock(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if (mfs_dirent_type(in.mode) != MICROS_MFS_DTYPE_REG) {
+    if (mfs_dirent_type(in.mode) != MFS_DTYPE_REG) {
         return MFS_RESULT_INVALID_OP;
     }
     return mfs_lock_apply(request, op, &wanted);
@@ -2828,7 +2828,7 @@ static enum mfs_result e2r_swap_map(struct mfs_request *request)
     if (r != MFS_RESULT_OK) {
         return r;
     }
-    if (mfs_dirent_type(in.mode) != MICROS_MFS_DTYPE_REG) {
+    if (mfs_dirent_type(in.mode) != MFS_DTYPE_REG) {
         return MFS_RESULT_INVALID_OP;
     }
     if (in.size < (uint64_t)(total_slots + 1U) * MFS_BLOCK_SIZE) {

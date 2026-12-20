@@ -942,7 +942,7 @@ struct vfs_part_dev {
     uint8_t in_use;
     uint8_t parent_kind; /* VFS_BLK_DEV_VDISK or VFS_BLK_DEV_LOOP */
     uint8_t parent_slot;
-    uint8_t part_number; /* 1..MICROS_BLK_PART_MAX */
+    uint8_t part_number; /* 1..BLK_PART_MAX */
     uint8_t mbr_type;
     uint8_t scheme;      /* BLK_PART_MBR or BLK_PART_GPT */
     uint8_t mounted;
@@ -1398,7 +1398,7 @@ struct vfs_io {
         void *context, struct perf_snapshot *out
     );
     bool (*query_lockstat)(
-        void *context, struct micros_lockstat_snapshot *out
+        void *context, struct lockstat_snapshot *out
     );
     enum micros_vfs_result (*perf_control)(
         void *context, const struct perf_control_req *req
@@ -1434,7 +1434,7 @@ struct vfs_io {
         uint8_t *rx, uint32_t rx_cap, uint32_t *rx_len_out
     );
     bool (*blk_info)(
-        void *context, uint32_t device_index, struct micros_platform_blk_info *out
+        void *context, uint32_t device_index, struct platform_blk_info *out
     );
     bool (*blk_transfer)(
         void *context, uint32_t device_index, uint32_t direction,

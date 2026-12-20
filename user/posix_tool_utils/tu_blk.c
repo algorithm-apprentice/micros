@@ -243,7 +243,7 @@ static bool read_passphrase(
                     continue;
                 }
                 (void)close(fd);
-                micros_mcrypt_zeroize(out, TU_BLK_PASS_MAX);
+                mcrypt_zeroize(out, TU_BLK_PASS_MAX);
                 return false;
             }
             if (n == 0) {
@@ -465,7 +465,7 @@ static int crypt_cmd_format(
 
     if (fd < 0) {
         (void)fprintf(stderr, "cryptsetup: cannot open '%s': %s\n", path, strerror(errno));
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         return 1;
     }
     struct stat st;
@@ -473,7 +473,7 @@ static int crypt_cmd_format(
     if (fstat(fd, &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode))) {
         (void)fprintf(stderr, "cryptsetup: '%s' is not a regular file or block device\n", path);
         (void)close(fd);
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         return 1;
     }
     uint64_t backing_blocks = (uint64_t)st.st_size / (uint64_t)TU_BLK_BLOCK_SIZE;
@@ -482,7 +482,7 @@ static int crypt_cmd_format(
         (void)fprintf(stderr, "cryptsetup: '%s' is too small (need >= %u KiB)\n",
                       path, (unsigned)(TU_BLK_MIN_BACKING_BLOCKS * 4U));
         (void)close(fd);
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         return 1;
     }
     uint8_t uuid[TU_BLK_UUID_BYTES];
@@ -495,32 +495,32 @@ static int crypt_cmd_format(
         || !fill_random_bytes(salt, sizeof(salt))
         || !fill_random_bytes(nonce, sizeof(nonce))) {
         (void)fprintf(stderr, "cryptsetup: failed to read random bytes from /dev/urandom\n");
-        micros_mcrypt_zeroize(master_key, sizeof(master_key));
-        micros_mcrypt_zeroize(salt, sizeof(salt));
-        micros_mcrypt_zeroize(nonce, sizeof(nonce));
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(master_key, sizeof(master_key));
+        mcrypt_zeroize(salt, sizeof(salt));
+        mcrypt_zeroize(nonce, sizeof(nonce));
+        mcrypt_zeroize(pass, sizeof(pass));
         (void)close(fd);
         return 1;
     }
     uint8_t *blk = (uint8_t *)calloc(1U, TU_BLK_BLOCK_SIZE);
 
     if (blk == NULL) {
-        micros_mcrypt_zeroize(master_key, sizeof(master_key));
-        micros_mcrypt_zeroize(salt, sizeof(salt));
-        micros_mcrypt_zeroize(nonce, sizeof(nonce));
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(master_key, sizeof(master_key));
+        mcrypt_zeroize(salt, sizeof(salt));
+        mcrypt_zeroize(nonce, sizeof(nonce));
+        mcrypt_zeroize(pass, sizeof(pass));
         (void)close(fd);
         return 1;
     }
     uint64_t data_blocks = 0U;
-    int ce = micros_mcrypt_format_block(
+    int ce = mcrypt_format_block(
         backing_blocks, iterations, uuid, master_key, salt, nonce, pass, pass_len, blk, &data_blocks
     );
 
-    micros_mcrypt_zeroize(master_key, sizeof(master_key));
-    micros_mcrypt_zeroize(salt, sizeof(salt));
-    micros_mcrypt_zeroize(nonce, sizeof(nonce));
-    micros_mcrypt_zeroize(pass, sizeof(pass));
+    mcrypt_zeroize(master_key, sizeof(master_key));
+    mcrypt_zeroize(salt, sizeof(salt));
+    mcrypt_zeroize(nonce, sizeof(nonce));
+    mcrypt_zeroize(pass, sizeof(pass));
     if (ce != 0) {
         (void)fprintf(stderr, "cryptsetup: format failed (err=%d)\n", ce);
         free(blk);
@@ -550,7 +550,7 @@ static int crypt_cmd_format(
     if (ok && fsync(fd) != 0) {
         ok = false;
     }
-    micros_mcrypt_zeroize(blk, TU_BLK_BLOCK_SIZE);
+    mcrypt_zeroize(blk, TU_BLK_BLOCK_SIZE);
     free(blk);
     (void)close(fd);
     if (!ok) {
@@ -595,7 +595,7 @@ static int crypt_cmd_dump(const char *path)
     uint8_t uuid[TU_BLK_UUID_BYTES];
     uint32_t slot_state[TU_BLK_KEYSLOTS];
     uint32_t slot_iters[TU_BLK_KEYSLOTS];
-    int ce = micros_mcrypt_inspect_block(
+    int ce = mcrypt_inspect_block(
         blk, &version, &sector_size, &backing_blocks, &tag_blocks, &data_blocks,
         uuid, slot_state, slot_iters
     );
@@ -648,26 +648,26 @@ static int crypt_cmd_add_key(
         return 1;
     }
     if (!read_passphrase(new_keyfile, new_pass, &new_len)) {
-        micros_mcrypt_zeroize(cur_pass, sizeof(cur_pass));
+        mcrypt_zeroize(cur_pass, sizeof(cur_pass));
         return 1;
     }
     if (!fill_random_bytes(new_salt, sizeof(new_salt))
         || !fill_random_bytes(new_nonce, sizeof(new_nonce))) {
         (void)fprintf(stderr, "cryptsetup: failed to read random bytes\n");
-        micros_mcrypt_zeroize(cur_pass, sizeof(cur_pass));
-        micros_mcrypt_zeroize(new_pass, sizeof(new_pass));
-        micros_mcrypt_zeroize(new_salt, sizeof(new_salt));
-        micros_mcrypt_zeroize(new_nonce, sizeof(new_nonce));
+        mcrypt_zeroize(cur_pass, sizeof(cur_pass));
+        mcrypt_zeroize(new_pass, sizeof(new_pass));
+        mcrypt_zeroize(new_salt, sizeof(new_salt));
+        mcrypt_zeroize(new_nonce, sizeof(new_nonce));
         return 1;
     }
     int fd = open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
 
     if (fd < 0) {
         (void)fprintf(stderr, "cryptsetup: cannot open '%s': %s\n", path, strerror(errno));
-        micros_mcrypt_zeroize(cur_pass, sizeof(cur_pass));
-        micros_mcrypt_zeroize(new_pass, sizeof(new_pass));
-        micros_mcrypt_zeroize(new_salt, sizeof(new_salt));
-        micros_mcrypt_zeroize(new_nonce, sizeof(new_nonce));
+        mcrypt_zeroize(cur_pass, sizeof(cur_pass));
+        mcrypt_zeroize(new_pass, sizeof(new_pass));
+        mcrypt_zeroize(new_salt, sizeof(new_salt));
+        mcrypt_zeroize(new_nonce, sizeof(new_nonce));
         return 1;
     }
     uint8_t *blk = (uint8_t *)malloc(TU_BLK_BLOCK_SIZE);
@@ -676,21 +676,21 @@ static int crypt_cmd_add_key(
         (void)fprintf(stderr, "cryptsetup: cannot read header from '%s'\n", path);
         free(blk);
         (void)close(fd);
-        micros_mcrypt_zeroize(cur_pass, sizeof(cur_pass));
-        micros_mcrypt_zeroize(new_pass, sizeof(new_pass));
-        micros_mcrypt_zeroize(new_salt, sizeof(new_salt));
-        micros_mcrypt_zeroize(new_nonce, sizeof(new_nonce));
+        mcrypt_zeroize(cur_pass, sizeof(cur_pass));
+        mcrypt_zeroize(new_pass, sizeof(new_pass));
+        mcrypt_zeroize(new_salt, sizeof(new_salt));
+        mcrypt_zeroize(new_nonce, sizeof(new_nonce));
         return 1;
     }
     uint32_t added_slot = 0U;
-    int ce = micros_mcrypt_add_keyslot_block(
+    int ce = mcrypt_add_keyslot_block(
         blk, cur_pass, cur_len, new_pass, new_len, iterations, new_salt, new_nonce, &added_slot
     );
 
-    micros_mcrypt_zeroize(cur_pass, sizeof(cur_pass));
-    micros_mcrypt_zeroize(new_pass, sizeof(new_pass));
-    micros_mcrypt_zeroize(new_salt, sizeof(new_salt));
-    micros_mcrypt_zeroize(new_nonce, sizeof(new_nonce));
+    mcrypt_zeroize(cur_pass, sizeof(cur_pass));
+    mcrypt_zeroize(new_pass, sizeof(new_pass));
+    mcrypt_zeroize(new_salt, sizeof(new_salt));
+    mcrypt_zeroize(new_nonce, sizeof(new_nonce));
     if (ce != 0) {
         (void)fprintf(stderr, "cryptsetup: luksAddKey failed (err=%d)\n", ce);
         free(blk);
@@ -721,7 +721,7 @@ static int crypt_cmd_kill_slot(const char *path, const char *keyfile, uint32_t s
 
     if (fd < 0) {
         (void)fprintf(stderr, "cryptsetup: cannot open '%s': %s\n", path, strerror(errno));
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         return 1;
     }
     uint8_t *blk = (uint8_t *)malloc(TU_BLK_BLOCK_SIZE);
@@ -730,12 +730,12 @@ static int crypt_cmd_kill_slot(const char *path, const char *keyfile, uint32_t s
         (void)fprintf(stderr, "cryptsetup: cannot read header from '%s'\n", path);
         free(blk);
         (void)close(fd);
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         return 1;
     }
-    int ce = micros_mcrypt_kill_keyslot_block(blk, pass, pass_len, slot);
+    int ce = mcrypt_kill_keyslot_block(blk, pass, pass_len, slot);
 
-    micros_mcrypt_zeroize(pass, sizeof(pass));
+    mcrypt_zeroize(pass, sizeof(pass));
     if (ce != 0) {
         (void)fprintf(stderr, "cryptsetup: luksKillSlot %u failed (err=%d)\n", slot, ce);
         free(blk);
@@ -831,7 +831,7 @@ int tu_cmd_cryptsetup(int argc, char **argv)
             pos_args[1], pos_args[2], pass, pass_len, readonly ? MICROS_BLKDEV_RDONLY : 0U
         );
 
-        micros_mcrypt_zeroize(pass, sizeof(pass));
+        mcrypt_zeroize(pass, sizeof(pass));
         if (rc != 0) {
             (void)fprintf(stderr, "cryptsetup: luksOpen '%s' as '%s': %s\n",
                           pos_args[1], pos_args[2], strerror(errno));

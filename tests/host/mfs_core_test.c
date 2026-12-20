@@ -63,9 +63,9 @@ static enum mfs_result transfer(
     return mfs_test_call(&state, &backend, &request, &reply);
 }
 
-static struct micros_mfs_stat stat_node(struct mfs_test_node node)
+static struct mfs_stat stat_node(struct mfs_test_node node)
 {
-    struct micros_mfs_stat info;
+    struct mfs_stat info;
     struct ipc_message request = mfs_test_request(MFS_MESSAGE_STAT, node);
 
     disk.grants[1] = (struct mfs_test_grant){&info, sizeof(info), GRANT_PERMISSION_WRITE};
@@ -108,7 +108,7 @@ static void test_orphan_recovery_and_sparse_io(void)
     struct mfs_test_node root;
     struct mfs_test_node file;
     struct mfs_test_node orphan;
-    struct micros_mfs_stat info;
+    struct mfs_stat info;
     struct ipc_message request;
     const uint64_t start = (uint64_t)MFS_DIRECT_BLOCKS * MFS_BLOCK_SIZE - 3;
     uint8_t pattern[] = {1, 9, 17, 42, 73, 128, 255};
@@ -200,7 +200,7 @@ static void test_metadata_and_links(void)
     struct mfs_test_node root;
     struct mfs_test_node file;
     struct mfs_test_node symlink;
-    struct micros_mfs_stat info;
+    struct mfs_stat info;
     struct ipc_message request;
     uint8_t data[] = {7, 8, 9, 10};
     uint8_t bytes[sizeof(data)];
@@ -403,7 +403,7 @@ static void test_sparse_growth_clears_imported_tail(uint64_t write_offset)
     file = mfs_test_reply_node(&reply);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, write_offset, &last, 1,
         GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    struct micros_mfs_stat info = stat_node(file);
+    struct mfs_stat info = stat_node(file);
 
     unsigned data_blocks = write_offset < MFS_BLOCK_SIZE ? 1U : 2U;
     CHECK(info.size == write_offset + 1 && info.blocks == data_blocks * (MFS_BLOCK_SIZE / BLK_SECTOR_SIZE));
@@ -425,7 +425,7 @@ static void test_fifo_persistence_and_rejection(void)
 {
     struct mfs_test_node root;
     struct mfs_test_node fifo;
-    struct micros_mfs_stat info;
+    struct mfs_stat info;
     struct ipc_message request;
     uint8_t byte = 'x';
 
@@ -439,7 +439,7 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK(name_call(MFS_MESSAGE_MKFIFO, root, "myfifo") == MFS_RESULT_OK);
     fifo = mfs_test_reply_node(&reply);
     info = stat_node(fifo);
-    CHECK((info.mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_FIFO
+    CHECK((info.mode & MFS_MODE_TYPE_MASK) == MFS_MODE_FIFO
         && info.size == 0 && info.blocks == 0 && info.nlink == 1);
     CHECK(transfer(MFS_MESSAGE_READ, fifo, 0, &byte, 1,
         GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
@@ -457,7 +457,7 @@ static void test_fifo_persistence_and_rejection(void)
     root = mfs_test_reply_node(&reply);
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "myfifo") == MFS_RESULT_OK);
     fifo = mfs_test_reply_node(&reply);
-    CHECK((stat_node(fifo).mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_FIFO);
+    CHECK((stat_node(fifo).mode & MFS_MODE_TYPE_MASK) == MFS_MODE_FIFO);
     CHECK(simple(MFS_MESSAGE_PUTNODE, fifo) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_RMDIR, root, "myfifo") == MFS_RESULT_NOT_DIRECTORY);
     CHECK(name_call(MFS_MESSAGE_UNLINK, root, "myfifo") == MFS_RESULT_OK);
@@ -467,7 +467,7 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK(name_call(MFS_MESSAGE_MKSOCK, root, "mysock") == MFS_RESULT_OK);
     fifo = mfs_test_reply_node(&reply);
     info = stat_node(fifo);
-    CHECK((info.mode & MICROS_MFS_MODE_TYPE_MASK) == MFS_MODE_SOCKET
+    CHECK((info.mode & MFS_MODE_TYPE_MASK) == MFS_MODE_SOCKET
         && info.size == 0 && info.blocks == 0 && info.nlink == 1);
     CHECK(transfer(MFS_MESSAGE_READ, fifo, 0, &byte, 1,
         GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
@@ -484,7 +484,7 @@ static void test_fifo_persistence_and_rejection(void)
     root = mfs_test_reply_node(&reply);
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "mysock") == MFS_RESULT_OK);
     fifo = mfs_test_reply_node(&reply);
-    CHECK((stat_node(fifo).mode & MICROS_MFS_MODE_TYPE_MASK) == MFS_MODE_SOCKET);
+    CHECK((stat_node(fifo).mode & MFS_MODE_TYPE_MASK) == MFS_MODE_SOCKET);
     CHECK(simple(MFS_MESSAGE_PUTNODE, fifo) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_RMDIR, root, "mysock") == MFS_RESULT_NOT_DIRECTORY);
     CHECK(name_call(MFS_MESSAGE_UNLINK, root, "mysock") == MFS_RESULT_OK);
@@ -523,7 +523,7 @@ static void test_statvfs_live_accounting(void)
     free_before = (uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32);
     total_files = (uint32_t)mfs_test_get64(&reply.payload[32]);
     ffree_before = (uint32_t)(mfs_test_get64(&reply.payload[32]) >> 32);
-    CHECK(bsize == MFS_BLOCK_SIZE && namemax == MICROS_MFS_NAME_MAX
+    CHECK(bsize == MFS_BLOCK_SIZE && namemax == MFS_NAME_MAX
         && fsid == MFS_FSID && total_blocks > 0 && free_before < total_blocks
         && total_files == MFS_INODE_CAPACITY - 1U
         && ffree_before == total_files - 1U);
@@ -833,7 +833,7 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
         struct mfs_dirent *root_ents = (struct mfs_dirent *)disk.stable[MFS_FIRST_DATA_BLOCK];
         struct mfs_disk_inode *inodes = (struct mfs_disk_inode *)disk.stable[MFS_INODE_TABLE_BLOCK];
 
-        sb->mount_state = MICROS_MFS_STATE_DIRTY;
+        sb->mount_state = MFS_STATE_DIRTY;
         sb->checksum ^= UINT64_C(0xdeadbeef);
         disk.stable[MFS_ZMAP_BLOCK][70 / 8] |= (uint8_t)(1U << (70 % 8));
         inodes[f1.ino].nlink = 9U;

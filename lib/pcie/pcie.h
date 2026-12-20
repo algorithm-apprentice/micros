@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_PCIE_PCIE_H
-#define MICROS_LIB_PCIE_PCIE_H
+#ifndef PCIE_PCIE_H
+#define PCIE_PCIE_H
 
 #include <stdbool.h>
 #include <stddef.h>

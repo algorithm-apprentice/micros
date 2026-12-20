@@ -29,8 +29,8 @@ static enum mfs_result decode_transfer(struct mfs_request *request, struct file_
         return result;
     }
     switch (mfs_dirent_type(mfs_inode(request, transfer->ino)->mode)) {
-    case MICROS_MFS_DTYPE_REG: return MFS_RESULT_OK;
-    case MICROS_MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
+    case MFS_DTYPE_REG: return MFS_RESULT_OK;
+    case MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
     default: return MFS_RESULT_INVALID_OP;
     }
 }
@@ -88,7 +88,7 @@ enum mfs_result mfs_write(struct mfs_request *request)
     if (request->state->swap_pinned_ino != 0U && transfer.ino == request->state->swap_pinned_ino) {
         return MFS_RESULT_BUSY;
     }
-    if (transfer.offset > MICROS_MFS_FILE_SIZE_MAX - transfer.length) {
+    if (transfer.offset > MFS_FILE_SIZE_MAX - transfer.length) {
         return MFS_RESULT_RANGE;
     }
     if (!request->backend->copy_from_caller(request->backend->context, request->message->source,
@@ -117,7 +117,7 @@ enum mfs_result mfs_readlink(struct mfs_request *request)
     if (result != MFS_RESULT_OK) {
         return result;
     }
-    if (mfs_dirent_type(mfs_inode(request, ino)->mode) != MICROS_MFS_DTYPE_SYMLINK) {
+    if (mfs_dirent_type(mfs_inode(request, ino)->mode) != MFS_DTYPE_SYMLINK) {
         return MFS_RESULT_INVALID_OP;
     }
     size = mfs_inode(request, ino)->size;
@@ -136,7 +136,7 @@ enum mfs_result mfs_truncate(struct mfs_request *request)
     if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 32, 16)) {
         return MFS_RESULT_MALFORMED;
     }
-    if (size > MICROS_MFS_FILE_SIZE_MAX) {
+    if (size > MFS_FILE_SIZE_MAX) {
         return MFS_RESULT_RANGE;
     }
     result = mfs_get_node(request, 8, &ino);
@@ -144,8 +144,8 @@ enum mfs_result mfs_truncate(struct mfs_request *request)
         return result;
     }
     switch (mfs_dirent_type(mfs_inode(request, ino)->mode)) {
-    case MICROS_MFS_DTYPE_REG: break;
-    case MICROS_MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
+    case MFS_DTYPE_REG: break;
+    case MFS_DTYPE_DIR: return MFS_RESULT_IS_DIRECTORY;
     default: return MFS_RESULT_INVALID_OP;
     }
     if (request->state->swap_pinned_ino != 0U && ino == request->state->swap_pinned_ino) {
@@ -167,7 +167,7 @@ enum mfs_result mfs_stat(struct mfs_request *request)
     grant_t grant = mfs_read_u32_le(payload + 16);
     uint32_t ino;
     uint64_t blocks;
-    struct micros_mfs_stat stat;
+    struct mfs_stat stat;
     const struct mfs_disk_inode *inode;
     enum mfs_result result;
 
@@ -183,7 +183,7 @@ enum mfs_result mfs_stat(struct mfs_request *request)
         return result;
     }
     inode = mfs_inode(request, ino);
-    stat = (struct micros_mfs_stat){
+    stat = (struct mfs_stat){
         .ino = ino, .generation = inode->generation, .mode = inode->mode, .nlink = inode->nlink,
         .uid = inode->uid, .gid = inode->gid, .size = inode->size,
         .blocks = blocks * (MFS_BLOCK_SIZE / BLK_SECTOR_SIZE),
@@ -222,7 +222,7 @@ enum mfs_result mfs_statvfs(struct mfs_request *request)
         }
     }
     request->reply.aux[0] = state->sb.block_size;
-    request->reply.aux[1] = MICROS_MFS_NAME_MAX;
+    request->reply.aux[1] = MFS_NAME_MAX;
     request->reply.aux[2] = MFS_FSID;
     request->reply.value[0] = (uint64_t)total_blocks | ((uint64_t)free_blocks << 32);
     request->reply.value[1] = (uint64_t)total_files | ((uint64_t)free_files << 32);
@@ -258,7 +258,7 @@ enum mfs_result mfs_setattr(struct mfs_request *request)
         inode->ctime = mfs_read_u64_le(payload + 16);
     } else {
         if (mask & MFS_SETATTR_MODE) {
-            inode->mode = (inode->mode & MICROS_MFS_MODE_TYPE_MASK) | mode;
+            inode->mode = (inode->mode & MFS_MODE_TYPE_MASK) | mode;
         }
         if (mask & MFS_SETATTR_UID) {
             inode->uid = mfs_read_u32_le(payload + 20);
@@ -320,7 +320,7 @@ enum mfs_result mfs_swap_map(struct mfs_request *request)
         return result;
     }
     inode = mfs_inode(request, ino);
-    if (mfs_dirent_type(inode->mode) != MICROS_MFS_DTYPE_REG) {
+    if (mfs_dirent_type(inode->mode) != MFS_DTYPE_REG) {
         return MFS_RESULT_INVALID_OP;
     }
     if (inode->size < (uint64_t)(total_slots + 1U) * MFS_BLOCK_SIZE) {

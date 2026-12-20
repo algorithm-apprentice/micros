@@ -3,7 +3,7 @@
 #include "lib/runtime/memory.h"
 
 struct component {
-    char bytes[MICROS_MFS_NAME_MAX];
+    char bytes[MFS_NAME_MAX];
     uint16_t length;
 };
 
@@ -15,19 +15,19 @@ struct directory_search {
 
 uint16_t mfs_dirent_type(uint32_t mode)
 {
-    switch (mode & MICROS_MFS_MODE_TYPE_MASK) {
-    case MFS_MODE_REGULAR: return MICROS_MFS_DTYPE_REG;
-    case MFS_MODE_DIRECTORY: return MICROS_MFS_DTYPE_DIR;
-    case MICROS_MFS_MODE_SYMLINK: return MICROS_MFS_DTYPE_SYMLINK;
-    case MICROS_MFS_MODE_FIFO: return MICROS_MFS_DTYPE_FIFO;
-    case MFS_MODE_SOCKET: return MICROS_MFS_DTYPE_SOCK;
-    default: return MICROS_MFS_DTYPE_UNKNOWN;
+    switch (mode & MFS_MODE_TYPE_MASK) {
+    case MFS_MODE_REGULAR: return MFS_DTYPE_REG;
+    case MFS_MODE_DIRECTORY: return MFS_DTYPE_DIR;
+    case MFS_MODE_SYMLINK: return MFS_DTYPE_SYMLINK;
+    case MFS_MODE_FIFO: return MFS_DTYPE_FIFO;
+    case MFS_MODE_SOCKET: return MFS_DTYPE_SOCK;
+    default: return MFS_DTYPE_UNKNOWN;
     }
 }
 
 bool mfs_name_valid(const char *bytes, size_t length)
 {
-    if (length == 0 || length > MICROS_MFS_NAME_MAX) {
+    if (length == 0 || length > MFS_NAME_MAX) {
         return false;
     }
     for (size_t i = 0; i < length; ++i) {
@@ -54,7 +54,7 @@ bool mfs_dirent_shape_valid(struct mfs_request *request, const struct mfs_dirent
         : entry->inode < MFS_INODE_CAPACITY
             && mfs_name_valid(entry->name, entry->name_len)
             && mfs_bytes_are_zero(entry->name + entry->name_len, sizeof(entry->name) - entry->name_len)
-            && entry->file_type != MICROS_MFS_DTYPE_UNKNOWN
+            && entry->file_type != MFS_DTYPE_UNKNOWN
             && entry->file_type == mfs_dirent_type(mfs_inode(request, entry->inode)->mode);
 }
 
@@ -75,7 +75,7 @@ static bool mounted_dirent_valid(
         return mfs_dirent_is_dot(entry) && entry->inode == dir;
     }
     if (position == 1) {
-        return mfs_dirent_is_dotdot(entry) && entry->file_type == MICROS_MFS_DTYPE_DIR
+        return mfs_dirent_is_dotdot(entry) && entry->file_type == MFS_DTYPE_DIR
             && (dir == MFS_ROOT_INODE ? entry->inode == dir : entry->inode != dir);
     }
     return !mfs_dirent_is_dot(entry) && !mfs_dirent_is_dotdot(entry)
@@ -127,7 +127,7 @@ static enum mfs_result get_directory(struct mfs_request *request, size_t offset,
         return result;
     }
     const struct mfs_disk_inode *inode = mfs_inode(request, *dir);
-    if (mfs_dirent_type(inode->mode) != MICROS_MFS_DTYPE_DIR) {
+    if (mfs_dirent_type(inode->mode) != MFS_DTYPE_DIR) {
         return MFS_RESULT_NOT_DIRECTORY;
     }
     return inode->nlink == 0 ? MFS_RESULT_NOT_FOUND : MFS_RESULT_OK;
@@ -287,12 +287,12 @@ enum mfs_result mfs_initialize_directory(struct mfs_request *request, uint32_t i
 
     micros_runtime_memset(&dot, 0, sizeof(dot));
     dot.inode = ino;
-    dot.file_type = MICROS_MFS_DTYPE_DIR;
+    dot.file_type = MFS_DTYPE_DIR;
     dot.name_len = 1;
     dot.name[0] = '.';
     micros_runtime_memset(&dotdot, 0, sizeof(dotdot));
     dotdot.inode = parent;
-    dotdot.file_type = MICROS_MFS_DTYPE_DIR;
+    dotdot.file_type = MFS_DTYPE_DIR;
     dotdot.name_len = 2;
     dotdot.name[0] = '.';
     dotdot.name[1] = '.';
@@ -305,7 +305,7 @@ static enum mfs_result copy_symlink_target(struct mfs_request *request, uint32_t
 {
     grant_t grant = mfs_read_u32_le(request->message->payload + 24);
 
-    if (grant == GRANT_NONE || length == 0 || length > MICROS_MFS_SYMLINK_MAX) {
+    if (grant == GRANT_NONE || length == 0 || length > MFS_SYMLINK_MAX) {
         return MFS_RESULT_MALFORMED;
     }
     if (!request->backend->copy_from_caller(request->backend->context, request->message->source,
@@ -330,7 +330,7 @@ enum mfs_result mfs_create(struct mfs_request *request)
     uint32_t permissions = mfs_read_u32_le(payload + 4);
     uint64_t timestamp = mfs_read_u64_le(payload + (symlink ? 40 : 32));
     uint32_t mode = directory ? MFS_MODE_DIRECTORY
-        : (fifo ? MICROS_MFS_MODE_FIFO
+        : (fifo ? MFS_MODE_FIFO
             : (sock ? MFS_MODE_SOCKET : MFS_MODE_REGULAR));
     struct component name;
     struct directory_search search;
@@ -362,7 +362,7 @@ enum mfs_result mfs_create(struct mfs_request *request)
         if (result != MFS_RESULT_OK) {
             return result;
         }
-        mode = MICROS_MFS_MODE_SYMLINK;
+        mode = MFS_MODE_SYMLINK;
         permissions = 0777;
     }
     result = mfs_alloc_inode(request, &ino);
@@ -432,7 +432,7 @@ enum mfs_result mfs_link(struct mfs_request *request)
         return result;
     }
     uint16_t type = mfs_dirent_type(mfs_inode(request, ino)->mode);
-    if (type == MICROS_MFS_DTYPE_DIR) {
+    if (type == MFS_DTYPE_DIR) {
         return MFS_RESULT_IS_DIRECTORY;
     }
     if (mfs_inode(request, ino)->nlink == 0) {
@@ -523,7 +523,7 @@ enum mfs_result mfs_unlink(struct mfs_request *request)
     if (result != MFS_RESULT_OK) {
         return result;
     }
-    if ((search.entry.file_type == MICROS_MFS_DTYPE_DIR) != directory) {
+    if ((search.entry.file_type == MFS_DTYPE_DIR) != directory) {
         return directory ? MFS_RESULT_NOT_DIRECTORY : MFS_RESULT_IS_DIRECTORY;
     }
     if (request->state->swap_pinned_ino != 0U
@@ -579,7 +579,7 @@ static enum mfs_result move_link(
 )
 {
     uint32_t ino = source->entry.inode;
-    bool directory = source->entry.file_type == MICROS_MFS_DTYPE_DIR;
+    bool directory = source->entry.file_type == MFS_DTYPE_DIR;
     bool replacing = destination->found != UINT32_MAX;
     uint64_t timestamp = mfs_read_u64_le(request->message->payload + 40);
     uint32_t position = destination->found;
@@ -617,7 +617,7 @@ static enum mfs_result move_link(
 
         micros_runtime_memset(&dotdot, 0, sizeof(dotdot));
         dotdot.inode = new_dir;
-        dotdot.file_type = MICROS_MFS_DTYPE_DIR;
+        dotdot.file_type = MFS_DTYPE_DIR;
         dotdot.name_len = 2;
         dotdot.name[0] = '.';
         dotdot.name[1] = '.';
@@ -678,7 +678,7 @@ enum mfs_result mfs_rename(struct mfs_request *request)
         && source.entry.inode == request->state->swap_pinned_ino) {
         return MFS_RESULT_BUSY;
     }
-    directory = source.entry.file_type == MICROS_MFS_DTYPE_DIR;
+    directory = source.entry.file_type == MFS_DTYPE_DIR;
     result = search_directory(request, new_dir, &new_name, &destination);
     if (result == MFS_RESULT_OK) {
         if (request->state->swap_pinned_ino != 0U
@@ -688,7 +688,7 @@ enum mfs_result mfs_rename(struct mfs_request *request)
         if (destination.entry.inode == source.entry.inode) {
             return MFS_RESULT_OK;
         }
-        if ((destination.entry.file_type == MICROS_MFS_DTYPE_DIR) != directory) {
+        if ((destination.entry.file_type == MFS_DTYPE_DIR) != directory) {
             return directory ? MFS_RESULT_NOT_DIRECTORY : MFS_RESULT_IS_DIRECTORY;
         }
         if (directory) {
@@ -760,7 +760,7 @@ enum mfs_result mfs_getdents(struct mfs_request *request)
                     rec.file_type = block->dirents[slot].file_type;
                     rec.reserved = 0;
 
-                    micros_runtime_memcpy(rec.name, block->dirents[slot].name, MICROS_MFS_NAME_MAX);
+                    micros_runtime_memcpy(rec.name, block->dirents[slot].name, MFS_NAME_MAX);
                     micros_runtime_memcpy(request->state->bounce + written, &rec, rec_size);
                 } else {
                     micros_runtime_memcpy(request->state->bounce + written, &block->dirents[slot],

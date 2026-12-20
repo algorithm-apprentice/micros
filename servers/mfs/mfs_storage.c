@@ -39,10 +39,10 @@ void mfs_bitmap_clear(uint8_t *map, uint32_t bit)
 uint64_t mfs_checksum(const void *storage, size_t length)
 {
     const uint8_t *bytes = storage;
-    uint64_t hash = MICROS_MFS_FNV_OFFSET;
+    uint64_t hash = MFS_FNV_OFFSET;
 
     for (size_t i = 0; i < length; ++i) {
-        hash = (hash ^ bytes[i]) * MICROS_MFS_FNV_PRIME;
+        hash = (hash ^ bytes[i]) * MFS_FNV_PRIME;
     }
     return hash;
 }
@@ -338,7 +338,7 @@ enum mfs_result mfs_replay(struct mfs_request *request)
         return MFS_RESULT_OK;
     }
     micros_runtime_memcpy(&header, state->scratch.bytes, sizeof(header));
-    if (state->sb.mount_state != MICROS_MFS_STATE_DIRTY || header.magic != MFS_JOURNAL_MAGIC
+    if (state->sb.mount_state != MFS_STATE_DIRTY || header.magic != MFS_JOURNAL_MAGIC
         || header.count == 0 || header.count > MFS_JOURNAL_SLOTS
         || !mfs_bytes_are_zero(header.records + header.count,
                                (MFS_JOURNAL_SLOTS - header.count) * sizeof(header.records[0]))
@@ -377,7 +377,7 @@ enum mfs_result mfs_finish_replay(struct mfs_request *request)
     /* A failed header FUA may leave the committed header or its clear only
        in BLK's cache. On a dirty mount make the observed header durable
        before writing home blocks or reusing the journal for repairs. */
-    if (state->sb.mount_state == MICROS_MFS_STATE_DIRTY && !backend->flush(backend->context)) {
+    if (state->sb.mount_state == MFS_STATE_DIRTY && !backend->flush(backend->context)) {
         return write_failed(state);
     }
     if (state->edit_count != 0 && !install_edits(request)) {

@@ -2201,10 +2201,10 @@ static int test_chroot_cli(const char *dir)
 static uint64_t test_mfs_fnv1a(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
-    uint64_t h = MICROS_MFS_FNV_OFFSET;
+    uint64_t h = MFS_FNV_OFFSET;
 
     for (size_t i = 0U; i < len; ++i) {
-        h = (h ^ p[i]) * MICROS_MFS_FNV_PRIME;
+        h = (h ^ p[i]) * MFS_FNV_PRIME;
     }
     return h;
 }
@@ -2350,7 +2350,7 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         CHECK(test_mfs_rw_blk(img, 0, blk, false));
         struct mfs_superblock *sb = (struct mfs_superblock *)blk;
 
-        sb->mount_state = MICROS_MFS_STATE_DIRTY;
+        sb->mount_state = MFS_STATE_DIRTY;
         sb->reserved[17] = 0x55U;
         sb->checksum ^= UINT64_C(0x12345678);
         CHECK(test_mfs_rw_blk(img, 0, blk, true));
@@ -2408,7 +2408,7 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
 
         ents[2].inode = 2U;
         ents[2].name_len = 5U;
-        ents[2].file_type = MICROS_MFS_DTYPE_REG;
+        ents[2].file_type = MFS_DTYPE_REG;
         memcpy(ents[2].name, "jfile", 5U);
 
         /* Write journal slots 0..4 and committed header at data_end. */
@@ -2544,17 +2544,17 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         CHECK(test_mfs_rw_blk(img, 35, blk, false));
         struct mfs_dirent *rents = (struct mfs_dirent *)blk;
 
-        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 7U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 7U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[3].name, "xlinked", 7U); /* wrong dtype DIR for REG -> fixed */
-        rents[4] = (struct mfs_dirent){.inode = 4U, .name_len = 3U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[4] = (struct mfs_dirent){.inode = 4U, .name_len = 3U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[4].name, "sub", 3U);
-        rents[5] = (struct mfs_dirent){.inode = 7U, .name_len = 4U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[5] = (struct mfs_dirent){.inode = 7U, .name_len = 4U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[5].name, "indf", 4U);
-        rents[6] = (struct mfs_dirent){.inode = 8U, .name_len = 5U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[6] = (struct mfs_dirent){.inode = 8U, .name_len = 5U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[6].name, "dindf", 5U);
-        rents[7] = (struct mfs_dirent){.inode = 2U, .name_len = 5U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[7] = (struct mfs_dirent){.inode = 2U, .name_len = 5U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[7].name, "jfile", 5U); /* duplicate name! */
-        rents[8] = (struct mfs_dirent){.inode = 50U, .name_len = 6U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[8] = (struct mfs_dirent){.inode = 50U, .name_len = 6U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[8].name, "dangle", 6U); /* dangling! */
         rents[9].inode = 0U;
         rents[9].name[0] = 'Z'; /* non-zero unused slot! */
@@ -2564,11 +2564,11 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         memset(blk, 0, sizeof(blk));
         struct mfs_dirent *sents = (struct mfs_dirent *)blk;
 
-        sents[0] = (struct mfs_dirent){.inode = 99U, .name_len = 1U, .file_type = MICROS_MFS_DTYPE_REG};
+        sents[0] = (struct mfs_dirent){.inode = 99U, .name_len = 1U, .file_type = MFS_DTYPE_REG};
         sents[0].name[0] = 'X';
-        sents[1] = (struct mfs_dirent){.inode = 99U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_REG};
+        sents[1] = (struct mfs_dirent){.inode = 99U, .name_len = 2U, .file_type = MFS_DTYPE_REG};
         sents[1].name[0] = 'Y';
-        sents[2] = (struct mfs_dirent){.inode = 1U, .name_len = 4U, .file_type = MICROS_MFS_DTYPE_DIR};
+        sents[2] = (struct mfs_dirent){.inode = 1U, .name_len = 4U, .file_type = MFS_DTYPE_DIR};
         memcpy(sents[2].name, "loop", 4U); /* cycle back to root! */
         CHECK(test_mfs_rw_blk(img, 37, blk, true));
 
@@ -2618,7 +2618,7 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
                 CHECK(test_mfs_rw_blk(img, 0, blk, false));
                 struct mfs_superblock *sb = (struct mfs_superblock *)blk;
 
-                sb->mount_state = MICROS_MFS_STATE_DIRTY;
+                sb->mount_state = MFS_STATE_DIRTY;
                 sb->checksum ^= (uint64_t)test_mfs_prng(&rng) | 1U;
                 CHECK(test_mfs_rw_blk(img, 0, blk, true));
             }
@@ -2690,9 +2690,9 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         memset(blk, 0, sizeof(blk));
         struct mfs_dirent *dents = (struct mfs_dirent *)blk;
 
-        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MFS_DTYPE_DIR};
         dents[0].name[0] = '.';
-        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         dents[1].name[0] = '.'; dents[1].name[1] = '.';
         CHECK(test_mfs_rw_blk(img, 36, blk, true));
 
@@ -2706,13 +2706,13 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         CHECK(test_mfs_rw_blk(img, 35, blk, false));
         struct mfs_dirent *rents = (struct mfs_dirent *)blk;
 
-        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[2].name, "d1", 2U);
-        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[3].name, "d2", 2U);
-        rents[4] = (struct mfs_dirent){.inode = 4U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[4] = (struct mfs_dirent){.inode = 4U, .name_len = 2U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[4].name, "f1", 2U);
-        rents[5] = (struct mfs_dirent){.inode = 5U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[5] = (struct mfs_dirent){.inode = 5U, .name_len = 2U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[5].name, "f2", 2U);
         CHECK(test_mfs_rw_blk(img, 35, blk, true));
 
@@ -2757,13 +2757,13 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         CHECK(test_mfs_rw_blk(img, 2, blk, true));
         CHECK(test_mfs_rw_blk(img, 35, blk, false));
         rents = (struct mfs_dirent *)blk;
-        rents[6] = (struct mfs_dirent){.inode = 9U, .name_len = 10U, .file_type = MICROS_MFS_DTYPE_REG};
+        rents[6] = (struct mfs_dirent){.inode = 9U, .name_len = 10U, .file_type = MFS_DTYPE_REG};
         memcpy(rents[6].name, "lost+found", 10U);
         CHECK(test_mfs_rw_blk(img, 35, blk, true));
         CHECK(tu_cmd_fsck_mfs(4, av_y) == 4); /* Unfixable orphan because /lost+found is non-dir */
         /* Verify superblock stays DIRTY when uncorrected errors remain (Finding 2 regression)! */
         CHECK(test_mfs_rw_blk(img, 0, blk, false));
-        CHECK(((struct mfs_superblock *)blk)->mount_state == MICROS_MFS_STATE_DIRTY);
+        CHECK(((struct mfs_superblock *)blk)->mount_state == MFS_STATE_DIRTY);
         /* Verify no duplicate "lost+found" entry was created, and orphan ino 10's imap/zmap survived! */
         CHECK(test_mfs_rw_blk(img, 1, blk, false));
         CHECK((blk[10 / 8] & (1U << (10 % 8))) != 0U);
@@ -2835,9 +2835,9 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         /* dir1 block 0 (36), dir2 block 0 (44), sub1 block 0 (54) */
         struct mfs_dirent *dents = (struct mfs_dirent *)blk;
 
-        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MFS_DTYPE_DIR};
         dents[0].name[0] = '.';
-        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         dents[1].name[0] = '.'; dents[1].name[1] = '.';
         CHECK(test_mfs_rw_blk(img, 36, blk, true));
         dents[0].inode = 3U;
@@ -2850,16 +2850,16 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         ((uint32_t *)blk)[0] = 53U;
         CHECK(test_mfs_rw_blk(img, 52, blk, true));
         memset(blk, 0, sizeof(blk));
-        dents[0] = (struct mfs_dirent){.inode = 4U, .name_len = 4U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[0] = (struct mfs_dirent){.inode = 4U, .name_len = 4U, .file_type = MFS_DTYPE_DIR};
         memcpy(dents[0].name, "sub1", 4U);
         CHECK(test_mfs_rw_blk(img, 53, blk, true));
 
         CHECK(test_mfs_rw_blk(img, 35, blk, false));
         struct mfs_dirent *rents = (struct mfs_dirent *)blk;
 
-        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 4U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 4U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[2].name, "dir1", 4U);
-        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 4U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 4U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[3].name, "dir2", 4U);
         CHECK(test_mfs_rw_blk(img, 35, blk, true));
 
@@ -2895,23 +2895,23 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
             .size = MFS_BLOCK_SIZE, .direct = {36U, 0, 0, 0, 0, 0, 0, 0},
         };
         inodes[4] = (struct mfs_disk_inode){
-            .mode = MICROS_MFS_MODE_FIFO | 0644U, .generation = 9U, .nlink = 1U, .size = 0U,
+            .mode = MFS_MODE_FIFO | 0644U, .generation = 9U, .nlink = 1U, .size = 0U,
         };
         CHECK(test_mfs_rw_blk(img, 3, blk, true));
         memset(blk, 0, sizeof(blk));
         dents = (struct mfs_dirent *)blk;
-        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[0] = (struct mfs_dirent){.inode = 2U, .name_len = 1U, .file_type = MFS_DTYPE_DIR};
         dents[0].name[0] = '.';
-        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        dents[1] = (struct mfs_dirent){.inode = 1U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         dents[1].name[0] = '.'; dents[1].name[1] = '.';
-        dents[2] = (struct mfs_dirent){.inode = 4U, .name_len = 5U, .file_type = MICROS_MFS_DTYPE_FIFO};
+        dents[2] = (struct mfs_dirent){.inode = 4U, .name_len = 5U, .file_type = MFS_DTYPE_FIFO};
         memcpy(dents[2].name, "fifo1", 5U);
         CHECK(test_mfs_rw_blk(img, 36, blk, true));
         CHECK(test_mfs_rw_blk(img, 35, blk, false));
         rents = (struct mfs_dirent *)blk;
-        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[2] = (struct mfs_dirent){.inode = 2U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[2].name, "d1", 2U);
-        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 2U, .file_type = MICROS_MFS_DTYPE_DIR};
+        rents[3] = (struct mfs_dirent){.inode = 3U, .name_len = 2U, .file_type = MFS_DTYPE_DIR};
         memcpy(rents[3].name, "d2", 2U);
         CHECK(test_mfs_rw_blk(img, 35, blk, true));
 
@@ -2919,7 +2919,7 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
         /* Verify ENOSPC abort preserved live FIFO child ino 4 and did not zero it! */
         CHECK(test_mfs_rw_blk(img, 3, blk, false));
         inodes = (struct mfs_disk_inode *)blk;
-        CHECK(inodes[4].mode == (MICROS_MFS_MODE_FIFO | 0644U) && inodes[4].generation == 9U);
+        CHECK(inodes[4].mode == (MFS_MODE_FIFO | 0644U) && inodes[4].generation == 9U);
     }
 
     CHECK(unlink(img) == 0);

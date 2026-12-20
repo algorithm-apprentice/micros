@@ -296,13 +296,13 @@ static bool has_any_duplicate_sibling_name(
         order[index] = (uint16_t)(index + 1U);
     }
     if (
-        micros_bounded_sort(
+        bounded_sort(
             order,
             count,
             sizeof(order[0]),
             seed_compare_entry_indices,
             (void *)image
-        ) != MICROS_BOUNDED_SORT_OK
+        ) != BOUNDED_SORT_OK
     ) {
         return true;
     }

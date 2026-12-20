@@ -2100,7 +2100,7 @@ static bool query_perf_snapshot(
 
 static bool query_lockstat(
     void *context,
-    struct micros_lockstat_snapshot *out
+    struct lockstat_snapshot *out
 )
 {
     struct vfs_service_runtime *runtime = context;
@@ -2152,7 +2152,7 @@ static bool query_lockstat(
             && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
             && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_LOCKSTAT
             && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
-            && out->version == MICROS_LOCKSTAT_VERSION
+            && out->version == LOCKSTAT_VERSION
             && out->size == sizeof(*out);
     }
     return false;
@@ -2560,7 +2560,7 @@ static bool p9_transact(
 static bool platform_blk_info(
     void *context,
     uint32_t device_index,
-    struct micros_platform_blk_info *out
+    struct platform_blk_info *out
 )
 {
     (void)context;

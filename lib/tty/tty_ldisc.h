@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_TTY_LDISC_H
-#define MICROS_LIB_TTY_LDISC_H
+#ifndef TTY_LDISC_H
+#define TTY_LDISC_H
 
 #include <stdbool.h>
 #include <stddef.h>

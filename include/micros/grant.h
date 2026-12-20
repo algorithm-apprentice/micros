@@ -95,7 +95,7 @@ _Static_assert(
 _Static_assert(
     ((GRANT_GENERATION_MAX << GRANT_SLOT_BITS)
         | (uint32_t)(GRANT_CAPACITY - 1)) == GRANT_NONE,
-    "grant generation ceiling aligns with MICROS_GRANT_NONE"
+    "grant generation ceiling aligns with GRANT_NONE"
 );
 _Static_assert(sizeof(struct grant_record) <= 72, "grant record index storage is bounded");
 _Static_assert(sizeof(struct grant_endpoint_index) <= 8, "grant endpoint roots are bounded");

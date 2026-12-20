@@ -1,5 +1,5 @@
-#ifndef MICROS_SANDBOX_H
-#define MICROS_SANDBOX_H
+#ifndef SANDBOX_H
+#define SANDBOX_H
 
 #include <stdbool.h>
 #include <stddef.h>

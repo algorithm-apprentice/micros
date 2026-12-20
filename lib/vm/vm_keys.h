@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VM_KEYS_H
-#define MICROS_LIB_VM_KEYS_H
+#ifndef VM_KEYS_H
+#define VM_KEYS_H
 
 #include <stdbool.h>
 #include <stddef.h>

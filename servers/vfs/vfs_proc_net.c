@@ -117,17 +117,17 @@ static size_t append_ipv6(char *dst, size_t cap, size_t pos, const uint8_t ip[16
 static const char *tcp_state_label(uint8_t st)
 {
     switch (st) {
-    case MICROS_TCP_CLOSED: return "CLOSE";
-    case MICROS_TCP_LISTEN: return "LISTEN";
-    case MICROS_TCP_SYN_SENT: return "SYN_SENT";
-    case MICROS_TCP_SYN_RCVD: return "SYN_RECV";
-    case MICROS_TCP_ESTABLISHED: return "ESTABLISHED";
-    case MICROS_TCP_FIN_WAIT_1: return "FIN_WAIT1";
-    case MICROS_TCP_FIN_WAIT_2: return "FIN_WAIT2";
-    case MICROS_TCP_CLOSE_WAIT: return "CLOSE_WAIT";
-    case MICROS_TCP_CLOSING: return "CLOSING";
-    case MICROS_TCP_LAST_ACK: return "LAST_ACK";
-    case MICROS_TCP_TIME_WAIT: return "TIME_WAIT";
+    case NET_TCP_CLOSED: return "CLOSE";
+    case NET_TCP_LISTEN: return "LISTEN";
+    case NET_TCP_SYN_SENT: return "SYN_SENT";
+    case NET_TCP_SYN_RCVD: return "SYN_RECV";
+    case NET_TCP_ESTABLISHED: return "ESTABLISHED";
+    case NET_TCP_FIN_WAIT_1: return "FIN_WAIT1";
+    case NET_TCP_FIN_WAIT_2: return "FIN_WAIT2";
+    case NET_TCP_CLOSE_WAIT: return "CLOSE_WAIT";
+    case NET_TCP_CLOSING: return "CLOSING";
+    case NET_TCP_LAST_ACK: return "LAST_ACK";
+    case NET_TCP_TIME_WAIT: return "TIME_WAIT";
     default: return "UNKNOWN";
     }
 }

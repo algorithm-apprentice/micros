@@ -62,7 +62,7 @@ struct net_device_info {
 
 _Static_assert(
     sizeof(struct net_device_info) == 32,
-    "micros_net_device_info must be exactly 32 bytes"
+    "net_device_info must be exactly 32 bytes"
 );
 
 /* User-space VFS <-> NET IPC protocol (0x000c0001..0x000c0010) */
@@ -76,7 +76,7 @@ _Static_assert(
 /* Notification bit sent from NET -> VFS when socket readiness changes */
 #define VFS_NET_EVENT_READY UINT64_C(0x00000001)
 
-/* Socket subcommands carried in MICROS_NET_MESSAGE_SOCKET payload[4..7] */
+/* Socket subcommands carried in NET_MESSAGE_SOCKET payload[4..7] */
 enum net_socket_cmd {
     NET_SOCK_CREATE = 1,
     NET_SOCK_BIND = 2,
@@ -108,21 +108,21 @@ struct net_poll_snapshot {
 
 _Static_assert(
     sizeof(struct net_poll_snapshot) <= 256,
-    "micros_net_poll_snapshot must stay compact"
+    "net_poll_snapshot must stay compact"
 );
 
 enum net_tcp_state {
-    MICROS_TCP_CLOSED = 0,
-    MICROS_TCP_LISTEN = 1,
-    MICROS_TCP_SYN_SENT = 2,
-    MICROS_TCP_SYN_RCVD = 3,
-    MICROS_TCP_ESTABLISHED = 4,
-    MICROS_TCP_FIN_WAIT_1 = 5,
-    MICROS_TCP_FIN_WAIT_2 = 6,
-    MICROS_TCP_CLOSE_WAIT = 7,
-    MICROS_TCP_CLOSING = 8,
-    MICROS_TCP_LAST_ACK = 9,
-    MICROS_TCP_TIME_WAIT = 10,
+    NET_TCP_CLOSED = 0,
+    NET_TCP_LISTEN = 1,
+    NET_TCP_SYN_SENT = 2,
+    NET_TCP_SYN_RCVD = 3,
+    NET_TCP_ESTABLISHED = 4,
+    NET_TCP_FIN_WAIT_1 = 5,
+    NET_TCP_FIN_WAIT_2 = 6,
+    NET_TCP_CLOSE_WAIT = 7,
+    NET_TCP_CLOSING = 8,
+    NET_TCP_LAST_ACK = 9,
+    NET_TCP_TIME_WAIT = 10,
 };
 
 #define NET_SNAP_FLAG_LINK_UP UINT32_C(0x00000001)
@@ -149,7 +149,7 @@ struct net_arp_info {
 
 _Static_assert(
     sizeof(struct net_arp_info) == 16,
-    "micros_net_arp_info must be exactly 16 bytes"
+    "net_arp_info must be exactly 16 bytes"
 );
 
 struct net_socket_info {
@@ -168,7 +168,7 @@ struct net_socket_info {
 
 _Static_assert(
     sizeof(struct net_socket_info) == 48,
-    "micros_net_socket_info must be 48 bytes"
+    "net_socket_info must be 48 bytes"
 );
 
 struct net_info_snapshot {
@@ -202,10 +202,10 @@ struct net_info_snapshot {
 
 _Static_assert(
     sizeof(struct net_info_snapshot) == 2208,
-    "micros_net_info_snapshot must stay compact and 8-byte aligned"
+    "net_info_snapshot must stay compact and 8-byte aligned"
 );
 
-/* Subkinds carried in MICROS_NET_MESSAGE_INFO payload[12..15] */
+/* Subkinds carried in NET_MESSAGE_INFO payload[12..15] */
 enum net_info_subkind {
     NET_INFO_SUBKIND_MAIN = 0,
     NET_INFO_SUBKIND_ROUTES = 1,
@@ -260,7 +260,7 @@ struct net_route_info {
 
 _Static_assert(
     sizeof(struct net_route_info) == 24,
-    "micros_net_route_info must be 24 bytes"
+    "net_route_info must be 24 bytes"
 );
 
 struct net_route_snapshot {
@@ -272,7 +272,7 @@ struct net_route_snapshot {
 
 _Static_assert(
     sizeof(struct net_route_snapshot) == 784,
-    "micros_net_route_snapshot must be 784 bytes"
+    "net_route_snapshot must be 784 bytes"
 );
 
 /* Stateful firewall enums and rule/conntrack snapshots */
@@ -326,7 +326,7 @@ struct net_fw_rule_info {
 
 _Static_assert(
     sizeof(struct net_fw_rule_info) == 72,
-    "micros_net_fw_rule_info must be 72 bytes"
+    "net_fw_rule_info must be 72 bytes"
 );
 
 struct net_fw_snapshot {
@@ -349,7 +349,7 @@ struct net_fw_snapshot {
 
 _Static_assert(
     sizeof(struct net_fw_snapshot) == 3520,
-    "micros_net_fw_snapshot must be 3520 bytes"
+    "net_fw_snapshot must be 3520 bytes"
 );
 
 struct net_conntrack_info {
@@ -369,7 +369,7 @@ struct net_conntrack_info {
 
 _Static_assert(
     sizeof(struct net_conntrack_info) == 64,
-    "micros_net_conntrack_info must be 64 bytes"
+    "net_conntrack_info must be 64 bytes"
 );
 
 struct net_conntrack_snapshot {
@@ -381,7 +381,7 @@ struct net_conntrack_snapshot {
 
 _Static_assert(
     sizeof(struct net_conntrack_snapshot) == 3088,
-    "micros_net_conntrack_snapshot must be 3088 bytes"
+    "net_conntrack_snapshot must be 3088 bytes"
 );
 
 /* WireGuard (wg0) public snapshot (private keys and PSKs are write-only and never exported) */
@@ -397,7 +397,7 @@ struct net_wg_allowed_ip_info {
 
 _Static_assert(
     sizeof(struct net_wg_allowed_ip_info) == 20,
-    "micros_net_wg_allowed_ip_info must be 20 bytes"
+    "net_wg_allowed_ip_info must be 20 bytes"
 );
 
 struct net_wg_peer_info {
@@ -419,7 +419,7 @@ struct net_wg_peer_info {
 
 _Static_assert(
     sizeof(struct net_wg_peer_info) == 176,
-    "micros_net_wg_peer_info must be 176 bytes"
+    "net_wg_peer_info must be 176 bytes"
 );
 
 struct net_wg_snapshot {
@@ -446,10 +446,10 @@ struct net_wg_snapshot {
 
 _Static_assert(
     sizeof(struct net_wg_snapshot) == 840,
-    "micros_net_wg_snapshot must be 840 bytes"
+    "net_wg_snapshot must be 840 bytes"
 );
 
-/* MICROS_NET_MESSAGE_CONFIG commands */
+/* NET_MESSAGE_CONFIG commands */
 enum net_config_cmd {
     NET_CFG_IFACE_SET = 1,
     NET_CFG_ROUTE_ADD = 2,
@@ -486,7 +486,7 @@ enum net_config_cmd {
     NET_CFG_ROUTE6_DEL = 33,
 };
 
-/* Flags for MICROS_NET_CFG_VETH_SET and MICROS_NET_CFG_BRIDGE_SET */
+/* Flags for NET_CFG_VETH_SET and NET_CFG_BRIDGE_SET */
 #define NET_VETH_SET_LINK_UP    UINT32_C(0x00000001)
 #define NET_VETH_SET_IPV4       UINT32_C(0x00000002)
 #define NET_VETH_SET_IPV6       UINT32_C(0x00000004)
@@ -497,16 +497,16 @@ enum net_config_cmd {
 #define NET_VETH_SET_MASTER     UINT32_C(0x00000080)
 #define NET_VETH_DEL_MASTER     UINT32_C(0x00000100)
 
-/* Flags for MICROS_NET_CFG_NAT_SET */
+/* Flags for NET_CFG_NAT_SET */
 #define NET_NAT_SET_FORWARD  UINT32_C(0x00000001)
 #define NET_NAT_SET_MASQ     UINT32_C(0x00000002)
 #define NET_NAT_SET_FORWARD6 UINT32_C(0x00000004)
 
-/* Flags for MICROS_NET_CFG_NAT_FLUSH */
+/* Flags for NET_CFG_NAT_FLUSH */
 #define NET_NAT_FLUSH_RULES   UINT32_C(0x00000001)
 #define NET_NAT_FLUSH_ENTRIES UINT32_C(0x00000002)
 
-/* Network namespaces & veth snapshot (MICROS_NET_INFO_SUBKIND_NETNS) */
+/* Network namespaces & veth snapshot (NET_INFO_SUBKIND_NETNS) */
 struct net_ns_info {
     uint8_t id;
     uint8_t in_use;
@@ -520,7 +520,7 @@ struct net_ns_info {
 
 _Static_assert(
     sizeof(struct net_ns_info) == 24,
-    "micros_net_ns_info must be 24 bytes"
+    "net_ns_info must be 24 bytes"
 );
 
 struct net_veth_info {
@@ -551,7 +551,7 @@ struct net_veth_info {
 
 _Static_assert(
     sizeof(struct net_veth_info) == 136,
-    "micros_net_veth_info must be 136 bytes"
+    "net_veth_info must be 136 bytes"
 );
 
 struct net_netns_snapshot {
@@ -566,10 +566,10 @@ struct net_netns_snapshot {
 
 _Static_assert(
     sizeof(struct net_netns_snapshot) == 1192,
-    "micros_net_netns_snapshot must be 1192 bytes"
+    "net_netns_snapshot must be 1192 bytes"
 );
 
-/* Stateful NAT snapshot (MICROS_NET_INFO_SUBKIND_NAT) */
+/* Stateful NAT snapshot (NET_INFO_SUBKIND_NAT) */
 struct net_dnat_rule_info {
     uint32_t id;
     uint8_t proto;
@@ -584,7 +584,7 @@ struct net_dnat_rule_info {
 
 _Static_assert(
     sizeof(struct net_dnat_rule_info) == 32,
-    "micros_net_dnat_rule_info must be 32 bytes"
+    "net_dnat_rule_info must be 32 bytes"
 );
 
 struct net_nat_entry_info {
@@ -608,7 +608,7 @@ struct net_nat_entry_info {
 
 _Static_assert(
     sizeof(struct net_nat_entry_info) == 56,
-    "micros_net_nat_entry_info must be 56 bytes"
+    "net_nat_entry_info must be 56 bytes"
 );
 
 struct net_nat_snapshot {
@@ -634,10 +634,10 @@ struct net_nat_snapshot {
 
 _Static_assert(
     sizeof(struct net_nat_snapshot) == 3288,
-    "micros_net_nat_snapshot must be 3288 bytes"
+    "net_nat_snapshot must be 3288 bytes"
 );
 
-/* L2 virtual bridge snapshot (MICROS_NET_INFO_SUBKIND_BRIDGE, ADR-0255) */
+/* L2 virtual bridge snapshot (NET_INFO_SUBKIND_BRIDGE, ADR-0255) */
 struct net_bridge_fdb_info {
     uint8_t mac[6];
     uint8_t port_slot;
@@ -648,7 +648,7 @@ struct net_bridge_fdb_info {
 
 _Static_assert(
     sizeof(struct net_bridge_fdb_info) == 16,
-    "micros_net_bridge_fdb_info must be 16 bytes"
+    "net_bridge_fdb_info must be 16 bytes"
 );
 
 struct net_bridge_info {
@@ -681,7 +681,7 @@ struct net_bridge_info {
 
 _Static_assert(
     sizeof(struct net_bridge_info) == 648,
-    "micros_net_bridge_info must be 648 bytes"
+    "net_bridge_info must be 648 bytes"
 );
 
 struct net_bridge_snapshot {
@@ -694,10 +694,10 @@ struct net_bridge_snapshot {
 
 _Static_assert(
     sizeof(struct net_bridge_snapshot) == 1304,
-    "micros_net_bridge_snapshot must be 1304 bytes"
+    "net_bridge_snapshot must be 1304 bytes"
 );
 
-/* Per-namespace IPv6 route snapshot (MICROS_NET_INFO_SUBKIND_ROUTES6, ADR-0255) */
+/* Per-namespace IPv6 route snapshot (NET_INFO_SUBKIND_ROUTES6, ADR-0255) */
 struct net_route6_info {
     uint8_t dest[16];
     uint8_t gateway[16];
@@ -712,7 +712,7 @@ struct net_route6_info {
 
 _Static_assert(
     sizeof(struct net_route6_info) == 48,
-    "micros_net_route6_info must be 48 bytes"
+    "net_route6_info must be 48 bytes"
 );
 
 struct net_route6_snapshot {
@@ -724,35 +724,35 @@ struct net_route6_snapshot {
 
 _Static_assert(
     sizeof(struct net_route6_snapshot) == 784,
-    "micros_net_route6_snapshot must be 784 bytes"
+    "net_route6_snapshot must be 784 bytes"
 );
 
-/* Flags for MICROS_NET_CFG_WG_SET_IFACE */
+/* Flags for NET_CFG_WG_SET_IFACE */
 #define NET_WG_IFACE_SET_PRIVKEY UINT32_C(0x00000001)
 #define NET_WG_IFACE_SET_PORT    UINT32_C(0x00000002)
 #define NET_WG_IFACE_SET_ENTROPY UINT32_C(0x00000004)
 #define NET_WG_IFACE_SET_IPV6    UINT32_C(0x00000008)
 
-/* Flags for MICROS_NET_CFG_WG_SET_PEER */
+/* Flags for NET_CFG_WG_SET_PEER */
 #define NET_WG_PEER_SET_ENDPOINT    UINT32_C(0x00000001)
 #define NET_WG_PEER_SET_KEEPALIVE   UINT32_C(0x00000002)
 #define NET_WG_PEER_REPLACE_ALLOWED UINT32_C(0x00000004)
 #define NET_WG_PEER_INITIATE        UINT32_C(0x00000008)
 
-/* Flags for MICROS_NET_CFG_IFACE_SET */
+/* Flags for NET_CFG_IFACE_SET */
 #define NET_IFACE_SET_LINK_UP UINT32_C(0x00000001)
 #define NET_IFACE_SET_IPV4 UINT32_C(0x00000002)
 #define NET_IFACE_SET_NETMASK UINT32_C(0x00000004)
 #define NET_IFACE_SET_MTU UINT32_C(0x00000008)
 #define NET_IFACE_SET_DNS UINT32_C(0x00000010)
 
-/* Flags for MICROS_NET_CFG_ROUTE_DEL */
+/* Flags for NET_CFG_ROUTE_DEL */
 #define NET_ROUTE_DEL_MATCH_GW UINT32_C(0x00000001)
 
-/* Flags for MICROS_NET_CFG_ARP_FLUSH */
+/* Flags for NET_CFG_ARP_FLUSH */
 #define NET_ARP_FLUSH_ALL UINT32_C(0x00000001)
 
-/* Flags for MICROS_NET_CFG_FW_SET_STATE */
+/* Flags for NET_CFG_FW_SET_STATE */
 #define NET_FW_SET_ENABLED UINT32_C(0x00000001)
 #define NET_FW_SET_IN_POLICY UINT32_C(0x00000002)
 #define NET_FW_SET_OUT_POLICY UINT32_C(0x00000004)
@@ -788,7 +788,7 @@ struct net_config_req {
 
 _Static_assert(
     sizeof(struct net_config_req) == 128,
-    "micros_net_config_req must be exactly 128 bytes"
+    "net_config_req must be exactly 128 bytes"
 );
 
 #endif

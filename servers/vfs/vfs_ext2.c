@@ -8,7 +8,7 @@
  * All scratch buffers live in static BSS to keep VFS's 4 KiB service stack small. */
 
 enum {
-    VFS_EXT2_FILE_SIZE_MAX = MICROS_MFS_FILE_SIZE_MAX,
+    VFS_EXT2_FILE_SIZE_MAX = MFS_FILE_SIZE_MAX,
     VFS_EXT2_DIR_SIZE_MAX = 256U * 4096U,
 };
 

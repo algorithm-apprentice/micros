@@ -27,13 +27,13 @@ enum ipc_senda_command {
     IPC_SENDA_CANCEL_DEST = 4,
 };
 
-/* Input flags for struct micros_ipc_async_entry.flags */
+/* Input flags for struct ipc_async_entry.flags */
 #define IPC_ASYNC_FLAG_VALID UINT32_C(0x00000001)
 #define IPC_ASYNC_FLAG_DONT_QUEUE UINT32_C(0x00000002)
 #define IPC_ASYNC_INPUT_FLAGS_MASK \
     (IPC_ASYNC_FLAG_VALID | IPC_ASYNC_FLAG_DONT_QUEUE)
 
-/* Output status flags for struct micros_ipc_async_entry.flags */
+/* Output status flags for struct ipc_async_entry.flags */
 #define IPC_ASYNC_FLAG_DONE UINT32_C(0x00000010)
 #define IPC_ASYNC_FLAG_QUEUED UINT32_C(0x00000020)
 #define IPC_ASYNC_FLAG_ERROR UINT32_C(0x00000040)
@@ -48,15 +48,15 @@ struct ipc_async_entry {
 
 _Static_assert(
     sizeof(struct ipc_async_entry) == 88,
-    "micros_ipc_async_entry must be 88 bytes"
+    "ipc_async_entry must be 88 bytes"
 );
 _Static_assert(
     _Alignof(struct ipc_async_entry) == 8,
-    "micros_ipc_async_entry alignment must remain 8 bytes"
+    "ipc_async_entry alignment must remain 8 bytes"
 );
 _Static_assert(
     offsetof(struct ipc_async_entry, message) == 24,
-    "micros_ipc_async_entry message offset must be 24"
+    "ipc_async_entry message offset must be 24"
 );
 
 struct ipc_async_status {
@@ -72,7 +72,7 @@ struct ipc_async_status {
 
 _Static_assert(
     sizeof(struct ipc_async_status) == 32,
-    "micros_ipc_async_status must be 32 bytes"
+    "ipc_async_status must be 32 bytes"
 );
 
 #endif

@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VM_LOAD_TOKEN_H
-#define MICROS_LIB_VM_LOAD_TOKEN_H
+#ifndef VM_LOAD_TOKEN_H
+#define VM_LOAD_TOKEN_H
 
 #include <stdint.h>
 

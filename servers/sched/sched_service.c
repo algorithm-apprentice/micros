@@ -409,7 +409,7 @@ static int64_t backend_perf_drain(
 
 static int64_t backend_lockstat_query(
     void *context,
-    struct micros_lockstat_snapshot *snap_out
+    struct lockstat_snapshot *snap_out
 )
 {
     (void)context;

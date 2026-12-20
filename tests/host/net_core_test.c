@@ -690,7 +690,7 @@ static int test_review_regressions(struct virtual_lan *lan)
     bool saw_tcp_listen = false, saw_udp_bound = false;
     for (uint8_t i = 0; i < snap.socket_count; ++i) {
         if (snap.sockets[i].sock_type == VFS_SOCK_STREAM
-            && snap.sockets[i].tcp_state == MICROS_TCP_LISTEN
+            && snap.sockets[i].tcp_state == NET_TCP_LISTEN
             && snap.sockets[i].local_port == 8080U) {
             saw_tcp_listen = true;
         }

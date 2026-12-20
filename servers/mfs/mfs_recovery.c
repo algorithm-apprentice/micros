@@ -15,22 +15,22 @@ static bool mark_block(struct mfs_state *state, uint32_t block)
 
 static bool inode_shape_valid(const struct mfs_disk_inode *inode, uint16_t type)
 {
-    if (inode->generation == 0 || type == MICROS_MFS_DTYPE_UNKNOWN || inode->flags != 0
-        || (inode->mode & ~(MICROS_MFS_MODE_TYPE_MASK | MFS_MODE_PERMISSIONS)) != 0
-        || inode->size > MICROS_MFS_FILE_SIZE_MAX || !mfs_bytes_are_zero(inode->reserved, sizeof(inode->reserved))) {
+    if (inode->generation == 0 || type == MFS_DTYPE_UNKNOWN || inode->flags != 0
+        || (inode->mode & ~(MFS_MODE_TYPE_MASK | MFS_MODE_PERMISSIONS)) != 0
+        || inode->size > MFS_FILE_SIZE_MAX || !mfs_bytes_are_zero(inode->reserved, sizeof(inode->reserved))) {
         return false;
     }
-    if (type != MICROS_MFS_DTYPE_REG && inode->dindirect != 0) {
+    if (type != MFS_DTYPE_REG && inode->dindirect != 0) {
         return false;
     }
-    if (type == MICROS_MFS_DTYPE_DIR) {
+    if (type == MFS_DTYPE_DIR) {
         return inode->size != 0 && inode->size % MFS_BLOCK_SIZE == 0
             && inode->size / MFS_BLOCK_SIZE <= MFS_DIRECTORY_BLOCKS_MAX;
     }
-    if (type == MICROS_MFS_DTYPE_SYMLINK) {
-        return inode->size != 0 && inode->size <= MICROS_MFS_SYMLINK_MAX;
+    if (type == MFS_DTYPE_SYMLINK) {
+        return inode->size != 0 && inode->size <= MFS_SYMLINK_MAX;
     }
-    if (type == MICROS_MFS_DTYPE_FIFO || type == MICROS_MFS_DTYPE_SOCK) {
+    if (type == MFS_DTYPE_FIFO || type == MFS_DTYPE_SOCK) {
         return inode->size == 0;
     }
     return true;
@@ -76,7 +76,7 @@ static bool record_entry(
         if (mfs_dirent_is_dot(entry) || mfs_dirent_is_dotdot(entry)) {
             return false;
         }
-        if (entry->file_type == MICROS_MFS_DTYPE_DIR) {
+        if (entry->file_type == MFS_DTYPE_DIR) {
             if (walk->parent[ino] != 0) {
                 return false; /* Directories have one parent and cannot form a cycle. */
             }
@@ -88,9 +88,9 @@ static bool record_entry(
     return true;
 }
 
-static int compare_names(const char left[MICROS_MFS_NAME_MAX], const char right[MICROS_MFS_NAME_MAX])
+static int compare_names(const char left[MFS_NAME_MAX], const char right[MFS_NAME_MAX])
 {
-    for (size_t i = 0; i < MICROS_MFS_NAME_MAX; ++i) {
+    for (size_t i = 0; i < MFS_NAME_MAX; ++i) {
         int difference = (unsigned char)left[i] - (unsigned char)right[i];
 
         if (difference != 0) {
@@ -100,9 +100,9 @@ static int compare_names(const char left[MICROS_MFS_NAME_MAX], const char right[
     return 0;
 }
 
-static void sift_name_down(char names[][MICROS_MFS_NAME_MAX], size_t root, size_t count)
+static void sift_name_down(char names[][MFS_NAME_MAX], size_t root, size_t count)
 {
-    char name[MICROS_MFS_NAME_MAX];
+    char name[MFS_NAME_MAX];
     size_t child = 2 * root + 1;
 
     micros_runtime_memcpy(name, names[root], sizeof(name));
@@ -122,9 +122,9 @@ static void sift_name_down(char names[][MICROS_MFS_NAME_MAX], size_t root, size_
 
 /* Only mount needs this sort. Use an iterative heap for a deterministic
    O(n log n) bound, including on a volume with adversarially ordered names. */
-static bool directory_names_unique(char names[][MICROS_MFS_NAME_MAX], size_t count)
+static bool directory_names_unique(char names[][MFS_NAME_MAX], size_t count)
 {
-    char maximum[MICROS_MFS_NAME_MAX];
+    char maximum[MFS_NAME_MAX];
 
     for (size_t i = count / 2; i != 0; --i) {
         sift_name_down(names, i - 1, count);
@@ -151,7 +151,7 @@ static enum mfs_result check_inode(
     uint16_t type = mfs_dirent_type(inode->mode);
     size_t extent;
     size_t name_count = 0;
-    bool sparse = type == MICROS_MFS_DTYPE_REG;
+    bool sparse = type == MFS_DTYPE_REG;
 
     if (!inode_shape_valid(inode, type)) {
         return MFS_RESULT_CORRUPT;
@@ -221,7 +221,7 @@ static enum mfs_result check_inode(
     } else if (extent > MFS_SINGLE_INDIRECT_END && !sparse) {
         return MFS_RESULT_CORRUPT;
     }
-    if (type != MICROS_MFS_DTYPE_DIR || !walk_entries) {
+    if (type != MFS_DTYPE_DIR || !walk_entries) {
         return MFS_RESULT_OK;
     }
     for (size_t i = 0; i < extent; ++i) {
@@ -381,7 +381,7 @@ enum mfs_result mfs_check_volume(
     for (uint32_t block = mfs_data_end(state); block < state->sb.total_blocks; ++block) {
         mfs_bitmap_set(state->recover_zmap, block);
     }
-    if (mfs_dirent_type(mfs_inode(request, MFS_ROOT_INODE)->mode) != MICROS_MFS_DTYPE_DIR) {
+    if (mfs_dirent_type(mfs_inode(request, MFS_ROOT_INODE)->mode) != MFS_DTYPE_DIR) {
         return MFS_RESULT_CORRUPT;
     }
     walk->parent[MFS_ROOT_INODE] = MFS_ROOT_INODE;

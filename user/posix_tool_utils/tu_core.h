@@ -282,8 +282,8 @@ extern int (*tu_crypt_status_fn)(const char *map_name, struct micros_blkdev_stat
 int tu_cmd_losetup(int argc, char **argv);
 int tu_cmd_cryptsetup(int argc, char **argv);
 
-void micros_mcrypt_zeroize(void *ptr, size_t len);
-int micros_mcrypt_format_block(
+void mcrypt_zeroize(void *ptr, size_t len);
+int mcrypt_format_block(
     uint64_t backing_blocks,
     uint32_t iterations,
     const uint8_t uuid[16],
@@ -295,7 +295,7 @@ int micros_mcrypt_format_block(
     uint8_t header_block_out[4096],
     uint64_t *data_blocks_out
 );
-int micros_mcrypt_inspect_block(
+int mcrypt_inspect_block(
     const uint8_t header_block[4096],
     uint32_t *version_out,
     uint32_t *sector_size_out,
@@ -306,7 +306,7 @@ int micros_mcrypt_inspect_block(
     uint32_t slot_state_out[2],
     uint32_t slot_iters_out[2]
 );
-int micros_mcrypt_add_keyslot_block(
+int mcrypt_add_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,
@@ -317,7 +317,7 @@ int micros_mcrypt_add_keyslot_block(
     const uint8_t new_nonce[12],
     uint32_t *new_slot_out
 );
-int micros_mcrypt_kill_keyslot_block(
+int mcrypt_kill_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,
