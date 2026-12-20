@@ -8,6 +8,11 @@
 #define VFS_RAMFS_ROOT_NODE \
     UINT64_C(0x0000000100000000)
 
+enum {
+    /* Internal in-process VFS backend dirent record (u64 node, u32 mode, u32 len, name[255], pad). */
+    VFS_BACKEND_DIRENT_SIZE = 272,
+};
+
 void vfs_zero_bytes(void *storage, size_t size);
 
 void vfs_copy_bytes(

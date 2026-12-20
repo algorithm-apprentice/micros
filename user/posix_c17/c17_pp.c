@@ -540,7 +540,7 @@ static const struct c17_builtin_hdr c17_builtin_headers[] = {
      "#ifndef _C17_DIRENT_H\n#define _C17_DIRENT_H\n"
      "#include <sys/types.h>\n"
      "#define DT_UNKNOWN 0\n#define DT_DIR 4\n#define DT_REG 8\n#define DT_LNK 10\n"
-     "struct dirent { ino_t d_ino; unsigned char d_type; char d_name[65]; };\n"
+     "struct dirent { ino_t d_ino; unsigned char d_type; char d_name[256]; };\n"
      "typedef struct _c17_dir DIR;\n"
      "extern DIR *opendir(const char *name);\n"
      "extern struct dirent *readdir(DIR *d);\n"

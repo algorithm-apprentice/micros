@@ -4424,7 +4424,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
     uint32_t d1_fd = 0;
     uint32_t d2_fd = 0;
     uint32_t file_fd = 0;
-    uint8_t buf[256];
+    uint8_t buf[VFS_DIRECTORY_RECORD_SIZE];
     struct vfs_stat_info info;
 
     CHECK(vfs_core_test_initialize_full(context));
@@ -7224,31 +7224,36 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
     CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
     {
         uint8_t dbuf[512];
+        bool found_execf = false;
         req = path_request(context, root_ep, VFS_MESSAGE_OPEN, 6136, "/mnt/sub");
         req.open_flags = VFS_OPEN_READ | VFS_OPEN_DIRECTORY;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         fd2 = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
-        req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
-        req.flags = VFS_GETDENTS_POSIX;
-        req.descriptor = fd2;
-        req.grant = g;
-        req.count = sizeof(dbuf);
-        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
-        memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
-        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
-        bool found_execf = false;
-        size_t off = 0U;
-        while (off < (size_t)act.transferred_count) {
-            uint64_t dino = 0U;
-            uint16_t reclen = 0U;
-            memcpy(&dino, dbuf + off, 8);
-            memcpy(&reclen, dbuf + off + 8, 2);
-            if (strcmp((const char *)(dbuf + off + 11), "execf") == 0) {
-                CHECK(dino == execf_ino);
-                found_execf = true;
+        for (int round = 0; round < 16; ++round) {
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+            req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
+            req.flags = VFS_GETDENTS_POSIX;
+            req.descriptor = fd2;
+            req.grant = g;
+            req.count = sizeof(dbuf);
+            CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+            memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+            if (act.transferred_count == 0U) {
+                break;
             }
-            off += reclen;
+            size_t off = 0U;
+            while (off < (size_t)act.transferred_count) {
+                uint64_t dino = 0U;
+                uint16_t reclen = 0U;
+                memcpy(&dino, dbuf + off, 8);
+                memcpy(&reclen, dbuf + off + 8, 2);
+                if (strcmp((const char *)(dbuf + off + 11), "execf") == 0) {
+                    CHECK(dino == execf_ino);
+                    found_execf = true;
+                }
+                off += reclen;
+            }
         }
         CHECK(found_execf);
         CHECK(fd_call(context, root_ep, VFS_MESSAGE_CLOSE, fd2, VFS_RESULT_OK));

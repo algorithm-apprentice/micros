@@ -1424,7 +1424,10 @@ static size_t backend_directory_record_size(
     bool posix_mode
 )
 {
-    if (is_tmpfs || !state->mfs_root) {
+    if (is_tmpfs) {
+        return VFS_BACKEND_DIRENT_SIZE;
+    }
+    if (!state->mfs_root) {
         return RAMFS_DIRECTORY_RECORD_SIZE;
     }
     return posix_mode ? MFS_DIRENT_EXT_SIZE : MFS_DIRENT_SIZE;
@@ -1435,12 +1438,13 @@ static bool valid_ramfs_directory_record(
 )
 {
     uint64_t handle = vfs_read_u64_le(&source[0]);
+    size_t max_name = is_tmpfs ? VFS_NAME_MAX : RAMFS_NAME_MAX;
+    size_t rec_size = is_tmpfs ? VFS_BACKEND_DIRENT_SIZE : RAMFS_DIRECTORY_RECORD_SIZE;
 
     return (is_tmpfs ? vfs_node_is_tmpfs(handle) : vfs_ramfs_handle_is_canonical(handle))
         && (vfs_mode_is_canonical(mode) || vfs_mode_is_symlink(mode))
-        && name_length <= RAMFS_NAME_MAX
-        && vfs_bytes_are_zero(&source[16 + name_length], RAMFS_NAME_MAX - name_length)
-        && vfs_bytes_are_zero(&source[76], RAMFS_DIRECTORY_RECORD_SIZE - 76);
+        && name_length <= max_name
+        && vfs_bytes_are_zero(&source[16 + name_length], rec_size - 16 - name_length);
 }
 
 static uint32_t mfs_directory_mode(uint32_t type)
@@ -1660,8 +1664,14 @@ static enum vfs_core_error prepare_getdents_transfer(
     size_t maximum = VFS_TRANSFER_MAX / rec_size;
 
     if (posix_mode) {
-        record_capacity = request->count >= VFS_POSIX_DENT_MAX_SIZE
-            ? (request->count / VFS_POSIX_DENT_MAX_SIZE)
+        /* RAMFS (<=60) and MFS v2 (<=56) dirents always fit in 72-byte aligned posix_dent. */
+        const size_t legacy_max_dent =
+            (VFS_POSIX_DENT_HEADER_SIZE + RAMFS_NAME_MAX + 1U + (VFS_POSIX_DENT_ALIGN - 1U))
+            & ~(size_t)(VFS_POSIX_DENT_ALIGN - 1U);
+        size_t max_dent = is_tmpfs ? VFS_POSIX_DENT_MAX_SIZE : legacy_max_dent;
+
+        record_capacity = request->count >= max_dent
+            ? (request->count / max_dent)
             : 1U;
     } else {
         record_capacity = request->count / VFS_DIRECTORY_RECORD_SIZE;

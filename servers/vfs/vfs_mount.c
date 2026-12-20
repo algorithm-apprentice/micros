@@ -115,6 +115,33 @@ enum vfs_backend_status vfs_backend_call(
         }
         return vfs_tmpfs_call(state, req, resp);
     }
+    if (!state->mfs_root) {
+        bool ramfs_name_too_long = false;
+
+        switch (req->operation) {
+        case VFS_RAMFS_CREATE:
+        case VFS_RAMFS_MKDIR:
+        case VFS_RAMFS_MKFIFO:
+        case VFS_RAMFS_MKSOCK:
+        case VFS_RAMFS_UNLINK:
+        case VFS_RAMFS_RMDIR:
+        case VFS_RAMFS_LINK:
+        case VFS_RAMFS_SYMLINK:
+            ramfs_name_too_long = req->length > RAMFS_NAME_MAX + 1U;
+            break;
+        case VFS_RAMFS_RENAME:
+            ramfs_name_too_long = req->length > RAMFS_NAME_MAX + 1U
+                || req->count > RAMFS_NAME_MAX + 1U;
+            break;
+        default:
+            break;
+        }
+        if (ramfs_name_too_long) {
+            vfs_zero_bytes(resp, sizeof(*resp));
+            resp->result = RAMFS_RESULT_RANGE;
+            return VFS_BACKEND_OK;
+        }
+    }
     if (io == NULL || io->ramfs_call == NULL) {
         return VFS_BACKEND_INVARIANT;
     }

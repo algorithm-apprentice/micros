@@ -255,10 +255,11 @@ bool model_getdents(struct vfs_model *selected, bool reject_copy, uint64_t expec
 
     MODEL_EXPECT(selected, open_file != NULL);
     grant = vfs_test_fixture_add_application_grant(&selected->fixture, VFS_MODEL_FIRST_ENDPOINT,
-                                                   GRANT_PERMISSION_WRITE, NULL, 160);
+                                                   GRANT_PERMISSION_WRITE, NULL,
+                                                   2U * VFS_DIRECTORY_RECORD_SIZE);
     request.descriptor = 3;
     request.grant = grant;
-    request.count = 160;
+    request.count = 2U * VFS_DIRECTORY_RECORD_SIZE;
     selected->fixture.reject_client_copy = reject_copy;
     MODEL_EXPECT(
         selected,

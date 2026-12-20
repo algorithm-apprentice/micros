@@ -72,7 +72,7 @@ static bool build_open_and_translate_first_records(
             context->application_endpoint,
             GRANT_PERMISSION_WRITE,
             NULL,
-            320
+            4U * VFS_DIRECTORY_RECORD_SIZE
         );
     test_case->request = vfs_core_test_request(
         context,
@@ -80,7 +80,7 @@ static bool build_open_and_translate_first_records(
     );
     test_case->request.descriptor = 3;
     test_case->request.grant = test_case->destination;
-    test_case->request.count = 160;
+    test_case->request.count = 2U * VFS_DIRECTORY_RECORD_SIZE;
     EXPECT_TRUE(
         vfs_handle_request(
             &context->state,
@@ -89,7 +89,7 @@ static bool build_open_and_translate_first_records(
             &action
         ) == VFS_CORE_OK
         && action.result == VFS_RESULT_OK
-        && action.transferred_count == 160
+        && action.transferred_count == 2U * VFS_DIRECTORY_RECORD_SIZE
         && action.position == 3
     );
     test_case->records = vfs_test_fixture_application_bytes(
@@ -97,7 +97,7 @@ static bool build_open_and_translate_first_records(
         test_case->destination
     );
     EXPECT_TRUE(
-        vfs_core_test_read_u32_le(&test_case->records[0]) == 80
+        vfs_core_test_read_u32_le(&test_case->records[0]) == VFS_DIRECTORY_RECORD_SIZE
         && vfs_core_test_read_u32_le(&test_case->records[4])
             == (
                 RAMFS_MODE_DIRECTORY
@@ -107,11 +107,12 @@ static bool build_open_and_translate_first_records(
         && vfs_core_test_read_u32_le(&test_case->records[12]) == 0
         && test_case->records[16] == '.'
         && test_case->records[17] == 0
-        && vfs_core_test_read_u32_le(&test_case->records[80]) == 80
-        && vfs_core_test_read_u32_le(&test_case->records[88]) == 2
-        && test_case->records[96] == '.'
-        && test_case->records[97] == '.'
-        && test_case->records[98] == 0
+        && vfs_core_test_read_u32_le(&test_case->records[VFS_DIRECTORY_RECORD_SIZE])
+            == VFS_DIRECTORY_RECORD_SIZE
+        && vfs_core_test_read_u32_le(&test_case->records[VFS_DIRECTORY_RECORD_SIZE + 8U]) == 2
+        && test_case->records[VFS_DIRECTORY_RECORD_SIZE + 16U] == '.'
+        && test_case->records[VFS_DIRECTORY_RECORD_SIZE + 17U] == '.'
+        && test_case->records[VFS_DIRECTORY_RECORD_SIZE + 18U] == 0
     );
     return true;
 }
@@ -150,7 +151,7 @@ static bool translate_remaining_records_and_eof(
     struct vfs_result_action action;
     size_t validate_calls;
 
-    test_case->request.grant_offset = 160;
+    test_case->request.grant_offset = 2U * VFS_DIRECTORY_RECORD_SIZE;
     EXPECT_TRUE(
         vfs_handle_request(
             &context->state,
@@ -159,22 +160,22 @@ static bool translate_remaining_records_and_eof(
             &action
         ) == VFS_CORE_OK
         && action.result == VFS_RESULT_OK
-        && action.transferred_count == 160
+        && action.transferred_count == 2U * VFS_DIRECTORY_RECORD_SIZE
         && action.position == RAMFS_DIRECTORY_CURSOR_END
         && vfs_core_test_read_u32_le(
-            &test_case->records[160]
-        ) == 80
+            &test_case->records[2U * VFS_DIRECTORY_RECORD_SIZE]
+        ) == VFS_DIRECTORY_RECORD_SIZE
         && vfs_core_test_read_u32_le(
-            &test_case->records[168]
+            &test_case->records[2U * VFS_DIRECTORY_RECORD_SIZE + 8U]
         ) == 3
-        && memcmp(&test_case->records[176], "etc", 3) == 0
+        && memcmp(&test_case->records[2U * VFS_DIRECTORY_RECORD_SIZE + 16U], "etc", 3) == 0
         && vfs_core_test_read_u32_le(
-            &test_case->records[240]
-        ) == 80
+            &test_case->records[3U * VFS_DIRECTORY_RECORD_SIZE]
+        ) == VFS_DIRECTORY_RECORD_SIZE
         && vfs_core_test_read_u32_le(
-            &test_case->records[248]
+            &test_case->records[3U * VFS_DIRECTORY_RECORD_SIZE + 8U]
         ) == 3
-        && memcmp(&test_case->records[256], "tmp", 3) == 0
+        && memcmp(&test_case->records[3U * VFS_DIRECTORY_RECORD_SIZE + 16U], "tmp", 3) == 0
     );
     EXPECT_TRUE(
         vfs_test_fixture_revoke_application_grant(
@@ -210,7 +211,7 @@ static bool directory_range_is_rejected(
     struct vfs_result_action action;
 
     selected.descriptor = 3;
-    selected.count = 81;
+    selected.count = VFS_DIRECTORY_RECORD_SIZE + 1U;
     EXPECT_TRUE(
         vfs_handle_request(
             &context->state,

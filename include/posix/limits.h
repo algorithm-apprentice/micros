@@ -60,7 +60,7 @@
 #define _POSIX_TTY_NAME_MAX 9
 #define _POSIX_TZNAME_MAX 6
 #define PATH_MAX 256
-#define NAME_MAX 60
+#define NAME_MAX 255
 #define PIPE_BUF 512
 #define NGROUPS_MAX 8
 #define OPEN_MAX 32

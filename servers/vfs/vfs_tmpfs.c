@@ -752,7 +752,7 @@ static enum vfs_backend_status tmpfs_handle_getdents(
     uint16_t dir_idx = 0U;
     struct vfs_tmpfs_inode *dir = tmpfs_resolve_inode(state, req->node, &dir_idx);
     uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-    size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
+    size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
     uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
     if (dir == NULL || !vfs_mode_is_directory(dir->mode) || req->count > VFS_TRANSFER_MAX) {

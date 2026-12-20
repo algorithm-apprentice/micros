@@ -22,6 +22,8 @@ _Static_assert(LS_NAME_CAPACITY >= RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory 
 
 static struct micros_application_client ls_client;
 static struct ls_name ls_names[LS_NAME_CAPACITY];
+static struct ls_name ls_after;
+static struct vfs_directory_record ls_record;
 static uint8_t ls_order[LS_NAME_CAPACITY];
 static uint8_t ls_line[VFS_NAME_MAX + 1];
 
@@ -287,16 +289,15 @@ static int ls_collect(
             offset < result.count;
             offset += VFS_DIRECTORY_RECORD_SIZE
         ) {
-            struct vfs_directory_record record;
-            uint8_t *destination = (uint8_t *)&record;
+            uint8_t *destination = (uint8_t *)&ls_record;
             size_t byte;
 
-            for (byte = 0; byte < sizeof(record); ++byte) {
+            for (byte = 0; byte < sizeof(ls_record); ++byte) {
                 destination[byte] = ls_client.page[offset + byte];
             }
             if (
-                !ls_record_valid(&record)
-                || !ls_consider_name(&record, after, name_count, more)
+                !ls_record_valid(&ls_record)
+                || !ls_consider_name(&ls_record, after, name_count, more)
             ) {
                 return 1;
             }
@@ -377,7 +378,6 @@ static int ls_read_batch(
 
 int micros_ls_run(int argc, char *argv[], char *envp[])
 {
-    struct ls_name after = {0};
     const char *path;
     int result;
     bool more;
@@ -389,11 +389,12 @@ int micros_ls_run(int argc, char *argv[], char *envp[])
     if (argc > 2) {
         return ls_write_error() ? 1 : -1;
     }
+    ls_after.length = 0;
     path = argc == 1 ? "." : argv[1];
     do {
         size_t count;
 
-        result = ls_read_batch(path, emitted == 0 ? NULL : &after, &count, &more);
+        result = ls_read_batch(path, emitted == 0 ? NULL : &ls_after, &count, &more);
         if (result != 0) {
             break;
         }
@@ -407,7 +408,14 @@ int micros_ls_run(int argc, char *argv[], char *envp[])
         }
         /* A full batch was printed; reopen and collect only greater names. */
         emitted += count;
-        after = ls_names[ls_order[count - 1]];
+        {
+            const struct ls_name *last = &ls_names[ls_order[count - 1]];
+
+            ls_after.length = last->length;
+            for (size_t i = 0; i < last->length; ++i) {
+                ls_after.bytes[i] = last->bytes[i];
+            }
+        }
     } while (emitted < MFS_DIRECTORY_SLOTS_MAX - 2);
     if (result == 0 && more) {
         result = 1;

@@ -1662,7 +1662,7 @@ enum vfs_backend_status vfs_mfs_blk_call(
     }
     case VFS_RAMFS_GETDENTS: {
         uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-        size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
+        size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
         uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);

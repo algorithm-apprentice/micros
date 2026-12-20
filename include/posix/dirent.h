@@ -15,7 +15,7 @@
 struct dirent {
     ino_t d_ino;
     unsigned char d_type;
-    char d_name[65];
+    char d_name[256];
 };
 
 struct posix_dent {
