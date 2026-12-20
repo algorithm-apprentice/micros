@@ -547,7 +547,7 @@ static uint64_t bench_cpu_unit(uint32_t worker_id)
 {
     uint64_t x = UINT64_C(0x9e3779b97f4a7c15) ^ ((uint64_t)worker_id + 1U);
 
-    for (uint32_t k = 0U; k < 2400000U; ++k) {
+    for (uint32_t k = 0U; k < 20000000U; ++k) {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
@@ -586,6 +586,7 @@ static void *smp_bench_thread(void *raw)
     arg->result = bench_cpu_unit(arg->id);
     arg->cpu_ns = thread_cpu_ns() - c0;
     arg->end_ns = monotonic_ns();
+    (void)pthread_barrier_wait(arg->barrier);
     return NULL;
 }
 
@@ -637,12 +638,13 @@ static void run_smp_throughput_benchmark(void)
     args[0].result = bench_cpu_unit(0U);
     args[0].cpu_ns = thread_cpu_ns() - c0;
     args[0].end_ns = monotonic_ns();
+    (void)pthread_barrier_wait(&bar);
+    t4_ns = monotonic_ns() - t0;
     for (uint32_t i = 1U; i < SMP_HARTS; ++i) {
         if (pthread_join(tids[i - 1U], NULL) != 0) {
             fail_step(83);
         }
     }
-    t4_ns = monotonic_ns() - t0;
     (void)pthread_barrier_destroy(&bar);
 
     for (uint32_t i = 0U; i < SMP_HARTS; ++i) {

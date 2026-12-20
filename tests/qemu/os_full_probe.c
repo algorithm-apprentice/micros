@@ -902,6 +902,7 @@ static void *worker_m20_bench(void *raw)
 
     (void)pthread_barrier_wait(arg->barrier);
     arg->bench_out = osfull_bench_unit(arg->id);
+    (void)pthread_barrier_wait(arg->barrier);
     return (void *)(intptr_t)(arg->bench_out == 0U ? 218 : 0);
 }
 
@@ -964,10 +965,11 @@ static int run_m20_async_vfs_and_lockstat_bench(bool print_metrics)
     (void)pthread_barrier_wait(&bar);
     t0 = osfull_monotonic_ns();
     args[0].bench_out = osfull_bench_unit(0U);
+    (void)pthread_barrier_wait(&bar);
+    t4_ns = osfull_monotonic_ns() - t0;
     for (uint32_t i = 1U; i < 4U; ++i) {
         CHECK(pthread_join(tids[i - 1U], &ret) == 0 && (intptr_t)ret == 0, 234);
     }
-    t4_ns = osfull_monotonic_ns() - t0;
     CHECK(pthread_barrier_destroy(&bar) == 0, 235);
     for (uint32_t i = 0U; i < 4U; ++i) {
         CHECK(args[i].bench_out != 0U, 236);
