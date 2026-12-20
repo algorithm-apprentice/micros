@@ -12,9 +12,9 @@
 
 static int pw_whence_to_core(int whence)
 {
-    if (whence == SEEK_SET) return MICROS_MEM_SEEK_SET;
-    if (whence == SEEK_CUR) return MICROS_MEM_SEEK_CUR;
-    if (whence == SEEK_END) return MICROS_MEM_SEEK_END;
+    if (whence == SEEK_SET) return PLIBC_MEM_SEEK_SET;
+    if (whence == SEEK_CUR) return PLIBC_MEM_SEEK_CUR;
+    if (whence == SEEK_END) return PLIBC_MEM_SEEK_END;
     return -1;
 }
 
@@ -39,8 +39,8 @@ static ssize_t pw_wmstream_write(void *ctx, const uint8_t *src, size_t len)
 static off_t pw_wmstream_seek(void *ctx, off_t offset, int whence)
 {
     int err = 0;
-    int64_t rc = micros_wmstream_seek(
-        (struct micros_wmstream_state *)ctx, (int64_t)offset, pw_whence_to_core(whence), &err
+    int64_t rc = plibc_wmstream_seek(
+        (struct plibc_wmstream_state *)ctx, (int64_t)offset, pw_whence_to_core(whence), &err
     );
 
     if (rc < 0) {
@@ -52,18 +52,18 @@ static off_t pw_wmstream_seek(void *ctx, off_t offset, int whence)
 
 static int pw_wmstream_flush(void *ctx)
 {
-    return micros_wmstream_flush((struct micros_wmstream_state *)ctx);
+    return plibc_wmstream_flush((struct plibc_wmstream_state *)ctx);
 }
 
 static int pw_wmstream_close(void *ctx)
 {
-    return micros_wmstream_close((struct micros_wmstream_state *)ctx);
+    return plibc_wmstream_close((struct plibc_wmstream_state *)ctx);
 }
 
 static int pw_wmstream_putwc(void *ctx, int32_t wc)
 {
     int err = 0;
-    int rc = micros_wmstream_putwc((struct micros_wmstream_state *)ctx, (wchar_t)wc, &err);
+    int rc = plibc_wmstream_putwc((struct plibc_wmstream_state *)ctx, (wchar_t)wc, &err);
 
     if (rc != 0 && err != 0) {
         errno = err;
@@ -71,7 +71,7 @@ static int pw_wmstream_putwc(void *ctx, int32_t wc)
     return rc;
 }
 
-static const struct micros_stdio_backend pw_wmstream_backend = {
+static const struct plibc_stdio_backend pw_wmstream_backend = {
     .read = pw_wmstream_read,
     .write = pw_wmstream_write,
     .seek = pw_wmstream_seek,
@@ -83,7 +83,7 @@ static const struct micros_stdio_backend pw_wmstream_backend = {
 FILE *open_wmemstream(wchar_t **bufp, size_t *sizep)
 {
     int err = 0;
-    struct micros_wmstream_state *st = micros_wmstream_create(bufp, sizep, &err);
+    struct plibc_wmstream_state *st = plibc_wmstream_create(bufp, sizep, &err);
     FILE *fp;
 
     if (st == NULL) {
@@ -91,15 +91,15 @@ FILE *open_wmemstream(wchar_t **bufp, size_t *sizep)
         return NULL;
     }
     /* POSIX.1-2024: open_wmemstream() streams are wide-oriented. */
-    fp = micros_posix_stdio_open_backend(MICROS_STDIO_OPEN_WRITE, 1, &pw_wmstream_backend, st);
+    fp = plibc_stdio_open_backend(PLIBC_STDIO_OPEN_WRITE, 1, &pw_wmstream_backend, st);
     if (fp == NULL) {
         int saved = errno;
 
-        micros_wmstream_destroy(st);
+        plibc_wmstream_destroy(st);
         errno = saved;
         return NULL;
     }
-    (void)micros_wmstream_flush(st);
+    (void)plibc_wmstream_flush(st);
     return fp;
 }
 
@@ -107,7 +107,7 @@ FILE *open_wmemstream(wchar_t **bufp, size_t *sizep)
 
 static int pw_file_putwc(void *ctx, wchar_t wc)
 {
-    return micros_posix_fputwc_unlocked((int32_t)wc, (FILE *)ctx) == (uint32_t)WEOF ? -1 : 0;
+    return plibc_fputwc_unlocked((int32_t)wc, (FILE *)ctx) == (uint32_t)WEOF ? -1 : 0;
 }
 
 int vfwprintf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
@@ -117,7 +117,7 @@ int vfwprintf(FILE *restrict stream, const wchar_t *restrict format, va_list arg
     uint32_t *flags = NULL;
     uint32_t err_flag = 0;
     uint32_t write_flag = 0;
-    struct micros_wprintf_ops ops;
+    struct plibc_wprintf_ops ops;
     int err = 0;
     int rc;
 
@@ -129,9 +129,9 @@ int vfwprintf(FILE *restrict stream, const wchar_t *restrict format, va_list arg
         errno = EINVAL;
         return -1;
     }
-    micros_posix_stdio_lock_enter(stream, &guard);
+    plibc_stdio_lock_enter(stream, &guard);
     if (
-        !micros_posix_stdio_wide_state(
+        !plibc_stdio_wide_state(
             stream, &orient, NULL, &flags, NULL, &err_flag, NULL, &write_flag
         )
         || (*flags & write_flag) == 0
@@ -139,24 +139,24 @@ int vfwprintf(FILE *restrict stream, const wchar_t *restrict format, va_list arg
         if (flags != NULL) {
             *flags |= err_flag;
         }
-        micros_posix_stdio_lock_leave(stream, &guard, true);
+        plibc_stdio_lock_leave(stream, &guard, true);
         errno = EBADF;
         return -1;
     }
     if (*orient == 0) {
         *orient = 1;
     }
-    ops = (struct micros_wprintf_ops){
+    ops = (struct plibc_wprintf_ops){
         .ctx = stream,
         .putwc_fn = pw_file_putwc,
-        .utf8 = micros_posix_locale_is_utf8(),
-        .fenv = micros_posix_fenv_current(),
+        .utf8 = plibc_locale_is_utf8(),
+        .fenv = plibc_fenv_current(),
     };
-    rc = micros_wprintf_run(&ops, format, arg, &err);
+    rc = plibc_wprintf_run(&ops, format, arg, &err);
     if (rc < 0 && err != 0) {
         *flags |= err_flag;
     }
-    micros_posix_stdio_lock_leave(stream, &guard, true);
+    plibc_stdio_lock_leave(stream, &guard, true);
     if (err != 0) {
         errno = err;
     }
@@ -194,14 +194,14 @@ int wprintf(const wchar_t *restrict format, ...)
 
 static int64_t pw_file_getwc(void *ctx)
 {
-    uint32_t wc = micros_posix_fgetwc_unlocked((FILE *)ctx);
+    uint32_t wc = plibc_fgetwc_unlocked((FILE *)ctx);
 
     return wc == (uint32_t)WEOF ? -1 : (int64_t)wc;
 }
 
 static int64_t pw_file_ungetwc(void *ctx, wchar_t wc)
 {
-    uint32_t rc = micros_posix_ungetwc_unlocked((uint32_t)wc, (FILE *)ctx);
+    uint32_t rc = plibc_ungetwc_unlocked((uint32_t)wc, (FILE *)ctx);
 
     return rc == (uint32_t)WEOF ? -1 : (int64_t)rc;
 }
@@ -211,7 +211,7 @@ static bool pw_file_ferror(void *ctx)
     uint32_t *flags = NULL;
     uint32_t err_flag = 0;
 
-    return micros_posix_stdio_wide_state(
+    return plibc_stdio_wide_state(
                (FILE *)ctx, NULL, NULL, &flags, NULL, &err_flag, NULL, NULL
            )
         && (*flags & err_flag) != 0;
@@ -223,7 +223,7 @@ int vfwscanf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
     int8_t *orient = NULL;
     uint32_t *flags = NULL;
     uint32_t err_flag = 0;
-    struct micros_wscanf_ops ops;
+    struct plibc_wscanf_ops ops;
     int err = 0;
     int rc;
 
@@ -235,36 +235,36 @@ int vfwscanf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
         errno = EINVAL;
         return EOF;
     }
-    micros_posix_stdio_lock_enter(stream, &guard);
+    plibc_stdio_lock_enter(stream, &guard);
     if (
-        !micros_posix_stdio_wide_state(
+        !plibc_stdio_wide_state(
             stream, &orient, NULL, &flags, NULL, &err_flag, NULL, NULL
         )
-        || !micros_posix_stdio_is_readable_unlocked(stream)
+        || !plibc_stdio_is_readable_unlocked(stream)
     ) {
         if (flags != NULL) {
             *flags |= err_flag;
         }
-        micros_posix_stdio_lock_leave(stream, &guard, true);
+        plibc_stdio_lock_leave(stream, &guard, true);
         errno = EBADF;
         return EOF;
     }
     if (*orient == 0) {
         *orient = 1;
     }
-    ops = (struct micros_wscanf_ops){
+    ops = (struct plibc_wscanf_ops){
         .ctx = stream,
         .getwc_fn = pw_file_getwc,
         .ungetwc_fn = pw_file_ungetwc,
         .ferror_fn = pw_file_ferror,
-        .utf8 = micros_posix_locale_is_utf8(),
-        .fenv = micros_posix_fenv_current(),
+        .utf8 = plibc_locale_is_utf8(),
+        .fenv = plibc_fenv_current(),
     };
-    rc = micros_wscanf_run(&ops, format, arg, &err);
+    rc = plibc_wscanf_run(&ops, format, arg, &err);
     if (err == EILSEQ) {
         *flags |= err_flag;
     }
-    micros_posix_stdio_lock_leave(stream, &guard, true);
+    plibc_stdio_lock_leave(stream, &guard, true);
     if (err != 0) {
         errno = err;
     }
@@ -327,7 +327,7 @@ static int64_t pw_wstr_ungetwc(void *ctx, wchar_t wc)
 int vswscanf(const wchar_t *restrict ws, const wchar_t *restrict format, va_list arg)
 {
     struct pw_wstr_cursor cur;
-    struct micros_wscanf_ops ops;
+    struct plibc_wscanf_ops ops;
     int err = 0;
     int rc;
 
@@ -336,14 +336,14 @@ int vswscanf(const wchar_t *restrict ws, const wchar_t *restrict format, va_list
         return EOF;
     }
     cur = (struct pw_wstr_cursor){.start = ws, .cur = ws};
-    ops = (struct micros_wscanf_ops){
+    ops = (struct plibc_wscanf_ops){
         .ctx = &cur,
         .getwc_fn = pw_wstr_getwc,
         .ungetwc_fn = pw_wstr_ungetwc,
-        .utf8 = micros_posix_locale_is_utf8(),
-        .fenv = micros_posix_fenv_current(),
+        .utf8 = plibc_locale_is_utf8(),
+        .fenv = plibc_fenv_current(),
     };
-    rc = micros_wscanf_run(&ops, format, arg, &err);
+    rc = plibc_wscanf_run(&ops, format, arg, &err);
     if (err != 0) {
         errno = err;
     }

@@ -23,8 +23,8 @@ static int test_spawnattr_core(void)
     uint64_t sd = 1;
     uint64_t sm = 1;
 
-    CHECK(spawn_attr_init(NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_attr_destroy(NULL) == MICROS_POSIX_EINVAL);
+    CHECK(spawn_attr_init(NULL) == PLIBC_EINVAL);
+    CHECK(spawn_attr_destroy(NULL) == PLIBC_EINVAL);
     CHECK(spawn_attr_init(&attr) == 0);
 
     CHECK(spawn_attr_getflags(&attr, &flags) == 0 && flags == 0);
@@ -32,10 +32,10 @@ static int test_spawnattr_core(void)
     CHECK(spawn_attr_getsigdefault(&attr, &sd) == 0 && sd == 0);
     CHECK(spawn_attr_getsigmask(&attr, &sm) == 0 && sm == 0);
 
-    CHECK(spawn_attr_getflags(&attr, NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_attr_getpgroup(&attr, NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_attr_getsigdefault(&attr, NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_attr_getsigmask(&attr, NULL) == MICROS_POSIX_EINVAL);
+    CHECK(spawn_attr_getflags(&attr, NULL) == PLIBC_EINVAL);
+    CHECK(spawn_attr_getpgroup(&attr, NULL) == PLIBC_EINVAL);
+    CHECK(spawn_attr_getsigdefault(&attr, NULL) == PLIBC_EINVAL);
+    CHECK(spawn_attr_getsigmask(&attr, NULL) == PLIBC_EINVAL);
 
     /* Valid flag combinations including Issue 8 POSIX_SPAWN_SETSID. */
     CHECK(spawn_attr_setflags(
@@ -48,11 +48,11 @@ static int test_spawnattr_core(void)
         && flags == (short)SPAWN_FLAG_DEFINED_MASK);
 
     /* Unknown / negative flag bits rejected. */
-    CHECK(spawn_attr_setflags(&attr, 0x20) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_attr_setflags(&attr, -1) == MICROS_POSIX_EINVAL);
+    CHECK(spawn_attr_setflags(&attr, 0x20) == PLIBC_EINVAL);
+    CHECK(spawn_attr_setflags(&attr, -1) == PLIBC_EINVAL);
 
     /* Process group & signal sets. */
-    CHECK(spawn_attr_setpgroup(&attr, -1) == MICROS_POSIX_EINVAL);
+    CHECK(spawn_attr_setpgroup(&attr, -1) == PLIBC_EINVAL);
     CHECK(spawn_attr_setpgroup(&attr, 42) == 0);
     CHECK(spawn_attr_getpgroup(&attr, &pg) == 0 && pg == 42);
 
@@ -72,21 +72,21 @@ static int test_file_actions_core(void)
     char path_buf[32] = "/tmp/initial.txt";
     char dir_buf[32] = "/tmp/subdir";
 
-    CHECK(spawn_actions_init(NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_actions_destroy(NULL) == MICROS_POSIX_EINVAL);
+    CHECK(spawn_actions_init(NULL) == PLIBC_EINVAL);
+    CHECK(spawn_actions_destroy(NULL) == PLIBC_EINVAL);
     CHECK(spawn_actions_init(&fa) == 0);
     CHECK(fa.count == 0U && fa.actions == NULL);
 
     /* Boundary and NULL checks. */
-    CHECK(spawn_actions_addclose(&fa, -1, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_addclose(&fa, 64, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_adddup2(&fa, -1, 1, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_adddup2(&fa, 1, 64, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_addopen(&fa, 3, NULL, 0, 0644, 64) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_actions_addopen(&fa, 64, "/x", 0, 0644, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_addchdir(&fa, NULL) == MICROS_POSIX_EINVAL);
-    CHECK(spawn_actions_addfchdir(&fa, -1, 64) == MICROS_POSIX_EBADF);
-    CHECK(spawn_actions_addfchdir(&fa, 64, 64) == MICROS_POSIX_EBADF);
+    CHECK(spawn_actions_addclose(&fa, -1, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_addclose(&fa, 64, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_adddup2(&fa, -1, 1, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_adddup2(&fa, 1, 64, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_addopen(&fa, 3, NULL, 0, 0644, 64) == PLIBC_EINVAL);
+    CHECK(spawn_actions_addopen(&fa, 64, "/x", 0, 0644, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_addchdir(&fa, NULL) == PLIBC_EINVAL);
+    CHECK(spawn_actions_addfchdir(&fa, -1, 64) == PLIBC_EBADF);
+    CHECK(spawn_actions_addfchdir(&fa, 64, 64) == PLIBC_EBADF);
 
     /* Append all 5 action kinds + verify deep-copy of paths and growth past initial capacity (8). */
     CHECK(spawn_actions_addopen(&fa, 3, path_buf, 0x42, 0640, 64) == 0);

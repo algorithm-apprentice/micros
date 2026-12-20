@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_POSIX_SPAWN_CORE_H
-#define MICROS_LIB_POSIX_SPAWN_CORE_H
+#ifndef PLIBC_LIB_POSIX_SPAWN_CORE_H
+#define PLIBC_LIB_POSIX_SPAWN_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>

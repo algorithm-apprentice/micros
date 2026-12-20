@@ -26,13 +26,13 @@ static int terminal_operation(
     struct app_vfs_result result;
     struct app_client *client = NULL;
     int slot;
-    sig_atomic_t signal_epoch = micros_posix_signal_epoch;
+    sig_atomic_t signal_epoch = plibc_signal_epoch;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (size != 0) {
-        client = micros_posix_acquire_client(&slot);
+        client = plibc_acquire_client(&slot);
         if (client == NULL) {
             return -1;
         }
@@ -44,11 +44,11 @@ static int terminal_operation(
     bool retrying = false;
 
     for (;;) {
-        if (retrying && signal_epoch != micros_posix_signal_epoch) {
+        if (retrying && signal_epoch != plibc_signal_epoch) {
             if (client != NULL) {
-                micros_posix_release_client(slot);
+                plibc_release_client(slot);
             }
-            return micros_posix_set_errno(EINTR);
+            return plibc_set_errno(EINTR);
         }
         error = app_tty_ioctl(
             client, (uint32_t)fd, command, argument, size,
@@ -59,11 +59,11 @@ static int terminal_operation(
         }
         const struct timespec pause = {.tv_nsec = 5000000L};
 
-        if (signal_epoch != micros_posix_signal_epoch || nanosleep(&pause, NULL) != 0) {
+        if (signal_epoch != plibc_signal_epoch || nanosleep(&pause, NULL) != 0) {
             if (client != NULL) {
-                micros_posix_release_client(slot);
+                plibc_release_client(slot);
             }
-            return signal_epoch != micros_posix_signal_epoch ? micros_posix_set_errno(EINTR) : -1;
+            return signal_epoch != plibc_signal_epoch ? plibc_set_errno(EINTR) : -1;
         }
         retrying = true;
     }
@@ -82,16 +82,16 @@ static int terminal_operation(
         }
     }
     if (client != NULL) {
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
     }
     return error == APP_CLIENT_OK && result.result == VFS_RESULT_OK
-        ? 0 : micros_posix_fail_vfs(error, error == APP_CLIENT_OK ? result.result : VFS_RESULT_IO);
+        ? 0 : plibc_fail_vfs(error, error == APP_CLIENT_OK ? result.result : VFS_RESULT_IO);
 }
 
 int tcgetattr(int fd, struct termios *attributes)
 {
     if (attributes == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TCGETS, 0, NULL, attributes, sizeof(*attributes), NULL);
 }
@@ -99,10 +99,10 @@ int tcgetattr(int fd, struct termios *attributes)
 int tcsetattr(int fd, int action, const struct termios *attributes)
 {
     if (action < TCSANOW || action > TCSAFLUSH) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (attributes == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TCSETS + (uint32_t)action, 0,
                               attributes, NULL, sizeof(*attributes), NULL);
@@ -116,7 +116,7 @@ int tcdrain(int fd)
 int tcflush(int fd, int queue)
 {
     if (queue < TCIFLUSH || queue > TCIOFLUSH) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TCFLSH, (uint32_t)queue, NULL, NULL, 0, NULL);
 }
@@ -124,7 +124,7 @@ int tcflush(int fd, int queue)
 int tcflow(int fd, int action)
 {
     if (action < TCOOFF || action > TCION) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TCFLOW, (uint32_t)action, NULL, NULL, 0, NULL);
 }
@@ -137,7 +137,7 @@ int tcsendbreak(int fd, int duration)
 int tcgetwinsize(int fd, struct winsize *winsize)
 {
     if (winsize == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TIOCGWINSZ, 0, NULL, winsize, sizeof(*winsize), NULL);
 }
@@ -145,7 +145,7 @@ int tcgetwinsize(int fd, struct winsize *winsize)
 int tcsetwinsize(int fd, const struct winsize *winsize)
 {
     if (winsize == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     return terminal_operation(fd, VFS_TTY_IOCTL_TIOCSWINSZ, 0, winsize, NULL, sizeof(*winsize), NULL);
 }
@@ -173,7 +173,7 @@ speed_t cfgetospeed(const struct termios *attributes)
 int cfsetispeed(struct termios *attributes, speed_t speed)
 {
     if (speed > B115200) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     attributes->c_ispeed = speed == B0 ? attributes->c_ospeed : speed;
     return 0;
@@ -182,7 +182,7 @@ int cfsetispeed(struct termios *attributes, speed_t speed)
 int cfsetospeed(struct termios *attributes, speed_t speed)
 {
     if (speed > B115200) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     attributes->c_ospeed = speed;
     return 0;
@@ -241,7 +241,7 @@ int posix_openpt(int flags)
 {
     if ((flags & O_ACCMODE) != O_RDWR
         || (flags & ~(O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_CLOFORK)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return open("/dev/ptmx", flags);
 }
@@ -278,7 +278,7 @@ int ioctl(int fd, unsigned long request, ...)
     va_list arguments;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
 
     switch (request) {
@@ -287,13 +287,13 @@ int ioctl(int fd, unsigned long request, ...)
         int flag = va_arg(arguments, int);
         va_end(arguments);
         if (flag != 0) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         struct app_pm_result result = {0};
 
         enum app_client_error error = app_tiocsctty((uint32_t)fd, &result);
         return error == APP_CLIENT_OK && result.result == PM_RESULT_OK
-            ? 0 : micros_posix_fail_pm(error, result.result);
+            ? 0 : plibc_fail_pm(error, result.result);
     }
     case TIOCGWINSZ:
     case TIOCSWINSZ: {
@@ -308,7 +308,7 @@ int ioctl(int fd, unsigned long request, ...)
         pid_t *group = va_arg(arguments, pid_t *);
         va_end(arguments);
         if (group == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (request == TIOCSPGRP) {
             return tcsetpgrp(fd, *group);
@@ -322,6 +322,6 @@ int ioctl(int fd, unsigned long request, ...)
         return 0;
     }
     default:
-        return micros_posix_set_errno(ENOTTY);
+        return plibc_set_errno(ENOTTY);
     }
 }

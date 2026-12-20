@@ -36,15 +36,15 @@ static void slog_atfork_child(void);
 
 static void slog_acquire(void)
 {
-    if (__atomic_load_n(&micros_posix_syslog_atfork_prepare_hook, __ATOMIC_ACQUIRE) == NULL) {
+    if (__atomic_load_n(&plibc_syslog_atfork_prepare_hook, __ATOMIC_ACQUIRE) == NULL) {
         __atomic_store_n(
-            &micros_posix_syslog_atfork_child_hook, slog_atfork_child, __ATOMIC_RELEASE
+            &plibc_syslog_atfork_child_hook, slog_atfork_child, __ATOMIC_RELEASE
         );
         __atomic_store_n(
-            &micros_posix_syslog_atfork_parent_hook, slog_atfork_parent, __ATOMIC_RELEASE
+            &plibc_syslog_atfork_parent_hook, slog_atfork_parent, __ATOMIC_RELEASE
         );
         __atomic_store_n(
-            &micros_posix_syslog_atfork_prepare_hook, slog_atfork_prepare, __ATOMIC_RELEASE
+            &plibc_syslog_atfork_prepare_hook, slog_atfork_prepare, __ATOMIC_RELEASE
         );
     }
     for (uint32_t spins = 0U;;) {

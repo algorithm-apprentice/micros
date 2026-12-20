@@ -29,7 +29,7 @@ static bool ic_str_eq(const char *a, const char *b)
 static bool ic_parse_encoding(
     const char *raw,
     bool allow_suffix,
-    enum micros_iconv_encoding *enc_out,
+    enum plibc_iconv_encoding *enc_out,
     uint32_t *flags_out
 )
 {
@@ -58,9 +58,9 @@ static bool ic_parse_encoding(
             }
             suf[sn] = '\0';
             if (ic_str_eq(suf, "IGNORE")) {
-                flags |= MICROS_ICONV_FLAG_IGNORE;
+                flags |= PLIBC_ICONV_FLAG_IGNORE;
             } else if (ic_str_eq(suf, "TRANSLIT")) {
-                flags |= MICROS_ICONV_FLAG_TRANSLIT;
+                flags |= PLIBC_ICONV_FLAG_TRANSLIT;
             } else {
                 return false;
             }
@@ -80,7 +80,7 @@ static bool ic_parse_encoding(
     *flags_out = flags;
 
     if (ic_str_eq(norm, "UTF8")) {
-        *enc_out = MICROS_ICONV_ENC_UTF8;
+        *enc_out = PLIBC_ICONV_ENC_UTF8;
         return true;
     }
     if (
@@ -92,7 +92,7 @@ static bool ic_parse_encoding(
         || ic_str_eq(norm, "C")
         || ic_str_eq(norm, "POSIX")
     ) {
-        *enc_out = MICROS_ICONV_ENC_ASCII;
+        *enc_out = PLIBC_ICONV_ENC_ASCII;
         return true;
     }
     if (
@@ -102,77 +102,77 @@ static bool ic_parse_encoding(
         || ic_str_eq(norm, "CP819")
         || ic_str_eq(norm, "ISOIR100")
     ) {
-        *enc_out = MICROS_ICONV_ENC_ISO8859_1;
+        *enc_out = PLIBC_ICONV_ENC_ISO8859_1;
         return true;
     }
     if (ic_str_eq(norm, "ISO885915") || ic_str_eq(norm, "LATIN9") || ic_str_eq(norm, "L9")) {
-        *enc_out = MICROS_ICONV_ENC_ISO8859_15;
+        *enc_out = PLIBC_ICONV_ENC_ISO8859_15;
         return true;
     }
     if (ic_str_eq(norm, "UTF16")) {
-        *enc_out = MICROS_ICONV_ENC_UTF16;
+        *enc_out = PLIBC_ICONV_ENC_UTF16;
         return true;
     }
     if (ic_str_eq(norm, "UTF16BE")) {
-        *enc_out = MICROS_ICONV_ENC_UTF16BE;
+        *enc_out = PLIBC_ICONV_ENC_UTF16BE;
         return true;
     }
     if (ic_str_eq(norm, "UTF16LE")) {
-        *enc_out = MICROS_ICONV_ENC_UTF16LE;
+        *enc_out = PLIBC_ICONV_ENC_UTF16LE;
         return true;
     }
     if (ic_str_eq(norm, "UTF32") || ic_str_eq(norm, "UCS4")) {
-        *enc_out = MICROS_ICONV_ENC_UTF32;
+        *enc_out = PLIBC_ICONV_ENC_UTF32;
         return true;
     }
     if (ic_str_eq(norm, "UTF32BE") || ic_str_eq(norm, "UCS4BE")) {
-        *enc_out = MICROS_ICONV_ENC_UTF32BE;
+        *enc_out = PLIBC_ICONV_ENC_UTF32BE;
         return true;
     }
     if (ic_str_eq(norm, "UTF32LE") || ic_str_eq(norm, "UCS4LE")) {
-        *enc_out = MICROS_ICONV_ENC_UTF32LE;
+        *enc_out = PLIBC_ICONV_ENC_UTF32LE;
         return true;
     }
     if (ic_str_eq(norm, "UCS2")) {
-        *enc_out = MICROS_ICONV_ENC_UCS2;
+        *enc_out = PLIBC_ICONV_ENC_UCS2;
         return true;
     }
     if (ic_str_eq(norm, "UCS2BE")) {
-        *enc_out = MICROS_ICONV_ENC_UCS2BE;
+        *enc_out = PLIBC_ICONV_ENC_UCS2BE;
         return true;
     }
     if (ic_str_eq(norm, "UCS2LE")) {
-        *enc_out = MICROS_ICONV_ENC_UCS2LE;
+        *enc_out = PLIBC_ICONV_ENC_UCS2LE;
         return true;
     }
     return false;
 }
 
-int micros_iconv_open_core(
+int plibc_iconv_open_core(
     const char *tocode,
     const char *fromcode,
-    struct micros_iconv_state *out
+    struct plibc_iconv_state *out
 )
 {
-    enum micros_iconv_encoding from_enc = MICROS_ICONV_ENC_NONE;
-    enum micros_iconv_encoding to_enc = MICROS_ICONV_ENC_NONE;
+    enum plibc_iconv_encoding from_enc = PLIBC_ICONV_ENC_NONE;
+    enum plibc_iconv_encoding to_enc = PLIBC_ICONV_ENC_NONE;
     uint32_t from_flags = 0;
     uint32_t to_flags = 0;
 
     if (out == NULL) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     if (
         !ic_parse_encoding(fromcode, false, &from_enc, &from_flags)
         || !ic_parse_encoding(tocode, true, &to_enc, &to_flags)
     ) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
-    *out = (struct micros_iconv_state){
+    *out = (struct plibc_iconv_state){
         .from_enc = from_enc,
         .to_enc = to_enc,
         .flags = to_flags,
-        .in_bom_state = MICROS_ICONV_BOM_UNDECIDED,
+        .in_bom_state = PLIBC_ICONV_BOM_UNDECIDED,
         .out_bom_emitted = false,
     };
     return 0;
@@ -278,7 +278,7 @@ enum ic_dec_status {
 };
 
 static enum ic_dec_status ic_decode_one(
-    struct micros_iconv_state *st,
+    struct plibc_iconv_state *st,
     const uint8_t *in,
     size_t inleft,
     uint32_t *cp_out,
@@ -286,7 +286,7 @@ static enum ic_dec_status ic_decode_one(
 )
 {
     switch (st->from_enc) {
-    case MICROS_ICONV_ENC_ASCII:
+    case PLIBC_ICONV_ENC_ASCII:
         if (in[0] > 0x7FU) {
             return IC_DEC_ILLEGAL;
         }
@@ -294,17 +294,17 @@ static enum ic_dec_status ic_decode_one(
         *used_out = 1U;
         return IC_DEC_OK;
 
-    case MICROS_ICONV_ENC_ISO8859_1:
+    case PLIBC_ICONV_ENC_ISO8859_1:
         *cp_out = in[0];
         *used_out = 1U;
         return IC_DEC_OK;
 
-    case MICROS_ICONV_ENC_ISO8859_15:
+    case PLIBC_ICONV_ENC_ISO8859_15:
         *cp_out = ic_latin9_to_cp(in[0]);
         *used_out = 1U;
         return IC_DEC_OK;
 
-    case MICROS_ICONV_ENC_UTF8: {
+    case PLIBC_ICONV_ENC_UTF8: {
         uint8_t b0 = in[0];
 
         if (b0 < 0x80U) {
@@ -377,38 +377,38 @@ static enum ic_dec_status ic_decode_one(
         return IC_DEC_ILLEGAL;
     }
 
-    case MICROS_ICONV_ENC_UTF16:
-    case MICROS_ICONV_ENC_UTF16BE:
-    case MICROS_ICONV_ENC_UTF16LE:
-    case MICROS_ICONV_ENC_UCS2:
-    case MICROS_ICONV_ENC_UCS2BE:
-    case MICROS_ICONV_ENC_UCS2LE: {
-        bool is_ucs2 = (st->from_enc == MICROS_ICONV_ENC_UCS2
-            || st->from_enc == MICROS_ICONV_ENC_UCS2BE
-            || st->from_enc == MICROS_ICONV_ENC_UCS2LE);
-        bool has_bom = (st->from_enc == MICROS_ICONV_ENC_UTF16
-            || st->from_enc == MICROS_ICONV_ENC_UCS2);
+    case PLIBC_ICONV_ENC_UTF16:
+    case PLIBC_ICONV_ENC_UTF16BE:
+    case PLIBC_ICONV_ENC_UTF16LE:
+    case PLIBC_ICONV_ENC_UCS2:
+    case PLIBC_ICONV_ENC_UCS2BE:
+    case PLIBC_ICONV_ENC_UCS2LE: {
+        bool is_ucs2 = (st->from_enc == PLIBC_ICONV_ENC_UCS2
+            || st->from_enc == PLIBC_ICONV_ENC_UCS2BE
+            || st->from_enc == PLIBC_ICONV_ENC_UCS2LE);
+        bool has_bom = (st->from_enc == PLIBC_ICONV_ENC_UTF16
+            || st->from_enc == PLIBC_ICONV_ENC_UCS2);
         bool le;
         uint16_t u0;
 
         if (inleft < 2U) {
             return IC_DEC_INCOMPLETE;
         }
-        if (has_bom && st->in_bom_state == MICROS_ICONV_BOM_UNDECIDED) {
+        if (has_bom && st->in_bom_state == PLIBC_ICONV_BOM_UNDECIDED) {
             if (in[0] == 0xFEU && in[1] == 0xFFU) {
-                st->in_bom_state = MICROS_ICONV_BOM_BE;
+                st->in_bom_state = PLIBC_ICONV_BOM_BE;
                 *used_out = 2U;
                 return IC_DEC_BOM_CONSUMED;
             }
             if (in[0] == 0xFFU && in[1] == 0xFEU) {
-                st->in_bom_state = MICROS_ICONV_BOM_LE;
+                st->in_bom_state = PLIBC_ICONV_BOM_LE;
                 *used_out = 2U;
                 return IC_DEC_BOM_CONSUMED;
             }
-            st->in_bom_state = MICROS_ICONV_BOM_BE;
+            st->in_bom_state = PLIBC_ICONV_BOM_BE;
         }
-        le = (st->from_enc == MICROS_ICONV_ENC_UTF16LE || st->from_enc == MICROS_ICONV_ENC_UCS2LE)
-            || (has_bom && st->in_bom_state == MICROS_ICONV_BOM_LE);
+        le = (st->from_enc == PLIBC_ICONV_ENC_UTF16LE || st->from_enc == PLIBC_ICONV_ENC_UCS2LE)
+            || (has_bom && st->in_bom_state == PLIBC_ICONV_BOM_LE);
         u0 = ic_read_u16(in, le);
         if (u0 >= 0xD800U && u0 <= 0xDBFFU) {
             uint16_t u1;
@@ -435,31 +435,31 @@ static enum ic_dec_status ic_decode_one(
         return IC_DEC_OK;
     }
 
-    case MICROS_ICONV_ENC_UTF32:
-    case MICROS_ICONV_ENC_UTF32BE:
-    case MICROS_ICONV_ENC_UTF32LE: {
-        bool has_bom = (st->from_enc == MICROS_ICONV_ENC_UTF32);
+    case PLIBC_ICONV_ENC_UTF32:
+    case PLIBC_ICONV_ENC_UTF32BE:
+    case PLIBC_ICONV_ENC_UTF32LE: {
+        bool has_bom = (st->from_enc == PLIBC_ICONV_ENC_UTF32);
         bool le;
         uint32_t cp;
 
         if (inleft < 4U) {
             return IC_DEC_INCOMPLETE;
         }
-        if (has_bom && st->in_bom_state == MICROS_ICONV_BOM_UNDECIDED) {
+        if (has_bom && st->in_bom_state == PLIBC_ICONV_BOM_UNDECIDED) {
             if (in[0] == 0x00U && in[1] == 0x00U && in[2] == 0xFEU && in[3] == 0xFFU) {
-                st->in_bom_state = MICROS_ICONV_BOM_BE;
+                st->in_bom_state = PLIBC_ICONV_BOM_BE;
                 *used_out = 4U;
                 return IC_DEC_BOM_CONSUMED;
             }
             if (in[0] == 0xFFU && in[1] == 0xFEU && in[2] == 0x00U && in[3] == 0x00U) {
-                st->in_bom_state = MICROS_ICONV_BOM_LE;
+                st->in_bom_state = PLIBC_ICONV_BOM_LE;
                 *used_out = 4U;
                 return IC_DEC_BOM_CONSUMED;
             }
-            st->in_bom_state = MICROS_ICONV_BOM_BE;
+            st->in_bom_state = PLIBC_ICONV_BOM_BE;
         }
-        le = (st->from_enc == MICROS_ICONV_ENC_UTF32LE)
-            || (has_bom && st->in_bom_state == MICROS_ICONV_BOM_LE);
+        le = (st->from_enc == PLIBC_ICONV_ENC_UTF32LE)
+            || (has_bom && st->in_bom_state == PLIBC_ICONV_BOM_LE);
         cp = ic_read_u32(in, le);
         if (cp > 0x10FFFFU || (cp >= 0xD800U && cp <= 0xDFFFU)) {
             return IC_DEC_ILLEGAL;
@@ -475,14 +475,14 @@ static enum ic_dec_status ic_decode_one(
 }
 
 static bool ic_encode_one(
-    enum micros_iconv_encoding enc,
+    enum plibc_iconv_encoding enc,
     uint32_t cp,
     uint8_t out[4],
     size_t *len_out
 )
 {
     switch (enc) {
-    case MICROS_ICONV_ENC_ASCII:
+    case PLIBC_ICONV_ENC_ASCII:
         if (cp > 0x7FU) {
             return false;
         }
@@ -490,7 +490,7 @@ static bool ic_encode_one(
         *len_out = 1U;
         return true;
 
-    case MICROS_ICONV_ENC_ISO8859_1:
+    case PLIBC_ICONV_ENC_ISO8859_1:
         if (cp > 0xFFU) {
             return false;
         }
@@ -498,7 +498,7 @@ static bool ic_encode_one(
         *len_out = 1U;
         return true;
 
-    case MICROS_ICONV_ENC_ISO8859_15: {
+    case PLIBC_ICONV_ENC_ISO8859_15: {
         uint8_t b = 0;
 
         if (!ic_cp_to_latin9(cp, &b)) {
@@ -509,7 +509,7 @@ static bool ic_encode_one(
         return true;
     }
 
-    case MICROS_ICONV_ENC_UTF8:
+    case PLIBC_ICONV_ENC_UTF8:
         if (cp <= 0x7FU) {
             out[0] = (uint8_t)cp;
             *len_out = 1U;
@@ -533,10 +533,10 @@ static bool ic_encode_one(
         }
         return true;
 
-    case MICROS_ICONV_ENC_UTF16:
-    case MICROS_ICONV_ENC_UTF16BE:
-    case MICROS_ICONV_ENC_UTF16LE: {
-        bool le = (enc == MICROS_ICONV_ENC_UTF16LE);
+    case PLIBC_ICONV_ENC_UTF16:
+    case PLIBC_ICONV_ENC_UTF16BE:
+    case PLIBC_ICONV_ENC_UTF16LE: {
+        bool le = (enc == PLIBC_ICONV_ENC_UTF16LE);
 
         if (cp <= 0xFFFFU) {
             ic_write_u16(out, (uint16_t)cp, le);
@@ -554,20 +554,20 @@ static bool ic_encode_one(
         return false;
     }
 
-    case MICROS_ICONV_ENC_UCS2:
-    case MICROS_ICONV_ENC_UCS2BE:
-    case MICROS_ICONV_ENC_UCS2LE:
+    case PLIBC_ICONV_ENC_UCS2:
+    case PLIBC_ICONV_ENC_UCS2BE:
+    case PLIBC_ICONV_ENC_UCS2LE:
         if (cp > 0xFFFFU) {
             return false;
         }
-        ic_write_u16(out, (uint16_t)cp, enc == MICROS_ICONV_ENC_UCS2LE);
+        ic_write_u16(out, (uint16_t)cp, enc == PLIBC_ICONV_ENC_UCS2LE);
         *len_out = 2U;
         return true;
 
-    case MICROS_ICONV_ENC_UTF32:
-    case MICROS_ICONV_ENC_UTF32BE:
-    case MICROS_ICONV_ENC_UTF32LE:
-        ic_write_u32(out, cp, enc == MICROS_ICONV_ENC_UTF32LE);
+    case PLIBC_ICONV_ENC_UTF32:
+    case PLIBC_ICONV_ENC_UTF32BE:
+    case PLIBC_ICONV_ENC_UTF32LE:
+        ic_write_u32(out, cp, enc == PLIBC_ICONV_ENC_UTF32LE);
         *len_out = 4U;
         return true;
 
@@ -576,8 +576,8 @@ static bool ic_encode_one(
     }
 }
 
-size_t micros_iconv_core(
-    struct micros_iconv_state *state,
+size_t plibc_iconv_core(
+    struct plibc_iconv_state *state,
     char **inbuf,
     size_t *inbytesleft,
     char **outbuf,
@@ -587,20 +587,20 @@ size_t micros_iconv_core(
 {
     size_t nonrev = 0;
 
-    if (state == NULL || state->from_enc == MICROS_ICONV_ENC_NONE || state->to_enc == MICROS_ICONV_ENC_NONE) {
+    if (state == NULL || state->from_enc == PLIBC_ICONV_ENC_NONE || state->to_enc == PLIBC_ICONV_ENC_NONE) {
         if (err_out != NULL) {
-            *err_out = MICROS_POSIX_EBADF;
+            *err_out = PLIBC_EBADF;
         }
         return (size_t)-1;
     }
     if (inbuf == NULL || *inbuf == NULL) {
-        state->in_bom_state = MICROS_ICONV_BOM_UNDECIDED;
+        state->in_bom_state = PLIBC_ICONV_BOM_UNDECIDED;
         state->out_bom_emitted = false;
         return 0;
     }
     if (inbytesleft == NULL || outbuf == NULL || *outbuf == NULL || outbytesleft == NULL) {
         if (err_out != NULL) {
-            *err_out = MICROS_POSIX_EINVAL;
+            *err_out = PLIBC_EINVAL;
         }
         return (size_t)-1;
     }
@@ -622,25 +622,25 @@ size_t micros_iconv_core(
         }
         if (ds == IC_DEC_INCOMPLETE) {
             if (err_out != NULL) {
-                *err_out = MICROS_POSIX_EINVAL;
+                *err_out = PLIBC_EINVAL;
             }
             return (size_t)-1;
         }
         if (ds == IC_DEC_ILLEGAL) {
             if (err_out != NULL) {
-                *err_out = MICROS_POSIX_EILSEQ;
+                *err_out = PLIBC_EILSEQ;
             }
             return (size_t)-1;
         }
 
         if (
             !state->out_bom_emitted
-            && (state->to_enc == MICROS_ICONV_ENC_UTF16 || state->to_enc == MICROS_ICONV_ENC_UCS2)
+            && (state->to_enc == PLIBC_ICONV_ENC_UTF16 || state->to_enc == PLIBC_ICONV_ENC_UCS2)
         ) {
             encoded[0] = 0xFEU;
             encoded[1] = 0xFFU;
             bom_len = 2U;
-        } else if (!state->out_bom_emitted && state->to_enc == MICROS_ICONV_ENC_UTF32) {
+        } else if (!state->out_bom_emitted && state->to_enc == PLIBC_ICONV_ENC_UTF32) {
             encoded[0] = 0x00U;
             encoded[1] = 0x00U;
             encoded[2] = 0xFEU;
@@ -649,23 +649,23 @@ size_t micros_iconv_core(
         }
 
         if (!ic_encode_one(state->to_enc, cp, encoded + bom_len, &enc_len)) {
-            if ((state->flags & MICROS_ICONV_FLAG_IGNORE) != 0) {
+            if ((state->flags & PLIBC_ICONV_FLAG_IGNORE) != 0) {
                 ++nonrev;
                 *inbuf += used;
                 *inbytesleft -= used;
                 continue;
             }
-            if ((state->flags & MICROS_ICONV_FLAG_TRANSLIT) != 0) {
+            if ((state->flags & PLIBC_ICONV_FLAG_TRANSLIT) != 0) {
                 if (!ic_encode_one(state->to_enc, (uint32_t)'?', encoded + bom_len, &enc_len)) {
                     if (err_out != NULL) {
-                        *err_out = MICROS_POSIX_EILSEQ;
+                        *err_out = PLIBC_EILSEQ;
                     }
                     return (size_t)-1;
                 }
                 ++nonrev;
             } else {
                 if (err_out != NULL) {
-                    *err_out = MICROS_POSIX_EILSEQ;
+                    *err_out = PLIBC_EILSEQ;
                 }
                 return (size_t)-1;
             }
@@ -673,7 +673,7 @@ size_t micros_iconv_core(
 
         if (bom_len + enc_len > *outbytesleft) {
             if (err_out != NULL) {
-                *err_out = MICROS_POSIX_E2BIG;
+                *err_out = PLIBC_E2BIG;
             }
             return (size_t)-1;
         }

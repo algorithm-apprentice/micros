@@ -152,13 +152,13 @@ static int mmn_flush_entry_range(
                 NULL, e->pin_id, VFS_MAP_IO_FSYNC, 0, NULL, 0, &wres
             );
             if (err != APP_CLIENT_OK || wres.result != VFS_RESULT_OK) {
-                return micros_posix_fail_vfs(err, wres.result);
+                return plibc_fail_vfs(err, wres.result);
             }
         }
         return 0;
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -173,11 +173,11 @@ static int mmn_flush_entry_range(
             client, e->pin_id, pflags, foff, (const uint8_t *)va, 4096U, &wres
         );
         if (err != APP_CLIENT_OK || wres.result != VFS_RESULT_OK) {
-            micros_posix_release_client(slot);
-            return micros_posix_fail_vfs(err, wres.result);
+            plibc_release_client(slot);
+            return plibc_fail_vfs(err, wres.result);
         }
     }
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     return 0;
 }
 
@@ -316,7 +316,7 @@ static int mmn_invalidate_range(uintptr_t start, uintptr_t end)
                 e->pin_id, VFS_MAP_IO_POPULATE_OVERWRITE, foff, (uint64_t)va, &pres
             );
             if (err != APP_CLIENT_OK || pres.result != VFS_RESULT_OK) {
-                return micros_posix_fail_vfs(err, pres.result);
+                return plibc_fail_vfs(err, pres.result);
             }
         }
     }
@@ -392,7 +392,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
             (uint64_t)(uintptr_t)addr, aligned, vm_prot, vm_flags, 0, 0, &res
         );
         if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
-            (void)micros_posix_fail_vm(err, res.result);
+            (void)plibc_fail_vm(err, res.result);
             return MAP_FAILED;
         }
         if (is_fixed) {
@@ -425,7 +425,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         if (err == APP_CLIENT_OK && auth_res.result == VFS_RESULT_NO_SPACE) {
             errno = ENOMEM;
         } else {
-            (void)micros_posix_fail_vfs(err, auth_res.result);
+            (void)plibc_fail_vfs(err, auth_res.result);
         }
         return MAP_FAILED;
     }
@@ -450,7 +450,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         struct app_vfs_result ures = {0};
         (void)app_map_unpin(pin_id, &ures);
-        (void)micros_posix_fail_vm(err, res.result);
+        (void)plibc_fail_vm(err, res.result);
         return MAP_FAILED;
     }
     uintptr_t mapped_base = (uintptr_t)res.address;
@@ -480,7 +480,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                     if (err == APP_CLIENT_OK && pres.result == VFS_RESULT_NO_SPACE) {
                         pop_errno = ENOMEM;
                     } else {
-                        (void)micros_posix_fail_vfs(err, pres.result);
+                        (void)plibc_fail_vfs(err, pres.result);
                         pop_errno = errno;
                     }
                     pop_ok = false;
@@ -489,7 +489,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
             }
         } else {
             int cslot = -1;
-            struct app_client *client = micros_posix_acquire_client(&cslot);
+            struct app_client *client = plibc_acquire_client(&cslot);
             pop_ok = client != NULL;
 
             for (size_t off_in_map = 0; pop_ok && off_in_map < aligned; off_in_map += 4096U) {
@@ -503,7 +503,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
                 err = app_map_pread(client, pin_id, 0, (int64_t)page_foff, 4096U, &rres);
                 if (err != APP_CLIENT_OK || rres.result != VFS_RESULT_OK) {
-                    (void)micros_posix_fail_vfs(err, rres.result);
+                    (void)plibc_fail_vfs(err, rres.result);
                     pop_errno = errno;
                     pop_ok = false;
                     break;
@@ -512,7 +512,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                     client, (uint64_t)(mapped_base + off_in_map), 0, &pres
                 );
                 if (err != APP_CLIENT_OK || pres.result != VM_USER_RESULT_OK) {
-                    (void)micros_posix_fail_vm(err, pres.result);
+                    (void)plibc_fail_vm(err, pres.result);
                     pop_errno = errno;
                     pop_ok = false;
                     break;
@@ -520,7 +520,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
             }
             if (client != NULL) {
                 (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-                micros_posix_release_client(cslot);
+                plibc_release_client(cslot);
             }
         }
         if (!pop_ok) {
@@ -547,7 +547,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                     || lres.result == VM_USER_RESULT_NOT_MAPPED)) {
                 errno = ENOMEM;
             } else {
-                (void)micros_posix_fail_vm(err, lres.result);
+                (void)plibc_fail_vm(err, lres.result);
             }
             return MAP_FAILED;
         }
@@ -566,7 +566,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 .in_use = true,
             };
             ++mmn_pin_refs[pin_id];
-            micros_posix_mman_exit_hook = mmn_flush_all_at_exit;
+            plibc_mman_exit_hook = mmn_flush_all_at_exit;
         } else {
             struct app_vfs_result ures = {0};
             (void)app_map_unpin(pin_id, &ures);
@@ -586,22 +586,22 @@ int munmap(void *addr, size_t length)
     uintptr_t start;
 
     if (addr == NULL || ((uintptr_t)addr % 4096U) != 0 || length == 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (length > SIZE_MAX - 4095U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
     if (mmn_free_slot_count() < mmn_prune_splits_needed(start, start + aligned)) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     if (mmn_flush_range(start, start + aligned, false) != 0) {
         return -1;
     }
     err = app_munmap((uint64_t)start, aligned, &res);
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     mmn_prune_range(start, start + aligned);
     return 0;
@@ -617,15 +617,15 @@ int mprotect(void *addr, size_t length, int prot)
     uintptr_t start;
 
     if (!prot_ok || addr == NULL || ((uintptr_t)addr % 4096U) != 0 || length == 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (length > SIZE_MAX - 4095U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
     if (mmn_free_slot_count() < mmn_mprotect_splits_needed(start, start + aligned, prot)) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     if ((prot & PROT_READ) == 0) {
         if (mmn_flush_range(start, start + aligned, false) != 0) {
@@ -634,7 +634,7 @@ int mprotect(void *addr, size_t length, int prot)
     }
     err = app_mprotect((uint64_t)start, aligned, vm_prot, &res);
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     mmn_update_prot_range(start, start + aligned, prot);
     if ((prot & PROT_EXEC) != 0) {
@@ -651,23 +651,23 @@ int msync(void *addr, size_t length, int flags)
     uintptr_t start;
 
     if (addr == NULL || ((uintptr_t)addr % 4096U) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((flags & ~(MS_ASYNC | MS_SYNC | MS_INVALIDATE)) != 0
         || (flags & (MS_ASYNC | MS_SYNC)) == (MS_ASYNC | MS_SYNC)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (length == 0) {
         return 0;
     }
     if (length > SIZE_MAX - 4095U) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
     err = app_vm_msync_check((uint64_t)start, aligned, &res);
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     if ((flags & (MS_SYNC | MS_ASYNC)) != 0) {
         if (mmn_flush_range(start, start + aligned, (flags & MS_SYNC) != 0) != 0) {
@@ -694,12 +694,12 @@ static int mmn_lock_range_common(const void *addr, size_t len, bool do_lock)
     }
     raw = (uintptr_t)addr;
     if (raw > UINTPTR_MAX - len) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     start = raw & ~(uintptr_t)4095U;
     end_raw = raw + len;
     if (end_raw > UINTPTR_MAX - 4095U) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     end = (end_raw + 4095U) & ~(uintptr_t)4095U;
     err = do_lock
@@ -712,9 +712,9 @@ static int mmn_lock_range_common(const void *addr, size_t len, bool do_lock)
                 || res.result == VM_USER_RESULT_NO_SPACE
                 || res.result == VM_USER_RESULT_RANGE)
         ) {
-            return micros_posix_set_errno(ENOMEM);
+            return plibc_set_errno(ENOMEM);
         }
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     return 0;
 }
@@ -736,7 +736,7 @@ int mlockall(int flags)
     uint32_t vm_flags = 0U;
 
     if (flags == 0 || (flags & ~(MCL_CURRENT | MCL_FUTURE)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((flags & MCL_CURRENT) != 0) {
         vm_flags |= VM_MCL_CURRENT;
@@ -747,12 +747,12 @@ int mlockall(int flags)
     err = app_vm_mlockall(vm_flags, &res);
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == VM_USER_RESULT_NO_SPACE) {
-            return micros_posix_set_errno(ENOMEM);
+            return plibc_set_errno(ENOMEM);
         }
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     __atomic_store_n(&mmn_mcl_future, (flags & MCL_FUTURE) != 0, __ATOMIC_RELEASE);
-    micros_posix_mman_atfork_child_hook = mmn_atfork_child;
+    plibc_mman_atfork_child_hook = mmn_atfork_child;
     return 0;
 }
 
@@ -762,7 +762,7 @@ int munlockall(void)
     enum app_client_error err = app_vm_munlockall(&res);
 
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
-        return micros_posix_fail_vm(err, res.result);
+        return plibc_fail_vm(err, res.result);
     }
     __atomic_store_n(&mmn_mcl_future, false, __ATOMIC_RELEASE);
     return 0;
@@ -772,14 +772,14 @@ int shm_open(const char *name, int oflag, mode_t mode)
 {
     char path[64];
     int acc = oflag & O_ACCMODE;
-    int rc = micros_posix_ipc_format_path(name, "/.shm_", path, sizeof(path));
+    int rc = plibc_ipc_format_path(name, "/.shm_", path, sizeof(path));
 
     if (rc != 0) {
-        return micros_posix_set_errno(rc);
+        return plibc_set_errno(rc);
     }
     if ((oflag & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC)) != 0
         || (acc != O_RDONLY && acc != O_RDWR)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return open(path, oflag | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777);
 }
@@ -787,10 +787,10 @@ int shm_open(const char *name, int oflag, mode_t mode)
 int shm_unlink(const char *name)
 {
     char path[64];
-    int rc = micros_posix_ipc_format_path(name, "/.shm_", path, sizeof(path));
+    int rc = plibc_ipc_format_path(name, "/.shm_", path, sizeof(path));
 
     if (rc != 0) {
-        return micros_posix_set_errno(rc);
+        return plibc_set_errno(rc);
     }
     return unlink(path);
 }

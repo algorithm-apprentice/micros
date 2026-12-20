@@ -13,7 +13,7 @@ static size_t ipc_strlen(const char *s)
     return n;
 }
 
-int micros_posix_ipc_format_path(
+int plibc_ipc_format_path(
     const char *name,
     const char *prefix,
     char *out,
@@ -24,40 +24,40 @@ int micros_posix_ipc_format_path(
     size_t plen;
 
     if (name == NULL || prefix == NULL || out == NULL || name[0] != '/' || name[1] == '\0') {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     nlen = ipc_strlen(name + 1);
-    if (nlen > MICROS_POSIX_IPC_NAME_MAX) {
-        return MICROS_POSIX_ENAMETOOLONG;
+    if (nlen > PLIBC_IPC_NAME_MAX) {
+        return PLIBC_ENAMETOOLONG;
     }
     if ((nlen == 1 && name[1] == '.') || (nlen == 2 && name[1] == '.' && name[2] == '.')) {
-        return MICROS_POSIX_EINVAL;
+        return PLIBC_EINVAL;
     }
     for (size_t i = 0; i < nlen; ++i) {
         if (name[1 + i] == '/') {
-            return MICROS_POSIX_EINVAL;
+            return PLIBC_EINVAL;
         }
     }
     plen = ipc_strlen(prefix);
     if (plen + nlen + 1U > out_cap) {
-        return MICROS_POSIX_ENAMETOOLONG;
+        return PLIBC_ENAMETOOLONG;
     }
     (void)micros_runtime_memcpy(out, prefix, plen);
     (void)micros_runtime_memcpy(out + plen, name + 1, nlen + 1U);
     return 0;
 }
 
-int micros_posix_sem_init_state(
-    struct micros_posix_sem_state *sem,
+int plibc_sem_init_state(
+    struct plibc_sem_state *sem,
     bool pshared,
     unsigned int value
 )
 {
-    if (sem == NULL || value > (unsigned int)MICROS_POSIX_SEM_VALUE_MAX) {
-        return MICROS_POSIX_EINVAL;
+    if (sem == NULL || value > (unsigned int)PLIBC_SEM_VALUE_MAX) {
+        return PLIBC_EINVAL;
     }
     (void)micros_runtime_memset(sem, 0, sizeof(*sem));
-    sem->magic = MICROS_POSIX_SEM_MAGIC;
+    sem->magic = PLIBC_SEM_MAGIC;
     sem->value = (int32_t)value;
     sem->waiters = 0;
     sem->pshared = pshared ? 1U : 0U;
@@ -65,25 +65,25 @@ int micros_posix_sem_init_state(
     return 0;
 }
 
-int micros_posix_sem_destroy_state(struct micros_posix_sem_state *sem)
+int plibc_sem_destroy_state(struct plibc_sem_state *sem)
 {
-    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
-        return MICROS_POSIX_EINVAL;
+    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != PLIBC_SEM_MAGIC) {
+        return PLIBC_EINVAL;
     }
     if (__atomic_load_n(&sem->waiters, __ATOMIC_ACQUIRE) != 0) {
-        return MICROS_POSIX_EBUSY;
+        return PLIBC_EBUSY;
     }
     __atomic_store_n(&sem->magic, 0U, __ATOMIC_RELEASE);
     __atomic_store_n(&sem->ready, 0U, __ATOMIC_RELEASE);
     return 0;
 }
 
-int micros_posix_sem_trywait_state(struct micros_posix_sem_state *sem)
+int plibc_sem_trywait_state(struct plibc_sem_state *sem)
 {
     int32_t cur;
 
-    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
-        return MICROS_POSIX_EINVAL;
+    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != PLIBC_SEM_MAGIC) {
+        return PLIBC_EINVAL;
     }
     cur = __atomic_load_n(&sem->value, __ATOMIC_ACQUIRE);
     while (cur > 0) {
@@ -93,20 +93,20 @@ int micros_posix_sem_trywait_state(struct micros_posix_sem_state *sem)
             return 0;
         }
     }
-    return MICROS_POSIX_EAGAIN;
+    return PLIBC_EAGAIN;
 }
 
-int micros_posix_sem_post_state(struct micros_posix_sem_state *sem)
+int plibc_sem_post_state(struct plibc_sem_state *sem)
 {
     int32_t cur;
 
-    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
-        return MICROS_POSIX_EINVAL;
+    if (sem == NULL || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != PLIBC_SEM_MAGIC) {
+        return PLIBC_EINVAL;
     }
     cur = __atomic_load_n(&sem->value, __ATOMIC_ACQUIRE);
     for (;;) {
-        if (cur >= MICROS_POSIX_SEM_VALUE_MAX) {
-            return MICROS_POSIX_EOVERFLOW;
+        if (cur >= PLIBC_SEM_VALUE_MAX) {
+            return PLIBC_EOVERFLOW;
         }
         if (__atomic_compare_exchange_n(
                 &sem->value, &cur, cur + 1, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE
@@ -116,17 +116,17 @@ int micros_posix_sem_post_state(struct micros_posix_sem_state *sem)
     }
 }
 
-int micros_posix_sem_getvalue_state(struct micros_posix_sem_state *sem, int *sval)
+int plibc_sem_getvalue_state(struct plibc_sem_state *sem, int *sval)
 {
     if (sem == NULL || sval == NULL
-        || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
-        return MICROS_POSIX_EINVAL;
+        || __atomic_load_n(&sem->magic, __ATOMIC_ACQUIRE) != PLIBC_SEM_MAGIC) {
+        return PLIBC_EINVAL;
     }
     *sval = (int)__atomic_load_n(&sem->value, __ATOMIC_ACQUIRE);
     return 0;
 }
 
-static void mq_lock_acquire(struct micros_posix_mq_shm *shm)
+static void mq_lock_acquire(struct plibc_mq_shm *shm)
 {
     while (__atomic_exchange_n(&shm->lock, 1U, __ATOMIC_ACQUIRE) != 0U) {
         while (__atomic_load_n(&shm->lock, __ATOMIC_RELAXED) != 0U) {
@@ -134,22 +134,22 @@ static void mq_lock_acquire(struct micros_posix_mq_shm *shm)
     }
 }
 
-static void mq_lock_release(struct micros_posix_mq_shm *shm)
+static void mq_lock_release(struct plibc_mq_shm *shm)
 {
     __atomic_store_n(&shm->lock, 0U, __ATOMIC_RELEASE);
 }
 
-static struct micros_posix_mq_slot_header *mq_slot_at(
-    struct micros_posix_mq_shm *shm,
+static struct plibc_mq_slot_header *mq_slot_at(
+    struct plibc_mq_shm *shm,
     uint32_t index
 )
 {
-    uint8_t *base = (uint8_t *)shm + MICROS_POSIX_MQ_HEADER_SIZE;
+    uint8_t *base = (uint8_t *)shm + PLIBC_MQ_HEADER_SIZE;
 
-    return (struct micros_posix_mq_slot_header *)(base + (size_t)index * shm->slot_stride);
+    return (struct plibc_mq_slot_header *)(base + (size_t)index * shm->slot_stride);
 }
 
-bool micros_posix_mq_compute_size(
+bool plibc_mq_compute_size(
     long maxmsg,
     long msgsize,
     size_t *map_bytes_out,
@@ -160,14 +160,14 @@ bool micros_posix_mq_compute_size(
     uint64_t total;
     size_t aligned;
 
-    if (maxmsg <= 0 || maxmsg > MICROS_POSIX_MQ_MAXMSG_LIMIT || msgsize <= 0
-        || msgsize > (long)(MICROS_POSIX_MQ_SHM_MAX_BYTES - MICROS_POSIX_MQ_HEADER_SIZE
-                            - MICROS_POSIX_MQ_SLOT_HEADER_SIZE)) {
+    if (maxmsg <= 0 || maxmsg > PLIBC_MQ_MAXMSG_LIMIT || msgsize <= 0
+        || msgsize > (long)(PLIBC_MQ_SHM_MAX_BYTES - PLIBC_MQ_HEADER_SIZE
+                            - PLIBC_MQ_SLOT_HEADER_SIZE)) {
         return false;
     }
-    stride = ((uint64_t)MICROS_POSIX_MQ_SLOT_HEADER_SIZE + (uint64_t)msgsize + 7U) & ~UINT64_C(7);
-    total = (uint64_t)MICROS_POSIX_MQ_HEADER_SIZE + (uint64_t)maxmsg * stride;
-    if (total > MICROS_POSIX_MQ_SHM_MAX_BYTES) {
+    stride = ((uint64_t)PLIBC_MQ_SLOT_HEADER_SIZE + (uint64_t)msgsize + 7U) & ~UINT64_C(7);
+    total = (uint64_t)PLIBC_MQ_HEADER_SIZE + (uint64_t)maxmsg * stride;
+    if (total > PLIBC_MQ_SHM_MAX_BYTES) {
         return false;
     }
     aligned = (size_t)((total + 4095U) & ~UINT64_C(4095));
@@ -180,8 +180,8 @@ bool micros_posix_mq_compute_size(
     return true;
 }
 
-int micros_posix_mq_init_shm(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_init_shm(
+    struct plibc_mq_shm *shm,
     long maxmsg,
     long msgsize
 )
@@ -189,11 +189,11 @@ int micros_posix_mq_init_shm(
     size_t map_bytes = 0;
     uint32_t stride = 0;
 
-    if (shm == NULL || !micros_posix_mq_compute_size(maxmsg, msgsize, &map_bytes, &stride)) {
-        return MICROS_POSIX_EINVAL;
+    if (shm == NULL || !plibc_mq_compute_size(maxmsg, msgsize, &map_bytes, &stride)) {
+        return PLIBC_EINVAL;
     }
     (void)micros_runtime_memset(shm, 0, map_bytes);
-    shm->magic = MICROS_POSIX_MQ_MAGIC;
+    shm->magic = PLIBC_MQ_MAGIC;
     shm->maxmsg = (uint32_t)maxmsg;
     shm->msgsize = (uint32_t)msgsize;
     shm->slot_stride = stride;
@@ -202,8 +202,8 @@ int micros_posix_mq_init_shm(
     return 0;
 }
 
-int micros_posix_mq_try_send_ex(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_send_ex(
+    struct plibc_mq_shm *shm,
     const void *msg_ptr,
     size_t msg_len,
     unsigned int msg_prio,
@@ -224,23 +224,23 @@ int micros_posix_mq_try_send_ex(
     if (notify_sival64_out != NULL) {
         *notify_sival64_out = 0;
     }
-    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
-        return MICROS_POSIX_EBADF;
+    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != PLIBC_MQ_MAGIC) {
+        return PLIBC_EBADF;
     }
-    if (msg_prio >= MICROS_POSIX_MQ_PRIO_MAX) {
-        return MICROS_POSIX_EINVAL;
+    if (msg_prio >= PLIBC_MQ_PRIO_MAX) {
+        return PLIBC_EINVAL;
     }
     if (msg_len > shm->msgsize) {
-        return MICROS_POSIX_EMSGSIZE;
+        return PLIBC_EMSGSIZE;
     }
     if (msg_len != 0 && msg_ptr == NULL) {
-        return MICROS_POSIX_EFAULT;
+        return PLIBC_EFAULT;
     }
 
     mq_lock_acquire(shm);
     if (shm->curmsgs >= shm->maxmsg) {
         mq_lock_release(shm);
-        return MICROS_POSIX_EAGAIN;
+        return PLIBC_EAGAIN;
     }
     was_empty = (shm->curmsgs == 0);
     slot_idx = shm->maxmsg;
@@ -252,10 +252,10 @@ int micros_posix_mq_try_send_ex(
     }
     if (slot_idx >= shm->maxmsg) {
         mq_lock_release(shm);
-        return MICROS_POSIX_EAGAIN;
+        return PLIBC_EAGAIN;
     }
-    struct micros_posix_mq_slot_header *slot = mq_slot_at(shm, slot_idx);
-    uint8_t *payload = (uint8_t *)slot + MICROS_POSIX_MQ_SLOT_HEADER_SIZE;
+    struct plibc_mq_slot_header *slot = mq_slot_at(shm, slot_idx);
+    uint8_t *payload = (uint8_t *)slot + PLIBC_MQ_SLOT_HEADER_SIZE;
 
     slot->in_use = 1U;
     slot->prio = (uint32_t)msg_prio;
@@ -269,7 +269,7 @@ int micros_posix_mq_try_send_ex(
 
     if (was_empty && __atomic_load_n(&shm->recv_waiters, __ATOMIC_ACQUIRE) == 0
         && shm->notify_pid != 0) {
-        if (shm->notify_mode == MICROS_POSIX_MQ_NOTIFY_THREAD) {
+        if (shm->notify_mode == PLIBC_MQ_NOTIFY_THREAD) {
             __atomic_fetch_add(&shm->notify_thread_seq, 1U, __ATOMIC_RELEASE);
         } else {
             if (notify_pid_out != NULL) {
@@ -293,8 +293,8 @@ int micros_posix_mq_try_send_ex(
     return 0;
 }
 
-int micros_posix_mq_try_send(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_send(
+    struct plibc_mq_shm *shm,
     const void *msg_ptr,
     size_t msg_len,
     unsigned int msg_prio,
@@ -302,13 +302,13 @@ int micros_posix_mq_try_send(
     uint32_t *notify_signo_out
 )
 {
-    return micros_posix_mq_try_send_ex(
+    return plibc_mq_try_send_ex(
         shm, msg_ptr, msg_len, msg_prio, notify_pid_out, notify_signo_out, NULL
     );
 }
 
-int micros_posix_mq_try_receive(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_try_receive(
+    struct plibc_mq_shm *shm,
     void *msg_ptr,
     size_t msg_len,
     unsigned int *msg_prio_out,
@@ -317,24 +317,24 @@ int micros_posix_mq_try_receive(
 {
     uint32_t best_idx;
 
-    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
-        return MICROS_POSIX_EBADF;
+    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != PLIBC_MQ_MAGIC) {
+        return PLIBC_EBADF;
     }
     if (msg_len < shm->msgsize) {
-        return MICROS_POSIX_EMSGSIZE;
+        return PLIBC_EMSGSIZE;
     }
     if (msg_ptr == NULL) {
-        return MICROS_POSIX_EFAULT;
+        return PLIBC_EFAULT;
     }
 
     mq_lock_acquire(shm);
     if (shm->curmsgs == 0) {
         mq_lock_release(shm);
-        return MICROS_POSIX_EAGAIN;
+        return PLIBC_EAGAIN;
     }
     best_idx = shm->maxmsg;
     for (uint32_t i = 0; i < shm->maxmsg; ++i) {
-        const struct micros_posix_mq_slot_header *cand = mq_slot_at(shm, i);
+        const struct plibc_mq_slot_header *cand = mq_slot_at(shm, i);
 
         if (cand->in_use == 0) {
             continue;
@@ -342,7 +342,7 @@ int micros_posix_mq_try_receive(
         if (best_idx >= shm->maxmsg) {
             best_idx = i;
         } else {
-            const struct micros_posix_mq_slot_header *best = mq_slot_at(shm, best_idx);
+            const struct plibc_mq_slot_header *best = mq_slot_at(shm, best_idx);
 
             if (cand->prio > best->prio || (cand->prio == best->prio && cand->seq < best->seq)) {
                 best_idx = i;
@@ -351,10 +351,10 @@ int micros_posix_mq_try_receive(
     }
     if (best_idx >= shm->maxmsg) {
         mq_lock_release(shm);
-        return MICROS_POSIX_EAGAIN;
+        return PLIBC_EAGAIN;
     }
-    struct micros_posix_mq_slot_header *slot = mq_slot_at(shm, best_idx);
-    const uint8_t *payload = (const uint8_t *)slot + MICROS_POSIX_MQ_SLOT_HEADER_SIZE;
+    struct plibc_mq_slot_header *slot = mq_slot_at(shm, best_idx);
+    const uint8_t *payload = (const uint8_t *)slot + PLIBC_MQ_SLOT_HEADER_SIZE;
     uint32_t got_len = slot->len;
     uint32_t got_prio = slot->prio;
 
@@ -380,8 +380,8 @@ int micros_posix_mq_try_receive(
     return 0;
 }
 
-int micros_posix_mq_notify_set_ex(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_notify_set_ex(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token,
     bool register_new,
@@ -402,8 +402,8 @@ int micros_posix_mq_notify_set_ex(
     if (cleared_token_out != NULL) {
         *cleared_token_out = 0;
     }
-    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
-        return MICROS_POSIX_EBADF;
+    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != PLIBC_MQ_MAGIC) {
+        return PLIBC_EBADF;
     }
     mq_lock_acquire(shm);
     if (!register_new) {
@@ -426,7 +426,7 @@ int micros_posix_mq_notify_set_ex(
             *existing_pid_out = shm->notify_pid;
         }
         mq_lock_release(shm);
-        return MICROS_POSIX_EBUSY;
+        return PLIBC_EBUSY;
     }
     shm->notify_pid = caller_pid;
     shm->notify_owner_token = owner_token;
@@ -441,8 +441,8 @@ int micros_posix_mq_notify_set_ex(
     return 0;
 }
 
-int micros_posix_mq_notify_set(
-    struct micros_posix_mq_shm *shm,
+int plibc_mq_notify_set(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token,
     bool register_new,
@@ -451,21 +451,21 @@ int micros_posix_mq_notify_set(
     int64_t *existing_pid_out
 )
 {
-    uint32_t mode = signo == 0 ? MICROS_POSIX_MQ_NOTIFY_NONE : MICROS_POSIX_MQ_NOTIFY_SIGNAL;
+    uint32_t mode = signo == 0 ? PLIBC_MQ_NOTIFY_NONE : PLIBC_MQ_NOTIFY_SIGNAL;
 
-    return micros_posix_mq_notify_set_ex(
+    return plibc_mq_notify_set_ex(
         shm, caller_pid, owner_token, register_new, mode, signo, (uint64_t)sival_int,
         existing_pid_out, NULL, NULL
     );
 }
 
-void micros_posix_mq_reclaim_stale_notify(
-    struct micros_posix_mq_shm *shm,
+void plibc_mq_reclaim_stale_notify(
+    struct plibc_mq_shm *shm,
     int64_t dead_pid
 )
 {
     if (shm == NULL || dead_pid <= 0
-        || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
+        || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != PLIBC_MQ_MAGIC) {
         return;
     }
     mq_lock_acquire(shm);
@@ -480,13 +480,13 @@ void micros_posix_mq_reclaim_stale_notify(
     mq_lock_release(shm);
 }
 
-void micros_posix_mq_clear_owner_notify(
-    struct micros_posix_mq_shm *shm,
+void plibc_mq_clear_owner_notify(
+    struct plibc_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token
 )
 {
-    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
+    if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != PLIBC_MQ_MAGIC) {
         return;
     }
     mq_lock_acquire(shm);

@@ -89,22 +89,22 @@ static int psc_map_container_pm_error(
 )
 {
     if (err != APP_CLIENT_OK) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     switch (res) {
     case PM_RESULT_OK:
         return 0;
     case PM_RESULT_ACCESS:
     case PM_RESULT_SANDBOX:
-        return micros_posix_set_errno(EPERM);
+        return plibc_set_errno(EPERM);
     case PM_RESULT_NOT_FOUND:
-        return micros_posix_set_errno(ENOENT);
+        return plibc_set_errno(ENOENT);
     case PM_RESULT_BUSY:
-        return micros_posix_set_errno(busy_as_eexist ? EEXIST : EBUSY);
+        return plibc_set_errno(busy_as_eexist ? EEXIST : EBUSY);
     case PM_RESULT_NO_SPACE:
-        return micros_posix_set_errno(ENOSPC);
+        return plibc_set_errno(ENOSPC);
     default:
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
 }
 
@@ -114,7 +114,7 @@ int sethostname(const char *name, size_t len)
     enum app_client_error err;
 
     if (name == NULL || len == 0U || len >= UTS_HOSTNAME_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_sethostname(name, len, &res);
     return psc_map_container_pm_error(err, res.result, false);
@@ -126,7 +126,7 @@ int unshare(int flags)
     enum app_client_error err;
 
     if (flags <= 0 || ((uint32_t)flags & ~KCLONE_DEFINED_MASK) != 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_unshare((uint32_t)flags, &res);
     return psc_map_container_pm_error(err, res.result, false);
@@ -147,10 +147,10 @@ int setns(int ns_id, int nstype)
     } else if (nstype == CLONE_NEWNET) {
         ns_cap = (int)NET_NS_CAPACITY;
     } else {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (ns_id < 0 || ns_id >= ns_cap) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_setns((uint32_t)nstype, (uint32_t)ns_id, &res);
     return psc_map_container_pm_error(err, res.result, false);
@@ -161,7 +161,7 @@ int sched_getcpu(void)
     micros_runtime_result_t r = micros_runtime_thread_getcpu();
 
     if (r < 0) {
-        return micros_posix_set_errno(ENOSYS);
+        return plibc_set_errno(ENOSYS);
     }
     return (int)r;
 }
@@ -171,20 +171,20 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
     uint64_t bits;
 
     if (mask == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (pid < 0 || cpusetsize < sizeof(cpu_set_t)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     bits = (uint64_t)mask->__bits[0];
     if (bits == 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (pid == 0) {
         micros_runtime_result_t r = micros_runtime_thread_set_affinity(bits);
 
         if (r <= 0) {
-            return micros_posix_set_errno(
+            return plibc_set_errno(
                 r == SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
             );
         }
@@ -198,7 +198,7 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
 
         if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
             if (err == APP_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
-                return micros_posix_set_errno(ESRCH);
+                return plibc_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
         }
@@ -209,17 +209,17 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
 int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
 {
     if (mask == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (pid < 0 || cpusetsize < sizeof(cpu_set_t)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     memset(mask, 0, cpusetsize);
     if (pid == 0) {
         micros_runtime_result_t r = micros_runtime_thread_get_affinity();
 
         if (r <= 0) {
-            return micros_posix_set_errno(
+            return plibc_set_errno(
                 r == SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
             );
         }
@@ -234,7 +234,7 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
 
         if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
             if (err == APP_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
-                return micros_posix_set_errno(ESRCH);
+                return plibc_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
         }
@@ -249,7 +249,7 @@ int cgroup_create(const char *name)
     enum app_client_error err;
 
     if (name == NULL || name[0] == '\0') {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_cgroup_create(name, &res);
     return psc_map_container_pm_error(err, res.result, true);
@@ -261,7 +261,7 @@ int cgroup_delete(const char *name)
     enum app_client_error err;
 
     if (name == NULL || name[0] == '\0') {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_cgroup_delete(name, &res);
     return psc_map_container_pm_error(err, res.result, false);
@@ -273,7 +273,7 @@ int cgroup_set_limit(const char *name, int limit_kind, uint64_t value)
     enum app_client_error err;
 
     if (name == NULL || name[0] == '\0' || limit_kind <= 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_cgroup_set_limit(name, (uint32_t)limit_kind, value, &res);
     return psc_map_container_pm_error(err, res.result, false);
@@ -285,11 +285,11 @@ int cgroup_attach(const char *name, pid_t pid)
     enum app_client_error err;
 
     if (name == NULL || name[0] == '\0' || pid < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_container_cgroup_attach(name, (uint64_t)pid, &res);
     if (err == APP_CLIENT_OK && res.result == PM_RESULT_NO_SPACE) {
-        return micros_posix_set_errno(EAGAIN);
+        return plibc_set_errno(EAGAIN);
     }
     return psc_map_container_pm_error(err, res.result, false);
 }
@@ -301,11 +301,11 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
     enum app_client_error err;
 
     if (entries == NULL && max_entries > 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     snap = malloc(sizeof(*snap));
     if (snap == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     err = app_container_cgroup_query(snap, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {

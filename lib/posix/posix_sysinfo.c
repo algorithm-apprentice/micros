@@ -10,7 +10,7 @@
 
 static void fixed_q16_to_ieee754_double(uint32_t fixed, double *out)
 {
-    uint64_t bits = micros_posix_q16_to_f64_bits(fixed);
+    uint64_t bits = plibc_q16_to_f64_bits(fixed);
 
     memcpy(out, &bits, sizeof(bits));
 }
@@ -21,14 +21,14 @@ int getloadinfo(struct micros_load_info *info)
     enum app_client_error err;
 
     if (info == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     err = app_load_info(info, &pm_res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_set_errno(micros_posix_errno_from_client(err));
+        return plibc_set_errno(plibc_errno_from_client(err));
     }
     if (pm_res.result != PM_RESULT_OK) {
-        return micros_posix_set_errno(micros_posix_errno_from_pm(pm_res.result));
+        return plibc_set_errno(plibc_errno_from_pm(pm_res.result));
     }
     return 0;
 }
@@ -85,7 +85,7 @@ int sysinfo(struct sysinfo *info)
     struct micros_load_info li;
 
     if (info == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (getloadinfo(&li) != 0) {
         return -1;
@@ -111,7 +111,7 @@ int getloadavg(double loadavg[], int nelem)
     int count;
 
     if (nelem < 0 || (nelem > 0 && loadavg == NULL)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (getloadinfo(&li) != 0) {
         return -1;

@@ -2,11 +2,11 @@
 .option norelax
 .option norvc
 
-.section .text.micros_pthread_ctx_switch, "ax", @progbits
+.section .text.plibc_pthread_ctx_switch, "ax", @progbits
 .balign 4
-.globl micros_pthread_ctx_switch
-.type micros_pthread_ctx_switch, @function
-micros_pthread_ctx_switch:
+.globl plibc_pthread_ctx_switch
+.type plibc_pthread_ctx_switch, @function
+plibc_pthread_ctx_switch:
     sd ra,   0(a0)
     sd sp,   8(a0)
     sd s0,  16(a0)
@@ -37,22 +37,22 @@ micros_pthread_ctx_switch:
     ld s10, 96(a1)
     ld s11, 104(a1)
     ret
-.size micros_pthread_ctx_switch, . - micros_pthread_ctx_switch
+.size plibc_pthread_ctx_switch, . - plibc_pthread_ctx_switch
 
-.section .text.micros_posix_pivot_stack, "ax", @progbits
+.section .text.plibc_pivot_stack, "ax", @progbits
 .balign 4
-.globl micros_posix_pivot_stack
-.type micros_posix_pivot_stack, @function
-micros_posix_pivot_stack:
+.globl plibc_pivot_stack
+.type plibc_pivot_stack, @function
+plibc_pivot_stack:
     mv sp, a2
     jr a3
-.size micros_posix_pivot_stack, . - micros_posix_pivot_stack
+.size plibc_pivot_stack, . - plibc_pivot_stack
 
-.section .text.micros_posix_call_on_stack, "ax", @progbits
+.section .text.plibc_call_on_stack, "ax", @progbits
 .balign 4
-.globl micros_posix_call_on_stack
-.type micros_posix_call_on_stack, @function
-micros_posix_call_on_stack:
+.globl plibc_call_on_stack
+.type plibc_call_on_stack, @function
+plibc_call_on_stack:
     addi a0, a0, -16
     sd ra, 8(a0)
     sd sp, 0(a0)
@@ -62,7 +62,7 @@ micros_posix_call_on_stack:
     ld ra, 8(sp)
     ld sp, 0(sp)
     ret
-.size micros_posix_call_on_stack, . - micros_posix_call_on_stack
+.size plibc_call_on_stack, . - plibc_call_on_stack
 .option pop
 
 .section .note.GNU-stack, "", @progbits

@@ -7,7 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-void micros_posix_fill_rusage(
+void plibc_fill_rusage(
     const struct pm_rusage_snapshot *snap,
     struct rusage *out
 )
@@ -32,20 +32,20 @@ int getrusage(int who, struct rusage *r_usage)
     enum app_client_error err;
 
     if (r_usage == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (who == RUSAGE_SELF) {
         pm_who = PM_RUSAGE_SELF;
     } else if (who == RUSAGE_CHILDREN) {
         pm_who = PM_RUSAGE_CHILDREN;
     } else {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_getrusage(pm_who, &snap, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
-    micros_posix_fill_rusage(&snap, r_usage);
+    plibc_fill_rusage(&snap, r_usage);
     return 0;
 }
 
@@ -57,14 +57,14 @@ int getrlimit(int resource, struct rlimit *rlp)
     enum app_client_error err;
 
     if (rlp == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (resource < RLIMIT_CORE || resource > RLIMIT_CPU) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_getrlimit((uint32_t)resource, &cur, &max, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     rlp->rlim_cur = cur;
     rlp->rlim_max = max;
@@ -77,14 +77,14 @@ int setrlimit(int resource, const struct rlimit *rlp)
     enum app_client_error err;
 
     if (rlp == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (resource < RLIMIT_CORE || resource > RLIMIT_CPU || rlp->rlim_cur > rlp->rlim_max) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_setrlimit((uint32_t)resource, rlp->rlim_cur, rlp->rlim_max, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -102,12 +102,12 @@ clock_t times(struct tms *buffer)
 
     err = app_times(&utime_ns, &stime_ns, &cutime_ns, &cstime_ns, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        (void)micros_posix_fail_pm(err, res.result);
+        (void)plibc_fail_pm(err, res.result);
         return (clock_t)-1;
     }
     err = app_clock_gettime(PM_CLOCK_MONOTONIC, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        (void)micros_posix_fail_pm(err, tr.result);
+        (void)plibc_fail_pm(err, tr.result);
         return (clock_t)-1;
     }
     /* _SC_CLK_TCK == 100 -> 10,000,000 ns per tick */
@@ -130,7 +130,7 @@ pid_t wait4(pid_t pid, int *wstatus, int options, struct rusage *rusage)
     enum app_client_error err;
 
     if ((options & ~(WNOHANG | WUNTRACED | WCONTINUED)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((options & WNOHANG) != 0) {
         pm_flags |= PM_WAIT_NOHANG;
@@ -156,16 +156,16 @@ pid_t wait4(pid_t pid, int *wstatus, int options, struct rusage *rusage)
         selector, pm_flags, rusage != NULL ? &snap : NULL, &res
     );
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
         return 0;
     }
     if (wstatus != NULL) {
-        *wstatus = micros_posix_encode_wait_status(res.exit_kind, res.exit_code);
+        *wstatus = plibc_encode_wait_status(res.exit_kind, res.exit_code);
     }
     if (rusage != NULL) {
-        micros_posix_fill_rusage(&snap, rusage);
+        plibc_fill_rusage(&snap, rusage);
     }
     return (pid_t)res.pid;
 }
@@ -200,11 +200,11 @@ int getpriority(int which, id_t who)
     enum app_client_error err;
 
     if (!prio_which_to_pm(which, &pm_which)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_getpriority(pm_which, (uint64_t)who, &nice_val, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return (int)nice_val;
 }
@@ -216,11 +216,11 @@ int setpriority(int which, id_t who, int value)
     enum app_client_error err;
 
     if (!prio_which_to_pm(which, &pm_which)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_setpriority(pm_which, (uint64_t)who, (int32_t)value, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -233,11 +233,11 @@ int nice(int incr)
     enum app_client_error err;
 
     if (incr < 0 && geteuid() != 0) {
-        return micros_posix_set_errno(EPERM);
+        return plibc_set_errno(EPERM);
     }
     err = app_getpriority(PM_PRIO_PROCESS, 0, &cur, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     target = (int64_t)cur + (int64_t)incr;
     if (target < PM_NICE_MIN) {
@@ -248,9 +248,9 @@ int nice(int incr)
     err = app_setpriority(PM_PRIO_PROCESS, 0, (int32_t)target, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == PM_RESULT_DENIED) {
-            return micros_posix_set_errno(EPERM);
+            return plibc_set_errno(EPERM);
         }
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return (int)target;
 }

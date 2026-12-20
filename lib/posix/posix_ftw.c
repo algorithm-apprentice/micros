@@ -409,7 +409,7 @@ static int ftw_common(
         || (is_nftw ? (nftw_fn == NULL) : (ftw_fn == NULL))
         || (flags & ~(FTW_PHYS | FTW_MOUNT | FTW_DEPTH | FTW_CHDIR)) != 0
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (fd_limit <= 0) {
         fd_limit = 1;
@@ -423,7 +423,7 @@ static int ftw_common(
     ctx.is_nftw = is_nftw;
     len = strlen(path);
     if (!ftw_ensure_path(&ctx, len + 1U)) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     memcpy(ctx.path_buf, path, len + 1U);
     if ((flags & FTW_CHDIR) != 0) {

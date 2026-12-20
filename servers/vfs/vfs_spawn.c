@@ -832,7 +832,7 @@ static enum vfs_core_error transfer_spawn_executable(
          * Static ELF images transferred directly to VM are bounded by
          * SPAWN_APP_EXECUTABLE_SIZE_MAX. For larger files, read only
          * the leading page to probe for a PT_INTERP dynamic PIE (loaded by
-         * /lib/ld.so up to MICROS_DL_MAX_IMAGE_SIZE) before returning TOO_BIG.
+         * /lib/ld.so up to PLIBC_DL_MAX_IMAGE_SIZE) before returning TOO_BIG.
          */
         error = read_spawn_executable(
             state,

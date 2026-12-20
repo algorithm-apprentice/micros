@@ -209,12 +209,12 @@ static int sock_wait_for_io(int fd, bool for_write, int msg_flags)
             return -1;
         }
         if (pr == 0) {
-            return micros_posix_set_errno(EAGAIN);
+            return plibc_set_errno(EAGAIN);
         }
         return 0;
     }
-    if (micros_posix_pthread_hooks != NULL) {
-        return micros_posix_pthread_hooks->io_wait_hook(fd, for_write);
+    if (plibc_pthread_hooks != NULL) {
+        return plibc_pthread_hooks->io_wait_hook(fd, for_write);
     }
     return 0;
 }
@@ -226,7 +226,7 @@ int socket(int domain, int type, int protocol)
 
     if (domain < 0 || protocol < 0 || protocol > 0xffff
         || !encode_sock_flags(type & ~0xff, &vfs_flags)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     struct app_vfs_result res = {0};
     enum app_client_error err = app_socket_call(
@@ -236,7 +236,7 @@ int socket(int domain, int type, int protocol)
     );
 
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -247,11 +247,11 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
     uint32_t vfs_flags = 0;
 
     if (socket_vector == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (domain < 0 || protocol < 0 || protocol > 0xffff
         || !encode_sock_flags(type & ~0xff, &vfs_flags)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     struct app_vfs_result res = {0};
     enum app_client_error err = app_socket_call(
@@ -261,7 +261,7 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
     );
 
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     socket_vector[0] = (int)res.descriptor;
     socket_vector[1] = (int)res.mode;
@@ -271,10 +271,10 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
 int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -285,17 +285,17 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
     int enc_err = encode_sockaddr_to_wire(address, address_len, &wire->addr);
 
     if (enc_err != 0) {
-        micros_posix_release_client(slot);
-        return micros_posix_set_errno(enc_err);
+        plibc_release_client(slot);
+        return plibc_set_errno(enc_err);
     }
     struct app_vfs_result res = {0};
     enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_BIND, 0U,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -303,7 +303,7 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
 int listen(int sockfd, int backlog)
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     uint32_t bl = backlog <= 0 ? 1U : (uint32_t)backlog;
     struct app_vfs_result res = {0};
@@ -312,7 +312,7 @@ int listen(int sockfd, int backlog)
     );
 
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -322,13 +322,13 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
     uint32_t vfs_flags = 0;
 
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (!encode_sock_flags(flags, &vfs_flags)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (address != NULL && address_len == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     int acceptconn = 0;
     socklen_t alen = (socklen_t)sizeof(acceptconn);
@@ -340,7 +340,7 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
         return -1;
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -357,9 +357,9 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
         && address != NULL && address_len != NULL) {
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -372,10 +372,10 @@ int accept(int sockfd, struct sockaddr *restrict address, socklen_t *restrict ad
 int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -386,17 +386,17 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
     int enc_err = encode_sockaddr_to_wire(address, address_len, &wire->addr);
 
     if (enc_err != 0) {
-        micros_posix_release_client(slot);
-        return micros_posix_set_errno(enc_err);
+        plibc_release_client(slot);
+        return plibc_set_errno(enc_err);
     }
     struct app_vfs_result res = {0};
     enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_CONNECT, 0U,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -461,25 +461,25 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     uint32_t vfs_flags = map_send_flags(flags, &ok);
 
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (message == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (!ok || message->msg_iovlen < 0 || message->msg_iovlen > IOV_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (message->msg_iovlen > 0 && message->msg_iov == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     size_t total_len = 0;
 
     for (int i = 0; i < message->msg_iovlen; ++i) {
         if (message->msg_iov[i].iov_len > 0 && message->msg_iov[i].iov_base == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (message->msg_iov[i].iov_len > (size_t)INT64_MAX - total_len) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         total_len += message->msg_iov[i].iov_len;
     }
@@ -488,14 +488,14 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         socklen_t slen = (socklen_t)sizeof(stype);
 
         if (getsockopt(sockfd, SOL_SOCKET, SO_TYPE, &stype, &slen) == 0 && stype == SOCK_DGRAM) {
-            return micros_posix_set_errno(EMSGSIZE);
+            return plibc_set_errno(EMSGSIZE);
         }
     }
     if (sock_wait_for_io(sockfd, true, flags) != 0) {
         return -1;
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -508,8 +508,8 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
             (const struct sockaddr *)message->msg_name, message->msg_namelen, &wire->addr
         );
         if (enc_err != 0) {
-            micros_posix_release_client(slot);
-            return micros_posix_set_errno(enc_err);
+            plibc_release_client(slot);
+            return plibc_set_errno(enc_err);
         }
     }
     /* Parse SCM_RIGHTS control messages if present. */
@@ -526,16 +526,16 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
                 || (size_t)(ctrl_end - cm_ptr) < sizeof(struct cmsghdr)
                 || (size_t)cm->cmsg_len < CMSG_LEN(0)
                 || (size_t)cm->cmsg_len > (size_t)(ctrl_end - cm_ptr)) {
-                micros_posix_release_client(slot);
-                return micros_posix_set_errno(EINVAL);
+                plibc_release_client(slot);
+                return plibc_set_errno(EINVAL);
             }
             if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS) {
                 size_t datalen = (size_t)cm->cmsg_len - CMSG_LEN(0);
                 size_t n = datalen / sizeof(int);
 
                 if (wire->fd_count + n > VFS_SOCKET_SCM_RIGHTS_MAX) {
-                    micros_posix_release_client(slot);
-                    return micros_posix_set_errno(EMSGSIZE);
+                    plibc_release_client(slot);
+                    return plibc_set_errno(EMSGSIZE);
                 }
                 const unsigned char *p = CMSG_DATA(cm);
 
@@ -569,13 +569,13 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         client, (uint32_t)sockfd, VFS_SOCKET_SEND, vfs_flags,
         GRANT_PERMISSION_READ, VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE
             && (flags & MSG_NOSIGNAL) == 0) {
             (void)raise(SIGPIPE);
         }
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (ssize_t)res.count;
 }
@@ -586,7 +586,7 @@ ssize_t sendto(
 )
 {
     if (length > 0 && message == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     struct iovec iov = {
         .iov_base = (void *)(uintptr_t)message,
@@ -614,7 +614,7 @@ static ssize_t recvmsg_once(
     uint32_t vfs_flags = map_recv_flags(flags, &ok);
 
     if (!ok) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (sock_wait_for_io(sockfd, false, flags) != 0) {
         return -1;
@@ -632,7 +632,7 @@ static ssize_t recvmsg_once(
     size_t cap = max_bytes > VFS_SOCKET_PAYLOAD_MAX
         ? VFS_SOCKET_PAYLOAD_MAX : max_bytes;
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -645,8 +645,8 @@ static ssize_t recvmsg_once(
     );
 
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        micros_posix_release_client(slot);
-        return micros_posix_fail_vfs(err, res.result);
+        plibc_release_client(slot);
+        return plibc_fail_vfs(err, res.result);
     }
     const struct vfs_socket_wire *wire = (const struct vfs_socket_wire *)client->page;
     const uint8_t *src = client->page + VFS_SOCKET_WIRE_HEADER_SIZE;
@@ -717,32 +717,32 @@ static ssize_t recvmsg_once(
         }
     }
     ssize_t ret = (ssize_t)res.count;
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     return ret;
 }
 
 ssize_t recvmsg(int sockfd, struct msghdr *message, int flags)
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (message == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (message->msg_iovlen < 0 || message->msg_iovlen > IOV_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (message->msg_iovlen > 0 && message->msg_iov == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     size_t total = 0;
 
     for (int i = 0; i < message->msg_iovlen; ++i) {
         if (message->msg_iov[i].iov_len > 0 && message->msg_iov[i].iov_base == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (message->msg_iov[i].iov_len > (size_t)INT64_MAX - total) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         total += message->msg_iov[i].iov_len;
     }
@@ -807,10 +807,10 @@ ssize_t recvfrom(
 )
 {
     if (length > 0 && buffer == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (address != NULL && address_len == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     struct iovec iov = {.iov_base = buffer, .iov_len = length};
     struct msghdr msg = {
@@ -835,10 +835,10 @@ ssize_t recv(int sockfd, void *buffer, size_t length, int flags)
 int shutdown(int sockfd, int how)
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     struct app_vfs_result res = {0};
     enum app_client_error err = app_socket_call(
@@ -846,7 +846,7 @@ int shutdown(int sockfd, int how)
     );
 
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -859,13 +859,13 @@ static int sock_getname(
 )
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (address == NULL || address_len == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -880,9 +880,9 @@ static int sock_getname(
             (const struct vfs_socket_wire *)client->page;
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -903,16 +903,16 @@ int getsockopt(
 )
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (option_value == NULL || option_len == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (level < 0 || level > 0xffff || option_name < 0 || option_name > 0xffff) {
-        return micros_posix_set_errno(ENOPROTOOPT);
+        return plibc_set_errno(ENOPROTOOPT);
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -924,8 +924,8 @@ int getsockopt(
         GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        micros_posix_release_client(slot);
-        return micros_posix_fail_vfs(err, res.result);
+        plibc_release_client(slot);
+        return plibc_fail_vfs(err, res.result);
     }
     const struct vfs_socket_wire *wire = (const struct vfs_socket_wire *)client->page;
 
@@ -958,14 +958,14 @@ int getsockopt(
         int val = (int)wire->opt_val[0];
 
         if (level == SOL_SOCKET && option_name == SO_ERROR && val < 0) {
-            val = micros_posix_errno_from_vfs((enum vfs_result)val);
+            val = plibc_errno_from_vfs((enum vfs_result)val);
         }
         socklen_t copy = *option_len < (socklen_t)sizeof(val) ? *option_len : (socklen_t)sizeof(val);
 
         (void)micros_runtime_memcpy(option_value, &val, copy);
         *option_len = (socklen_t)sizeof(val);
     }
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     return 0;
 }
 
@@ -975,16 +975,16 @@ int setsockopt(
 )
 {
     if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (option_value == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (level < 0 || level > 0xffff || option_name < 0 || option_name > 0xffff) {
-        return micros_posix_set_errno(ENOPROTOOPT);
+        return plibc_set_errno(ENOPROTOOPT);
     }
     int slot = -1;
-    struct app_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = plibc_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -996,8 +996,8 @@ int setsockopt(
         struct linger lg;
 
         if ((size_t)option_len < sizeof(lg)) {
-            micros_posix_release_client(slot);
-            return micros_posix_set_errno(EINVAL);
+            plibc_release_client(slot);
+            return plibc_set_errno(EINVAL);
         }
         (void)micros_runtime_memcpy(&lg, option_value, sizeof(lg));
         wire->opt_val[0] = (uint32_t)lg.l_onoff;
@@ -1006,13 +1006,13 @@ int setsockopt(
         struct timeval tv;
 
         if ((size_t)option_len < sizeof(tv)) {
-            micros_posix_release_client(slot);
-            return micros_posix_set_errno(EINVAL);
+            plibc_release_client(slot);
+            return plibc_set_errno(EINVAL);
         }
         (void)micros_runtime_memcpy(&tv, option_value, sizeof(tv));
         if (tv.tv_sec < 0 || tv.tv_usec < 0 || tv.tv_usec >= 1000000L) {
-            micros_posix_release_client(slot);
-            return micros_posix_set_errno(EDOM);
+            plibc_release_client(slot);
+            return plibc_set_errno(EDOM);
         }
         uint64_t sec = (uint64_t)tv.tv_sec;
         uint64_t usec = (uint64_t)tv.tv_usec;
@@ -1025,8 +1025,8 @@ int setsockopt(
         int val = 0;
 
         if ((size_t)option_len < sizeof(val)) {
-            micros_posix_release_client(slot);
-            return micros_posix_set_errno(EINVAL);
+            plibc_release_client(slot);
+            return plibc_set_errno(EINVAL);
         }
         (void)micros_runtime_memcpy(&val, option_value, sizeof(val));
         wire->opt_val[0] = (uint32_t)val;
@@ -1038,9 +1038,9 @@ int setsockopt(
         client, (uint32_t)sockfd, VFS_SOCKET_SETSOCKOPT, arg,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1061,19 +1061,19 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     uint8_t small_buf[256];
 
     if (iovcnt <= 0 || iovcnt > IOV_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (iov == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     size_t total_req = 0;
 
     for (int i = 0; i < iovcnt; ++i) {
         if (iov[i].iov_len > 0 && iov[i].iov_base == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (iov[i].iov_len > (size_t)INT64_MAX - total_req) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         total_req += iov[i].iov_len;
     }
@@ -1087,7 +1087,7 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     uint8_t *buf = chunk <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk);
 
     if (buf == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     ssize_t n = read(fd, buf, chunk);
 
@@ -1118,19 +1118,19 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
     uint8_t small_buf[256];
 
     if (iovcnt <= 0 || iovcnt > IOV_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (iov == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     size_t total_req = 0;
 
     for (int i = 0; i < iovcnt; ++i) {
         if (iov[i].iov_len > 0 && iov[i].iov_base == NULL) {
-            return micros_posix_set_errno(EFAULT);
+            return plibc_set_errno(EFAULT);
         }
         if (iov[i].iov_len > (size_t)INT64_MAX - total_req) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         total_req += iov[i].iov_len;
     }
@@ -1144,7 +1144,7 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
     uint8_t *buf = chunk_cap <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk_cap);
 
     if (buf == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     ssize_t total_written = 0;
     int idx = 0;
@@ -1176,7 +1176,7 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
         if (gathered == 0) {
             break;
         }
-        ssize_t n = micros_posix_write_chunk(fd, buf, gathered, total_written == 0);
+        ssize_t n = plibc_write_chunk(fd, buf, gathered, total_written == 0);
 
         if (n < 0) {
             if (buf != small_buf) {

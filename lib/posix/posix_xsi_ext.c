@@ -16,53 +16,53 @@
 #include <unistd.h>
 
 /* ---- *rand48 ---- */
-static struct micros_rand48_state g_r48 = {
+static struct plibc_rand48_state g_r48 = {
     .x = {0x330eU, 0xabcdU, 0x1234U},
     .a = {0xe66dU, 0xdeecU, 0x0005U},
     .c = 0x000bU,
 };
 
-double erand48(unsigned short xsubi[3]) { return micros_erand48_core(&g_r48, xsubi); }
-double drand48(void) { return micros_erand48_core(&g_r48, g_r48.x); }
-long nrand48(unsigned short xsubi[3]) { return micros_nrand48_core(&g_r48, xsubi); }
-long lrand48(void) { return micros_nrand48_core(&g_r48, g_r48.x); }
-long jrand48(unsigned short xsubi[3]) { return micros_jrand48_core(&g_r48, xsubi); }
-long mrand48(void) { return micros_jrand48_core(&g_r48, g_r48.x); }
-void srand48(long seedval) { micros_srand48_core(&g_r48, seedval); }
-unsigned short *seed48(unsigned short seed16v[3]) { return micros_seed48_core(&g_r48, seed16v); }
-void lcong48(unsigned short param[7]) { micros_lcong48_core(&g_r48, param); }
+double erand48(unsigned short xsubi[3]) { return plibc_erand48_core(&g_r48, xsubi); }
+double drand48(void) { return plibc_erand48_core(&g_r48, g_r48.x); }
+long nrand48(unsigned short xsubi[3]) { return plibc_nrand48_core(&g_r48, xsubi); }
+long lrand48(void) { return plibc_nrand48_core(&g_r48, g_r48.x); }
+long jrand48(unsigned short xsubi[3]) { return plibc_jrand48_core(&g_r48, xsubi); }
+long mrand48(void) { return plibc_jrand48_core(&g_r48, g_r48.x); }
+void srand48(long seedval) { plibc_srand48_core(&g_r48, seedval); }
+unsigned short *seed48(unsigned short seed16v[3]) { return plibc_seed48_core(&g_r48, seed16v); }
+void lcong48(unsigned short param[7]) { plibc_lcong48_core(&g_r48, param); }
 
 /* ---- random/srandom/initstate/setstate ---- */
-static struct micros_random_state g_rnd;
+static struct plibc_random_state g_rnd;
 
-long random(void) { return micros_random_core(&g_rnd); }
-void srandom(unsigned int seed) { micros_srandom_core(&g_rnd, seed); }
+long random(void) { return plibc_random_core(&g_rnd); }
+void srandom(unsigned int seed) { plibc_srandom_core(&g_rnd, seed); }
 char *initstate(unsigned int seed, char *state, size_t size)
 {
-    char *old = micros_initstate_core(&g_rnd, seed, state, size);
+    char *old = plibc_initstate_core(&g_rnd, seed, state, size);
     if (old == NULL) errno = EINVAL;
     return old;
 }
 char *setstate(char *state)
 {
-    char *old = micros_setstate_core(&g_rnd, state);
+    char *old = plibc_setstate_core(&g_rnd, state);
     if (old == NULL) errno = EINVAL;
     return old;
 }
 
 /* ---- a64l/l64a ---- */
-long a64l(const char *s) { return micros_a64l_core(s); }
+long a64l(const char *s) { return plibc_a64l_core(s); }
 char *l64a(long value)
 {
     static char buf[8];
-    return micros_l64a_core(value, buf);
+    return plibc_l64a_core(value, buf);
 }
 
 /* ---- crypt ---- */
 char *crypt(const char *key, const char *salt)
 {
     static char out[80];
-    if (micros_crypt_core(key, salt, out, sizeof(out)) != 0) {
+    if (plibc_crypt_core(key, salt, out, sizeof(out)) != 0) {
         errno = EINVAL;
         return NULL;
     }
@@ -70,8 +70,8 @@ char *crypt(const char *key, const char *salt)
 }
 
 /* ---- <libgen.h> ---- */
-char *basename(char *path) { return micros_basename_core(path); }
-char *dirname(char *path) { return micros_dirname_core(path); }
+char *basename(char *path) { return plibc_basename_core(path); }
+char *dirname(char *path) { return plibc_dirname_core(path); }
 
 /* ---- <search.h> ---- */
 static ENTRY *g_ht_slots = NULL;
@@ -148,8 +148,8 @@ ENTRY *hsearch(ENTRY item, ACTION action)
     return NULL;
 }
 
-void insque(void *element, void *pred) { micros_insque_core(element, pred); }
-void remque(void *element) { micros_remque_core(element); }
+void insque(void *element, void *pred) { plibc_insque_core(element, pred); }
+void remque(void *element) { plibc_remque_core(element); }
 
 void *lfind(
     const void *key,
@@ -159,7 +159,7 @@ void *lfind(
     int (*compar)(const void *, const void *)
 )
 {
-    return micros_lfind_core(key, base, nelp, width, compar);
+    return plibc_lfind_core(key, base, nelp, width, compar);
 }
 
 void *lsearch(
@@ -170,22 +170,22 @@ void *lsearch(
     int (*compar)(const void *, const void *)
 )
 {
-    return micros_lsearch_core(key, base, nelp, width, compar);
+    return plibc_lsearch_core(key, base, nelp, width, compar);
 }
 
 void *tsearch(const void *key, void **rootp, int (*compar)(const void *, const void *))
 {
-    return micros_tsearch_core(key, rootp, compar);
+    return plibc_tsearch_core(key, rootp, compar);
 }
 
 void *tfind(const void *key, void *const *rootp, int (*compar)(const void *, const void *))
 {
-    return micros_tfind_core(key, rootp, compar);
+    return plibc_tfind_core(key, rootp, compar);
 }
 
 void *tdelete(const void *restrict key, void **restrict rootp, int (*compar)(const void *, const void *))
 {
-    return micros_tdelete_core(key, rootp, compar);
+    return plibc_tdelete_core(key, rootp, compar);
 }
 
 struct twalk_ctx {
@@ -203,7 +203,7 @@ static void twalk_bridge(const void *node, int v, int depth, void *ctx)
 void twalk(const void *root, void (*action)(const void *, VISIT, int))
 {
     struct twalk_ctx tc = {.fn = action};
-    micros_twalk_core(root, twalk_bridge, &tc);
+    plibc_twalk_core(root, twalk_bridge, &tc);
 }
 
 /* ---- <fmtmsg.h> ---- */
@@ -220,7 +220,7 @@ int fmtmsg(
         return MM_OK;
     }
     char buf[512];
-    if (micros_fmtmsg_format(
+    if (plibc_fmtmsg_format(
             label, severity, text, action, tag,
             getenv("MSGVERB"), getenv("SEV_LEVEL"),
             buf, sizeof(buf)
@@ -256,7 +256,7 @@ int getdate_err = 0;
 
 char *strptime(const char *restrict buf, const char *restrict format, struct tm *restrict tm)
 {
-    return micros_strptime_core(buf, format, tm);
+    return plibc_strptime_core(buf, format, tm);
 }
 
 struct tm *getdate(const char *string)
@@ -344,26 +344,26 @@ struct tm *getdate(const char *string)
 }
 
 /* ---- <math.h> Bessel ---- */
-double j0(double x) { return micros_j0_core(x); }
-double j1(double x) { return micros_j1_core(x); }
-double jn(int n, double x) { return micros_jn_core(n, x); }
+double j0(double x) { return plibc_j0_core(x); }
+double j1(double x) { return plibc_j1_core(x); }
+double jn(int n, double x) { return plibc_jn_core(n, x); }
 double y0(double x)
 {
-    double res = micros_y0_core(x);
+    double res = plibc_y0_core(x);
     if (x < 0.0) errno = EDOM;
     else if (x == 0.0 || isinf(res)) errno = ERANGE;
     return res;
 }
 double y1(double x)
 {
-    double res = micros_y1_core(x);
+    double res = plibc_y1_core(x);
     if (x < 0.0) errno = EDOM;
     else if (x == 0.0 || isinf(res)) errno = ERANGE;
     return res;
 }
 double yn(int n, double x)
 {
-    double res = micros_yn_core(n, x);
+    double res = plibc_yn_core(n, x);
     if (x < 0.0) errno = EDOM;
     else if (x == 0.0 || isinf(res)) errno = ERANGE;
     return res;
@@ -372,7 +372,7 @@ double yn(int n, double x)
 /* ---- <unistd.h> / <strings.h> XSI ---- */
 void swab(const void *restrict src, void *restrict dest, ssize_t nbytes)
 {
-    micros_swab_core(src, dest, (ptrdiff_t)nbytes);
+    plibc_swab_core(src, dest, (ptrdiff_t)nbytes);
 }
 
 int lockf(int fildes, int function, off_t size)
@@ -430,5 +430,5 @@ pid_t setpgrp(void)
     return getpgrp();
 }
 
-int ffsl(long value) { return micros_ffsl_core(value); }
-int ffsll(long long value) { return micros_ffsll_core(value); }
+int ffsl(long value) { return plibc_ffsl_core(value); }
+int ffsll(long long value) { return plibc_ffsll_core(value); }

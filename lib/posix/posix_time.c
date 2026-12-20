@@ -92,13 +92,13 @@ int clock_gettime(clockid_t clockid, struct timespec *tp)
     uint32_t raw = (uint32_t)clockid;
 
     if (tp == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (clockid == CLOCK_THREAD_CPUTIME_ID) {
         uint64_t cpu_ns = 0U;
 
         if (micros_runtime_thread_cputime(0U, &cpu_ns) != SYSCALL_ABI_OK) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         tim_ns_to_ts(cpu_ns, tp);
         return 0;
@@ -108,24 +108,24 @@ int clock_gettime(clockid_t clockid, struct timespec *tp)
         int rc;
 
         if (
-            micros_posix_pthread_hooks == NULL
-            || micros_posix_pthread_hooks->thread_cputime_hook == NULL
+            plibc_pthread_hooks == NULL
+            || plibc_pthread_hooks->thread_cputime_hook == NULL
         ) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
-        rc = micros_posix_pthread_hooks->thread_cputime_hook(clockid, true, &cpu_ns);
+        rc = plibc_pthread_hooks->thread_cputime_hook(clockid, true, &cpu_ns);
         if (rc != 0) {
-            return micros_posix_set_errno(rc);
+            return plibc_set_errno(rc);
         }
         tim_ns_to_ts(cpu_ns, tp);
         return 0;
     }
     if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_clock_gettime(raw, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     tp->tv_sec = (time_t)tr.sec;
     tp->tv_nsec = (long)tr.nsec;
@@ -139,13 +139,13 @@ int clock_settime(clockid_t clockid, const struct timespec *tp)
     uint64_t ignored;
 
     if (clockid != CLOCK_REALTIME || !tim_ts_to_ns(tp, &ignored)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_clock_settime(
         (uint32_t)clockid, (uint64_t)tp->tv_sec, (uint64_t)tp->tv_nsec, &tr
     );
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     return 0;
 }
@@ -167,14 +167,14 @@ int clock_getres(clockid_t clockid, struct timespec *res)
         int rc;
 
         if (
-            micros_posix_pthread_hooks == NULL
-            || micros_posix_pthread_hooks->thread_cputime_hook == NULL
+            plibc_pthread_hooks == NULL
+            || plibc_pthread_hooks->thread_cputime_hook == NULL
         ) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
-        rc = micros_posix_pthread_hooks->thread_cputime_hook(clockid, false, NULL);
+        rc = plibc_pthread_hooks->thread_cputime_hook(clockid, false, NULL);
         if (rc != 0) {
-            return micros_posix_set_errno(rc);
+            return plibc_set_errno(rc);
         }
         if (res != NULL) {
             res->tv_sec = 0;
@@ -183,11 +183,11 @@ int clock_getres(clockid_t clockid, struct timespec *res)
         return 0;
     }
     if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_clock_getres(raw, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (res != NULL) {
         res->tv_sec = (time_t)tr.sec;
@@ -209,16 +209,16 @@ int clock_getcpuclockid(pid_t pid, clockid_t *clock_id)
     }
     err = app_clock_getcpuclockid((uint32_t)pid, &tr);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_errno_from_client(err);
+        return plibc_errno_from_client(err);
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_errno_from_pm(tr.result);
+        return plibc_errno_from_pm(tr.result);
     }
     *clock_id = (clockid_t)tr.value_u32;
     return 0;
 }
 
-int micros_posix_raw_clock_nanosleep(
+int plibc_raw_clock_nanosleep(
     clockid_t clockid,
     int flags,
     const struct timespec *rqtp,
@@ -231,7 +231,7 @@ int micros_posix_raw_clock_nanosleep(
     );
 
     if (err != APP_CLIENT_OK) {
-        return micros_posix_errno_from_client(err);
+        return plibc_errno_from_client(err);
     }
     if (tr.result == PM_RESULT_INTERRUPTED) {
         if (rmtp != NULL && (flags & TIMER_ABSTIME) == 0) {
@@ -241,7 +241,7 @@ int micros_posix_raw_clock_nanosleep(
         return EINTR;
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_errno_from_pm(tr.result);
+        return plibc_errno_from_pm(tr.result);
     }
     return 0;
 }
@@ -262,10 +262,10 @@ int clock_nanosleep(
     ) {
         return EINVAL;
     }
-    if (micros_posix_pthread_hooks != NULL) {
-        return micros_posix_pthread_hooks->sleep_hook(clockid, flags, rqtp, rmtp);
+    if (plibc_pthread_hooks != NULL) {
+        return plibc_pthread_hooks->sleep_hook(clockid, flags, rqtp, rmtp);
     }
-    return micros_posix_raw_clock_nanosleep(clockid, flags, rqtp, rmtp);
+    return plibc_raw_clock_nanosleep(clockid, flags, rqtp, rmtp);
 }
 
 int nanosleep(const struct timespec *rqtp, struct timespec *rmtp)
@@ -273,7 +273,7 @@ int nanosleep(const struct timespec *rqtp, struct timespec *rmtp)
     int ret = clock_nanosleep(CLOCK_REALTIME, 0, rqtp, rmtp);
 
     if (ret != 0) {
-        return micros_posix_set_errno(ret);
+        return plibc_set_errno(ret);
     }
     return 0;
 }
@@ -324,11 +324,11 @@ int setitimer(
         || !tim_tv_to_ns(&new_value->it_value, &val_ns)
         || !tim_tv_to_ns(&new_value->it_interval, &int_ns)
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_setitimer((uint32_t)which, val_ns, int_ns, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (old_value != NULL) {
         tim_ns_to_tv(tr.sec, &old_value->it_value);
@@ -346,11 +346,11 @@ int getitimer(int which, struct itimerval *curr_value)
         (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF)
         || curr_value == NULL
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_getitimer((uint32_t)which, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     tim_ns_to_tv(tr.sec, &curr_value->it_value);
     tim_ns_to_tv(tr.nsec, &curr_value->it_interval);
@@ -675,10 +675,10 @@ int timer_create(
     enum app_client_error err;
 
     if (timerid == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (!is_cpu_clk && clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (is_cpu_clk) {
         struct timespec probe = {0, 0};
@@ -687,11 +687,11 @@ int timer_create(
             int rc = pthread_getcpuclockid(pthread_self(), &bound_clk);
 
             if (rc != 0) {
-                return micros_posix_set_errno(EINVAL);
+                return plibc_set_errno(EINVAL);
             }
         }
         if (clock_gettime(bound_clk, &probe) != 0) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
     }
     if (sevp != NULL) {
@@ -701,7 +701,7 @@ int timer_create(
             notify_signo = 0;
         } else if (sevp->sigev_notify == SIGEV_SIGNAL) {
             if (sevp->sigev_signo < 1 || sevp->sigev_signo >= NSIG) {
-                return micros_posix_set_errno(EINVAL);
+                return plibc_set_errno(EINVAL);
             }
             signo = (uint32_t)sevp->sigev_signo;
             sival = (uint64_t)(uintptr_t)sevp->sigev_value.sival_ptr;
@@ -710,14 +710,14 @@ int timer_create(
             notify_val = sevp->sigev_value;
         } else if (sevp->sigev_notify == SIGEV_THREAD) {
             if (sevp->sigev_notify_function == NULL) {
-                return micros_posix_set_errno(EINVAL);
+                return plibc_set_errno(EINVAL);
             }
             notify_kind = SIGEV_THREAD;
             notify_signo = 0;
             notify_val = sevp->sigev_value;
             use_watcher = true;
         } else {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
     }
     if (use_watcher) {
@@ -730,12 +730,12 @@ int timer_create(
                 TIM_THREAD_MAX, sizeof(*fresh)
             );
             if (fresh == NULL) {
-                return micros_posix_set_errno(ENOMEM);
+                return plibc_set_errno(ENOMEM);
             }
             tim_slots_acquire();
             if (tim_thread_slots == NULL) {
                 __atomic_store_n(&tim_thread_slots, fresh, __ATOMIC_RELEASE);
-                micros_posix_time_atfork_child_hook = tim_atfork_child;
+                plibc_time_atfork_child_hook = tim_atfork_child;
             } else {
                 free(fresh);
             }
@@ -755,7 +755,7 @@ int timer_create(
         }
         if (slot_idx < 0) {
             tim_slots_release();
-            return micros_posix_set_errno(EAGAIN);
+            return plibc_set_errno(EAGAIN);
         }
         struct tim_thread_slot *s = &tim_thread_slots[slot_idx];
         uint32_t next_slot_gen = s->slot_gen + 1U;
@@ -785,7 +785,7 @@ int timer_create(
     }
     err = app_timer_create_sival((uint32_t)clockid, signo, sival, &tr);
     if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     *timerid = (timer_t)tr.value_u32;
     return 0;
@@ -810,7 +810,7 @@ int timer_settime(
         || !tim_ts_to_ns(&new_value->it_value, &val_ns)
         || !tim_ts_to_ns(&new_value->it_interval, &int_ns)
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
         bool new_abstime = (flags & TIMER_ABSTIME) != 0;
@@ -829,7 +829,7 @@ int timer_settime(
 
         if (s == NULL) {
             tim_slots_release();
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         saved_slot_gen = s->slot_gen;
         base_clk = s->clockid;
@@ -843,7 +843,7 @@ int timer_settime(
         clockid_t old_eff = tim_effective_clock_for(base_clk, old_abstime);
 
         if (val_ns != 0 && !tim_now_ns_checked(new_eff, &new_now)) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         if (old_value != NULL && was_armed) {
             if (val_ns != 0 && old_eff == new_eff) {
@@ -858,7 +858,7 @@ int timer_settime(
         s = tim_thread_lookup(timerid);
         if (s == NULL || s->slot_gen != saved_slot_gen) {
             tim_slots_release();
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         if (old_value != NULL) {
             if (was_armed && old_now_ok) {
@@ -893,7 +893,7 @@ int timer_settime(
             if (wa == NULL) {
                 s->armed = false;
                 tim_slots_release();
-                return micros_posix_set_errno(ENOMEM);
+                return plibc_set_errno(ENOMEM);
             }
             ++s->watcher_gen;
             wa->slot = s;
@@ -910,7 +910,7 @@ int timer_settime(
                 s->watcher_running = false;
                 s->armed = false;
                 tim_slots_release();
-                return micros_posix_set_errno(EAGAIN);
+                return plibc_set_errno(EAGAIN);
             }
             tim_slots_acquire();
             s->watcher_tid = wtid;
@@ -922,10 +922,10 @@ int timer_settime(
     }
     err = app_timer_settime((uint32_t)timerid, (uint32_t)flags, val_ns, int_ns, &tr);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(
+        return plibc_fail_pm(
             err, tr.result == PM_RESULT_NOT_FOUND ? PM_RESULT_MALFORMED : tr.result
         );
     }
@@ -942,7 +942,7 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
     enum app_client_error err;
 
     if (timerid <= 0 || curr_value == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
         bool armed = false;
@@ -955,7 +955,7 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
 
         if (s == NULL) {
             tim_slots_release();
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         armed = s->armed;
         eff = tim_slot_effective_clock(s);
@@ -966,7 +966,7 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
             uint64_t now = 0U;
 
             if (!tim_now_ns_checked(eff, &now)) {
-                return micros_posix_set_errno(EINVAL);
+                return plibc_set_errno(EINVAL);
             }
             uint64_t rem = deadline > now ? deadline - now : 0U;
 
@@ -980,10 +980,10 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
     }
     err = app_timer_gettime((uint32_t)timerid, &tr);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(
+        return plibc_fail_pm(
             err, tr.result == PM_RESULT_NOT_FOUND ? PM_RESULT_MALFORMED : tr.result
         );
     }
@@ -998,27 +998,27 @@ int timer_getoverrun(timer_t timerid)
     enum app_client_error err;
 
     if (timerid <= 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
         struct tim_thread_slot *slots = __atomic_load_n(&tim_thread_slots, __ATOMIC_ACQUIRE);
 
         if (slots == NULL || timerid >= TIM_THREAD_ID_BASE + TIM_THREAD_MAX) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         struct tim_thread_slot *s = &slots[timerid - TIM_THREAD_ID_BASE];
 
         if (!__atomic_load_n(&s->in_use, __ATOMIC_ACQUIRE)) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         return __atomic_load_n(&s->overruns, __ATOMIC_RELAXED);
     }
     err = app_timer_getoverrun((uint32_t)timerid, &tr);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(
+        return plibc_fail_pm(
             err, tr.result == PM_RESULT_NOT_FOUND ? PM_RESULT_MALFORMED : tr.result
         );
     }
@@ -1031,7 +1031,7 @@ int timer_delete(timer_t timerid)
     enum app_client_error err;
 
     if (timerid <= 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
         pthread_t cancel_tid = 0;
@@ -1042,7 +1042,7 @@ int timer_delete(timer_t timerid)
 
         if (s == NULL) {
             tim_slots_release();
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         __atomic_store_n(&s->in_use, false, __ATOMIC_RELEASE);
         s->armed = false;
@@ -1062,43 +1062,43 @@ int timer_delete(timer_t timerid)
     }
     err = app_timer_delete((uint32_t)timerid, &tr);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_pm(err, tr.result);
+        return plibc_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(
+        return plibc_fail_pm(
             err, tr.result == PM_RESULT_NOT_FOUND ? PM_RESULT_MALFORMED : tr.result
         );
     }
     return 0;
 }
 
-int micros_posix_timed_wait_step(
+int plibc_timed_wait_step(
     clockid_t clock_id,
     bool has_timeout,
     const struct timespec *abstime,
     sig_atomic_t signal_epoch
 )
 {
-    if (micros_posix_pthread_hooks != NULL) {
-        if (micros_posix_pthread_hooks->cancel_pending()) {
+    if (plibc_pthread_hooks != NULL) {
+        if (plibc_pthread_hooks->cancel_pending()) {
             return -1;
         }
-        if (micros_posix_signal_epoch != signal_epoch) {
+        if (plibc_signal_epoch != signal_epoch) {
             return EINTR;
         }
-        int wrc = micros_posix_pthread_hooks->wait_step_hook(clock_id, has_timeout, abstime);
+        int wrc = plibc_pthread_hooks->wait_step_hook(clock_id, has_timeout, abstime);
 
         if (wrc != 0) {
             return wrc;
         }
-        if (micros_posix_pthread_hooks->cancel_pending()) {
+        if (plibc_pthread_hooks->cancel_pending()) {
             return -1;
         }
-        return micros_posix_signal_epoch != signal_epoch ? EINTR : 0;
+        return plibc_signal_epoch != signal_epoch ? EINTR : 0;
     }
     struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
-    if (micros_posix_signal_epoch != signal_epoch) {
+    if (plibc_signal_epoch != signal_epoch) {
         return EINTR;
     }
     if (has_timeout) {
@@ -1128,31 +1128,31 @@ int micros_posix_timed_wait_step(
             slice.tv_nsec = dnsec;
         }
     }
-    int sres = micros_posix_raw_clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
+    int sres = plibc_raw_clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
     if (sres != 0) {
         return sres;
     }
-    return micros_posix_signal_epoch != signal_epoch ? EINTR : 0;
+    return plibc_signal_epoch != signal_epoch ? EINTR : 0;
 }
 
-int micros_posix_fail_wait(int werr)
+int plibc_fail_wait(int werr)
 {
     if (werr < 0) {
-        micros_posix_testcancel_if_active();
-        return micros_posix_set_errno(EINTR);
+        plibc_testcancel_if_active();
+        return plibc_set_errno(EINTR);
     }
-    return micros_posix_set_errno(werr);
+    return plibc_set_errno(werr);
 }
 
 /* ---- Calendar broken-down time & POSIX TZ (ADR-0194) ---- */
 
-static char tim_tz_std_buf[MICROS_TZ_NAME_CAPACITY] = "UTC";
-static char tim_tz_dst_buf[MICROS_TZ_NAME_CAPACITY] = "";
+static char tim_tz_std_buf[PLIBC_TZ_NAME_CAPACITY] = "UTC";
+static char tim_tz_dst_buf[PLIBC_TZ_NAME_CAPACITY] = "";
 char *tzname[2] = {tim_tz_std_buf, tim_tz_dst_buf};
 long timezone = 0;
 int daylight = 0;
 
-static struct micros_tz_state tim_tz_state;
+static struct plibc_tz_state tim_tz_state;
 static char tim_tz_env_cache[128];
 static bool tim_tz_env_cached;
 static bool tim_tz_env_was_set;
@@ -1162,8 +1162,8 @@ static char tim_static_asctime_buf[32];
 
 static uint64_t tim_self_owner(void)
 {
-    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
-        return micros_posix_pthread_hooks->thread_key_hook() + UINT64_C(1);
+    if (plibc_pthread_hooks != NULL && plibc_pthread_hooks->thread_key_hook != NULL) {
+        return plibc_pthread_hooks->thread_key_hook() + UINT64_C(1);
     }
     return UINT64_C(1);
 }
@@ -1172,7 +1172,7 @@ static void tim_tz_lock(void)
 {
     uint64_t self = tim_self_owner();
 
-    micros_posix_time_atfork_child_hook = tim_atfork_child;
+    plibc_time_atfork_child_hook = tim_atfork_child;
     if (__atomic_load_n(&tim_tz_lock_owner, __ATOMIC_RELAXED) == self) {
         return;
     }
@@ -1208,7 +1208,7 @@ static void tim_refresh_tz_locked(bool force)
             return;
         }
     }
-    micros_tz_parse(env, &tim_tz_state);
+    plibc_tz_parse(env, &tim_tz_state);
     memcpy(tim_tz_std_buf, tim_tz_state.std_name, sizeof(tim_tz_std_buf));
     memcpy(tim_tz_dst_buf, tim_tz_state.dst_name, sizeof(tim_tz_dst_buf));
     tzname[0] = tim_tz_std_buf;
@@ -1233,7 +1233,7 @@ static void tim_refresh_tz_locked(bool force)
     tim_tz_initialized = true;
 }
 
-static void tim_snapshot_tz(struct micros_tz_state *out)
+static void tim_snapshot_tz(struct plibc_tz_state *out)
 {
     tim_tz_lock();
     tim_refresh_tz_locked(false);
@@ -1241,7 +1241,7 @@ static void tim_snapshot_tz(struct micros_tz_state *out)
     tim_tz_unlock();
 }
 
-static void tim_from_core(const struct micros_tm *src, struct tm *dst, const char *zone_override)
+static void tim_from_core(const struct plibc_tm *src, struct tm *dst, const char *zone_override)
 {
     dst->tm_sec = src->tm_sec;
     dst->tm_min = src->tm_min;
@@ -1256,7 +1256,7 @@ static void tim_from_core(const struct micros_tm *src, struct tm *dst, const cha
     dst->tm_zone = zone_override != NULL ? zone_override : src->tm_zone;
 }
 
-static void tim_to_core(const struct tm *src, struct micros_tm *dst)
+static void tim_to_core(const struct tm *src, struct plibc_tm *dst)
 {
     dst->tm_sec = src->tm_sec;
     dst->tm_min = src->tm_min;
@@ -1309,14 +1309,14 @@ int timespec_get(struct timespec *ts, int base)
 
 struct tm *gmtime_r(const time_t *restrict timer, struct tm *restrict result)
 {
-    struct micros_tm core;
+    struct plibc_tm core;
     int rc;
 
     if (timer == NULL || result == NULL) {
         errno = EINVAL;
         return NULL;
     }
-    rc = micros_time_gmtime((int64_t)*timer, &core);
+    rc = plibc_time_gmtime((int64_t)*timer, &core);
     if (rc != 0) {
         errno = rc;
         return NULL;
@@ -1332,8 +1332,8 @@ struct tm *gmtime(const time_t *timer)
 
 struct tm *localtime_r(const time_t *restrict timer, struct tm *restrict result)
 {
-    struct micros_tz_state tz;
-    struct micros_tm core;
+    struct plibc_tz_state tz;
+    struct plibc_tm core;
     int rc;
 
     if (timer == NULL || result == NULL) {
@@ -1341,7 +1341,7 @@ struct tm *localtime_r(const time_t *restrict timer, struct tm *restrict result)
         return NULL;
     }
     tim_snapshot_tz(&tz);
-    rc = micros_time_localtime((int64_t)*timer, &tz, &core);
+    rc = plibc_time_localtime((int64_t)*timer, &tz, &core);
     if (rc != 0) {
         errno = rc;
         return NULL;
@@ -1357,8 +1357,8 @@ struct tm *localtime(const time_t *timer)
 
 time_t mktime(struct tm *timeptr)
 {
-    struct micros_tz_state tz;
-    struct micros_tm core;
+    struct plibc_tz_state tz;
+    struct plibc_tm core;
     int64_t utc = 0;
     int rc;
 
@@ -1368,7 +1368,7 @@ time_t mktime(struct tm *timeptr)
     }
     tim_snapshot_tz(&tz);
     tim_to_core(timeptr, &core);
-    rc = micros_time_mktime(&core, &tz, &utc);
+    rc = plibc_time_mktime(&core, &tz, &utc);
     if (rc != 0) {
         errno = rc;
         return (time_t)-1;
@@ -1379,7 +1379,7 @@ time_t mktime(struct tm *timeptr)
 
 time_t timegm(struct tm *timeptr)
 {
-    struct micros_tm core;
+    struct plibc_tm core;
     int64_t utc = 0;
     int rc;
 
@@ -1388,7 +1388,7 @@ time_t timegm(struct tm *timeptr)
         return (time_t)-1;
     }
     tim_to_core(timeptr, &core);
-    rc = micros_time_timegm(&core, &utc);
+    rc = plibc_time_timegm(&core, &utc);
     if (rc != 0) {
         errno = rc;
         return (time_t)-1;
@@ -1399,7 +1399,7 @@ time_t timegm(struct tm *timeptr)
 
 char *asctime_r(const struct tm *restrict tm, char *restrict buf)
 {
-    struct micros_tm core;
+    struct plibc_tm core;
     int rc;
 
     if (tm == NULL || buf == NULL) {
@@ -1407,7 +1407,7 @@ char *asctime_r(const struct tm *restrict tm, char *restrict buf)
         return NULL;
     }
     tim_to_core(tm, &core);
-    rc = micros_time_asctime(&core, buf, 26U);
+    rc = plibc_time_asctime(&core, buf, 26U);
     if (rc != 0) {
         errno = rc;
         return NULL;
@@ -1446,15 +1446,15 @@ size_t strftime(
     const struct tm *restrict timeptr
 )
 {
-    struct micros_tz_state tz;
-    struct micros_tm core;
+    struct plibc_tz_state tz;
+    struct plibc_tm core;
 
     if (s == NULL || maxsize == 0 || format == NULL || timeptr == NULL) {
         return 0;
     }
     tim_snapshot_tz(&tz);
     tim_to_core(timeptr, &core);
-    return micros_time_strftime(s, maxsize, format, &core, &tz);
+    return plibc_time_strftime(s, maxsize, format, &core, &tz);
 }
 
 size_t strftime_l(
@@ -1469,7 +1469,7 @@ size_t strftime_l(
     return strftime(s, maxsize, format, timeptr);
 }
 
-void micros_posix_sleep_1ms(void)
+void plibc_sleep_1ms(void)
 {
     struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
 

@@ -20,15 +20,15 @@
 #define F32_QNAN UINT32_C(0x7fc00000)
 #define F32_MAX_MAG UINT32_C(0x7f7fffff)
 
-static uint32_t env_round(const struct micros_fenv_state *env)
+static uint32_t env_round(const struct plibc_fenv_state *env)
 {
-    return env != NULL ? env->round : MICROS_FE_TONEAREST;
+    return env != NULL ? env->round : PLIBC_FE_TONEAREST;
 }
 
-static void env_raise(struct micros_fenv_state *env, uint32_t flags)
+static void env_raise(struct plibc_fenv_state *env, uint32_t flags)
 {
     if (env != NULL) {
-        env->excepts |= (flags & MICROS_FE_ALL_EXCEPT);
+        env->excepts |= (flags & PLIBC_FE_ALL_EXCEPT);
     }
 }
 
@@ -195,10 +195,10 @@ static bool f64_is_zero(uint64_t a)
     return (a & ~F64_SIGN_MASK) == 0;
 }
 
-static uint64_t f64_propagate_nan(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+static uint64_t f64_propagate_nan(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     if (f64_is_snan(a) || f64_is_snan(b)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
     }
     if (f64_is_nan(a)) {
         return a | F64_QNAN_BIT;
@@ -234,7 +234,7 @@ static void f64_unpack(uint64_t a, uint64_t *sign, int *exp, uint64_t *mant)
  * in bits 62..10 and 10 rounding/sticky bits in bits 9..0.
  */
 static uint64_t f64_round_pack(
-    struct micros_fenv_state *env, uint64_t sign, int exp, uint64_t sig
+    struct plibc_fenv_state *env, uint64_t sign, int exp, uint64_t sig
 )
 {
     uint32_t rm = env_round(env);
@@ -253,19 +253,19 @@ static uint64_t f64_round_pack(
     bool inc = false;
 
     if (round_bits != 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         switch (rm) {
-        case MICROS_FE_TONEAREST:
+        case PLIBC_FE_TONEAREST:
             inc = round_bits > UINT64_C(0x200)
                 || (round_bits == UINT64_C(0x200) && (mant & 1ULL) != 0);
             break;
-        case MICROS_FE_UPWARD:
+        case PLIBC_FE_UPWARD:
             inc = (sign == 0);
             break;
-        case MICROS_FE_DOWNWARD:
+        case PLIBC_FE_DOWNWARD:
             inc = (sign != 0);
             break;
-        case MICROS_FE_TOWARDZERO:
+        case PLIBC_FE_TOWARDZERO:
         default:
             inc = false;
             break;
@@ -282,13 +282,13 @@ static uint64_t f64_round_pack(
         }
     }
     if (is_tiny && round_bits != 0) {
-        env_raise(env, MICROS_FE_UNDERFLOW);
+        env_raise(env, PLIBC_FE_UNDERFLOW);
     }
     if (exp >= 0x7ff) {
-        env_raise(env, MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
-        bool to_inf = (rm == MICROS_FE_TONEAREST)
-            || (rm == MICROS_FE_UPWARD && sign == 0)
-            || (rm == MICROS_FE_DOWNWARD && sign != 0);
+        env_raise(env, PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
+        bool to_inf = (rm == PLIBC_FE_TONEAREST)
+            || (rm == PLIBC_FE_UPWARD && sign == 0)
+            || (rm == PLIBC_FE_DOWNWARD && sign != 0);
 
         return (sign << 63) | (to_inf ? F64_INF : F64_MAX_MAG);
     }
@@ -298,15 +298,15 @@ static uint64_t f64_round_pack(
     return (sign << 63) | ((uint64_t)exp << 52) | (mant & F64_FRAC_MASK);
 }
 
-uint64_t micros_sfp_f64_round_pack(
-    uint64_t sign, int exp, uint64_t sig, struct micros_fenv_state *env
+uint64_t plibc_sfp_f64_round_pack(
+    uint64_t sign, int exp, uint64_t sig, struct plibc_fenv_state *env
 )
 {
     return f64_round_pack(env, sign, exp, sig);
 }
 
 static uint64_t f64_norm_round_pack(
-    struct micros_fenv_state *env, uint64_t sign, int exp, uint64_t sig
+    struct plibc_fenv_state *env, uint64_t sign, int exp, uint64_t sig
 )
 {
     if (sig == 0) {
@@ -325,7 +325,7 @@ static uint64_t f64_norm_round_pack(
     return f64_round_pack(env, sign, exp, sig);
 }
 
-uint64_t micros_sfp_f64_add(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_add(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     uint64_t sa = a >> 63;
     uint64_t sb = b >> 63;
@@ -335,7 +335,7 @@ uint64_t micros_sfp_f64_add(uint64_t a, uint64_t b, struct micros_fenv_state *en
     }
     if (f64_is_inf(a) || f64_is_inf(b)) {
         if (f64_is_inf(a) && f64_is_inf(b) && sa != sb) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F64_QNAN;
         }
         return f64_is_inf(a) ? a : b;
@@ -344,7 +344,7 @@ uint64_t micros_sfp_f64_add(uint64_t a, uint64_t b, struct micros_fenv_state *en
         if (sa == sb) {
             return a;
         }
-        return env_round(env) == MICROS_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
+        return env_round(env) == PLIBC_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
     }
     if (f64_is_zero(a)) {
         return b;
@@ -385,20 +385,20 @@ uint64_t micros_sfp_f64_add(uint64_t a, uint64_t b, struct micros_fenv_state *en
     uint64_t res = siga - sigb;
 
     if (res == 0) {
-        return env_round(env) == MICROS_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
+        return env_round(env) == PLIBC_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
     }
     return f64_norm_round_pack(env, sa, ea, res);
 }
 
-uint64_t micros_sfp_f64_sub(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_sub(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     if (f64_is_nan(a) || f64_is_nan(b)) {
         return f64_propagate_nan(a, b, env);
     }
-    return micros_sfp_f64_add(a, b ^ F64_SIGN_MASK, env);
+    return plibc_sfp_f64_add(a, b ^ F64_SIGN_MASK, env);
 }
 
-uint64_t micros_sfp_f64_mul(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_mul(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     uint64_t sign = (a ^ b) >> 63;
 
@@ -407,7 +407,7 @@ uint64_t micros_sfp_f64_mul(uint64_t a, uint64_t b, struct micros_fenv_state *en
     }
     if (f64_is_inf(a) || f64_is_inf(b)) {
         if (f64_is_zero(a) || f64_is_zero(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F64_QNAN;
         }
         return (sign << 63) | F64_INF;
@@ -442,7 +442,7 @@ uint64_t micros_sfp_f64_mul(uint64_t a, uint64_t b, struct micros_fenv_state *en
     return f64_round_pack(env, sign, exp, hi);
 }
 
-uint64_t micros_sfp_f64_div(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_div(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     uint64_t sign = (a ^ b) >> 63;
 
@@ -451,7 +451,7 @@ uint64_t micros_sfp_f64_div(uint64_t a, uint64_t b, struct micros_fenv_state *en
     }
     if (f64_is_inf(a)) {
         if (f64_is_inf(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F64_QNAN;
         }
         return (sign << 63) | F64_INF;
@@ -461,10 +461,10 @@ uint64_t micros_sfp_f64_div(uint64_t a, uint64_t b, struct micros_fenv_state *en
     }
     if (f64_is_zero(b)) {
         if (f64_is_zero(a)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F64_QNAN;
         }
-        env_raise(env, MICROS_FE_DIVBYZERO);
+        env_raise(env, PLIBC_FE_DIVBYZERO);
         return (sign << 63) | F64_INF;
     }
     if (f64_is_zero(a)) {
@@ -504,7 +504,7 @@ uint64_t micros_sfp_f64_div(uint64_t a, uint64_t b, struct micros_fenv_state *en
     return f64_round_pack(env, sign, exp, sig);
 }
 
-uint64_t micros_sfp_f64_sqrt(uint64_t a, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_sqrt(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign = a >> 63;
 
@@ -515,7 +515,7 @@ uint64_t micros_sfp_f64_sqrt(uint64_t a, struct micros_fenv_state *env)
         return a;
     }
     if (sign != 0) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return F64_QNAN;
     }
     if (f64_is_inf(a)) {
@@ -563,30 +563,30 @@ uint64_t micros_sfp_f64_sqrt(uint64_t a, struct micros_fenv_state *env)
     return f64_round_pack(env, 0, exp, sig);
 }
 
-uint64_t micros_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct plibc_fenv_state *env)
 {
     uint64_t psign = (a ^ b) >> 63;
     uint64_t csign = c >> 63;
 
     if (f64_is_nan(a) || f64_is_nan(b) || f64_is_nan(c)) {
         if (f64_is_snan(a) || f64_is_snan(b) || f64_is_snan(c)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         /* IEEE-754: (Inf * 0) + qNaN may raise FE_INVALID. */
         if ((f64_is_inf(a) && f64_is_zero(b)) || (f64_is_zero(a) && f64_is_inf(b))) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         if (f64_is_nan(a)) return a | F64_QNAN_BIT;
         if (f64_is_nan(b)) return b | F64_QNAN_BIT;
         return c | F64_QNAN_BIT;
     }
     if ((f64_is_inf(a) && f64_is_zero(b)) || (f64_is_zero(a) && f64_is_inf(b))) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return F64_QNAN;
     }
     if (f64_is_inf(a) || f64_is_inf(b)) {
         if (f64_is_inf(c) && psign != csign) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F64_QNAN;
         }
         return (psign << 63) | F64_INF;
@@ -597,12 +597,12 @@ uint64_t micros_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct micros_fe
     if (f64_is_zero(a) || f64_is_zero(b)) {
         if (f64_is_zero(c)) {
             if (psign == csign) return c;
-            return env_round(env) == MICROS_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
+            return env_round(env) == PLIBC_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
         }
         return c;
     }
     if (f64_is_zero(c)) {
-        return micros_sfp_f64_mul(a, b, env);
+        return plibc_sfp_f64_mul(a, b, env);
     }
 
     uint64_t sa;
@@ -653,7 +653,7 @@ uint64_t micros_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct micros_fe
     } else {
         sub128(p_hi, p_lo, c_hi, c_lo, &r_hi, &r_lo);
         if (r_hi == 0 && r_lo == 0) {
-            return env_round(env) == MICROS_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
+            return env_round(env) == PLIBC_FE_DOWNWARD ? F64_SIGN_MASK : 0ULL;
         }
     }
 
@@ -676,11 +676,11 @@ uint64_t micros_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct micros_fe
     return f64_round_pack(env, psign, pe, r_hi);
 }
 
-int micros_sfp_f64_cmp(uint64_t a, uint64_t b, bool signal_on_qnan, struct micros_fenv_state *env)
+int plibc_sfp_f64_cmp(uint64_t a, uint64_t b, bool signal_on_qnan, struct plibc_fenv_state *env)
 {
     if (f64_is_nan(a) || f64_is_nan(b)) {
         if (signal_on_qnan || f64_is_snan(a) || f64_is_snan(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         return 2;
     }
@@ -699,24 +699,24 @@ int micros_sfp_f64_cmp(uint64_t a, uint64_t b, bool signal_on_qnan, struct micro
     return sa ? (a > b ? -1 : 1) : (a < b ? -1 : 1);
 }
 
-bool micros_sfp_f64_unord(uint64_t a, uint64_t b, struct micros_fenv_state *env)
+bool plibc_sfp_f64_unord(uint64_t a, uint64_t b, struct plibc_fenv_state *env)
 {
     if (f64_is_snan(a) || f64_is_snan(b)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
     }
     return f64_is_nan(a) || f64_is_nan(b);
 }
 
 /* ---------- Binary64 <-> Integer conversions ---------- */
 
-int64_t micros_sfp_f64_to_i64(uint64_t a, struct micros_fenv_state *env)
+int64_t plibc_sfp_f64_to_i64(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign;
     int exp;
     uint64_t mant;
 
     if (f64_is_nan(a)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return INT64_MIN;
     }
     if (f64_is_zero(a)) {
@@ -726,14 +726,14 @@ int64_t micros_sfp_f64_to_i64(uint64_t a, struct micros_fenv_state *env)
     int unb = exp - 1023;
 
     if (unb < 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         return 0;
     }
     if (unb >= 63) {
         if (sign != 0 && unb == 63 && mant == F64_IMPLICIT) {
             return INT64_MIN;
         }
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return sign != 0 ? INT64_MIN : INT64_MAX;
     }
     uint64_t mag;
@@ -744,21 +744,21 @@ int64_t micros_sfp_f64_to_i64(uint64_t a, struct micros_fenv_state *env)
         int rshift = 52 - unb;
 
         if ((mant & ((1ULL << rshift) - 1ULL)) != 0) {
-            env_raise(env, MICROS_FE_INEXACT);
+            env_raise(env, PLIBC_FE_INEXACT);
         }
         mag = mant >> rshift;
     }
     return sign != 0 ? -(int64_t)mag : (int64_t)mag;
 }
 
-uint64_t micros_sfp_f64_to_u64(uint64_t a, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f64_to_u64(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign;
     int exp;
     uint64_t mant;
 
     if (f64_is_nan(a)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return 0;
     }
     if (f64_is_zero(a)) {
@@ -769,18 +769,18 @@ uint64_t micros_sfp_f64_to_u64(uint64_t a, struct micros_fenv_state *env)
 
     if (sign != 0) {
         if (unb < 0) {
-            env_raise(env, MICROS_FE_INEXACT);
+            env_raise(env, PLIBC_FE_INEXACT);
             return 0;
         }
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return 0;
     }
     if (unb < 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         return 0;
     }
     if (unb >= 64) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return UINT64_MAX;
     }
     if (unb >= 52) {
@@ -789,19 +789,19 @@ uint64_t micros_sfp_f64_to_u64(uint64_t a, struct micros_fenv_state *env)
     int rshift = 52 - unb;
 
     if ((mant & ((1ULL << rshift) - 1ULL)) != 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
     }
     return mant >> rshift;
 }
 
-int32_t micros_sfp_f64_to_i32(uint64_t a, struct micros_fenv_state *env)
+int32_t plibc_sfp_f64_to_i32(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign;
     int exp;
     uint64_t mant;
 
     if (f64_is_nan(a)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return INT32_MIN;
     }
     if (f64_is_zero(a)) {
@@ -811,7 +811,7 @@ int32_t micros_sfp_f64_to_i32(uint64_t a, struct micros_fenv_state *env)
     int unb = exp - 1023;
 
     if (unb < 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         return 0;
     }
     if (unb >= 31) {
@@ -823,31 +823,31 @@ int32_t micros_sfp_f64_to_i32(uint64_t a, struct micros_fenv_state *env)
             uint64_t int_part = mant >> (52 - 31);
 
             if (int_part == (UINT64_C(1) << 31)) {
-                env_raise(env, MICROS_FE_INEXACT);
+                env_raise(env, PLIBC_FE_INEXACT);
                 return INT32_MIN;
             }
         }
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return sign != 0 ? INT32_MIN : INT32_MAX;
     }
     int rshift = 52 - unb;
 
     if ((mant & ((1ULL << rshift) - 1ULL)) != 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
     }
     int32_t mag = (int32_t)(mant >> rshift);
 
     return sign != 0 ? -mag : mag;
 }
 
-uint32_t micros_sfp_f64_to_u32(uint64_t a, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f64_to_u32(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign;
     int exp;
     uint64_t mant;
 
     if (f64_is_nan(a)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return 0;
     }
     if (f64_is_zero(a)) {
@@ -858,29 +858,29 @@ uint32_t micros_sfp_f64_to_u32(uint64_t a, struct micros_fenv_state *env)
 
     if (sign != 0) {
         if (unb < 0) {
-            env_raise(env, MICROS_FE_INEXACT);
+            env_raise(env, PLIBC_FE_INEXACT);
             return 0;
         }
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return 0;
     }
     if (unb < 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         return 0;
     }
     if (unb >= 32) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return UINT32_MAX;
     }
     int rshift = 52 - unb;
 
     if ((mant & ((1ULL << rshift) - 1ULL)) != 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
     }
     return (uint32_t)(mant >> rshift);
 }
 
-uint64_t micros_sfp_u64_to_f64(uint64_t v, struct micros_fenv_state *env)
+uint64_t plibc_sfp_u64_to_f64(uint64_t v, struct plibc_fenv_state *env)
 {
     if (v == 0) {
         return 0;
@@ -888,7 +888,7 @@ uint64_t micros_sfp_u64_to_f64(uint64_t v, struct micros_fenv_state *env)
     return f64_norm_round_pack(env, 0, 1023 + 62, v);
 }
 
-uint64_t micros_sfp_i64_to_f64(int64_t v, struct micros_fenv_state *env)
+uint64_t plibc_sfp_i64_to_f64(int64_t v, struct plibc_fenv_state *env)
 {
     if (v == 0) {
         return 0;
@@ -899,14 +899,14 @@ uint64_t micros_sfp_i64_to_f64(int64_t v, struct micros_fenv_state *env)
     return f64_norm_round_pack(env, sign, 1023 + 62, mag);
 }
 
-uint64_t micros_sfp_i32_to_f64(int32_t v, struct micros_fenv_state *env)
+uint64_t plibc_sfp_i32_to_f64(int32_t v, struct plibc_fenv_state *env)
 {
-    return micros_sfp_i64_to_f64((int64_t)v, env);
+    return plibc_sfp_i64_to_f64((int64_t)v, env);
 }
 
-uint64_t micros_sfp_u32_to_f64(uint32_t v, struct micros_fenv_state *env)
+uint64_t plibc_sfp_u32_to_f64(uint32_t v, struct plibc_fenv_state *env)
 {
-    return micros_sfp_u64_to_f64((uint64_t)v, env);
+    return plibc_sfp_u64_to_f64((uint64_t)v, env);
 }
 
 /* ---------- Binary32 helpers ---------- */
@@ -931,10 +931,10 @@ static bool f32_is_zero(uint32_t a)
     return (a & ~F32_SIGN_MASK) == 0;
 }
 
-static uint32_t f32_propagate_nan(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+static uint32_t f32_propagate_nan(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     if (f32_is_snan(a) || f32_is_snan(b)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
     }
     if (f32_is_nan(a)) {
         return a | F32_QNAN_BIT;
@@ -970,7 +970,7 @@ static void f32_unpack(uint32_t a, uint32_t *sign, int *exp, uint32_t *mant)
  * and 7 rounding/sticky bits in bits 6..0.
  */
 static uint32_t f32_round_pack(
-    struct micros_fenv_state *env, uint32_t sign, int exp, uint32_t sig
+    struct plibc_fenv_state *env, uint32_t sign, int exp, uint32_t sig
 )
 {
     uint32_t rm = env_round(env);
@@ -989,18 +989,18 @@ static uint32_t f32_round_pack(
     bool inc = false;
 
     if (round_bits != 0) {
-        env_raise(env, MICROS_FE_INEXACT);
+        env_raise(env, PLIBC_FE_INEXACT);
         switch (rm) {
-        case MICROS_FE_TONEAREST:
+        case PLIBC_FE_TONEAREST:
             inc = round_bits > 0x40U || (round_bits == 0x40U && (mant & 1U) != 0);
             break;
-        case MICROS_FE_UPWARD:
+        case PLIBC_FE_UPWARD:
             inc = (sign == 0);
             break;
-        case MICROS_FE_DOWNWARD:
+        case PLIBC_FE_DOWNWARD:
             inc = (sign != 0);
             break;
-        case MICROS_FE_TOWARDZERO:
+        case PLIBC_FE_TOWARDZERO:
         default:
             inc = false;
             break;
@@ -1017,13 +1017,13 @@ static uint32_t f32_round_pack(
         }
     }
     if (is_tiny && round_bits != 0) {
-        env_raise(env, MICROS_FE_UNDERFLOW);
+        env_raise(env, PLIBC_FE_UNDERFLOW);
     }
     if (exp >= 0xff) {
-        env_raise(env, MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
-        bool to_inf = (rm == MICROS_FE_TONEAREST)
-            || (rm == MICROS_FE_UPWARD && sign == 0)
-            || (rm == MICROS_FE_DOWNWARD && sign != 0);
+        env_raise(env, PLIBC_FE_OVERFLOW | PLIBC_FE_INEXACT);
+        bool to_inf = (rm == PLIBC_FE_TONEAREST)
+            || (rm == PLIBC_FE_UPWARD && sign == 0)
+            || (rm == PLIBC_FE_DOWNWARD && sign != 0);
 
         return (sign << 31) | (to_inf ? F32_INF : F32_MAX_MAG);
     }
@@ -1033,15 +1033,15 @@ static uint32_t f32_round_pack(
     return (sign << 31) | ((uint32_t)exp << 23) | (mant & F32_FRAC_MASK);
 }
 
-uint32_t micros_sfp_f32_round_pack(
-    uint32_t sign, int exp, uint32_t sig, struct micros_fenv_state *env
+uint32_t plibc_sfp_f32_round_pack(
+    uint32_t sign, int exp, uint32_t sig, struct plibc_fenv_state *env
 )
 {
     return f32_round_pack(env, sign, exp, sig);
 }
 
 static uint32_t f32_norm_round_pack(
-    struct micros_fenv_state *env, uint32_t sign, int exp, uint32_t sig
+    struct plibc_fenv_state *env, uint32_t sign, int exp, uint32_t sig
 )
 {
     if (sig == 0) {
@@ -1060,7 +1060,7 @@ static uint32_t f32_norm_round_pack(
     return f32_round_pack(env, sign, exp, sig);
 }
 
-uint32_t micros_sfp_f32_add(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_add(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     uint32_t sa = a >> 31;
     uint32_t sb = b >> 31;
@@ -1070,7 +1070,7 @@ uint32_t micros_sfp_f32_add(uint32_t a, uint32_t b, struct micros_fenv_state *en
     }
     if (f32_is_inf(a) || f32_is_inf(b)) {
         if (f32_is_inf(a) && f32_is_inf(b) && sa != sb) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F32_QNAN;
         }
         return f32_is_inf(a) ? a : b;
@@ -1079,7 +1079,7 @@ uint32_t micros_sfp_f32_add(uint32_t a, uint32_t b, struct micros_fenv_state *en
         if (sa == sb) {
             return a;
         }
-        return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+        return env_round(env) == PLIBC_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
     }
     if (f32_is_zero(a)) return b;
     if (f32_is_zero(b)) return a;
@@ -1113,20 +1113,20 @@ uint32_t micros_sfp_f32_add(uint32_t a, uint32_t b, struct micros_fenv_state *en
     uint32_t res = siga - sigb;
 
     if (res == 0) {
-        return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+        return env_round(env) == PLIBC_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
     }
     return f32_norm_round_pack(env, sa, ea, res);
 }
 
-uint32_t micros_sfp_f32_sub(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_sub(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     if (f32_is_nan(a) || f32_is_nan(b)) {
         return f32_propagate_nan(a, b, env);
     }
-    return micros_sfp_f32_add(a, b ^ F32_SIGN_MASK, env);
+    return plibc_sfp_f32_add(a, b ^ F32_SIGN_MASK, env);
 }
 
-uint32_t micros_sfp_f32_mul(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_mul(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     uint32_t sign = (a ^ b) >> 31;
 
@@ -1135,7 +1135,7 @@ uint32_t micros_sfp_f32_mul(uint32_t a, uint32_t b, struct micros_fenv_state *en
     }
     if (f32_is_inf(a) || f32_is_inf(b)) {
         if (f32_is_zero(a) || f32_is_zero(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F32_QNAN;
         }
         return (sign << 31) | F32_INF;
@@ -1167,7 +1167,7 @@ uint32_t micros_sfp_f32_mul(uint32_t a, uint32_t b, struct micros_fenv_state *en
     return f32_round_pack(env, sign, exp, sig);
 }
 
-uint32_t micros_sfp_f32_div(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_div(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     uint32_t sign = (a ^ b) >> 31;
 
@@ -1176,7 +1176,7 @@ uint32_t micros_sfp_f32_div(uint32_t a, uint32_t b, struct micros_fenv_state *en
     }
     if (f32_is_inf(a)) {
         if (f32_is_inf(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F32_QNAN;
         }
         return (sign << 31) | F32_INF;
@@ -1186,10 +1186,10 @@ uint32_t micros_sfp_f32_div(uint32_t a, uint32_t b, struct micros_fenv_state *en
     }
     if (f32_is_zero(b)) {
         if (f32_is_zero(a)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F32_QNAN;
         }
-        env_raise(env, MICROS_FE_DIVBYZERO);
+        env_raise(env, PLIBC_FE_DIVBYZERO);
         return (sign << 31) | F32_INF;
     }
     if (f32_is_zero(a)) {
@@ -1220,7 +1220,7 @@ uint32_t micros_sfp_f32_div(uint32_t a, uint32_t b, struct micros_fenv_state *en
     return f32_round_pack(env, sign, exp, sig);
 }
 
-uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_sqrt(uint32_t a, struct plibc_fenv_state *env)
 {
     uint32_t sign = a >> 31;
 
@@ -1231,7 +1231,7 @@ uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env)
         return a;
     }
     if (sign != 0) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return F32_QNAN;
     }
     if (f32_is_inf(a)) {
@@ -1271,29 +1271,29 @@ uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env)
     return f32_round_pack(env, 0, exp, sig);
 }
 
-uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct plibc_fenv_state *env)
 {
     uint32_t psign = (a ^ b) >> 31;
     uint32_t csign = c >> 31;
 
     if (f32_is_nan(a) || f32_is_nan(b) || f32_is_nan(c)) {
         if (f32_is_snan(a) || f32_is_snan(b) || f32_is_snan(c)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         if (f32_is_nan(a)) return a | F32_QNAN_BIT;
         if (f32_is_nan(b)) return b | F32_QNAN_BIT;
         return c | F32_QNAN_BIT;
     }
     if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
         return F32_QNAN;
     }
     if (f32_is_inf(a) || f32_is_inf(b)) {
         if (f32_is_inf(c) && psign != csign) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
             return F32_QNAN;
         }
         return (psign << 31) | F32_INF;
@@ -1304,12 +1304,12 @@ uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fe
     if (f32_is_zero(a) || f32_is_zero(b)) {
         if (f32_is_zero(c)) {
             if (psign == csign) return c;
-            return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+            return env_round(env) == PLIBC_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
         }
         return c;
     }
     if (f32_is_zero(c)) {
-        return micros_sfp_f32_mul(a, b, env);
+        return plibc_sfp_f32_mul(a, b, env);
     }
 
     uint32_t sa;
@@ -1380,7 +1380,7 @@ uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fe
     } else {
         res = big - s_hi - (lost ? 1ULL : 0ULL);
         if (res == 0 && !lost) {
-            return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+            return env_round(env) == PLIBC_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
         }
         int lz = clz64(res);
         int lsh = lz - 1;
@@ -1397,11 +1397,11 @@ uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fe
     return f32_round_pack(env, big_sign, big_exp, sig32);
 }
 
-int micros_sfp_f32_cmp(uint32_t a, uint32_t b, bool signal_on_qnan, struct micros_fenv_state *env)
+int plibc_sfp_f32_cmp(uint32_t a, uint32_t b, bool signal_on_qnan, struct plibc_fenv_state *env)
 {
     if (f32_is_nan(a) || f32_is_nan(b)) {
         if (signal_on_qnan || f32_is_snan(a) || f32_is_snan(b)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         return 2;
     }
@@ -1414,35 +1414,35 @@ int micros_sfp_f32_cmp(uint32_t a, uint32_t b, bool signal_on_qnan, struct micro
     return sa ? (a > b ? -1 : 1) : (a < b ? -1 : 1);
 }
 
-bool micros_sfp_f32_unord(uint32_t a, uint32_t b, struct micros_fenv_state *env)
+bool plibc_sfp_f32_unord(uint32_t a, uint32_t b, struct plibc_fenv_state *env)
 {
     if (f32_is_snan(a) || f32_is_snan(b)) {
-        env_raise(env, MICROS_FE_INVALID);
+        env_raise(env, PLIBC_FE_INVALID);
     }
     return f32_is_nan(a) || f32_is_nan(b);
 }
 
-int64_t micros_sfp_f32_to_i64(uint32_t a, struct micros_fenv_state *env)
+int64_t plibc_sfp_f32_to_i64(uint32_t a, struct plibc_fenv_state *env)
 {
-    return micros_sfp_f64_to_i64(micros_sfp_f32_to_f64(a, env), env);
+    return plibc_sfp_f64_to_i64(plibc_sfp_f32_to_f64(a, env), env);
 }
 
-uint64_t micros_sfp_f32_to_u64(uint32_t a, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f32_to_u64(uint32_t a, struct plibc_fenv_state *env)
 {
-    return micros_sfp_f64_to_u64(micros_sfp_f32_to_f64(a, env), env);
+    return plibc_sfp_f64_to_u64(plibc_sfp_f32_to_f64(a, env), env);
 }
 
-int32_t micros_sfp_f32_to_i32(uint32_t a, struct micros_fenv_state *env)
+int32_t plibc_sfp_f32_to_i32(uint32_t a, struct plibc_fenv_state *env)
 {
-    return micros_sfp_f64_to_i32(micros_sfp_f32_to_f64(a, env), env);
+    return plibc_sfp_f64_to_i32(plibc_sfp_f32_to_f64(a, env), env);
 }
 
-uint32_t micros_sfp_f32_to_u32(uint32_t a, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f32_to_u32(uint32_t a, struct plibc_fenv_state *env)
 {
-    return micros_sfp_f64_to_u32(micros_sfp_f32_to_f64(a, env), env);
+    return plibc_sfp_f64_to_u32(plibc_sfp_f32_to_f64(a, env), env);
 }
 
-uint32_t micros_sfp_u64_to_f32(uint64_t v, struct micros_fenv_state *env)
+uint32_t plibc_sfp_u64_to_f32(uint64_t v, struct plibc_fenv_state *env)
 {
     if (v == 0) return 0;
     int lz = clz64(v);
@@ -1453,7 +1453,7 @@ uint32_t micros_sfp_u64_to_f32(uint64_t v, struct micros_fenv_state *env)
     return f32_round_pack(env, 0, exp, sig);
 }
 
-uint32_t micros_sfp_i64_to_f32(int64_t v, struct micros_fenv_state *env)
+uint32_t plibc_sfp_i64_to_f32(int64_t v, struct plibc_fenv_state *env)
 {
     if (v == 0) return 0;
     uint32_t sign = v < 0 ? 1U : 0U;
@@ -1466,17 +1466,17 @@ uint32_t micros_sfp_i64_to_f32(int64_t v, struct micros_fenv_state *env)
     return f32_round_pack(env, sign, exp, sig);
 }
 
-uint32_t micros_sfp_i32_to_f32(int32_t v, struct micros_fenv_state *env)
+uint32_t plibc_sfp_i32_to_f32(int32_t v, struct plibc_fenv_state *env)
 {
-    return micros_sfp_i64_to_f32((int64_t)v, env);
+    return plibc_sfp_i64_to_f32((int64_t)v, env);
 }
 
-uint32_t micros_sfp_u32_to_f32(uint32_t v, struct micros_fenv_state *env)
+uint32_t plibc_sfp_u32_to_f32(uint32_t v, struct plibc_fenv_state *env)
 {
-    return micros_sfp_u64_to_f32((uint64_t)v, env);
+    return plibc_sfp_u64_to_f32((uint64_t)v, env);
 }
 
-uint64_t micros_sfp_f32_to_f64(uint32_t a, struct micros_fenv_state *env)
+uint64_t plibc_sfp_f32_to_f64(uint32_t a, struct plibc_fenv_state *env)
 {
     uint32_t sign;
     int exp;
@@ -1484,7 +1484,7 @@ uint64_t micros_sfp_f32_to_f64(uint32_t a, struct micros_fenv_state *env)
 
     if (f32_is_nan(a)) {
         if (f32_is_snan(a)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         return ((uint64_t)(a >> 31) << 63) | F64_QNAN | ((uint64_t)(a & F32_FRAC_MASK) << 29);
     }
@@ -1500,7 +1500,7 @@ uint64_t micros_sfp_f32_to_f64(uint32_t a, struct micros_fenv_state *env)
         | (((uint64_t)mant & F32_FRAC_MASK) << 29);
 }
 
-uint32_t micros_sfp_f64_to_f32(uint64_t a, struct micros_fenv_state *env)
+uint32_t plibc_sfp_f64_to_f32(uint64_t a, struct plibc_fenv_state *env)
 {
     uint64_t sign;
     int exp;
@@ -1508,7 +1508,7 @@ uint32_t micros_sfp_f64_to_f32(uint64_t a, struct micros_fenv_state *env)
 
     if (f64_is_nan(a)) {
         if (f64_is_snan(a)) {
-            env_raise(env, MICROS_FE_INVALID);
+            env_raise(env, PLIBC_FE_INVALID);
         }
         return ((uint32_t)(a >> 63) << 31) | F32_QNAN | (uint32_t)((a & F64_FRAC_MASK) >> 29);
     }

@@ -1,24 +1,24 @@
-#ifndef MICROS_LIB_POSIX_TIME_CORE_H
-#define MICROS_LIB_POSIX_TIME_CORE_H
+#ifndef PLIBC_LIB_POSIX_TIME_CORE_H
+#define PLIBC_LIB_POSIX_TIME_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum {
-    MICROS_TZ_NAME_CAPACITY = 32,
-    MICROS_TZ_NAME_MAX = MICROS_TZ_NAME_CAPACITY - 1,
+    PLIBC_TZ_NAME_CAPACITY = 32,
+    PLIBC_TZ_NAME_MAX = PLIBC_TZ_NAME_CAPACITY - 1,
 };
 
-enum micros_tz_rule_kind {
-    MICROS_TZ_RULE_NONE = 0,
-    MICROS_TZ_RULE_JULIAN_NO_LEAP = 1, /* Jn: 1..365 */
-    MICROS_TZ_RULE_JULIAN_ZERO = 2,    /* n: 0..365 */
-    MICROS_TZ_RULE_MWD = 3,            /* Mm.w.d */
+enum plibc_tz_rule_kind {
+    PLIBC_TZ_RULE_NONE = 0,
+    PLIBC_TZ_RULE_JULIAN_NO_LEAP = 1, /* Jn: 1..365 */
+    PLIBC_TZ_RULE_JULIAN_ZERO = 2,    /* n: 0..365 */
+    PLIBC_TZ_RULE_MWD = 3,            /* Mm.w.d */
 };
 
-struct micros_tz_rule {
-    enum micros_tz_rule_kind kind;
+struct plibc_tz_rule {
+    enum plibc_tz_rule_kind kind;
     int month;     /* 1..12 for MWD */
     int week;      /* 1..5 for MWD */
     int wday;      /* 0..6 (Sun=0) for MWD */
@@ -26,17 +26,17 @@ struct micros_tz_rule {
     int64_t time;  /* seconds from 00:00:00 (may be negative or >= 86400) */
 };
 
-struct micros_tz_state {
-    char std_name[MICROS_TZ_NAME_CAPACITY];
-    char dst_name[MICROS_TZ_NAME_CAPACITY];
+struct plibc_tz_state {
+    char std_name[PLIBC_TZ_NAME_CAPACITY];
+    char dst_name[PLIBC_TZ_NAME_CAPACITY];
     int64_t std_offset; /* seconds west of UTC (POSIX timezone convention) */
     int64_t dst_offset; /* seconds west of UTC */
     bool has_dst;
-    struct micros_tz_rule start_rule;
-    struct micros_tz_rule end_rule;
+    struct plibc_tz_rule start_rule;
+    struct plibc_tz_rule end_rule;
 };
 
-struct micros_tm {
+struct plibc_tm {
     int tm_sec;
     int tm_min;
     int tm_hour;
@@ -50,34 +50,34 @@ struct micros_tm {
     const char *tm_zone;
 };
 
-void micros_tz_init_utc(struct micros_tz_state *out);
-void micros_tz_parse(const char *tz_env, struct micros_tz_state *out);
-bool micros_tz_eval(
-    const struct micros_tz_state *tz,
+void plibc_tz_init_utc(struct plibc_tz_state *out);
+void plibc_tz_parse(const char *tz_env, struct plibc_tz_state *out);
+bool plibc_tz_eval(
+    const struct plibc_tz_state *tz,
     int64_t utc_sec,
     int64_t *offset_west_out,
     const char **zone_out
 );
 
-int micros_time_gmtime(int64_t utc_sec, struct micros_tm *out);
-int micros_time_localtime(
+int plibc_time_gmtime(int64_t utc_sec, struct plibc_tm *out);
+int plibc_time_localtime(
     int64_t utc_sec,
-    const struct micros_tz_state *tz,
-    struct micros_tm *out
+    const struct plibc_tz_state *tz,
+    struct plibc_tm *out
 );
-int micros_time_timegm(struct micros_tm *tm, int64_t *utc_out);
-int micros_time_mktime(
-    struct micros_tm *tm,
-    const struct micros_tz_state *tz,
+int plibc_time_timegm(struct plibc_tm *tm, int64_t *utc_out);
+int plibc_time_mktime(
+    struct plibc_tm *tm,
+    const struct plibc_tz_state *tz,
     int64_t *utc_out
 );
-int micros_time_asctime(const struct micros_tm *tm, char *buf, size_t buf_size);
-size_t micros_time_strftime(
+int plibc_time_asctime(const struct plibc_tm *tm, char *buf, size_t buf_size);
+size_t plibc_time_strftime(
     char *buf,
     size_t maxsize,
     const char *fmt,
-    const struct micros_tm *tm,
-    const struct micros_tz_state *tz
+    const struct plibc_tm *tm,
+    const struct plibc_tz_state *tz
 );
 
 #endif

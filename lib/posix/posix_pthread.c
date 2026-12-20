@@ -43,7 +43,7 @@ struct pt_fwd_siginfo {
     uint64_t si_value;
 };
 
-struct micros_pthread_tcb {
+struct plibc_pthread_tcb {
     enum pthread_slot_state state;
     uint32_t generation;
     pthread_t id;
@@ -69,7 +69,7 @@ struct micros_pthread_tcb {
     int cancel_type;
     bool cancel_pending;
     struct __micros_pthread_cleanup_node *cleanup_top;
-    struct micros_pthread_tls_values *tls;
+    struct plibc_pthread_tls_values *tls;
 };
 
 struct pthread_atfork_entry {
@@ -78,13 +78,13 @@ struct pthread_atfork_entry {
     void (*child)(void);
 };
 
-static struct micros_pthread_tcb *pthread_slots;
+static struct plibc_pthread_tcb *pthread_slots;
 static uint32_t pthread_table_lock;
 static uint32_t pthread_pm_mask_lock;
 static uint32_t pthread_init_state; /* 0 = uninit, 1 = initializing, 2 = ready */
 static uint32_t pthread_live_count;
 static uint32_t pthread_io_wake_seq;
-static struct micros_pthread_tls_table *pthread_tls_table;
+static struct plibc_pthread_tls_table *pthread_tls_table;
 static struct pthread_atfork_entry pthread_atfork_entries[PT_ATFORK_MAX];
 static size_t pthread_atfork_count;
 
@@ -110,14 +110,14 @@ static void pt_spin_unlock(uint32_t *lk)
     __atomic_store_n(lk, 0U, __ATOMIC_RELEASE);
 }
 
-static inline struct micros_pthread_tcb *pt_self(void)
+static inline struct plibc_pthread_tcb *pt_self(void)
 {
 #if defined(__riscv)
     uintptr_t tp_val = 0;
 
     __asm__ volatile("mv %0, tp" : "=r"(tp_val));
     if (tp_val != 0U) {
-        return (struct micros_pthread_tcb *)tp_val;
+        return (struct plibc_pthread_tcb *)tp_val;
     }
 #endif
     return pthread_slots != NULL ? &pthread_slots[0] : NULL;
@@ -134,7 +134,7 @@ static size_t pt_align_page(size_t n)
     return (n + 4095U) & ~(size_t)4095U;
 }
 
-static struct micros_pthread_tcb *pt_lookup_locked(pthread_t id)
+static struct plibc_pthread_tcb *pt_lookup_locked(pthread_t id)
 {
     uint32_t slot = (uint32_t)(id & 0xffUL);
     uint32_t gen = (uint32_t)(id >> 8);
@@ -142,7 +142,7 @@ static struct micros_pthread_tcb *pt_lookup_locked(pthread_t id)
     if (pthread_slots == NULL || slot >= PTHREAD_THREADS_MAX || gen == 0U) {
         return NULL;
     }
-    struct micros_pthread_tcb *t = &pthread_slots[slot];
+    struct plibc_pthread_tcb *t = &pthread_slots[slot];
 
     if (t->state == PT_FREE || t->generation != gen || t->id != id) {
         return NULL;
@@ -151,7 +151,7 @@ static struct micros_pthread_tcb *pt_lookup_locked(pthread_t id)
 }
 
 static void pt_release_resources(
-    struct micros_pthread_tls_values *tls,
+    struct plibc_pthread_tls_values *tls,
     bool stack_owned,
     void *map_base,
     size_t map_len
@@ -167,13 +167,13 @@ static void pt_release_resources(
 
 static void pt_reap_zombies(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (pthread_slots == NULL) {
         return;
     }
     for (;;) {
-        struct micros_pthread_tls_values *tls = NULL;
+        struct plibc_pthread_tls_values *tls = NULL;
         bool stack_owned = false;
         void *map_base = NULL;
         size_t map_len = 0U;
@@ -181,7 +181,7 @@ static void pt_reap_zombies(void)
 
         pt_spin_lock(&pthread_table_lock);
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
-            struct micros_pthread_tcb *t = &pthread_slots[i];
+            struct plibc_pthread_tcb *t = &pthread_slots[i];
 
             if (
                 t->state == PT_ZOMBIE_DETACHED
@@ -237,19 +237,19 @@ static void pt_sync_pm_mask(void)
     pt_spin_unlock(&pthread_pm_mask_lock);
 }
 
-static void pt_wake_thread_event(struct micros_pthread_tcb *t)
+static void pt_wake_thread_event(struct plibc_pthread_tcb *t)
 {
     uint64_t ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
 
     __atomic_fetch_add(&t->wake_seq, 1U, __ATOMIC_ACQ_REL);
-    (void)micros_posix_futex_wake_retry(&t->wake_seq, UINT32_MAX, FUTEX_PRIVATE, NULL);
+    (void)plibc_futex_wake_retry(&t->wake_seq, UINT32_MAX, FUTEX_PRIVATE, NULL);
     if (ktok != 0U) {
         (void)micros_runtime_thread_interrupt(ktok);
     }
 }
 
 static void pt_stash_fwd_siginfo(
-    struct micros_pthread_tcb *target,
+    struct plibc_pthread_tcb *target,
     int signo,
     const struct signal_frame *frame
 )
@@ -278,7 +278,7 @@ static void pt_stash_fwd_siginfo(
     }
 }
 
-static bool pt_take_fwd_siginfo(struct micros_pthread_tcb *self, int signo, siginfo_t *out)
+static bool pt_take_fwd_siginfo(struct plibc_pthread_tcb *self, int signo, siginfo_t *out)
 {
     if (self == NULL || out == NULL || signo < 1 || signo >= NSIG) {
         return false;
@@ -300,7 +300,7 @@ static bool pt_take_fwd_siginfo(struct micros_pthread_tcb *self, int signo, sigi
 
 static void pt_deliver_pending_signals(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self == NULL) {
         return;
@@ -333,7 +333,7 @@ static void pt_deliver_pending_signals(void)
         siginfo_t fwd_info;
         const siginfo_t *fwd_ptr = pt_take_fwd_siginfo(self, sig, &fwd_info) ? &fwd_info : NULL;
 
-        if (!micros_posix_signal_dispatch_user(sig, fwd_ptr)) {
+        if (!plibc_signal_dispatch_user(sig, fwd_ptr)) {
             struct app_pm_result pm_res = {0};
 
             (void)app_kill((uint64_t)getpid(), (uint32_t)sig, &pm_res);
@@ -343,21 +343,21 @@ static void pt_deliver_pending_signals(void)
 
 static int *pt_errno_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     return self != NULL ? &self->thread_errno : NULL;
 }
 
 static volatile sig_atomic_t *pt_signal_epoch_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     return self != NULL ? &self->sig_epoch : NULL;
 }
 
 static struct app_client *pt_acquire_thread_client_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
     uint32_t expected = 0U;
 
     if (self == NULL || self->client_page == NULL) {
@@ -373,7 +373,7 @@ static struct app_client *pt_acquire_thread_client_hook(void)
 
 static void pt_release_thread_client_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self != NULL && self->client_page != NULL) {
         __atomic_store_n(&self->client_busy, 0U, __ATOMIC_RELEASE);
@@ -382,7 +382,7 @@ static void pt_release_thread_client_hook(void)
 
 static uint64_t pt_thread_key_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self == NULL || pthread_slots == NULL || self == &pthread_slots[0]) {
         return 0ULL;
@@ -392,8 +392,8 @@ static uint64_t pt_thread_key_hook(void)
 
 static bool pt_sig_accept_or_forward_hook(int signo, const struct signal_frame *frame)
 {
-    struct micros_pthread_tcb *self = pt_self();
-    struct micros_pthread_tcb *slots = __atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE);
+    struct plibc_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *slots = __atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE);
     sigset_t bit;
 
     if (self == NULL || signo < 1 || signo >= NSIG) {
@@ -406,7 +406,7 @@ static bool pt_sig_accept_or_forward_hook(int signo, const struct signal_frame *
     /* Async-signal-safe lock-free scan: NEVER acquire pthread_table_lock in signal context! */
     if (slots != NULL) {
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
-            struct micros_pthread_tcb *cand = &slots[i];
+            struct plibc_pthread_tcb *cand = &slots[i];
 
             if (
                 cand != self
@@ -459,7 +459,7 @@ static uint64_t pt_remaining_ns(clockid_t clock_id, const struct timespec *absti
     return ns == 0U ? 1U : ns;
 }
 
-int micros_pthread_futex_wait_abs(
+int plibc_pthread_futex_wait_abs(
     const uint32_t *uaddr,
     uint32_t expected,
     bool pshared,
@@ -500,7 +500,7 @@ int micros_pthread_futex_wait_abs(
     return 0;
 }
 
-void micros_pthread_futex_wake(
+void plibc_pthread_futex_wake(
     const uint32_t *uaddr,
     uint32_t max_wake,
     bool pshared
@@ -508,7 +508,7 @@ void micros_pthread_futex_wake(
 {
     uint32_t flags = pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
 
-    (void)micros_posix_futex_wake_retry(uaddr, max_wake, flags, NULL);
+    (void)plibc_futex_wake_retry(uaddr, max_wake, flags, NULL);
 }
 
 static int pt_sleep_hook(
@@ -518,7 +518,7 @@ static int pt_sleep_hook(
     struct timespec *rmtp
 )
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
     struct timespec deadline;
     sig_atomic_t epoch;
 
@@ -533,9 +533,9 @@ static int pt_sleep_hook(
         return EINVAL;
     }
     if (self == NULL) {
-        return micros_posix_raw_clock_nanosleep(clockid, flags, rqtp, rmtp);
+        return plibc_raw_clock_nanosleep(clockid, flags, rqtp, rmtp);
     }
-    epoch = micros_posix_signal_epoch;
+    epoch = plibc_signal_epoch;
     if (flags == TIMER_ABSTIME) {
         deadline = *rqtp;
     } else {
@@ -568,7 +568,7 @@ static int pt_sleep_hook(
 
         pthread_testcancel();
         pt_deliver_pending_signals();
-        if (micros_posix_signal_epoch != epoch) {
+        if (plibc_signal_epoch != epoch) {
             if (flags == 0 && rmtp != NULL) {
                 struct timespec now;
 
@@ -621,7 +621,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
     }
     if (for_write) {
         __atomic_fetch_add(&pthread_io_wake_seq, 1U, __ATOMIC_ACQ_REL);
-        (void)micros_posix_futex_wake_retry(
+        (void)plibc_futex_wake_retry(
             &pthread_io_wake_seq, UINT32_MAX, FUTEX_PRIVATE, NULL
         );
     }
@@ -636,7 +636,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
     bit = UINT32_C(1) << (unsigned int)fd;
     want_in = for_write ? 0U : bit;
     want_out = for_write ? bit : 0U;
-    epoch = micros_posix_signal_epoch;
+    epoch = plibc_signal_epoch;
     for (;;) {
         struct app_vfs_result pres = {0};
         enum app_client_error err;
@@ -644,7 +644,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
 
         pthread_testcancel();
         pt_deliver_pending_signals();
-        if (micros_posix_signal_epoch != epoch) {
+        if (plibc_signal_epoch != epoch) {
             errno = EINTR;
             return -1;
         }
@@ -714,14 +714,14 @@ static void pt_atfork_unlock_internal_hook(void)
 
 static void pt_atfork_child_hook(bool run_handlers)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
     struct thread_self_info sinfo = {0};
 
     __atomic_store_n(&pthread_table_lock, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&pthread_pm_mask_lock, 0U, __ATOMIC_RELAXED);
     if (pthread_slots != NULL && self != NULL) {
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
-            struct micros_pthread_tcb *t = &pthread_slots[i];
+            struct plibc_pthread_tcb *t = &pthread_slots[i];
 
             if (t == self || t->state == PT_FREE) {
                 continue;
@@ -769,7 +769,7 @@ static int pt_sigmask_hook(int how, const sigset_t *set, sigset_t *oldset, bool 
 
 static sigset_t pt_sigpending_hook(void)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self != NULL) {
         return __atomic_load_n(&self->sig_pending, __ATOMIC_ACQUIRE) & SIGNAL_ALL_MASK;
@@ -779,7 +779,7 @@ static sigset_t pt_sigpending_hook(void)
 
 static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self == NULL) {
         return 0;
@@ -826,7 +826,7 @@ static int pt_sigwait_hook(
     siginfo_t *info_out
 )
 {
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
     struct app_sigwait_result res = {0};
     enum app_client_error err;
     uint64_t tsec = has_timeout ? (uint64_t)timeout->tv_sec : 0U;
@@ -839,10 +839,10 @@ static int pt_sigwait_hook(
     if (__atomic_load_n(&pthread_live_count, __ATOMIC_ACQUIRE) <= 1U || self == NULL) {
         err = app_sigtimedwait(wait_set, has_timeout, tsec, tnsec, &res);
         if (err != APP_CLIENT_OK) {
-            return micros_posix_errno_from_client(err);
+            return plibc_errno_from_client(err);
         }
         if (res.result != PM_RESULT_OK) {
-            return micros_posix_errno_from_pm(res.result);
+            return plibc_errno_from_pm(res.result);
         }
         if (info_out != NULL) {
             memset(info_out, 0, sizeof(*info_out));
@@ -856,7 +856,7 @@ static int pt_sigwait_hook(
     }
 
     struct timespec deadline = {0, 0};
-    sig_atomic_t epoch = micros_posix_signal_epoch;
+    sig_atomic_t epoch = plibc_signal_epoch;
 
     if (has_timeout) {
         struct timespec now = {0, 0};
@@ -890,7 +890,7 @@ static int pt_sigwait_hook(
         }
         err = app_sigtimedwait(wait_set, true, 0, 0, &res);
         if (err != APP_CLIENT_OK) {
-            return micros_posix_errno_from_client(err);
+            return plibc_errno_from_client(err);
         }
         if (res.result == PM_RESULT_OK) {
             if (info_out != NULL) {
@@ -904,9 +904,9 @@ static int pt_sigwait_hook(
             return 0;
         }
         if (res.result != PM_RESULT_AGAIN) {
-            return micros_posix_errno_from_pm(res.result);
+            return plibc_errno_from_pm(res.result);
         }
-        if (micros_posix_signal_epoch != epoch) {
+        if (plibc_signal_epoch != epoch) {
             return EINTR;
         }
         if (has_timeout) {
@@ -943,7 +943,7 @@ static int pt_thread_cputime_hook(clockid_t clockid, bool query_time, uint64_t *
     }
     pt_spin_lock(&pthread_table_lock);
     {
-        struct micros_pthread_tcb *t = &pthread_slots[slot];
+        struct plibc_pthread_tcb *t = &pthread_slots[slot];
 
         if (t->state == PT_RUNNABLE && (t->generation & 0x3fffffU) == gen) {
             ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
@@ -962,13 +962,13 @@ static int pt_thread_cputime_hook(clockid_t clockid, bool query_time, uint64_t *
     return 0;
 }
 
-static const struct micros_posix_pthread_hooks pt_hooks_table = {
+static const struct plibc_pthread_hooks pt_hooks_table = {
     .errno_location = pt_errno_hook,
     .signal_epoch_location = pt_signal_epoch_hook,
     .acquire_thread_client = pt_acquire_thread_client_hook,
     .release_thread_client = pt_release_thread_client_hook,
     .testcancel = pthread_testcancel,
-    .wait_step_hook = micros_pthread_wait_step,
+    .wait_step_hook = plibc_pthread_wait_step,
     .sleep_hook = pt_sleep_hook,
     .io_wait_hook = pt_io_wait_hook,
     .atfork_prepare = pt_atfork_prepare_hook,
@@ -981,7 +981,7 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .deliver_pending_signals = pt_deliver_pending_signals,
     .sigpending_hook = pt_sigpending_hook,
     .sigwait_hook = pt_sigwait_hook,
-    .cancel_pending = micros_pthread_cancel_is_pending,
+    .cancel_pending = plibc_pthread_cancel_is_pending,
     .thread_key_hook = pt_thread_key_hook,
     .cleanup_push = __micros_pthread_cleanup_push,
     .cleanup_pop = __micros_pthread_cleanup_pop,
@@ -1001,7 +1001,7 @@ static bool pt_ensure_init(void)
         if (__atomic_compare_exchange_n(
                 &pthread_init_state, &expected, 1U, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE
             )) {
-            struct micros_pthread_tcb *slots = (struct micros_pthread_tcb *)calloc(
+            struct plibc_pthread_tcb *slots = (struct plibc_pthread_tcb *)calloc(
                 PTHREAD_THREADS_MAX, sizeof(*slots)
             );
 
@@ -1009,7 +1009,7 @@ static bool pt_ensure_init(void)
                 __atomic_store_n(&pthread_init_state, 0U, __ATOMIC_RELEASE);
                 return false;
             }
-            struct micros_pthread_tcb *main_tcb = &slots[0];
+            struct plibc_pthread_tcb *main_tcb = &slots[0];
             struct app_sigprocmask_result mres = {0};
             struct thread_self_info sinfo = {0};
 
@@ -1018,7 +1018,7 @@ static bool pt_ensure_init(void)
             main_tcb->id = (pthread_t)(1UL << 8);
             main_tcb->kernel_alive = 1U;
             main_tcb->thread_errno = errno;
-            main_tcb->sig_epoch = micros_posix_signal_epoch;
+            main_tcb->sig_epoch = plibc_signal_epoch;
             main_tcb->cancel_state = PTHREAD_CANCEL_ENABLE;
             main_tcb->cancel_type = PTHREAD_CANCEL_DEFERRED;
             if (micros_runtime_thread_self(&sinfo) == SYSCALL_ABI_OK) {
@@ -1031,7 +1031,7 @@ static bool pt_ensure_init(void)
             }
             __atomic_store_n(&pthread_slots, slots, __ATOMIC_RELEASE);
             __atomic_store_n(&pthread_live_count, 1U, __ATOMIC_RELEASE);
-            micros_posix_pthread_hooks = &pt_hooks_table;
+            plibc_pthread_hooks = &pt_hooks_table;
             __atomic_store_n(&pthread_init_state, 2U, __ATOMIC_RELEASE);
             return true;
         }
@@ -1042,12 +1042,12 @@ static bool pt_ensure_init(void)
     }
 }
 
-uint64_t micros_pthread_owner_id(bool pshared)
+uint64_t plibc_pthread_owner_id(bool pshared)
 {
     uint32_t tid_low = 0x100U;
 
     if (__atomic_load_n(&pthread_init_state, __ATOMIC_ACQUIRE) == 2U) {
-        struct micros_pthread_tcb *self = pt_self();
+        struct plibc_pthread_tcb *self = pt_self();
 
         if (self != NULL) {
             tid_low = (uint32_t)self->id;
@@ -1059,7 +1059,7 @@ uint64_t micros_pthread_owner_id(bool pshared)
     return ((uint64_t)(uint32_t)getpid() << 32) | (uint64_t)tid_low;
 }
 
-bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
+bool plibc_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
 {
     uint32_t owner_pid = pshared ? (uint32_t)(owner_id >> 32) : 0U;
     uint32_t owner_tid = (uint32_t)(owner_id & UINT64_C(0xffffffff));
@@ -1076,7 +1076,7 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
             dead = true;
         } else {
             int client_slot = -1;
-            struct app_client *client = micros_posix_acquire_client(&client_slot);
+            struct app_client *client = plibc_acquire_client(&client_slot);
             struct app_process_snapshot *snap =
                 client != NULL
                     ? (struct app_process_snapshot *)malloc(sizeof(*snap))
@@ -1103,7 +1103,7 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
             }
             free(snap);
             if (client != NULL) {
-                micros_posix_release_client(client_slot);
+                plibc_release_client(client_slot);
             }
         }
         errno = saved_errno;
@@ -1113,34 +1113,34 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
         return owner_tid != 0x100U;
     }
     pt_spin_lock(&pthread_table_lock);
-    struct micros_pthread_tcb *t = pt_lookup_locked((pthread_t)owner_tid);
+    struct plibc_pthread_tcb *t = pt_lookup_locked((pthread_t)owner_tid);
     bool dead = (t == NULL || t->state != PT_RUNNABLE);
     pt_spin_unlock(&pthread_table_lock);
     return dead;
 }
 
-bool micros_pthread_cancel_is_pending(void)
+bool plibc_pthread_cancel_is_pending(void)
 {
     if (__atomic_load_n(&pthread_init_state, __ATOMIC_ACQUIRE) != 2U) {
         return false;
     }
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     return self != NULL
         && __atomic_load_n(&self->cancel_pending, __ATOMIC_ACQUIRE)
         && self->cancel_state == PTHREAD_CANCEL_ENABLE;
 }
 
-void micros_pthread_mark_progress(void)
+void plibc_pthread_mark_progress(void)
 {
 }
 
-void micros_pthread_yield_now(void)
+void plibc_pthread_yield_now(void)
 {
     (void)micros_runtime_thread_yield();
 }
 
-int micros_pthread_wait_step(
+int plibc_pthread_wait_step(
     clockid_t clock_id,
     bool has_timeout,
     const struct timespec *abstime
@@ -1168,13 +1168,13 @@ int micros_pthread_wait_step(
             return rerr;
         }
     }
-    (void)micros_posix_raw_clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
+    (void)plibc_raw_clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
     return 0;
 }
 
 static void pt_trampoline(void *arg)
 {
-    struct micros_pthread_tcb *self = (struct micros_pthread_tcb *)arg;
+    struct plibc_pthread_tcb *self = (struct plibc_pthread_tcb *)arg;
     void *ret;
 
     pt_reap_zombies();
@@ -1194,7 +1194,7 @@ pthread_t pthread_self(void)
     if (!pt_ensure_init()) {
         return (pthread_t)(1UL << 8);
     }
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     return self != NULL ? self->id : (pthread_t)(1UL << 8);
 }
@@ -1317,8 +1317,8 @@ int pthread_create(
     uintptr_t stack_top = 0;
     struct app_client *client_page = NULL;
     bool stack_owned = false;
-    struct micros_pthread_tcb *self;
-    struct micros_pthread_tcb *t;
+    struct plibc_pthread_tcb *self;
+    struct plibc_pthread_tcb *t;
     pthread_t new_id;
     micros_runtime_result_t kres;
 
@@ -1436,15 +1436,15 @@ int pthread_create(
     return 0;
 }
 
-static void pt_run_tls_destructors_locked_safe(struct micros_pthread_tls_values *vals)
+static void pt_run_tls_destructors_locked_safe(struct plibc_pthread_tls_values *vals)
 {
     if (vals == NULL) {
         return;
     }
-    for (uint32_t iter = 0; iter < MICROS_PTHREAD_DESTRUCTOR_ITERATIONS; ++iter) {
+    for (uint32_t iter = 0; iter < PLIBC_PTHREAD_DESTRUCTOR_ITERATIONS; ++iter) {
         bool any = false;
 
-        for (uint32_t k = 0; k < MICROS_PTHREAD_KEYS_MAX; ++k) {
+        for (uint32_t k = 0; k < PLIBC_PTHREAD_KEYS_MAX; ++k) {
             void *v = NULL;
             void (*dtor)(void *) = NULL;
 
@@ -1477,7 +1477,7 @@ void pthread_exit(void *value_ptr)
     if (!pt_ensure_init()) {
         exit(0);
     }
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self == NULL) {
         exit(0);
@@ -1514,9 +1514,9 @@ void pthread_exit(void *value_ptr)
 
 int pthread_join(pthread_t thread, void **value_ptr)
 {
-    struct micros_pthread_tcb *self;
-    struct micros_pthread_tcb *t;
-    struct micros_pthread_tls_values *tls = NULL;
+    struct plibc_pthread_tcb *self;
+    struct plibc_pthread_tcb *t;
+    struct plibc_pthread_tls_values *tls = NULL;
     bool stack_owned = false;
     void *map_base = NULL;
     size_t map_len = 0U;
@@ -1544,7 +1544,7 @@ int pthread_join(pthread_t thread, void **value_ptr)
     pt_spin_unlock(&pthread_table_lock);
 
     while (__atomic_load_n(&t->kernel_alive, __ATOMIC_ACQUIRE) != 0U) {
-        if (micros_pthread_cancel_is_pending()) {
+        if (plibc_pthread_cancel_is_pending()) {
             pt_spin_lock(&pthread_table_lock);
             if (t->id == thread) {
                 t->joiner_active = false;
@@ -1592,8 +1592,8 @@ int pthread_join(pthread_t thread, void **value_ptr)
 
 int pthread_detach(pthread_t thread)
 {
-    struct micros_pthread_tcb *t;
-    struct micros_pthread_tls_values *tls = NULL;
+    struct plibc_pthread_tcb *t;
+    struct plibc_pthread_tls_values *tls = NULL;
     bool stack_owned = false;
     void *map_base = NULL;
     size_t map_len = 0U;
@@ -1645,7 +1645,7 @@ static void pt_once_cancel_cleanup(void *arg)
     pthread_once_t *once_control = (pthread_once_t *)arg;
 
     __atomic_store_n(&once_control->__state, 0U, __ATOMIC_RELEASE);
-    micros_pthread_futex_wake(&once_control->__state, UINT32_MAX, false);
+    plibc_pthread_futex_wake(&once_control->__state, UINT32_MAX, false);
 }
 
 int pthread_once(pthread_once_t *once_control, void (*init_routine)(void))
@@ -1669,7 +1669,7 @@ int pthread_once(pthread_once_t *once_control, void (*init_routine)(void))
                 init_routine();
                 pthread_cleanup_pop(0);
                 __atomic_store_n(&once_control->__state, 2U, __ATOMIC_RELEASE);
-                micros_pthread_futex_wake(&once_control->__state, UINT32_MAX, false);
+                plibc_pthread_futex_wake(&once_control->__state, UINT32_MAX, false);
                 return 0;
             }
         } else {
@@ -1692,14 +1692,14 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
         return EINVAL;
     }
     if (__atomic_load_n(&pthread_tls_table, __ATOMIC_ACQUIRE) == NULL) {
-        struct micros_pthread_tls_table *fresh = (struct micros_pthread_tls_table *)calloc(
+        struct plibc_pthread_tls_table *fresh = (struct plibc_pthread_tls_table *)calloc(
             1, sizeof(*fresh)
         );
 
         if (fresh == NULL) {
             return ENOMEM;
         }
-        struct micros_pthread_tls_table *expected = NULL;
+        struct plibc_pthread_tls_table *expected = NULL;
 
         if (!__atomic_compare_exchange_n(
                 &pthread_tls_table, &expected, fresh, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
@@ -1707,7 +1707,7 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
         }
     }
     pt_spin_lock(&pthread_table_lock);
-    rc = micros_pthread_tls_key_create_state(pthread_tls_table, &k, destructor);
+    rc = plibc_pthread_tls_key_create_state(pthread_tls_table, &k, destructor);
     pt_spin_unlock(&pthread_table_lock);
     if (rc == 0) {
         *key = k;
@@ -1724,7 +1724,7 @@ int pthread_key_delete(pthread_key_t key)
     }
     pt_spin_lock(&pthread_table_lock);
     rc = pthread_tls_table != NULL
-        ? micros_pthread_tls_key_delete_state(pthread_tls_table, key)
+        ? plibc_pthread_tls_key_delete_state(pthread_tls_table, key)
         : EINVAL;
     pt_spin_unlock(&pthread_table_lock);
     return rc;
@@ -1737,14 +1737,14 @@ void *pthread_getspecific(pthread_key_t key)
     if (__atomic_load_n(&pthread_init_state, __ATOMIC_ACQUIRE) != 2U) {
         return NULL;
     }
-    struct micros_pthread_tcb *self = pt_self();
+    struct plibc_pthread_tcb *self = pt_self();
 
     if (self == NULL || self->tls == NULL) {
         return NULL;
     }
     pt_spin_lock(&pthread_table_lock);
     val = pthread_tls_table != NULL
-        ? micros_pthread_tls_get_state(pthread_tls_table, self->tls, key)
+        ? plibc_pthread_tls_get_state(pthread_tls_table, self->tls, key)
         : NULL;
     pt_spin_unlock(&pthread_table_lock);
     return val;
@@ -1752,14 +1752,14 @@ void *pthread_getspecific(pthread_key_t key)
 
 int pthread_setspecific(pthread_key_t key, const void *value)
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
     int rc;
 
     if (!pt_ensure_init()) {
         return ENOMEM;
     }
     self = pt_self();
-    if (self == NULL || key >= MICROS_PTHREAD_KEYS_MAX) {
+    if (self == NULL || key >= PLIBC_PTHREAD_KEYS_MAX) {
         return EINVAL;
     }
     pt_spin_lock(&pthread_table_lock);
@@ -1773,7 +1773,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
             return 0;
         }
         pt_spin_unlock(&pthread_table_lock);
-        struct micros_pthread_tls_values *fresh = (struct micros_pthread_tls_values *)calloc(
+        struct plibc_pthread_tls_values *fresh = (struct plibc_pthread_tls_values *)calloc(
             1, sizeof(*fresh)
         );
         if (fresh == NULL) {
@@ -1782,7 +1782,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
         self->tls = fresh;
         pt_spin_lock(&pthread_table_lock);
     }
-    rc = micros_pthread_tls_set_state(pthread_tls_table, self->tls, key, value);
+    rc = plibc_pthread_tls_set_state(pthread_tls_table, self->tls, key, value);
     pt_spin_unlock(&pthread_table_lock);
     return rc;
 }
@@ -1793,7 +1793,7 @@ void __micros_pthread_cleanup_push(
     void *arg
 )
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
 
     if (!pt_ensure_init() || node == NULL) {
         return;
@@ -1813,7 +1813,7 @@ void __micros_pthread_cleanup_pop(
     int execute
 )
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
 
     if (__atomic_load_n(&pthread_init_state, __ATOMIC_ACQUIRE) != 2U || node == NULL) {
         return;
@@ -1832,8 +1832,8 @@ void __micros_pthread_cleanup_pop(
 
 int pthread_cancel(pthread_t thread)
 {
-    struct micros_pthread_tcb *self;
-    struct micros_pthread_tcb *t;
+    struct plibc_pthread_tcb *self;
+    struct plibc_pthread_tcb *t;
     bool is_self;
     bool fire_async;
 
@@ -1864,7 +1864,7 @@ int pthread_cancel(pthread_t thread)
 
 int pthread_setcancelstate(int state, int *oldstate)
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
 
     if (!pt_ensure_init()) {
         return ENOMEM;
@@ -1887,7 +1887,7 @@ int pthread_setcancelstate(int state, int *oldstate)
 
 int pthread_setcanceltype(int type, int *oldtype)
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
 
     if (!pt_ensure_init()) {
         return ENOMEM;
@@ -1910,14 +1910,14 @@ int pthread_setcanceltype(int type, int *oldtype)
 
 void pthread_testcancel(void)
 {
-    if (micros_pthread_cancel_is_pending()) {
+    if (plibc_pthread_cancel_is_pending()) {
         pthread_exit(PTHREAD_CANCELED);
     }
 }
 
 static int pt_sigmask_update(int how, const sigset_t *set, sigset_t *oldset, bool deliver)
 {
-    struct micros_pthread_tcb *self;
+    struct plibc_pthread_tcb *self;
     sigset_t prev;
     sigset_t next;
     sigset_t unblockable = SIGNAL_BIT(SIGKILL) | SIGNAL_BIT(SIGSTOP);
@@ -1958,8 +1958,8 @@ int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict ol
 
 int pthread_kill(pthread_t thread, int sig)
 {
-    struct micros_pthread_tcb *self;
-    struct micros_pthread_tcb *t;
+    struct plibc_pthread_tcb *self;
+    struct plibc_pthread_tcb *t;
     bool is_self;
 
     if (!pt_ensure_init()) {
@@ -2024,7 +2024,7 @@ int pthread_getcpuclockid(pthread_t thread_id, clockid_t *clock_id)
     }
     pt_spin_lock(&pthread_table_lock);
     {
-        struct micros_pthread_tcb *t = pt_lookup_locked(thread_id);
+        struct plibc_pthread_tcb *t = pt_lookup_locked(thread_id);
 
         if (t != NULL && t->state == PT_RUNNABLE) {
             slot = (uint32_t)(thread_id & 0xffUL);

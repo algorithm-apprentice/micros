@@ -10,23 +10,23 @@
 #include <stdlib.h>
 
 enum {
-    MICROS_ICONV_SLOTS = 32,
+    PLIBC_ICONV_SLOTS = 32,
 };
 
-struct micros_iconv_slot {
+struct plibc_iconv_slot {
     bool in_use;
     uint32_t generation;
-    struct micros_iconv_state state;
+    struct plibc_iconv_state state;
 };
 
-static struct micros_iconv_slot *ic_slots;
+static struct plibc_iconv_slot *ic_slots;
 
 static iconv_t ic_encode_handle(size_t index, uint32_t gen)
 {
     return (iconv_t)(((uintptr_t)gen << 8) | (uintptr_t)0x80U | (uintptr_t)(index + 1U));
 }
 
-static struct micros_iconv_slot *ic_lookup(iconv_t cd)
+static struct plibc_iconv_slot *ic_lookup(iconv_t cd)
 {
     uintptr_t raw = (uintptr_t)cd;
     size_t idx;
@@ -38,7 +38,7 @@ static struct micros_iconv_slot *ic_lookup(iconv_t cd)
         return NULL;
     }
     idx = (size_t)(raw & (uintptr_t)0x3fU);
-    if (idx == 0 || idx > MICROS_ICONV_SLOTS) {
+    if (idx == 0 || idx > PLIBC_ICONV_SLOTS) {
         return NULL;
     }
     --idx;
@@ -50,7 +50,7 @@ static struct micros_iconv_slot *ic_lookup(iconv_t cd)
 
 iconv_t iconv_open(const char *tocode, const char *fromcode)
 {
-    struct micros_iconv_state st;
+    struct plibc_iconv_state st;
     int rc;
 
     if (tocode != NULL && tocode[0] == '\0') {
@@ -59,22 +59,22 @@ iconv_t iconv_open(const char *tocode, const char *fromcode)
     if (fromcode != NULL && fromcode[0] == '\0') {
         fromcode = nl_langinfo(CODESET);
     }
-    rc = micros_iconv_open_core(tocode, fromcode, &st);
+    rc = plibc_iconv_open_core(tocode, fromcode, &st);
 
     if (rc != 0) {
         errno = rc;
         return (iconv_t)-1;
     }
     if (ic_slots == NULL) {
-        ic_slots = (struct micros_iconv_slot *)calloc(
-            MICROS_ICONV_SLOTS, sizeof(*ic_slots)
+        ic_slots = (struct plibc_iconv_slot *)calloc(
+            PLIBC_ICONV_SLOTS, sizeof(*ic_slots)
         );
         if (ic_slots == NULL) {
             errno = ENOMEM;
             return (iconv_t)-1;
         }
     }
-    for (size_t i = 0; i < MICROS_ICONV_SLOTS; ++i) {
+    for (size_t i = 0; i < PLIBC_ICONV_SLOTS; ++i) {
         if (!ic_slots[i].in_use) {
             ++ic_slots[i].generation;
             if (ic_slots[i].generation == 0) {
@@ -97,7 +97,7 @@ size_t iconv(
     size_t *restrict outbytesleft
 )
 {
-    struct micros_iconv_slot *slot = ic_lookup(cd);
+    struct plibc_iconv_slot *slot = ic_lookup(cd);
     int err = 0;
     size_t rc;
 
@@ -105,7 +105,7 @@ size_t iconv(
         errno = EBADF;
         return (size_t)-1;
     }
-    rc = micros_iconv_core(&slot->state, inbuf, inbytesleft, outbuf, outbytesleft, &err);
+    rc = plibc_iconv_core(&slot->state, inbuf, inbytesleft, outbuf, outbytesleft, &err);
     if (rc == (size_t)-1 && err != 0) {
         errno = err;
     }
@@ -114,13 +114,13 @@ size_t iconv(
 
 int iconv_close(iconv_t cd)
 {
-    struct micros_iconv_slot *slot = ic_lookup(cd);
+    struct plibc_iconv_slot *slot = ic_lookup(cd);
 
     if (slot == NULL) {
         errno = EBADF;
         return -1;
     }
     slot->in_use = false;
-    slot->state = (struct micros_iconv_state){0};
+    slot->state = (struct plibc_iconv_state){0};
     return 0;
 }

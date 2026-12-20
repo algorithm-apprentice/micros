@@ -94,31 +94,31 @@ static int test_mo_le_be_and_plural(void)
     for (int endian = 0; endian < 2; ++endian) {
         bool be = endian == 1;
         size_t sz = build_mo(buf, sizeof(buf), items, sizeof(items) / sizeof(items[0]), be);
-        struct micros_mo_db *db = micros_mo_parse(buf, sz);
+        struct plibc_mo_db *db = plibc_mo_parse(buf, sz);
         const char *r;
 
         CHECK(db != NULL && db->swapped == be && db->sorted && db->nplurals == 3U);
-        r = micros_mo_lookup(db, "hello", 5, NULL);
+        r = plibc_mo_lookup(db, "hello", 5, NULL);
         CHECK(r != NULL && strcmp(r, "bonjour") == 0);
-        r = micros_mo_lookup(db, "bye", 3, NULL);
+        r = plibc_mo_lookup(db, "bye", 3, NULL);
         CHECK(r != NULL && strcmp(r, "salut") == 0);
         /* Primary key matches plural entry (returns msgstr[0]) */
-        r = micros_mo_lookup(db, "file", 4, NULL);
+        r = plibc_mo_lookup(db, "file", 4, NULL);
         CHECK(r != NULL && strcmp(r, "f_one") == 0);
-        CHECK(micros_mo_lookup(db, "missing", 7, NULL) == NULL);
+        CHECK(plibc_mo_lookup(db, "missing", 7, NULL) == NULL);
 
         /* Slavic 3-form plural verification (including differing msgid2 & singular fallback) */
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 1), "f_one") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 21), "f_one") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "DIFFERENT_PLURAL", 2), "f_few") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 24), "f_few") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 0), "f_many") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 11), "f_many") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 14), "f_many") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "hello", "hellos", 1), "bonjour") == 0);
-        CHECK(micros_mo_lookup_plural(db, "", "x", 1) == NULL);
-        CHECK(micros_mo_lookup_plural(db, "cat", "cats", 2) == NULL);
-        micros_mo_free(db);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 1), "f_one") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 21), "f_one") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "DIFFERENT_PLURAL", 2), "f_few") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 24), "f_few") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 0), "f_many") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 11), "f_many") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "file", "files", 14), "f_many") == 0);
+        CHECK(strcmp(plibc_mo_lookup_plural(db, "hello", "hellos", 1), "bonjour") == 0);
+        CHECK(plibc_mo_lookup_plural(db, "", "x", 1) == NULL);
+        CHECK(plibc_mo_lookup_plural(db, "cat", "cats", 2) == NULL);
+        plibc_mo_free(db);
     }
 
     /* Unsorted .mo fallback */
@@ -128,31 +128,31 @@ static int test_mo_le_be_and_plural(void)
             {"a_key", 5, "a_val", 5},
         };
         size_t sz = build_mo(buf, sizeof(buf), uns, 2, false);
-        struct micros_mo_db *db = micros_mo_parse(buf, sz);
+        struct plibc_mo_db *db = plibc_mo_parse(buf, sz);
 
         CHECK(db != NULL && !db->sorted);
-        CHECK(strcmp(micros_mo_lookup(db, "a_key", 5, NULL), "a_val") == 0);
-        CHECK(strcmp(micros_mo_lookup(db, "z_key", 5, NULL), "z_val") == 0);
-        micros_mo_free(db);
+        CHECK(strcmp(plibc_mo_lookup(db, "a_key", 5, NULL), "a_val") == 0);
+        CHECK(strcmp(plibc_mo_lookup(db, "z_key", 5, NULL), "z_val") == 0);
+        plibc_mo_free(db);
     }
 
     /* Malformed / truncated / missing-NUL / bad-magic / bad-rev / overflow rejected cleanly */
-    CHECK(micros_mo_parse(NULL, 0) == NULL);
-    CHECK(micros_mo_parse(buf, 12) == NULL);
+    CHECK(plibc_mo_parse(NULL, 0) == NULL);
+    CHECK(plibc_mo_parse(buf, 12) == NULL);
     {
         size_t sz = build_mo(buf, sizeof(buf), items, 2, false);
 
         buf[0] ^= 0xffU;
-        CHECK(micros_mo_parse(buf, sz) == NULL);
+        CHECK(plibc_mo_parse(buf, sz) == NULL);
         sz = build_mo(buf, sizeof(buf), items, 2, false);
         put_u32(buf + 4, 0x00010000U, false); /* major rev 1 */
-        CHECK(micros_mo_parse(buf, sz) == NULL);
+        CHECK(plibc_mo_parse(buf, sz) == NULL);
         sz = build_mo(buf, sizeof(buf), items, 2, false);
         put_u32(buf + 8, 0xffffffffU, false); /* huge nstrings */
-        CHECK(micros_mo_parse(buf, sz) == NULL);
+        CHECK(plibc_mo_parse(buf, sz) == NULL);
         sz = build_mo(buf, sizeof(buf), items, 2, false);
         buf[sz - 1U] = 'X'; /* missing NUL terminator on last translation */
-        CHECK(micros_mo_parse(buf, sz) == NULL);
+        CHECK(plibc_mo_parse(buf, sz) == NULL);
     }
     return 0;
 }
@@ -161,17 +161,17 @@ static int test_plural_eval_edge_cases(void)
 {
     bool ok = false;
 
-    CHECK(micros_mo_plural_eval("n != 1", 1, &ok) == 0U && ok);
-    CHECK(micros_mo_plural_eval("n != 1", 0, &ok) == 1U && ok);
-    CHECK(micros_mo_plural_eval("n > 1", 0, &ok) == 0U && ok);
-    CHECK(micros_mo_plural_eval("n > 1", 2, &ok) == 1U && ok);
-    CHECK(micros_mo_plural_eval("n / 0 + n % 0 + !0", 5, &ok) == 1U && ok);
-    CHECK(micros_mo_plural_eval("((n + 2) * 3 - 4) / 2", 4, &ok) == 7U && ok);
-    CHECK(micros_mo_plural_eval("1 ? 0 ? 10 : 20 : 30", 0, &ok) == 20U && ok);
+    CHECK(plibc_mo_plural_eval("n != 1", 1, &ok) == 0U && ok);
+    CHECK(plibc_mo_plural_eval("n != 1", 0, &ok) == 1U && ok);
+    CHECK(plibc_mo_plural_eval("n > 1", 0, &ok) == 0U && ok);
+    CHECK(plibc_mo_plural_eval("n > 1", 2, &ok) == 1U && ok);
+    CHECK(plibc_mo_plural_eval("n / 0 + n % 0 + !0", 5, &ok) == 1U && ok);
+    CHECK(plibc_mo_plural_eval("((n + 2) * 3 - 4) / 2", 4, &ok) == 7U && ok);
+    CHECK(plibc_mo_plural_eval("1 ? 0 ? 10 : 20 : 30", 0, &ok) == 20U && ok);
     /* Malformed & overly nested expressions (> MO_PLURAL_DEPTH_MAX=16) fail closed */
-    (void)micros_mo_plural_eval("n +", 1, &ok);
+    (void)plibc_mo_plural_eval("n +", 1, &ok);
     CHECK(!ok);
-    (void)micros_mo_plural_eval("((((((((((((((((((1))))))))))))))))))", 1, &ok);
+    (void)plibc_mo_plural_eval("((((((((((((((((((1))))))))))))))))))", 1, &ok);
     CHECK(!ok);
     return 0;
 }
@@ -183,12 +183,12 @@ static int test_getsubopt_and_cat_delset(void)
     char *opt = buf;
     char *val = (char *)(uintptr_t)0x1;
 
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == 1 && val == NULL);
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == 2 && val != NULL && strcmp(val, "4096") == 0);
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == -1 && val != NULL && strcmp(val, "bad=9") == 0);
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == -1 && val != NULL && strcmp(val, "") == 0);
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == 0 && val == NULL);
-    CHECK(micros_getsubopt_core(&opt, keys, &val) == -1 && val == NULL && *opt == '\0');
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == 1 && val == NULL);
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == 2 && val != NULL && strcmp(val, "4096") == 0);
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == -1 && val != NULL && strcmp(val, "bad=9") == 0);
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == -1 && val != NULL && strcmp(val, "") == 0);
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == 0 && val == NULL);
+    CHECK(plibc_getsubopt_core(&opt, keys, &val) == -1 && val == NULL && *opt == '\0');
 
     /* cat_parse_core: $delset, message deletion, and \n/\t/\ooo escapes */
     {
@@ -202,13 +202,13 @@ static int test_getsubopt_and_cat_delset(void)
             "1 \"dropme\"\n"
             "$delset 2\n";
         int err = 0;
-        struct micros_cat_db *cdb = micros_cat_parse_core(cat_src, strlen(cat_src), &err);
+        struct plibc_cat_db *cdb = plibc_cat_parse_core(cat_src, strlen(cat_src), &err);
 
         CHECK(cdb != NULL && err == 0);
-        CHECK(strcmp(micros_cat_lookup_core(cdb, 1, 1), "hi\tA\n") == 0);
-        CHECK(micros_cat_lookup_core(cdb, 1, 2) == NULL);
-        CHECK(micros_cat_lookup_core(cdb, 2, 1) == NULL);
-        micros_cat_free_core(cdb);
+        CHECK(strcmp(plibc_cat_lookup_core(cdb, 1, 1), "hi\tA\n") == 0);
+        CHECK(plibc_cat_lookup_core(cdb, 1, 2) == NULL);
+        CHECK(plibc_cat_lookup_core(cdb, 2, 1) == NULL);
+        plibc_cat_free_core(cdb);
     }
     return 0;
 }

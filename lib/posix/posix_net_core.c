@@ -59,12 +59,12 @@ static bool ascii_streq_ci(const char *a, const char *b)
     return a[i] == '\0' && b[i] == '\0';
 }
 
-uint16_t micros_posix_bswap16(uint16_t v)
+uint16_t plibc_bswap16(uint16_t v)
 {
     return (uint16_t)((v >> 8) | (v << 8));
 }
 
-uint32_t micros_posix_bswap32(uint32_t v)
+uint32_t plibc_bswap32(uint32_t v)
 {
     return ((v & UINT32_C(0x000000ff)) << 24)
         | ((v & UINT32_C(0x0000ff00)) << 8)
@@ -72,7 +72,7 @@ uint32_t micros_posix_bswap32(uint32_t v)
         | ((v & UINT32_C(0xff000000)) >> 24);
 }
 
-bool micros_posix_inet_pton4(const char *src, uint8_t dst[4])
+bool plibc_inet_pton4(const char *src, uint8_t dst[4])
 {
     uint8_t out[4] = {0};
     const char *p = src;
@@ -132,7 +132,7 @@ static int hex_val(char c)
     return -1;
 }
 
-bool micros_posix_inet_pton6(const char *src, uint8_t dst[16])
+bool plibc_inet_pton6(const char *src, uint8_t dst[16])
 {
     uint16_t words[8] = {0};
     int compress_pos = -1;
@@ -172,7 +172,7 @@ bool micros_posix_inet_pton6(const char *src, uint8_t dst[16])
         if (has_dot) {
             uint8_t v4[4];
 
-            if (count > 6 || !micros_posix_inet_pton4(p, v4)) {
+            if (count > 6 || !plibc_inet_pton4(p, v4)) {
                 return false;
             }
             words[count++] = (uint16_t)(((uint16_t)v4[0] << 8) | v4[1]);
@@ -278,7 +278,7 @@ static size_t append_hex16(char *buf, size_t cap, size_t pos, uint16_t v)
     return pos;
 }
 
-bool micros_posix_inet_ntop4(const uint8_t src[4], char *dst, size_t size)
+bool plibc_inet_ntop4(const uint8_t src[4], char *dst, size_t size)
 {
     size_t pos = 0;
 
@@ -301,7 +301,7 @@ bool micros_posix_inet_ntop4(const uint8_t src[4], char *dst, size_t size)
     return true;
 }
 
-bool micros_posix_inet_ntop6(const uint8_t src[16], char *dst, size_t size)
+bool plibc_inet_ntop6(const uint8_t src[16], char *dst, size_t size)
 {
     uint16_t words[8];
     int best_base = -1;
@@ -363,7 +363,7 @@ bool micros_posix_inet_ntop6(const uint8_t src[16], char *dst, size_t size)
     return true;
 }
 
-bool micros_posix_parse_port_service(
+bool plibc_parse_port_service(
     const char *serv,
     const char *proto,
     bool numeric_only,
@@ -407,7 +407,7 @@ bool micros_posix_parse_port_service(
     return false;
 }
 
-const char *micros_posix_service_name_for_port(uint16_t port_host, bool dgram)
+const char *plibc_service_name_for_port(uint16_t port_host, bool dgram)
 {
     for (size_t i = 0; i < sizeof(known_services) / sizeof(known_services[0]); ++i) {
         if (known_services[i].port == port_host
@@ -418,7 +418,7 @@ const char *micros_posix_service_name_for_port(uint16_t port_host, bool dgram)
     return NULL;
 }
 
-const char *micros_posix_proto_name_for_num(int proto)
+const char *plibc_proto_name_for_num(int proto)
 {
     for (size_t i = 0; i < sizeof(known_protos) / sizeof(known_protos[0]); ++i) {
         if (known_protos[i].proto == proto) {
@@ -428,7 +428,7 @@ const char *micros_posix_proto_name_for_num(int proto)
     return NULL;
 }
 
-int micros_posix_proto_num_for_name(const char *name)
+int plibc_proto_num_for_name(const char *name)
 {
     for (size_t i = 0; i < sizeof(known_protos) / sizeof(known_protos[0]); ++i) {
         if (ascii_streq_ci(name, known_protos[i].name)) {
@@ -438,7 +438,7 @@ int micros_posix_proto_num_for_name(const char *name)
     return -1;
 }
 
-bool micros_posix_proto_entry_at(size_t index, const char **name_out, int *proto_out)
+bool plibc_proto_entry_at(size_t index, const char **name_out, int *proto_out)
 {
     if (index >= sizeof(known_protos) / sizeof(known_protos[0])) {
         return false;
@@ -448,7 +448,7 @@ bool micros_posix_proto_entry_at(size_t index, const char **name_out, int *proto
     return true;
 }
 
-bool micros_posix_service_entry_at(
+bool plibc_service_entry_at(
     size_t index,
     const char **name_out,
     uint16_t *port_host_out,
@@ -480,7 +480,7 @@ bool micros_posix_service_entry_at(
     return false;
 }
 
-const char *micros_posix_gai_strerror_text(int ecode)
+const char *plibc_gai_strerror_text(int ecode)
 {
     switch (ecode) {
     case 0: return "Success";

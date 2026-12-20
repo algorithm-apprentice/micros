@@ -26,7 +26,7 @@ static int wai_fault_cause_to_sig(int32_t cause)
     }
 }
 
-int micros_posix_encode_wait_status(enum pm_exit_kind kind, int32_t code)
+int plibc_encode_wait_status(enum pm_exit_kind kind, int32_t code)
 {
     switch (kind) {
     case PM_EXIT_NORMAL:
@@ -52,7 +52,7 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
     enum app_client_error err;
 
     if ((options & ~(WNOHANG | WUNTRACED | WCONTINUED)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((options & WNOHANG) != 0) {
         pm_flags |= PM_WAIT_NOHANG;
@@ -75,13 +75,13 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
         err = app_wait_pgid(pgid, pm_flags, &res);
     }
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
         return 0;
     }
     if (wstatus != NULL) {
-        *wstatus = micros_posix_encode_wait_status(res.exit_kind, res.exit_code);
+        *wstatus = plibc_encode_wait_status(res.exit_kind, res.exit_code);
     }
     return (pid_t)res.pid;
 }
@@ -101,16 +101,16 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
     enum app_client_error err;
 
     if (idtype != P_ALL && idtype != P_PID && idtype != P_PGID) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (
         (options & ~(WEXITED | WSTOPPED | WCONTINUED | WNOHANG | WNOWAIT)) != 0
         || (options & (WEXITED | WSTOPPED | WCONTINUED)) == 0
     ) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (infop == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if ((options & WNOHANG) != 0) {
         pm_flags |= PM_WAIT_NOHANG;
@@ -129,19 +129,19 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
     }
     if (idtype == P_PID) {
         if (id == 0) {
-            return micros_posix_set_errno(ECHILD);
+            return plibc_set_errno(ECHILD);
         }
         selector = (uint64_t)id;
     } else if (idtype == P_PGID) {
         if (id == 0) {
-            return micros_posix_set_errno(ECHILD);
+            return plibc_set_errno(ECHILD);
         }
         pm_flags |= PM_WAIT_PGID;
         selector = (uint64_t)id;
     }
     err = app_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     *infop = (siginfo_t){0};
     if (res.pid == 0) {

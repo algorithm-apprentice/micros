@@ -22,9 +22,9 @@
 static ssize_t fail_transfer(enum app_client_error error, enum vfs_result result)
 {
     if (error == APP_CLIENT_OK && result == VFS_RESULT_ACCESS) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
-    return micros_posix_fail_vfs(error, result);
+    return plibc_fail_vfs(error, result);
 }
 
 static __attribute__((noinline)) ssize_t read_timed(
@@ -46,10 +46,10 @@ static __attribute__((noinline)) ssize_t read_timed(
         struct app_vfs_result result;
         int slot;
 
-        if (signal_epoch != micros_posix_signal_epoch) {
-            return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
+        if (signal_epoch != plibc_signal_epoch) {
+            return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
         }
-        struct app_client *client = micros_posix_acquire_client(&slot);
+        struct app_client *client = plibc_acquire_client(&slot);
 
         if (client == NULL) {
             return received == 0 ? -1 : (ssize_t)received;
@@ -60,7 +60,7 @@ static __attribute__((noinline)) ssize_t read_timed(
         if (error == APP_CLIENT_OK && result.result == VFS_RESULT_OK && result.count != 0) {
             memcpy(buffer + received, client->page, result.count);
         }
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
 
         if (error != APP_CLIENT_OK
             || (result.result != VFS_RESULT_OK && result.result != VFS_RESULT_AGAIN)) {
@@ -78,14 +78,14 @@ static __attribute__((noinline)) ssize_t read_timed(
             }
             deadline = result.position + interval * TTY_TICKS_PER_DECISECOND;
         }
-        if (signal_epoch != micros_posix_signal_epoch) {
-            return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
+        if (signal_epoch != plibc_signal_epoch) {
+            return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
         }
         struct app_time_result wait;
 
         error = app_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
         if (error != APP_CLIENT_OK || wait.result != PM_RESULT_OK) {
-            return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
+            return received != 0 ? (ssize_t)received : plibc_fail_pm(
                 error, error == APP_CLIENT_OK ? wait.result : PM_RESULT_STATE
             );
         }
@@ -99,32 +99,32 @@ ssize_t read(int fd, void *buf, size_t count)
     enum app_client_error err;
     struct app_client *client;
     int slot = -1;
-    sig_atomic_t signal_epoch = micros_posix_signal_epoch;
+    sig_atomic_t signal_epoch = plibc_signal_epoch;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (count == 0) {
         return 0;
     }
     if (buf == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (count > VFS_TRANSFER_MAX) {
         count = VFS_TRANSFER_MAX;
     }
-    if (micros_posix_pthread_hooks != NULL
-        && micros_posix_pthread_hooks->io_wait_hook(fd, false) != 0) {
+    if (plibc_pthread_hooks != NULL
+        && plibc_pthread_hooks->io_wait_hook(fd, false) != 0) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_read(client, (uint32_t)fd, count, &res);
     if (err != APP_CLIENT_OK
         || (res.result != VFS_RESULT_OK && res.result != VFS_RESULT_TIMED_WAIT)) {
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
         return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
     }
     if (res.count > 0) {
@@ -132,14 +132,14 @@ ssize_t read(int fd, void *buf, size_t count)
     }
     size_t received = (size_t)res.count;
     uint32_t timing = res.mode;
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (timing != 0) {
         return read_timed((uint32_t)fd, buf, count, received, timing, res.position, signal_epoch);
     }
     return (ssize_t)received;
 }
 
-ssize_t micros_posix_write_chunk(
+ssize_t plibc_write_chunk(
     int fd,
     const void *buf,
     size_t count,
@@ -153,25 +153,25 @@ ssize_t micros_posix_write_chunk(
     int slot = -1;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (count == 0) {
         return 0;
     }
     if (buf == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : (uint32_t)count;
-    if (micros_posix_pthread_hooks != NULL
-        && micros_posix_pthread_hooks->io_wait_hook(fd, true) != 0) {
+    if (plibc_pthread_hooks != NULL
+        && plibc_pthread_hooks->io_wait_hook(fd, true) != 0) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
             struct app_pm_result pm_res = {0};
@@ -193,7 +193,7 @@ ssize_t micros_posix_write_chunk(
 
 ssize_t write(int fd, const void *buf, size_t count)
 {
-    return micros_posix_write_chunk(fd, buf, count, true);
+    return plibc_write_chunk(fd, buf, count, true);
 }
 
 ssize_t pread(int fd, void *buf, size_t count, off_t offset)
@@ -205,17 +205,17 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
     int slot = -1;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (offset < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (count > 0 && buf == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : count;
     if (chunk > 0) {
-        client = micros_posix_acquire_client(&slot);
+        client = plibc_acquire_client(&slot);
         if (client == NULL) {
             return -1;
         }
@@ -227,7 +227,7 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     if (slot >= 0) {
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
     }
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
@@ -244,17 +244,17 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
     int slot = -1;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (offset < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (count > 0 && buf == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : count;
     if (chunk > 0) {
-        client = micros_posix_acquire_client(&slot);
+        client = plibc_acquire_client(&slot);
         if (client == NULL) {
             return -1;
         }
@@ -263,7 +263,7 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
         client, (uint32_t)fd, VFS_MAP_IO_USER_FD, offset, (const uint8_t *)buf, chunk, &res
     );
     if (slot >= 0) {
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
     }
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK
@@ -283,11 +283,11 @@ int close(int fd)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_close((uint32_t)fd, &res);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -295,7 +295,7 @@ int close(int fd)
 int posix_close(int fildes, int flag)
 {
     if (flag != 0 && flag != POSIX_CLOSE_RESTART) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     return close(fildes);
 }
@@ -306,20 +306,20 @@ off_t lseek(int fd, off_t offset, int whence)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return (off_t)micros_posix_set_errno(EBADF);
+        return (off_t)plibc_set_errno(EBADF);
     }
     if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) {
-        return (off_t)micros_posix_set_errno(EINVAL);
+        return (off_t)plibc_set_errno(EINVAL);
     }
     err = app_lseek((uint32_t)fd, offset, (uint32_t)whence, &res);
     if (err != APP_CLIENT_OK) {
-        return (off_t)micros_posix_fail_vfs(err, res.result);
+        return (off_t)plibc_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_RANGE) {
-        return (off_t)micros_posix_set_errno(EINVAL);
+        return (off_t)plibc_set_errno(EINVAL);
     }
     if (res.result != VFS_RESULT_OK) {
-        return (off_t)micros_posix_fail_vfs(err, res.result);
+        return (off_t)plibc_fail_vfs(err, res.result);
     }
     return (off_t)res.position;
 }
@@ -330,21 +330,21 @@ int dup(int oldfd)
     enum app_client_error err;
 
     if (oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_dup((uint32_t)oldfd, 0, 0, &res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     if (
         res.result == VFS_RESULT_NO_SPACE
         || res.result == VFS_RESULT_DESCRIPTOR_LIMIT
         || res.result == VFS_RESULT_RANGE
     ) {
-        return micros_posix_set_errno(EMFILE);
+        return plibc_set_errno(EMFILE);
     }
     if (res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -358,17 +358,17 @@ int dup2(int oldfd, int newfd)
         oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY
         || newfd < 0 || newfd >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_dup2((uint32_t)oldfd, (uint32_t)newfd, 0, &res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_NO_SPACE) {
-        return micros_posix_set_errno(EMFILE);
+        return plibc_set_errno(EMFILE);
     }
     if (res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -380,7 +380,7 @@ int dup3(int oldfd, int newfd, int flags)
     uint32_t fd_flags = 0;
 
     if ((flags & ~(O_CLOEXEC | O_CLOFORK)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (
         oldfd < 0
@@ -388,7 +388,7 @@ int dup3(int oldfd, int newfd, int flags)
         || newfd < 0
         || newfd >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if ((flags & O_CLOEXEC) != 0) {
         fd_flags |= VFS_FD_CLOEXEC;
@@ -398,13 +398,13 @@ int dup3(int oldfd, int newfd, int flags)
     }
     err = app_dup3((uint32_t)oldfd, (uint32_t)newfd, fd_flags, &res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_NO_SPACE) {
-        return micros_posix_set_errno(EMFILE);
+        return plibc_set_errno(EMFILE);
     }
     if (res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
 }
@@ -417,10 +417,10 @@ int pipe2(int pipefd[2], int flags)
     uint32_t open_flags = 0;
 
     if (pipefd == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if ((flags & ~(O_CLOEXEC | O_CLOFORK | O_NONBLOCK)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((flags & O_CLOEXEC) != 0) {
         fd_flags |= VFS_FD_CLOEXEC;
@@ -433,16 +433,16 @@ int pipe2(int pipefd[2], int flags)
     }
     err = app_pipe_flags(fd_flags, open_flags, &res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     if (
         res.result == VFS_RESULT_NO_SPACE
         || res.result == VFS_RESULT_DESCRIPTOR_LIMIT
     ) {
-        return micros_posix_set_errno(EMFILE);
+        return plibc_set_errno(EMFILE);
     }
     if (res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     pipefd[0] = (int)res.descriptor;
     pipefd[1] = (int)res.mode;
@@ -460,14 +460,14 @@ static int uni_sync_fd(int fd)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_fsync((uint32_t)fd, &res);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == VFS_RESULT_NOT_SEEKABLE) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -491,25 +491,25 @@ int unlinkat(int fd, const char *path, int flag)
     uint32_t dirfd = 0;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
     if ((flag & ~AT_REMOVEDIR) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    if (!micros_posix_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_unlinkat(
         client, has_dirfd, dirfd, path, (flag & AT_REMOVEDIR) != 0, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -535,23 +535,23 @@ int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath)
     uint32_t new_dirfd = 0;
     int slot = -1;
 
-    if (!micros_posix_check_path(oldpath) || !micros_posix_check_path(newpath)) {
+    if (!plibc_check_path(oldpath) || !plibc_check_path(newpath)) {
         return -1;
     }
-    if (!micros_posix_resolve_dirfd(oldfd, oldpath, &has_old, &old_dirfd)
-        || !micros_posix_resolve_dirfd(newfd, newpath, &has_new, &new_dirfd)) {
+    if (!plibc_resolve_dirfd(oldfd, oldpath, &has_old, &old_dirfd)
+        || !plibc_resolve_dirfd(newfd, newpath, &has_new, &new_dirfd)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_renameat(
         client, has_old, old_dirfd, oldpath, has_new, new_dirfd, newpath, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -572,17 +572,17 @@ int linkat(int fd1, const char *path1, int fd2, const char *path2, int flag)
     uint32_t new_dirfd = 0;
     int slot = -1;
 
-    if (!micros_posix_check_path(path1) || !micros_posix_check_path(path2)) {
+    if (!plibc_check_path(path1) || !plibc_check_path(path2)) {
         return -1;
     }
     if ((flag & ~AT_SYMLINK_FOLLOW) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    if (!micros_posix_resolve_dirfd(fd1, path1, &has_old, &old_dirfd)
-        || !micros_posix_resolve_dirfd(fd2, path2, &has_new, &new_dirfd)) {
+    if (!plibc_resolve_dirfd(fd1, path1, &has_old, &old_dirfd)
+        || !plibc_resolve_dirfd(fd2, path2, &has_new, &new_dirfd)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
@@ -590,9 +590,9 @@ int linkat(int fd1, const char *path1, int fd2, const char *path2, int flag)
         client, has_old, old_dirfd, path1, has_new, new_dirfd, path2,
         (flag & AT_SYMLINK_FOLLOW) == 0, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -612,12 +612,12 @@ int symlinkat(const char *target, int fd, const char *linkpath)
     int slot = -1;
 
     if (target == NULL || linkpath == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (target[0] == '\0' || linkpath[0] == '\0') {
-        return micros_posix_set_errno(ENOENT);
+        return plibc_set_errno(ENOENT);
     }
-    if (!micros_posix_resolve_dirfd(fd, linkpath, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(fd, linkpath, &has_dirfd, &dirfd)) {
         return -1;
     }
     {
@@ -626,17 +626,17 @@ int symlinkat(const char *target, int fd, const char *linkpath)
 
         if (tlen > VFS_SYMLINK_MAX || llen >= VFS_PATH_MAX
             || tlen + 1U + llen + 1U > VFS_TRANSFER_MAX) {
-            return micros_posix_set_errno(ENAMETOOLONG);
+            return plibc_set_errno(ENAMETOOLONG);
         }
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_symlinkat(client, target, has_dirfd, dirfd, linkpath, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -657,18 +657,18 @@ ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t
     size_t clear_len;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
-    if (!micros_posix_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
         return -1;
     }
     path_len = strlen(path);
     if (path_len >= VFS_PATH_MAX) {
-        return micros_posix_set_errno(ENAMETOOLONG);
+        return plibc_set_errno(ENAMETOOLONG);
     }
     if (buf == NULL && bufsize != 0) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (bufsize == 0) {
         struct stat st;
@@ -676,9 +676,9 @@ ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t
         if (fstatat(fd, path, &st, AT_SYMLINK_NOFOLLOW) != 0) {
             return -1;
         }
-        return S_ISLNK(st.st_mode) ? 0 : micros_posix_set_errno(EINVAL);
+        return S_ISLNK(st.st_mode) ? 0 : plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
@@ -691,9 +691,9 @@ ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t
         clear_len = sizeof(client->page);
     }
     (void)micros_runtime_memset(client->page, 0, clear_len);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return (ssize_t)res.count;
 }
@@ -710,18 +710,18 @@ int truncate(const char *path, off_t length)
     struct app_client *client;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
     if (length < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_truncate(client, path, (uint64_t)length, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE) {
@@ -729,7 +729,7 @@ int truncate(const char *path, off_t length)
 
             (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -740,10 +740,10 @@ int ftruncate(int fd, off_t length)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (length < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_ftruncate((uint32_t)fd, (uint64_t)length, &res);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
@@ -753,7 +753,7 @@ int ftruncate(int fd, off_t length)
 
             (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -765,17 +765,17 @@ int chdir(const char *path)
     struct app_client *client;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_chdir(client, path, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -787,17 +787,17 @@ int chroot(const char *path)
     struct app_client *client;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_chroot(client, path, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -816,12 +816,12 @@ int mount(
     int slot = -1;
 
     if (target == NULL || target[0] == '\0') {
-        return micros_posix_set_errno(target == NULL ? EFAULT : ENOENT);
+        return plibc_set_errno(target == NULL ? EFAULT : ENOENT);
     }
     if ((mountflags & ~(unsigned long)VFS_MOUNT_DEFINED_MASK) != 0UL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
@@ -829,9 +829,9 @@ int mount(
         client, source, target, filesystemtype, (uint32_t)mountflags,
         (const char *)data, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -844,21 +844,21 @@ int umount2(const char *target, int flags)
     int slot = -1;
 
     if (target == NULL || target[0] == '\0') {
-        return micros_posix_set_errno(target == NULL ? EFAULT : ENOENT);
+        return plibc_set_errno(target == NULL ? EFAULT : ENOENT);
     }
     if (flags != 0) {
-        return micros_posix_set_errno(
+        return plibc_set_errno(
             (flags & ~(MNT_FORCE | MNT_DETACH)) != 0 ? EINVAL : ENOTSUP
         );
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_umount(client, target, 0U, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -878,10 +878,10 @@ int swapon(const char *path, int swapflags)
     int slot = -1;
 
     if (path == NULL || path[0] == '\0') {
-        return micros_posix_set_errno(path == NULL ? EFAULT : ENOENT);
+        return plibc_set_errno(path == NULL ? EFAULT : ENOENT);
     }
     if ((swapflags & ~(SWAP_FLAG_PREFER | SWAP_FLAG_PRIO_MASK)) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (path[0] != '/') {
         int saved_errno = errno;
@@ -891,14 +891,14 @@ int swapon(const char *path, int swapflags)
         }
         errno = saved_errno;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_swapon(client, send_path, (uint32_t)swapflags, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -911,16 +911,16 @@ int swapoff(const char *path)
     int slot = -1;
 
     if (path == NULL || path[0] == '\0') {
-        return micros_posix_set_errno(path == NULL ? EFAULT : ENOENT);
+        return plibc_set_errno(path == NULL ? EFAULT : ENOENT);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_swapoff(client, path, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -984,14 +984,14 @@ static int blkdev_call(struct blkctl_wire *w)
     enum app_client_error err;
     int slot = -1;
 
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_blkctl(client, w, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1020,10 +1020,10 @@ int micros_loop_attach(
     const char *send_path = backing_path;
 
     if (backing_path == NULL || backing_path[0] == '\0') {
-        return micros_posix_set_errno(backing_path == NULL ? EFAULT : ENOENT);
+        return plibc_set_errno(backing_path == NULL ? EFAULT : ENOENT);
     }
     if ((flags & ~MICROS_BLKDEV_RDONLY) != 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (backing_path[0] != '/') {
         int saved = errno;
@@ -1038,7 +1038,7 @@ int micros_loop_attach(
     w.index = loop_index < 0 ? BLKCTL_LOOP_AUTO : (uint32_t)loop_index;
     w.flags = flags;
     if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)) {
-        return micros_posix_set_errno(ENAMETOOLONG);
+        return plibc_set_errno(ENAMETOOLONG);
     }
     if (blkdev_call(&w) != 0) {
         return -1;
@@ -1054,7 +1054,7 @@ int micros_loop_detach(int loop_index)
     struct blkctl_wire w;
 
     if (loop_index < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
     w.op = BLKCTL_LOOP_DETACH;
@@ -1067,7 +1067,7 @@ int micros_loop_status(int loop_index, struct micros_blkdev_status *status_out)
     struct blkctl_wire w;
 
     if (loop_index < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
     w.op = BLKCTL_LOOP_STATUS;
@@ -1092,12 +1092,12 @@ int micros_crypt_open(
     const char *send_path = backing_path;
 
     if (backing_path == NULL || map_name == NULL || passphrase == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     if (backing_path[0] == '\0' || map_name[0] == '\0'
         || passphrase_len == 0U || passphrase_len > VFS_BLK_PASS_MAX
         || (flags & ~MICROS_BLKDEV_RDONLY) != 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (backing_path[0] != '/') {
         int saved = errno;
@@ -1112,7 +1112,7 @@ int micros_crypt_open(
     w.flags = flags;
     if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)
         || !blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
-        return micros_posix_set_errno(ENAMETOOLONG);
+        return plibc_set_errno(ENAMETOOLONG);
     }
     micros_runtime_memcpy(w.passphrase, passphrase, passphrase_len);
     w.pass_len = (uint32_t)passphrase_len;
@@ -1127,12 +1127,12 @@ int micros_crypt_close(const char *map_name)
     struct blkctl_wire w;
 
     if (map_name == NULL || map_name[0] == '\0') {
-        return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
+        return plibc_set_errno(map_name == NULL ? EFAULT : EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
     w.op = BLKCTL_CRYPT_CLOSE;
     if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
-        return micros_posix_set_errno(ENAMETOOLONG);
+        return plibc_set_errno(ENAMETOOLONG);
     }
     return blkdev_call(&w);
 }
@@ -1142,12 +1142,12 @@ int micros_crypt_status(const char *map_name, struct micros_blkdev_status *statu
     struct blkctl_wire w;
 
     if (map_name == NULL || map_name[0] == '\0') {
-        return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
+        return plibc_set_errno(map_name == NULL ? EFAULT : EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
     w.op = BLKCTL_CRYPT_STATUS;
     if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
-        return micros_posix_set_errno(ENAMETOOLONG);
+        return plibc_set_errno(ENAMETOOLONG);
     }
     if (blkdev_call(&w) != 0) {
         return -1;
@@ -1162,11 +1162,11 @@ int fchdir(int fd)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_fchdir((uint32_t)fd, &res);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1321,24 +1321,24 @@ int faccessat(int fd, const char *path, int amode, int flag)
     uint32_t vfs_mode;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
     if ((amode & ~(R_OK | W_OK | X_OK)) != 0 || (flag & ~AT_EACCESS) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    if (!micros_posix_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
         return -1;
     }
     vfs_mode = (uint32_t)amode | ((flag & AT_EACCESS) != 0 ? VFS_ACCESS_EACCESS : 0U);
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_faccessat(client, has_dirfd, dirfd, path, vfs_mode, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1357,25 +1357,25 @@ int fchownat(int fd, const char *path, uid_t owner, gid_t group, int flag)
     uint32_t dirfd = 0;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
     if ((flag & ~AT_SYMLINK_NOFOLLOW) != 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    if (!micros_posix_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
+    if (!plibc_resolve_dirfd(fd, path, &has_dirfd, &dirfd)) {
         return -1;
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_fchownat(
         client, has_dirfd, dirfd, path, owner, group, (flag & AT_SYMLINK_NOFOLLOW) != 0, &res
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1396,11 +1396,11 @@ int fchown(int fd, uid_t owner, gid_t group)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     err = app_fchown((uint32_t)fd, owner, group, &res);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     return 0;
 }
@@ -1421,7 +1421,7 @@ int isatty(int fd)
 
 static int posix_pid_synced = 0;
 
-static void micros_posix_reset_pid_cache(void)
+static void plibc_reset_pid_cache(void)
 {
     __atomic_store_n(&posix_pid_synced, 0, __ATOMIC_RELEASE);
 }
@@ -1429,22 +1429,22 @@ static void micros_posix_reset_pid_cache(void)
 pid_t _Fork(void)
 {
     struct app_pm_result res = {0};
-    enum app_client_error err = micros_posix_fork_call(&res);
+    enum app_client_error err = plibc_fork_call(&res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
-        micros_posix_reset_pid_cache();
-        micros_posix_crt_atfork_child();
-        if (micros_posix_mman_atfork_child_hook != NULL) {
-            micros_posix_mman_atfork_child_hook();
+        plibc_reset_pid_cache();
+        plibc_crt_atfork_child();
+        if (plibc_mman_atfork_child_hook != NULL) {
+            plibc_mman_atfork_child_hook();
         }
         {
             void (*sysv_child)(void) =
-                __atomic_load_n(&micros_posix_sysv_atfork_child_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_atfork_child_hook, __ATOMIC_ACQUIRE);
             void (*slog_child)(void) =
-                __atomic_load_n(&micros_posix_syslog_atfork_child_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_syslog_atfork_child_hook, __ATOMIC_ACQUIRE);
 
             if (sysv_child != NULL) {
                 sysv_child();
@@ -1453,20 +1453,20 @@ pid_t _Fork(void)
                 slog_child();
             }
         }
-        if (micros_posix_time_atfork_child_hook != NULL) {
-            micros_posix_time_atfork_child_hook();
+        if (plibc_time_atfork_child_hook != NULL) {
+            plibc_time_atfork_child_hook();
         }
-        if (micros_posix_mq_atfork_child_hook != NULL) {
-            micros_posix_mq_atfork_child_hook();
+        if (plibc_mq_atfork_child_hook != NULL) {
+            plibc_mq_atfork_child_hook();
         }
-        if (micros_posix_aio_atfork_child_hook != NULL) {
-            micros_posix_aio_atfork_child_hook();
+        if (plibc_aio_atfork_child_hook != NULL) {
+            plibc_aio_atfork_child_hook();
         }
-        if (micros_posix_stdio_atfork_child_hook != NULL) {
-            micros_posix_stdio_atfork_child_hook();
+        if (plibc_stdio_atfork_child_hook != NULL) {
+            plibc_stdio_atfork_child_hook();
         }
-        if (micros_posix_pthread_hooks != NULL) {
-            micros_posix_pthread_hooks->atfork_child(false);
+        if (plibc_pthread_hooks != NULL) {
+            plibc_pthread_hooks->atfork_child(false);
         }
     }
     return (pid_t)res.pid;
@@ -1481,29 +1481,29 @@ pid_t fork(void)
     bool locked_sysv = false;
     bool locked_syslog = false;
 
-    if (micros_posix_pthread_hooks != NULL) {
-        micros_posix_pthread_hooks->atfork_prepare();
-        if (micros_posix_pthread_hooks->atfork_lock_internal != NULL) {
-            micros_posix_pthread_hooks->atfork_lock_internal();
+    if (plibc_pthread_hooks != NULL) {
+        plibc_pthread_hooks->atfork_prepare();
+        if (plibc_pthread_hooks->atfork_lock_internal != NULL) {
+            plibc_pthread_hooks->atfork_lock_internal();
         }
     }
-    sysv_prep = __atomic_load_n(&micros_posix_sysv_atfork_prepare_hook, __ATOMIC_ACQUIRE);
+    sysv_prep = __atomic_load_n(&plibc_sysv_atfork_prepare_hook, __ATOMIC_ACQUIRE);
     if (sysv_prep != NULL) {
         sysv_prep();
         locked_sysv = true;
     }
-    slog_prep = __atomic_load_n(&micros_posix_syslog_atfork_prepare_hook, __ATOMIC_ACQUIRE);
+    slog_prep = __atomic_load_n(&plibc_syslog_atfork_prepare_hook, __ATOMIC_ACQUIRE);
     if (slog_prep != NULL) {
         slog_prep();
         locked_syslog = true;
     }
-    micros_posix_crt_atfork_prepare();
-    err = micros_posix_fork_call(&res);
+    plibc_crt_atfork_prepare();
+    err = plibc_fork_call(&res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        micros_posix_crt_atfork_parent();
+        plibc_crt_atfork_parent();
         if (locked_syslog) {
             void (*slog_parent)(void) =
-                __atomic_load_n(&micros_posix_syslog_atfork_parent_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_syslog_atfork_parent_hook, __ATOMIC_ACQUIRE);
 
             if (slog_parent != NULL) {
                 slog_parent();
@@ -1511,36 +1511,36 @@ pid_t fork(void)
         }
         if (locked_sysv) {
             void (*sysv_parent)(void) =
-                __atomic_load_n(&micros_posix_sysv_atfork_parent_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_atfork_parent_hook, __ATOMIC_ACQUIRE);
 
             if (sysv_parent != NULL) {
                 sysv_parent();
             }
         }
-        if (micros_posix_pthread_hooks != NULL
-            && micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
-            micros_posix_pthread_hooks->atfork_unlock_internal();
+        if (plibc_pthread_hooks != NULL
+            && plibc_pthread_hooks->atfork_unlock_internal != NULL) {
+            plibc_pthread_hooks->atfork_unlock_internal();
         }
-        (void)micros_posix_fail_pm(err, res.result);
-        if (micros_posix_pthread_hooks != NULL) {
+        (void)plibc_fail_pm(err, res.result);
+        if (plibc_pthread_hooks != NULL) {
             int saved = errno;
 
-            micros_posix_pthread_hooks->atfork_parent();
+            plibc_pthread_hooks->atfork_parent();
             errno = saved;
         }
         return -1;
     }
     if (res.pid == 0) {
-        micros_posix_reset_pid_cache();
-        micros_posix_crt_atfork_child();
-        if (micros_posix_mman_atfork_child_hook != NULL) {
-            micros_posix_mman_atfork_child_hook();
+        plibc_reset_pid_cache();
+        plibc_crt_atfork_child();
+        if (plibc_mman_atfork_child_hook != NULL) {
+            plibc_mman_atfork_child_hook();
         }
         {
             void (*sysv_child)(void) =
-                __atomic_load_n(&micros_posix_sysv_atfork_child_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_atfork_child_hook, __ATOMIC_ACQUIRE);
             void (*slog_child)(void) =
-                __atomic_load_n(&micros_posix_syslog_atfork_child_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_syslog_atfork_child_hook, __ATOMIC_ACQUIRE);
 
             if (sysv_child != NULL) {
                 sysv_child();
@@ -1549,26 +1549,26 @@ pid_t fork(void)
                 slog_child();
             }
         }
-        if (micros_posix_time_atfork_child_hook != NULL) {
-            micros_posix_time_atfork_child_hook();
+        if (plibc_time_atfork_child_hook != NULL) {
+            plibc_time_atfork_child_hook();
         }
-        if (micros_posix_mq_atfork_child_hook != NULL) {
-            micros_posix_mq_atfork_child_hook();
+        if (plibc_mq_atfork_child_hook != NULL) {
+            plibc_mq_atfork_child_hook();
         }
-        if (micros_posix_aio_atfork_child_hook != NULL) {
-            micros_posix_aio_atfork_child_hook();
+        if (plibc_aio_atfork_child_hook != NULL) {
+            plibc_aio_atfork_child_hook();
         }
-        if (micros_posix_stdio_atfork_child_hook != NULL) {
-            micros_posix_stdio_atfork_child_hook();
+        if (plibc_stdio_atfork_child_hook != NULL) {
+            plibc_stdio_atfork_child_hook();
         }
-        if (micros_posix_pthread_hooks != NULL) {
-            micros_posix_pthread_hooks->atfork_child(true);
+        if (plibc_pthread_hooks != NULL) {
+            plibc_pthread_hooks->atfork_child(true);
         }
     } else {
-        micros_posix_crt_atfork_parent();
+        plibc_crt_atfork_parent();
         if (locked_syslog) {
             void (*slog_parent)(void) =
-                __atomic_load_n(&micros_posix_syslog_atfork_parent_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_syslog_atfork_parent_hook, __ATOMIC_ACQUIRE);
 
             if (slog_parent != NULL) {
                 slog_parent();
@@ -1576,17 +1576,17 @@ pid_t fork(void)
         }
         if (locked_sysv) {
             void (*sysv_parent)(void) =
-                __atomic_load_n(&micros_posix_sysv_atfork_parent_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_atfork_parent_hook, __ATOMIC_ACQUIRE);
 
             if (sysv_parent != NULL) {
                 sysv_parent();
             }
         }
-        if (micros_posix_pthread_hooks != NULL) {
-            if (micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
-                micros_posix_pthread_hooks->atfork_unlock_internal();
+        if (plibc_pthread_hooks != NULL) {
+            if (plibc_pthread_hooks->atfork_unlock_internal != NULL) {
+                plibc_pthread_hooks->atfork_unlock_internal();
             }
-            micros_posix_pthread_hooks->atfork_parent();
+            plibc_pthread_hooks->atfork_parent();
         }
     }
     return (pid_t)res.pid;
@@ -1650,7 +1650,7 @@ static __attribute__((noinline)) bool try_execve_shebang(
     (void)close(fd);
     if (
         n < 3
-        || !micros_posix_parse_shebang(
+        || !plibc_parse_shebang(
             sb->line,
             (size_t)n,
             n == (ssize_t)sizeof(sb->line),
@@ -1677,7 +1677,7 @@ static __attribute__((noinline)) bool try_execve_shebang(
         }
         sb->new_av[new_argc++] = av[i];
     }
-    pre_exec = __atomic_load_n(&micros_posix_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
+    pre_exec = __atomic_load_n(&plibc_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
     if (pre_exec != NULL) {
         struct stat ist;
 
@@ -1690,11 +1690,11 @@ static __attribute__((noinline)) bool try_execve_shebang(
             prepared_sysv = true;
         }
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         if (prepared_sysv) {
             void (*exec_failed)(void) =
-                __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
             if (exec_failed != NULL) {
                 int save = errno;
@@ -1710,10 +1710,10 @@ static __attribute__((noinline)) bool try_execve_shebang(
     *err_out = app_exec(
         client, sb->interp, sb->new_av, new_argc, ev, envc, res_out
     );
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (prepared_sysv) {
         void (*exec_failed)(void) =
-            __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+            __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
         if (exec_failed != NULL) {
             exec_failed();
@@ -1737,22 +1737,22 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
     const char *const *av = argv != NULL ? (const char *const *)argv : empty_vec;
     const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
 
-    if (!micros_posix_check_path(pathname)) {
+    if (!plibc_check_path(pathname)) {
         return -1;
     }
     while (av[argc] != NULL) {
         if (argc >= SPAWN_ARGUMENT_CAPACITY) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
         ++argc;
     }
     while (ev[envc] != NULL) {
         if (envc >= SPAWN_ENVIRONMENT_CAPACITY) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
         ++envc;
     }
-    pre_exec = __atomic_load_n(&micros_posix_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
+    pre_exec = __atomic_load_n(&plibc_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
     if (pre_exec != NULL) {
         struct stat st;
 
@@ -1765,11 +1765,11 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
             prepared_sysv = true;
         }
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         if (prepared_sysv) {
             void (*exec_failed)(void) =
-                __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
             if (exec_failed != NULL) {
                 int save = errno;
@@ -1781,10 +1781,10 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
         return -1;
     }
     err = app_exec(client, pathname, av, argc, ev, envc, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (prepared_sysv) {
         void (*exec_failed)(void) =
-            __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+            __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
         if (exec_failed != NULL) {
             exec_failed();
@@ -1795,19 +1795,19 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
 
         if (try_execve_shebang(pathname, av, argc, ev, envc, &res, &err, &override_err)) {
             if (override_err != 0) {
-                return micros_posix_set_errno(override_err);
+                return plibc_set_errno(override_err);
             }
         }
     }
     if (err == APP_CLIENT_OK) {
         if (res.result == PM_RESULT_NOT_FOUND) {
-            return micros_posix_set_errno(ENOENT);
+            return plibc_set_errno(ENOENT);
         }
         if (res.result == PM_RESULT_ACCESS) {
-            return micros_posix_set_errno(EACCES);
+            return plibc_set_errno(EACCES);
         }
     }
-    return micros_posix_fail_pm(err, res.result);
+    return plibc_fail_pm(err, res.result);
 }
 
 int fexecve(int fd, char *const argv[], char *const envp[])
@@ -1825,21 +1825,21 @@ int fexecve(int fd, char *const argv[], char *const envp[])
     const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     while (av[argc] != NULL) {
         if (argc >= SPAWN_ARGUMENT_CAPACITY) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
         ++argc;
     }
     while (ev[envc] != NULL) {
         if (envc >= SPAWN_ENVIRONMENT_CAPACITY) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
         ++envc;
     }
-    pre_exec = __atomic_load_n(&micros_posix_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
+    pre_exec = __atomic_load_n(&plibc_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
     if (pre_exec != NULL) {
         struct stat st;
         int fl = fcntl(fd, F_GETFL);
@@ -1856,11 +1856,11 @@ int fexecve(int fd, char *const argv[], char *const envp[])
             prepared_sysv = true;
         }
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         if (prepared_sysv) {
             void (*exec_failed)(void) =
-                __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+                __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
             if (exec_failed != NULL) {
                 int save = errno;
@@ -1872,10 +1872,10 @@ int fexecve(int fd, char *const argv[], char *const envp[])
         return -1;
     }
     err = app_fexec(client, (uint32_t)fd, av, argc, ev, envc, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (prepared_sysv) {
         void (*exec_failed)(void) =
-            __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+            __atomic_load_n(&plibc_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
 
         if (exec_failed != NULL) {
             exec_failed();
@@ -1883,13 +1883,13 @@ int fexecve(int fd, char *const argv[], char *const envp[])
     }
     if (err == APP_CLIENT_OK) {
         if (res.result == PM_RESULT_ACCESS) {
-            return micros_posix_set_errno(EACCES);
+            return plibc_set_errno(EACCES);
         }
         if (res.result == PM_RESULT_DESCRIPTOR) {
-            return micros_posix_set_errno(EBADF);
+            return plibc_set_errno(EBADF);
         }
     }
-    return micros_posix_fail_pm(err, res.result);
+    return plibc_fail_pm(err, res.result);
 }
 
 int execv(const char *pathname, char *const argv[])
@@ -1911,11 +1911,11 @@ static __attribute__((noinline)) int execvp_sh_fallback(const char *path, char *
         }
     }
     if (2U + (need_dd ? 1U : 0U) + (argc > 1U ? argc - 1U : 0U) > SPAWN_ARGUMENT_CAPACITY) {
-        return micros_posix_set_errno(E2BIG);
+        return plibc_set_errno(E2BIG);
     }
     sh_av = (char **)malloc((SPAWN_ARGUMENT_CAPACITY + 1U) * sizeof(char *));
     if (sh_av == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     sh_av[k++] = (char *)"sh";
     if (need_dd) {
@@ -1929,7 +1929,7 @@ static __attribute__((noinline)) int execvp_sh_fallback(const char *path, char *
     (void)execve("/bin/sh", sh_av, environ);
     saved = errno;
     free(sh_av);
-    return micros_posix_set_errno(saved);
+    return plibc_set_errno(saved);
 }
 
 int execvp(const char *file, char *const argv[])
@@ -1940,7 +1940,7 @@ int execvp(const char *file, char *const argv[])
     char candidate[PATH_MAX];
 
     if (file == NULL || file[0] == '\0') {
-        return micros_posix_set_errno(ENOENT);
+        return plibc_set_errno(ENOENT);
     }
     if (strchr(file, '/') != NULL) {
         if (execv(file, argv) != 0 && errno == ENOEXEC) {
@@ -1991,7 +1991,7 @@ next_dir:
         }
         p = colon + 1;
     }
-    return micros_posix_set_errno(saved_err);
+    return plibc_set_errno(saved_err);
 }
 
 int execl(const char *pathname, const char *arg, ...)
@@ -2016,7 +2016,7 @@ int execl(const char *pathname, const char *arg, ...)
         }
         va_end(ap);
         if (!terminated) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
     }
     return execv(pathname, argv);
@@ -2044,7 +2044,7 @@ int execlp(const char *file, const char *arg, ...)
         }
         va_end(ap);
         if (!terminated) {
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
     }
     return execvp(file, argv);
@@ -2073,7 +2073,7 @@ int execle(const char *pathname, const char *arg, ...)
         }
         if (!terminated) {
             va_end(ap);
-            return micros_posix_set_errno(E2BIG);
+            return plibc_set_errno(E2BIG);
         }
     }
     envp = va_arg(ap, char *const *);
@@ -2118,7 +2118,7 @@ pid_t getppid(void)
     uint64_t ppid = 1;
     enum pm_result pm_res = PM_RESULT_OK;
 
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client != NULL) {
         if (
             app_getppid(client, &ppid, &pm_res)
@@ -2127,7 +2127,7 @@ pid_t getppid(void)
         ) {
             ppid = 1;
         }
-        micros_posix_release_client(slot);
+        plibc_release_client(slot);
     }
     errno = saved_errno;
     return (pid_t)ppid;
@@ -2139,17 +2139,17 @@ int setpgid(pid_t pid, pid_t pgid)
     enum app_client_error err;
 
     if (pid < 0 || pgid < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_setpgid((uint64_t)pid, (uint64_t)pgid, &res);
     if (err != APP_CLIENT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     if (res.result == PM_RESULT_ACCESS) {
-        return micros_posix_set_errno(EACCES);
+        return plibc_set_errno(EACCES);
     }
     if (res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2160,11 +2160,11 @@ pid_t getpgid(pid_t pid)
     enum app_client_error err;
 
     if (pid < 0) {
-        return (pid_t)micros_posix_set_errno(EINVAL);
+        return (pid_t)plibc_set_errno(EINVAL);
     }
     err = app_getpgid((uint64_t)pid, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return (pid_t)micros_posix_fail_pm(err, res.result);
+        return (pid_t)plibc_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
 }
@@ -2180,7 +2180,7 @@ pid_t setsid(void)
     enum app_client_error err = app_setsid(&res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return (pid_t)micros_posix_fail_pm(err, res.result);
+        return (pid_t)plibc_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
 }
@@ -2191,11 +2191,11 @@ pid_t getsid(pid_t pid)
     enum app_client_error err;
 
     if (pid < 0) {
-        return (pid_t)micros_posix_set_errno(EINVAL);
+        return (pid_t)plibc_set_errno(EINVAL);
     }
     err = app_getsid((uint64_t)pid, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return (pid_t)micros_posix_fail_pm(err, res.result);
+        return (pid_t)plibc_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
 }
@@ -2206,11 +2206,11 @@ pid_t tcgetpgrp(int fd)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return (pid_t)micros_posix_set_errno(EBADF);
+        return (pid_t)plibc_set_errno(EBADF);
     }
     err = app_tcgetpgrp((uint32_t)fd, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return (pid_t)micros_posix_fail_pm(err, res.result);
+        return (pid_t)plibc_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
 }
@@ -2221,14 +2221,14 @@ int tcsetpgrp(int fd, pid_t pgrp)
     enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (pgrp <= 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_tcsetpgrp((uint32_t)fd, (uint64_t)pgrp, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2273,7 +2273,7 @@ int setuid(uid_t uid)
     enum app_client_error err = app_setuid(uid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2284,7 +2284,7 @@ int seteuid(uid_t euid)
     enum app_client_error err = app_seteuid(euid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2295,7 +2295,7 @@ int setreuid(uid_t ruid, uid_t euid)
     enum app_client_error err = app_setreuid(ruid, euid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2306,11 +2306,11 @@ int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid)
     enum app_client_error err;
 
     if (ruid == NULL || euid == NULL || suid == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     err = app_getcred(&c);
     if (err != APP_CLIENT_OK || c.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, c.result);
+        return plibc_fail_pm(err, c.result);
     }
     *ruid = c.ruid;
     *euid = c.euid;
@@ -2324,7 +2324,7 @@ int setresuid(uid_t ruid, uid_t euid, uid_t suid)
     enum app_client_error err = app_setresuid(ruid, euid, suid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2335,7 +2335,7 @@ int setgid(gid_t gid)
     enum app_client_error err = app_setgid(gid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2346,7 +2346,7 @@ int setegid(gid_t egid)
     enum app_client_error err = app_setegid(egid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2357,7 +2357,7 @@ int setregid(gid_t rgid, gid_t egid)
     enum app_client_error err = app_setregid(rgid, egid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2368,11 +2368,11 @@ int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
     enum app_client_error err;
 
     if (rgid == NULL || egid == NULL || sgid == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     err = app_getcred(&c);
     if (err != APP_CLIENT_OK || c.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, c.result);
+        return plibc_fail_pm(err, c.result);
     }
     *rgid = c.rgid;
     *egid = c.egid;
@@ -2386,7 +2386,7 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
     enum app_client_error err = app_setresgid(rgid, egid, sgid, &res);
 
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }
@@ -2397,19 +2397,19 @@ int getgroups(int size, gid_t list[])
     enum app_client_error err = app_getgroups(&grps);
 
     if (err != APP_CLIENT_OK || grps.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, grps.result);
+        return plibc_fail_pm(err, grps.result);
     }
     if (size < 0) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (size == 0) {
         return (int)grps.ngroups;
     }
     if ((uint32_t)size < grps.ngroups) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (grps.ngroups > 0 && list == NULL) {
-        return micros_posix_set_errno(EFAULT);
+        return plibc_set_errno(EFAULT);
     }
     for (uint32_t i = 0; i < grps.ngroups; ++i) {
         list[i] = grps.groups[i];
@@ -2423,11 +2423,11 @@ int setgroups(size_t size, const gid_t *list)
     enum app_client_error err;
 
     if (size > PM_CRED_GROUPS_MAX) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     err = app_setgroups((uint32_t)size, list, &res);
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, res.result);
+        return plibc_fail_pm(err, res.result);
     }
     return 0;
 }

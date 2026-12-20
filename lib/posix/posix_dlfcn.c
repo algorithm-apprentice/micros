@@ -17,10 +17,10 @@
 #include <unistd.h>
 
 enum {
-    MICROS_DL_MAX_OBJECTS = 16,
-    MICROS_DL_MAX_ERR_SLOTS = PTHREAD_THREADS_MAX,
-    MICROS_DL_PATH_MAX = 256,
-    MICROS_DL_ERR_MAX = 128,
+    PLIBC_DL_MAX_OBJECTS = 16,
+    PLIBC_DL_MAX_ERR_SLOTS = PTHREAD_THREADS_MAX,
+    PLIBC_DL_PATH_MAX = 256,
+    PLIBC_DL_ERR_MAX = 128,
 };
 
 enum dl_obj_state {
@@ -44,28 +44,28 @@ struct dl_object {
     uint8_t *map_base;
     size_t map_size;
     uintptr_t load_bias;
-    struct micros_dl_image_plan plan;
-    struct micros_dl_dynamic_info dyn;
-    int deps[MICROS_DL_MAX_NEEDED];
+    struct plibc_dl_image_plan plan;
+    struct plibc_dl_dynamic_info dyn;
+    int deps[PLIBC_DL_MAX_NEEDED];
     size_t dep_count;
-    char dir[MICROS_DL_PATH_MAX];
-    char path[MICROS_DL_PATH_MAX];
+    char dir[PLIBC_DL_PATH_MAX];
+    char path[PLIBC_DL_PATH_MAX];
 };
 
 struct dl_err_slot {
     uint64_t thread_key;
     bool used;
     bool pending;
-    char msg[MICROS_DL_ERR_MAX];
+    char msg[PLIBC_DL_ERR_MAX];
 };
 
 struct dl_load_batch {
-    int new_slots[MICROS_DL_MAX_OBJECTS];
+    int new_slots[PLIBC_DL_MAX_OBJECTS];
     size_t new_count;
-    int bumped_slots[MICROS_DL_MAX_OBJECTS];
+    int bumped_slots[PLIBC_DL_MAX_OBJECTS];
     size_t bumped_count;
-    bool prev_global[MICROS_DL_MAX_OBJECTS];
-    bool had_prev_global[MICROS_DL_MAX_OBJECTS];
+    bool prev_global[PLIBC_DL_MAX_OBJECTS];
+    bool had_prev_global[PLIBC_DL_MAX_OBJECTS];
 };
 
 struct dl_resolve_ctx {
@@ -75,7 +75,7 @@ struct dl_resolve_ctx {
 
 #define DL_MAIN_HANDLE ((void *)(uintptr_t)0x20U)
 
-static struct dl_object dl_objects[MICROS_DL_MAX_OBJECTS];
+static struct dl_object dl_objects[PLIBC_DL_MAX_OBJECTS];
 static struct dl_err_slot *dl_err_slots;
 static uint32_t dl_init_seq = 0;
 static uint32_t dl_search_seq = 0;
@@ -402,8 +402,8 @@ static uintptr_t dl_lookup_libc_export(const char *name, bool *found_out)
 
 static uint64_t dl_thread_key(void)
 {
-    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
-        return micros_posix_pthread_hooks->thread_key_hook();
+    if (plibc_pthread_hooks != NULL && plibc_pthread_hooks->thread_key_hook != NULL) {
+        return plibc_pthread_hooks->thread_key_hook();
     }
     return 0;
 }
@@ -411,7 +411,7 @@ static uint64_t dl_thread_key(void)
 static struct dl_err_slot *dl_get_err_slot(bool create)
 {
     uint64_t key = dl_thread_key();
-    size_t idx = (size_t)(key & (uint64_t)(MICROS_DL_MAX_ERR_SLOTS - 1U));
+    size_t idx = (size_t)(key & (uint64_t)(PLIBC_DL_MAX_ERR_SLOTS - 1U));
     struct dl_err_slot *slots = __atomic_load_n(&dl_err_slots, __ATOMIC_ACQUIRE);
     struct dl_err_slot *entry;
 
@@ -423,7 +423,7 @@ static struct dl_err_slot *dl_get_err_slot(bool create)
             return NULL;
         }
         fresh = (struct dl_err_slot *)calloc(
-            MICROS_DL_MAX_ERR_SLOTS, sizeof(*fresh)
+            PLIBC_DL_MAX_ERR_SLOTS, sizeof(*fresh)
         );
         if (fresh == NULL) {
             return NULL;
@@ -460,8 +460,8 @@ static void dl_set_error(const char *msg)
         return;
     }
     len = strlen(msg);
-    if (len >= MICROS_DL_ERR_MAX) {
-        len = MICROS_DL_ERR_MAX - 1U;
+    if (len >= PLIBC_DL_ERR_MAX) {
+        len = PLIBC_DL_ERR_MAX - 1U;
     }
     memcpy(slot->msg, msg, len);
     slot->msg[len] = '\0';
@@ -487,7 +487,7 @@ static int dl_decode_handle(void *handle)
         return -1;
     }
     slot = (int)(raw & (uintptr_t)0x1fU) - 1;
-    if (slot < 0 || slot >= MICROS_DL_MAX_OBJECTS) {
+    if (slot < 0 || slot >= PLIBC_DL_MAX_OBJECTS) {
         return -1;
     }
     if (dl_objects[slot].state != DL_OBJ_LOADED || dl_encode_handle(slot) != handle) {
@@ -500,13 +500,13 @@ static int dl_to_mman_prot(uint32_t prot)
 {
     int out = PROT_NONE;
 
-    if ((prot & MICROS_DL_PROT_READ) != 0) {
+    if ((prot & PLIBC_DL_PROT_READ) != 0) {
         out |= PROT_READ;
     }
-    if ((prot & MICROS_DL_PROT_WRITE) != 0) {
+    if ((prot & PLIBC_DL_PROT_WRITE) != 0) {
         out |= PROT_WRITE;
     }
-    if ((prot & MICROS_DL_PROT_EXEC) != 0) {
+    if ((prot & PLIBC_DL_PROT_EXEC) != 0) {
         out |= PROT_EXEC;
     }
     return out;
@@ -577,9 +577,9 @@ static int dl_try_open_colon_list(
     for (;;) {
         const char *colon = strchr(p, ':');
         size_t len = colon != NULL ? (size_t)(colon - p) : strlen(p);
-        char expanded[MICROS_DL_PATH_MAX];
+        char expanded[PLIBC_DL_PATH_MAX];
 
-        if (micros_dl_expand_rpath_entry(p, len, origin_dir, secure, expanded, sizeof(expanded))) {
+        if (plibc_dl_expand_rpath_entry(p, len, origin_dir, secure, expanded, sizeof(expanded))) {
             int fd = dl_try_open_in_dir(expanded, strlen(expanded), name, resolved, cap);
 
             if (fd >= 0) {
@@ -611,7 +611,7 @@ static int dl_open_library_file(const char *file, int loader_slot, char *resolve
         const struct dl_object *loader = &dl_objects[loader_slot];
 
         if (loader->dyn.has_rpath && !loader->dyn.has_runpath) {
-            const char *rp = micros_dl_dyn_string(
+            const char *rp = plibc_dl_dyn_string(
                 loader->map_base, &loader->plan, &loader->dyn, loader->dyn.rpath_off
             );
             int fd = dl_try_open_colon_list(rp, loader->dir, secure, file, resolved, cap);
@@ -634,7 +634,7 @@ static int dl_open_library_file(const char *file, int loader_slot, char *resolve
         const struct dl_object *loader = &dl_objects[loader_slot];
 
         if (loader->dyn.has_runpath) {
-            const char *rp = micros_dl_dyn_string(
+            const char *rp = plibc_dl_dyn_string(
                 loader->map_base, &loader->plan, &loader->dyn, loader->dyn.runpath_off
             );
             int fd = dl_try_open_colon_list(rp, loader->dir, secure, file, resolved, cap);
@@ -682,10 +682,10 @@ static bool dl_lookup_in_global(
     uint64_t *size_out
 )
 {
-    int order_slots[MICROS_DL_MAX_OBJECTS];
+    int order_slots[PLIBC_DL_MAX_OBJECTS];
     size_t count = 0;
 
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (
             i != skip_slot
             && dl_objects[i].state == DL_OBJ_LOADED
@@ -709,7 +709,7 @@ static bool dl_lookup_in_global(
     for (size_t i = 0; i < count; ++i) {
         const struct dl_object *o = &dl_objects[order_slots[i]];
 
-        if (micros_dl_lookup_symbol(
+        if (plibc_dl_lookup_symbol(
                 o->map_base, &o->plan, &o->dyn, o->load_bias, name, addr_out, size_out, NULL
             )) {
             return true;
@@ -722,12 +722,12 @@ static bool dl_lookup_bfs_tree(
     int root_slot, int skip_slot, const char *name, uintptr_t *addr_out, uint64_t *size_out
 )
 {
-    int queue[MICROS_DL_MAX_OBJECTS];
-    bool visited[MICROS_DL_MAX_OBJECTS];
+    int queue[PLIBC_DL_MAX_OBJECTS];
+    bool visited[PLIBC_DL_MAX_OBJECTS];
     size_t head = 0;
     size_t tail = 0;
 
-    if (root_slot < 0 || root_slot >= MICROS_DL_MAX_OBJECTS) {
+    if (root_slot < 0 || root_slot >= PLIBC_DL_MAX_OBJECTS) {
         return false;
     }
     memset(visited, 0, sizeof(visited));
@@ -742,7 +742,7 @@ static bool dl_lookup_bfs_tree(
             continue;
         }
         if (cur != skip_slot) {
-            if (micros_dl_lookup_symbol(
+            if (plibc_dl_lookup_symbol(
                     o->map_base, &o->plan, &o->dyn, o->load_bias, name, addr_out, size_out, NULL
                 )) {
                 return true;
@@ -751,7 +751,7 @@ static bool dl_lookup_bfs_tree(
         for (size_t i = 0; i < o->dep_count; ++i) {
             int d = o->deps[i];
 
-            if (d >= 0 && d < MICROS_DL_MAX_OBJECTS && !visited[d]) {
+            if (d >= 0 && d < PLIBC_DL_MAX_OBJECTS && !visited[d]) {
                 visited[d] = true;
                 queue[tail++] = d;
             }
@@ -796,12 +796,12 @@ static bool dl_reloc_resolver(
 
 static void dl_promote_tree_global(int root_slot, struct dl_load_batch *batch)
 {
-    int queue[MICROS_DL_MAX_OBJECTS];
-    bool visited[MICROS_DL_MAX_OBJECTS];
+    int queue[PLIBC_DL_MAX_OBJECTS];
+    bool visited[PLIBC_DL_MAX_OBJECTS];
     size_t head = 0;
     size_t tail = 0;
 
-    if (root_slot < 0 || root_slot >= MICROS_DL_MAX_OBJECTS) {
+    if (root_slot < 0 || root_slot >= PLIBC_DL_MAX_OBJECTS) {
         return;
     }
     memset(visited, 0, sizeof(visited));
@@ -823,7 +823,7 @@ static void dl_promote_tree_global(int root_slot, struct dl_load_batch *batch)
         for (size_t i = 0; i < o->dep_count; ++i) {
             int d = o->deps[i];
 
-            if (d >= 0 && d < MICROS_DL_MAX_OBJECTS && !visited[d]) {
+            if (d >= 0 && d < PLIBC_DL_MAX_OBJECTS && !visited[d]) {
                 visited[d] = true;
                 queue[tail++] = d;
             }
@@ -867,7 +867,7 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
         if (chunk > VFS_TRANSFER_MAX) {
             chunk = VFS_TRANSFER_MAX;
         }
-        client = micros_posix_acquire_client(&cslot);
+        client = plibc_acquire_client(&cslot);
         if (client == NULL) {
             r->cursor_known = false;
             return false;
@@ -879,13 +879,13 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
                 total += (size_t)res.count;
                 r->cursor += (uint64_t)res.count;
             }
-            micros_posix_release_client(cslot);
+            plibc_release_client(cslot);
             if (res.count == 0) {
                 break;
             }
             continue;
         }
-        micros_posix_release_client(cslot);
+        plibc_release_client(cslot);
         if (cerr == APP_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED) {
             continue;
         }
@@ -907,7 +907,7 @@ static int dl_load_recursive_ex(
     size_t err_cap
 )
 {
-    char *resolved = (char *)malloc(MICROS_DL_PATH_MAX);
+    char *resolved = (char *)malloc(PLIBC_DL_PATH_MAX);
     struct stat st;
     int fd;
     bool own_fd = (direct_fd < 0);
@@ -925,10 +925,10 @@ static int dl_load_recursive_ex(
 
     /* Deduplicate bare soname against already-loaded objects' DT_SONAME before opening. */
     if (direct_fd < 0 && strchr(file, '/') == NULL) {
-        for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+        for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
             if ((dl_objects[i].state == DL_OBJ_LOADED || dl_objects[i].state == DL_OBJ_LOADING)
                 && dl_objects[i].dyn.has_soname) {
-                const char *sn = micros_dl_dyn_string(
+                const char *sn = plibc_dl_dyn_string(
                     dl_objects[i].map_base, &dl_objects[i].plan,
                     &dl_objects[i].dyn, dl_objects[i].dyn.soname_off
                 );
@@ -956,9 +956,9 @@ static int dl_load_recursive_ex(
             snprintf(err, err_cap, "cannot seek shared object descriptor");
             return -1;
         }
-        snprintf(resolved, MICROS_DL_PATH_MAX, "%s", file != NULL && file[0] != '\0' ? file : "<fd>");
+        snprintf(resolved, PLIBC_DL_PATH_MAX, "%s", file != NULL && file[0] != '\0' ? file : "<fd>");
     } else {
-        fd = dl_open_library_file(file, loader_slot, resolved, MICROS_DL_PATH_MAX);
+        fd = dl_open_library_file(file, loader_slot, resolved, PLIBC_DL_PATH_MAX);
         if (fd < 0) {
             free(resolved);
             snprintf(err, err_cap, "cannot open shared object: %s", file);
@@ -977,7 +977,7 @@ static int dl_load_recursive_ex(
     }
 
     /* Deduplicate by (st_dev, st_ino). */
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (
             (dl_objects[i].state == DL_OBJ_LOADED || dl_objects[i].state == DL_OBJ_LOADING)
             && dl_objects[i].dev == st.st_dev
@@ -1000,7 +1000,7 @@ static int dl_load_recursive_ex(
         }
     }
 
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (dl_objects[i].state == DL_OBJ_FREE) {
             slot = i;
             break;
@@ -1027,7 +1027,7 @@ static int dl_load_recursive_ex(
         snprintf(err, err_cap, "not a regular ELF file");
         return -1;
     }
-    if ((uint64_t)st.st_size > (uint64_t)MICROS_DL_MAX_IMAGE_SIZE) {
+    if ((uint64_t)st.st_size > (uint64_t)PLIBC_DL_MAX_IMAGE_SIZE) {
         if (own_fd) {
             (void)close(fd);
         } else if (saved_off >= 0) {
@@ -1051,7 +1051,7 @@ static int dl_load_recursive_ex(
     }
 
     reader = (struct dl_fd_reader){.fd = fd, .cursor = 0U, .cursor_known = true};
-    if (!micros_dl_parse_elf_stream(file_size, dl_fd_read_at, &reader, &obj->plan, err, err_cap)) {
+    if (!plibc_dl_parse_elf_stream(file_size, dl_fd_read_at, &reader, &obj->plan, err, err_cap)) {
         if (own_fd) {
             (void)close(fd);
         } else if (saved_off >= 0) {
@@ -1073,7 +1073,7 @@ static int dl_load_recursive_ex(
         snprintf(err, err_cap, "mmap failed for shared object");
         return -1;
     }
-    if (!micros_dl_load_segments_stream(
+    if (!plibc_dl_load_segments_stream(
             file_size, dl_fd_read_at, &reader, &obj->plan,
             (uint8_t *)mapped, (size_t)obj->plan.map_size, true, err, err_cap
         )) {
@@ -1092,7 +1092,7 @@ static int dl_load_recursive_ex(
         (void)lseek(fd, saved_off, SEEK_SET);
     }
 
-    if (!micros_dl_parse_dynamic((const uint8_t *)mapped, &obj->plan, &obj->dyn, err, err_cap)) {
+    if (!plibc_dl_parse_dynamic((const uint8_t *)mapped, &obj->plan, &obj->dyn, err, err_cap)) {
         (void)munmap(mapped, (size_t)obj->plan.map_size);
         free(resolved);
         return -1;
@@ -1121,7 +1121,7 @@ static int dl_load_recursive_ex(
 
     /* Recursively load DT_NEEDED dependencies BEFORE appending self (dependency-first init order). */
     for (size_t i = 0; i < obj->dyn.needed_count; ++i) {
-        const char *dep_name = micros_dl_dyn_string(
+        const char *dep_name = plibc_dl_dyn_string(
             obj->map_base, &obj->plan, &obj->dyn, obj->dyn.needed_offs[i]
         );
         int dep_slot;
@@ -1165,7 +1165,7 @@ static void dl_rollback_batch(const struct dl_load_batch *batch)
             --dl_objects[s].refcount;
         }
     }
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (batch->had_prev_global[i]) {
             dl_objects[i].global = batch->prev_global[i];
         }
@@ -1184,9 +1184,9 @@ static void dl_rollback_batch(const struct dl_load_batch *batch)
 
 static void dl_assign_bfs_search_order(int root_slot, const struct dl_load_batch *batch)
 {
-    bool in_batch[MICROS_DL_MAX_OBJECTS];
-    bool visited[MICROS_DL_MAX_OBJECTS];
-    int queue[MICROS_DL_MAX_OBJECTS];
+    bool in_batch[PLIBC_DL_MAX_OBJECTS];
+    bool visited[PLIBC_DL_MAX_OBJECTS];
+    int queue[PLIBC_DL_MAX_OBJECTS];
     size_t head = 0;
     size_t tail = 0;
 
@@ -1206,7 +1206,7 @@ static void dl_assign_bfs_search_order(int root_slot, const struct dl_load_batch
         for (size_t i = 0; i < dl_objects[cur].dep_count; ++i) {
             int d = dl_objects[cur].deps[i];
 
-            if (d >= 0 && d < MICROS_DL_MAX_OBJECTS && !visited[d]) {
+            if (d >= 0 && d < PLIBC_DL_MAX_OBJECTS && !visited[d]) {
                 visited[d] = true;
                 queue[tail++] = d;
             }
@@ -1283,7 +1283,7 @@ static void dl_exit_fini_all(void)
         int victim = -1;
         uint32_t highest_init = 0;
 
-        for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+        for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
             if (dl_objects[i].state == DL_OBJ_LOADED && dl_objects[i].init_order >= highest_init) {
                 highest_init = dl_objects[i].init_order;
                 victim = i;
@@ -1308,8 +1308,8 @@ static void dl_exit_fini_all(void)
 
 static bool dl_apply_protections(struct dl_object *obj, char *err, size_t err_cap)
 {
-    struct micros_dl_protect_run *runs = (struct micros_dl_protect_run *)malloc(
-        sizeof(*runs) * MICROS_DL_MAX_PROTECT_RUNS
+    struct plibc_dl_protect_run *runs = (struct plibc_dl_protect_run *)malloc(
+        sizeof(*runs) * PLIBC_DL_MAX_PROTECT_RUNS
     );
     size_t run_count = 0;
 
@@ -1317,8 +1317,8 @@ static bool dl_apply_protections(struct dl_object *obj, char *err, size_t err_ca
         snprintf(err, err_cap, "out of memory for protection plan");
         return false;
     }
-    if (!micros_dl_build_protect_plan(
-            &obj->plan, runs, MICROS_DL_MAX_PROTECT_RUNS, &run_count, err, err_cap
+    if (!plibc_dl_build_protect_plan(
+            &obj->plan, runs, PLIBC_DL_MAX_PROTECT_RUNS, &run_count, err, err_cap
         )) {
         free(runs);
         return false;
@@ -1342,7 +1342,7 @@ void *dlopen(const char *file, int mode)
     int unknown_bits = mode & ~(RTLD_LAZY | RTLD_NOW | RTLD_GLOBAL | RTLD_LOCAL);
     bool make_global = (mode & RTLD_GLOBAL) != 0;
     struct dl_load_batch *batch;
-    char err[MICROS_DL_ERR_MAX];
+    char err[PLIBC_DL_ERR_MAX];
     int root_slot;
 
     if (unknown_bits != 0 || bind_bits == 0 || bind_bits == (RTLD_LAZY | RTLD_NOW)) {
@@ -1377,7 +1377,7 @@ void *dlopen(const char *file, int mode)
         int s = batch->new_slots[i];
         struct dl_resolve_ctx rctx = {.root_slot = root_slot, .self_slot = s};
 
-        if (!micros_dl_apply_relocations(
+        if (!plibc_dl_apply_relocations(
                 dl_objects[s].map_base,
                 &dl_objects[s].plan,
                 &dl_objects[s].dyn,
@@ -1407,7 +1407,7 @@ void *dlopen(const char *file, int mode)
     }
     if (batch->new_count > 0) {
         __asm__ volatile("fence.i" ::: "memory");
-        micros_posix_dlfcn_exit_hook = dl_exit_fini_all;
+        plibc_dlfcn_exit_hook = dl_exit_fini_all;
     }
 
     /* Phase 4: Commit objects (post-order init_order, BFS search_order) and run constructors. */
@@ -1455,7 +1455,7 @@ void *dlsym(void *restrict handle, const char *restrict name)
         uintptr_t caller = (uintptr_t)__builtin_return_address(0);
         uint32_t min_order = 0;
 
-        for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+        for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
             if (dl_objects[i].state == DL_OBJ_LOADED) {
                 uintptr_t base = (uintptr_t)dl_objects[i].map_base;
 
@@ -1491,14 +1491,14 @@ void *dlsym(void *restrict handle, const char *restrict name)
     }
 }
 
-static void dl_mark_reachable(bool reachable[MICROS_DL_MAX_OBJECTS])
+static void dl_mark_reachable(bool reachable[PLIBC_DL_MAX_OBJECTS])
 {
-    int queue[MICROS_DL_MAX_OBJECTS];
+    int queue[PLIBC_DL_MAX_OBJECTS];
     size_t head = 0;
     size_t tail = 0;
 
-    memset(reachable, 0, sizeof(bool) * MICROS_DL_MAX_OBJECTS);
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    memset(reachable, 0, sizeof(bool) * PLIBC_DL_MAX_OBJECTS);
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (
             (dl_objects[i].state == DL_OBJ_LOADED && dl_objects[i].refcount > 0)
             || dl_objects[i].state == DL_OBJ_UNLOADING
@@ -1514,7 +1514,7 @@ static void dl_mark_reachable(bool reachable[MICROS_DL_MAX_OBJECTS])
         for (size_t j = 0; j < dl_objects[cur].dep_count; ++j) {
             int dep = dl_objects[cur].deps[j];
 
-            if (dep >= 0 && dep < MICROS_DL_MAX_OBJECTS
+            if (dep >= 0 && dep < PLIBC_DL_MAX_OBJECTS
                 && (dl_objects[dep].state == DL_OBJ_LOADED
                     || dl_objects[dep].state == DL_OBJ_UNLOADING
                     || dl_objects[dep].state == DL_OBJ_LOADING)
@@ -1544,12 +1544,12 @@ int dlclose(void *handle)
 
     /* Iteratively unload unreachable objects in reverse init_order (handles cycles & re-entrancy). */
     for (;;) {
-        bool reachable[MICROS_DL_MAX_OBJECTS];
+        bool reachable[PLIBC_DL_MAX_OBJECTS];
         int victim = -1;
         uint32_t highest_init = 0;
 
         dl_mark_reachable(reachable);
-        for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+        for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
             if (
                 dl_objects[i].state == DL_OBJ_LOADED
                 && !reachable[i]
@@ -1602,7 +1602,7 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
     if (addr == NULL) {
         return 0;
     }
-    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+    for (int i = 0; i < PLIBC_DL_MAX_OBJECTS; ++i) {
         if (dl_objects[i].state == DL_OBJ_LOADED || dl_objects[i].state == DL_OBJ_UNLOADING) {
             uintptr_t base = (uintptr_t)dl_objects[i].map_base;
 
@@ -1612,7 +1612,7 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
 
                 dlip->dli_fname = dl_objects[i].path;
                 dlip->dli_fbase = (void *)dl_objects[i].map_base;
-                if (micros_dl_lookup_addr(
+                if (plibc_dl_lookup_addr(
                         dl_objects[i].map_base, &dl_objects[i].plan, &dl_objects[i].dyn,
                         dl_objects[i].load_bias, target, &sname, &saddr
                     )) {
@@ -1671,7 +1671,7 @@ int micros_dl_exec_pie(
 )
 {
     struct dl_load_batch *batch;
-    char err[MICROS_DL_ERR_MAX];
+    char err[PLIBC_DL_ERR_MAX];
     int root_slot;
     uintptr_t entry_addr;
 
@@ -1708,7 +1708,7 @@ int micros_dl_exec_pie(
         return 127;
     }
 
-    if (!micros_dl_validate_pie_entry(&dl_objects[root_slot].plan, err, sizeof(err))) {
+    if (!plibc_dl_validate_pie_entry(&dl_objects[root_slot].plan, err, sizeof(err))) {
         dl_rollback_batch(batch);
         free(batch);
         (void)fprintf(stderr, "ld.so: %s\n", err);
@@ -1726,7 +1726,7 @@ int micros_dl_exec_pie(
         int s = batch->new_slots[i];
         struct dl_resolve_ctx rctx = {.root_slot = root_slot, .self_slot = s};
 
-        if (!micros_dl_apply_relocations(
+        if (!plibc_dl_apply_relocations(
                 dl_objects[s].map_base,
                 &dl_objects[s].plan,
                 &dl_objects[s].dyn,
@@ -1765,7 +1765,7 @@ int micros_dl_exec_pie(
             }
             const char *label = o->path;
             if (o->dyn.has_soname) {
-                const char *sn = micros_dl_dyn_string(
+                const char *sn = plibc_dl_dyn_string(
                     o->map_base, &o->plan, &o->dyn, o->dyn.soname_off
                 );
                 if (sn != NULL && sn[0] != '\0') {
@@ -1790,7 +1790,7 @@ int micros_dl_exec_pie(
 #endif
     entry_addr = dl_objects[root_slot].load_bias + (uintptr_t)dl_objects[root_slot].plan.entry_vaddr;
     _dl_debug_state(dl_objects[root_slot].load_bias, entry_addr);
-    micros_posix_dlfcn_exit_hook = dl_exit_fini_all;
+    plibc_dlfcn_exit_hook = dl_exit_fini_all;
 
     for (size_t i = 0; i < batch->new_count; ++i) {
         int s = batch->new_slots[i];

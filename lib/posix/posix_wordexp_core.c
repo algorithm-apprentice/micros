@@ -18,8 +18,8 @@ enum {
     WE_SPAN_IN_BRACE = 0x08U,
     WE_SPAN_NO_SQUOTE = 0x10U,
     WE_MAX_DEPTH = 24,
-    WE_ALL_FLAGS = MICROS_WRDE_APPEND | MICROS_WRDE_DOOFFS | MICROS_WRDE_NOCMD
-        | MICROS_WRDE_REUSE | MICROS_WRDE_SHOWERR | MICROS_WRDE_UNDEF,
+    WE_ALL_FLAGS = PLIBC_WRDE_APPEND | PLIBC_WRDE_DOOFFS | PLIBC_WRDE_NOCMD
+        | PLIBC_WRDE_REUSE | PLIBC_WRDE_SHOWERR | PLIBC_WRDE_UNDEF,
 };
 
 enum we_assign_op {
@@ -51,7 +51,7 @@ struct we_list {
 };
 
 struct we_ctx {
-    const struct micros_wordexp_ops *ops;
+    const struct plibc_wordexp_ops *ops;
     int flags;
     int depth;
 };
@@ -323,7 +323,7 @@ static bool wa_parse_lit(const char *s, const char **end_out, int64_t *val_out)
 static int64_t wa_divmod(int64_t lhs, int64_t rhs, bool is_mod, int *err)
 {
     if (rhs == 0) {
-        *err = MICROS_WRDE_SYNTAX;
+        *err = PLIBC_WRDE_SYNTAX;
         return 0;
     }
     if (lhs == INT64_MIN && rhs == -1) {
@@ -335,7 +335,7 @@ static int64_t wa_divmod(int64_t lhs, int64_t rhs, bool is_mod, int *err)
 static int64_t wa_lshift(int64_t lhs, int64_t rhs, int *err)
 {
     if (rhs < 0 || rhs >= 64) {
-        *err = MICROS_WRDE_SYNTAX;
+        *err = PLIBC_WRDE_SYNTAX;
         return 0;
     }
     return (int64_t)((uint64_t)lhs << (unsigned int)rhs);
@@ -344,7 +344,7 @@ static int64_t wa_lshift(int64_t lhs, int64_t rhs, int *err)
 static int64_t wa_rshift(int64_t lhs, int64_t rhs, int *err)
 {
     if (rhs < 0 || rhs >= 64) {
-        *err = MICROS_WRDE_SYNTAX;
+        *err = PLIBC_WRDE_SYNTAX;
         return 0;
     }
     if (lhs >= 0) {
@@ -367,7 +367,7 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
         int64_t v;
 
         if (++a->depth > WE_MAX_DEPTH) {
-            a->err = MICROS_WRDE_SYNTAX;
+            a->err = PLIBC_WRDE_SYNTAX;
             return 0;
         }
         v = wa_unary(a, eval);
@@ -387,7 +387,7 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
         int64_t v;
 
         if (++a->depth > WE_MAX_DEPTH) {
-            a->err = MICROS_WRDE_SYNTAX;
+            a->err = PLIBC_WRDE_SYNTAX;
             return 0;
         }
         ++a->p;
@@ -395,7 +395,7 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
         --a->depth;
         wa_skip(a);
         if (*a->p != ')') {
-            a->err = MICROS_WRDE_SYNTAX;
+            a->err = PLIBC_WRDE_SYNTAX;
             return 0;
         }
         ++a->p;
@@ -406,7 +406,7 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
         int64_t v = 0;
 
         if (!wa_parse_lit(a->p, &end, &v)) {
-            a->err = MICROS_WRDE_SYNTAX;
+            a->err = PLIBC_WRDE_SYNTAX;
             return 0;
         }
         a->p = end;
@@ -426,14 +426,14 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
         }
         name = we_strdup_n(start, (size_t)(a->p - start));
         if (name == NULL) {
-            a->err = MICROS_WRDE_NOSPACE;
+            a->err = PLIBC_WRDE_NOSPACE;
             return 0;
         }
         raw = we_getenv(a->wc, name);
         free(name);
         if (raw == NULL) {
-            if ((a->wc->flags & MICROS_WRDE_UNDEF) != 0) {
-                a->err = MICROS_WRDE_BADVAL;
+            if ((a->wc->flags & PLIBC_WRDE_UNDEF) != 0) {
+                a->err = PLIBC_WRDE_BADVAL;
             }
             return 0;
         }
@@ -444,20 +444,20 @@ static int64_t wa_unary(struct we_arith *a, bool eval)
             const char *end = NULL;
 
             if (!wa_parse_lit(raw, &end, &v)) {
-                a->err = MICROS_WRDE_SYNTAX;
+                a->err = PLIBC_WRDE_SYNTAX;
                 return 0;
             }
             while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') {
                 ++end;
             }
             if (*end != '\0') {
-                a->err = MICROS_WRDE_SYNTAX;
+                a->err = PLIBC_WRDE_SYNTAX;
                 return 0;
             }
         }
         return v;
     }
-    a->err = MICROS_WRDE_SYNTAX;
+    a->err = PLIBC_WRDE_SYNTAX;
     return 0;
 }
 
@@ -723,7 +723,7 @@ static int64_t wa_ternary(struct we_arith *a, bool eval)
         return cond;
     }
     if (++a->depth > WE_MAX_DEPTH) {
-        a->err = MICROS_WRDE_SYNTAX;
+        a->err = PLIBC_WRDE_SYNTAX;
         return 0;
     }
     ++a->p;
@@ -734,7 +734,7 @@ static int64_t wa_ternary(struct we_arith *a, bool eval)
         if (a->err != 0 || *a->p != ':') {
             --a->depth;
             if (a->err == 0) {
-                a->err = MICROS_WRDE_SYNTAX;
+                a->err = PLIBC_WRDE_SYNTAX;
             }
             return 0;
         }
@@ -811,13 +811,13 @@ static int64_t wa_assign(struct we_arith *a, bool eval)
             char *name;
 
             if (++a->depth > WE_MAX_DEPTH) {
-                a->err = MICROS_WRDE_SYNTAX;
+                a->err = PLIBC_WRDE_SYNTAX;
                 return 0;
             }
             name = we_strdup_n(save, (size_t)(id_end - save));
             if (name == NULL) {
                 --a->depth;
-                a->err = MICROS_WRDE_NOSPACE;
+                a->err = PLIBC_WRDE_NOSPACE;
                 return 0;
             }
             if (op != WE_ASSIGN_EQ && eval) {
@@ -856,7 +856,7 @@ static int64_t wa_assign(struct we_arith *a, bool eval)
 
                 (void)snprintf(nbuf, sizeof(nbuf), "%" PRId64, res);
                 if (a->wc->ops->set_env(a->wc->ops->ctx, name, nbuf) != 0) {
-                    a->err = MICROS_WRDE_NOSPACE;
+                    a->err = PLIBC_WRDE_NOSPACE;
                 }
             }
             free(name);
@@ -1151,7 +1151,7 @@ static int we_pattern_trim(
 
     if (wc->ops == NULL || wc->ops->fnmatch_fn == NULL) {
         *out_str = we_strdup_n(val, vlen);
-        return *out_str == NULL ? MICROS_WRDE_NOSPACE : 0;
+        return *out_str == NULL ? PLIBC_WRDE_NOSPACE : 0;
     }
     if (is_prefix) {
         size_t start = longest ? vlen : 0U;
@@ -1160,12 +1160,12 @@ static int we_pattern_trim(
             char *sub = we_strdup_n(val, start);
 
             if (sub == NULL) {
-                return MICROS_WRDE_NOSPACE;
+                return PLIBC_WRDE_NOSPACE;
             }
             if (wc->ops->fnmatch_fn(pat, sub) == 0) {
                 free(sub);
                 *out_str = we_strdup_n(val + start, vlen - start);
-                return *out_str == NULL ? MICROS_WRDE_NOSPACE : 0;
+                return *out_str == NULL ? PLIBC_WRDE_NOSPACE : 0;
             }
             free(sub);
             if (longest) {
@@ -1186,7 +1186,7 @@ static int we_pattern_trim(
         for (;;) {
             if (wc->ops->fnmatch_fn(pat, val + pos) == 0) {
                 *out_str = we_strdup_n(val, pos);
-                return *out_str == NULL ? MICROS_WRDE_NOSPACE : 0;
+                return *out_str == NULL ? PLIBC_WRDE_NOSPACE : 0;
             }
             if (longest) {
                 if (pos == vlen) {
@@ -1202,7 +1202,7 @@ static int we_pattern_trim(
         }
     }
     *out_str = we_strdup_n(val, vlen);
-    return *out_str == NULL ? MICROS_WRDE_NOSPACE : 0;
+    return *out_str == NULL ? PLIBC_WRDE_NOSPACE : 0;
 }
 
 /* ---- Command substitution & arithmetic expansion helpers ---- */
@@ -1216,18 +1216,18 @@ static int we_run_cmdsub(
     size_t res_len = 0;
     int rc;
 
-    if ((wc->flags & MICROS_WRDE_NOCMD) != 0) {
-        return MICROS_WRDE_CMDSUB;
+    if ((wc->flags & PLIBC_WRDE_NOCMD) != 0) {
+        return PLIBC_WRDE_CMDSUB;
     }
     if (wc->ops == NULL || wc->ops->run_cmd == NULL) {
-        return MICROS_WRDE_CMDSUB;
+        return PLIBC_WRDE_CMDSUB;
     }
     copy = we_strdup_n(cmd, cmd_len);
     if (copy == NULL) {
-        return MICROS_WRDE_NOSPACE;
+        return PLIBC_WRDE_NOSPACE;
     }
     rc = wc->ops->run_cmd(
-        wc->ops->ctx, copy, (wc->flags & MICROS_WRDE_SHOWERR) != 0, &res, &res_len
+        wc->ops->ctx, copy, (wc->flags & PLIBC_WRDE_SHOWERR) != 0, &res, &res_len
     );
     free(copy);
     if (rc != 0) {
@@ -1240,7 +1240,7 @@ static int we_run_cmdsub(
     if (!we_buf_push_str(out, res != NULL ? res : "", res_len,
                          (uint8_t)(WE_CH_EXPANDED | (outer_quoted ? WE_CH_QUOTED : 0U)))) {
         free(res);
-        return MICROS_WRDE_NOSPACE;
+        return PLIBC_WRDE_NOSPACE;
     }
     free(res);
     return 0;
@@ -1258,7 +1258,7 @@ static int we_expand_arith(
     int rc;
 
     if (wc->depth >= WE_MAX_DEPTH) {
-        return MICROS_WRDE_SYNTAX;
+        return PLIBC_WRDE_SYNTAX;
     }
     ++wc->depth;
     rc = we_expand_span(
@@ -1273,7 +1273,7 @@ static int we_expand_arith(
     expr_cstr = we_buf_to_cstr(&expanded, NULL);
     we_buf_free(&expanded);
     if (expr_cstr == NULL) {
-        return MICROS_WRDE_NOSPACE;
+        return PLIBC_WRDE_NOSPACE;
     }
     a = (struct we_arith){
         .wc = wc,
@@ -1288,7 +1288,7 @@ static int we_expand_arith(
         val = wa_expr(&a, true);
         wa_skip(&a);
         if (a.err == 0 && *a.p != '\0') {
-            a.err = MICROS_WRDE_SYNTAX;
+            a.err = PLIBC_WRDE_SYNTAX;
         }
     }
     free(expr_cstr);
@@ -1299,7 +1299,7 @@ static int we_expand_arith(
     return we_buf_push_str(
         out, nbuf, strlen(nbuf),
         (uint8_t)(WE_CH_EXPANDED | (outer_quoted ? WE_CH_QUOTED : 0U))
-    ) ? 0 : MICROS_WRDE_NOSPACE;
+    ) ? 0 : PLIBC_WRDE_NOSPACE;
 }
 
 /* ---- Braced parameter expansion ${...} ---- */
@@ -1328,14 +1328,14 @@ static int we_expand_brace(
     const char *val;
 
     if (blen == 0) {
-        return MICROS_WRDE_SYNTAX;
+        return PLIBC_WRDE_SYNTAX;
     }
     if (body[0] == '#' && blen > 1U) {
         is_len = true;
         pos = 1U;
     }
     if (!we_is_name_start(body[pos])) {
-        return MICROS_WRDE_SYNTAX;
+        return PLIBC_WRDE_SYNTAX;
     }
     {
         size_t nstart = pos;
@@ -1345,7 +1345,7 @@ static int we_expand_brace(
         }
         name = we_strdup_n(body + nstart, pos - nstart);
         if (name == NULL) {
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
     }
     val = we_getenv(wc, name);
@@ -1354,23 +1354,23 @@ static int we_expand_brace(
 
         free(name);
         if (pos != blen) {
-            return MICROS_WRDE_SYNTAX;
+            return PLIBC_WRDE_SYNTAX;
         }
-        if (val == NULL && (wc->flags & MICROS_WRDE_UNDEF) != 0) {
-            return MICROS_WRDE_BADVAL;
+        if (val == NULL && (wc->flags & PLIBC_WRDE_UNDEF) != 0) {
+            return PLIBC_WRDE_BADVAL;
         }
         (void)snprintf(nbuf, sizeof(nbuf), "%zu", val != NULL ? strlen(val) : (size_t)0);
-        return we_buf_push_str(out, nbuf, strlen(nbuf), out_fl) ? 0 : MICROS_WRDE_NOSPACE;
+        return we_buf_push_str(out, nbuf, strlen(nbuf), out_fl) ? 0 : PLIBC_WRDE_NOSPACE;
     }
     if (pos == blen) {
         free(name);
         if (val == NULL) {
-            if ((wc->flags & MICROS_WRDE_UNDEF) != 0) {
-                return MICROS_WRDE_BADVAL;
+            if ((wc->flags & PLIBC_WRDE_UNDEF) != 0) {
+                return PLIBC_WRDE_BADVAL;
             }
             return 0;
         }
-        return we_buf_push_str(out, val, strlen(val), out_fl) ? 0 : MICROS_WRDE_NOSPACE;
+        return we_buf_push_str(out, val, strlen(val), out_fl) ? 0 : PLIBC_WRDE_NOSPACE;
     }
     if (body[pos] == '#' || body[pos] == '%') {
         bool is_prefix = body[pos] == '#';
@@ -1386,13 +1386,13 @@ static int we_expand_brace(
         }
         free(name);
         if (val == NULL) {
-            if ((wc->flags & MICROS_WRDE_UNDEF) != 0) {
-                return MICROS_WRDE_BADVAL;
+            if ((wc->flags & PLIBC_WRDE_UNDEF) != 0) {
+                return PLIBC_WRDE_BADVAL;
             }
             return 0;
         }
         if (wc->depth >= WE_MAX_DEPTH) {
-            return MICROS_WRDE_SYNTAX;
+            return PLIBC_WRDE_SYNTAX;
         }
         ++wc->depth;
         if (outer_quoted) {
@@ -1423,13 +1423,13 @@ static int we_expand_brace(
                     if (!we_buf_push(&escaped_pat, '\\', 0)) {
                         we_buf_free(&escaped_pat);
                         we_buf_free(&pat_buf);
-                        return MICROS_WRDE_NOSPACE;
+                        return PLIBC_WRDE_NOSPACE;
                     }
                 }
                 if (!we_buf_push(&escaped_pat, ch, 0)) {
                     we_buf_free(&escaped_pat);
                     we_buf_free(&pat_buf);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             }
             we_buf_free(&pat_buf);
@@ -1442,7 +1442,7 @@ static int we_expand_brace(
         if (rc != 0) {
             return rc;
         }
-        rc = we_buf_push_str(out, trimmed, strlen(trimmed), out_fl) ? 0 : MICROS_WRDE_NOSPACE;
+        rc = we_buf_push_str(out, trimmed, strlen(trimmed), out_fl) ? 0 : PLIBC_WRDE_NOSPACE;
         free(trimmed);
         return rc;
     }
@@ -1458,7 +1458,7 @@ static int we_expand_brace(
         if (pos >= blen || (body[pos] != '-' && body[pos] != '='
                             && body[pos] != '?' && body[pos] != '+')) {
             free(name);
-            return MICROS_WRDE_SYNTAX;
+            return PLIBC_WRDE_SYNTAX;
         }
         op = body[pos++];
         unset_or_null = (val == NULL) || (check_null && *val == '\0');
@@ -1468,7 +1468,7 @@ static int we_expand_brace(
                 return 0;
             }
             if (wc->depth >= WE_MAX_DEPTH) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             ++wc->depth;
             {
@@ -1479,16 +1479,16 @@ static int we_expand_brace(
         }
         if (!unset_or_null) {
             free(name);
-            return we_buf_push_str(out, val, strlen(val), out_fl) ? 0 : MICROS_WRDE_NOSPACE;
+            return we_buf_push_str(out, val, strlen(val), out_fl) ? 0 : PLIBC_WRDE_NOSPACE;
         }
         if (op == '?') {
             free(name);
-            return MICROS_WRDE_BADVAL;
+            return PLIBC_WRDE_BADVAL;
         }
         if (op == '-') {
             free(name);
             if (wc->depth >= WE_MAX_DEPTH) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             ++wc->depth;
             {
@@ -1506,7 +1506,7 @@ static int we_expand_brace(
 
             if (wc->depth >= WE_MAX_DEPTH) {
                 free(name);
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             ++wc->depth;
             rc = we_expand_brace_word(wc, body + pos, blen - pos, outer_quoted, &assigned);
@@ -1520,18 +1520,18 @@ static int we_expand_brace(
             we_buf_free(&assigned);
             if (assigned_cstr == NULL) {
                 free(name);
-                return MICROS_WRDE_NOSPACE;
+                return PLIBC_WRDE_NOSPACE;
             }
             if (wc->ops != NULL && wc->ops->set_env != NULL) {
                 if (wc->ops->set_env(wc->ops->ctx, name, assigned_cstr) != 0) {
                     free(assigned_cstr);
                     free(name);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             }
             free(name);
             rc = we_buf_push_str(out, assigned_cstr, assigned_len, out_fl)
-                ? 0 : MICROS_WRDE_NOSPACE;
+                ? 0 : PLIBC_WRDE_NOSPACE;
             free(assigned_cstr);
             return rc;
         }
@@ -1555,14 +1555,14 @@ static int we_expand_backtick_body(
                 ++i;
                 if (!we_buf_push(&cmd, next, 0)) {
                     we_buf_free(&cmd);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 continue;
             }
         }
         if (!we_buf_push(&cmd, src[i], 0)) {
             we_buf_free(&cmd);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
     }
     rc = we_run_cmdsub(wc, cmd.data != NULL ? cmd.data : "", cmd.len, outer_quoted, out);
@@ -1589,15 +1589,15 @@ static int we_expand_span(
             size_t n;
 
             if (!we_scan_squote(src, len, i, &sq_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             n = sq_end - i - 1U;
             if (n == 0) {
                 if (!we_buf_push(out, '\0', WE_CH_QUOTED | WE_CH_EMPTY_QUOTE)) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             } else if (!we_buf_push_str(out, src + i + 1U, n, WE_CH_QUOTED)) {
-                return MICROS_WRDE_NOSPACE;
+                return PLIBC_WRDE_NOSPACE;
             }
             i = sq_end + 1U;
             continue;
@@ -1608,10 +1608,10 @@ static int we_expand_span(
             int rc;
 
             if (!we_scan_dquote(src, len, i, wc->depth, &dq_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             if (wc->depth >= WE_MAX_DEPTH) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             ++wc->depth;
             rc = we_expand_span(
@@ -1626,7 +1626,7 @@ static int we_expand_span(
             }
             if (out->len == before_len) {
                 if (!we_buf_push(out, '\0', WE_CH_QUOTED | WE_CH_EMPTY_QUOTE)) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             }
             i = dq_end + 1U;
@@ -1634,7 +1634,7 @@ static int we_expand_span(
         }
         if (c == '\\') {
             if (i + 1U >= len) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             {
                 char next = src[i + 1U];
@@ -1646,13 +1646,13 @@ static int we_expand_span(
                 if (!outer_quoted || next == '$' || next == '`' || next == '"' || next == '\\'
                     || (in_brace && next == '}')) {
                     if (!we_buf_push(out, next, WE_CH_QUOTED)) {
-                        return MICROS_WRDE_NOSPACE;
+                        return PLIBC_WRDE_NOSPACE;
                     }
                     i += 2U;
                     continue;
                 }
                 if (!we_buf_push(out, '\\', WE_CH_QUOTED)) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 ++i;
                 continue;
@@ -1663,7 +1663,7 @@ static int we_expand_span(
             int rc;
 
             if (!we_scan_backtick(src, len, i, &bt_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             rc = we_expand_backtick_body(wc, src + i + 1U, bt_end - i - 1U, outer_quoted, out);
             if (rc != 0) {
@@ -1681,7 +1681,7 @@ static int we_expand_span(
 
                 if (!we_scan_brace(src, len, i + 1U, outer_quoted || no_squote, wc->depth,
                                    &br_end)) {
-                    return MICROS_WRDE_SYNTAX;
+                    return PLIBC_WRDE_SYNTAX;
                 }
                 rc = we_expand_brace(wc, src + i + 2U, br_end - i - 2U, outer_quoted, out);
                 if (rc != 0) {
@@ -1695,7 +1695,7 @@ static int we_expand_span(
                 int rc;
 
                 if (!we_scan_dollar_paren(src, len, i + 1U, wc->depth, &p_end)) {
-                    return MICROS_WRDE_SYNTAX;
+                    return PLIBC_WRDE_SYNTAX;
                 }
                 if (i + 2U < len && src[i + 2U] == '(') {
                     rc = we_expand_arith(wc, src + i + 3U, p_end - i - 4U, outer_quoted, out);
@@ -1719,19 +1719,19 @@ static int we_expand_span(
                 }
                 name = we_strdup_n(src + nstart, nend - nstart);
                 if (name == NULL) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 val = we_getenv(wc, name);
                 free(name);
                 if (val == NULL) {
-                    if ((wc->flags & MICROS_WRDE_UNDEF) != 0) {
-                        return MICROS_WRDE_BADVAL;
+                    if ((wc->flags & PLIBC_WRDE_UNDEF) != 0) {
+                        return PLIBC_WRDE_BADVAL;
                     }
                 } else if (!we_buf_push_str(
                     out, val, strlen(val),
                     (uint8_t)(WE_CH_EXPANDED | (outer_quoted ? WE_CH_QUOTED : 0U))
                 )) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 i = nend;
                 continue;
@@ -1742,7 +1742,7 @@ static int we_expand_span(
                 (uint8_t)((outer_quoted ? WE_CH_QUOTED : 0U)
                           | (in_expansion ? WE_CH_EXPANDED : 0U))
             )) {
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         ++i;
     }
@@ -1774,7 +1774,7 @@ static int we_expand_word_with_tilde(
 
                 if (home != NULL && *home != '\0') {
                     if (!we_buf_push_str(out, home, strlen(home), WE_CH_QUOTED)) {
-                        return MICROS_WRDE_NOSPACE;
+                        return PLIBC_WRDE_NOSPACE;
                     }
                     return we_expand_span(wc, word + 1U, wlen - 1U, span_flags, out);
                 }
@@ -1784,20 +1784,20 @@ static int we_expand_word_with_tilde(
                 int hrc;
 
                 if (user == NULL) {
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 hrc = wc->ops->get_user_home(wc->ops->ctx, user, &home);
                 free(user);
-                if (hrc == MICROS_WRDE_NOSPACE) {
+                if (hrc == PLIBC_WRDE_NOSPACE) {
                     free(home);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
                 if (hrc == 0 && home != NULL) {
                     bool pushed = we_buf_push_str(out, home, strlen(home), WE_CH_QUOTED);
 
                     free(home);
                     if (!pushed) {
-                        return MICROS_WRDE_NOSPACE;
+                        return PLIBC_WRDE_NOSPACE;
                     }
                     return we_expand_span(
                         wc, word + prefix_end, wlen - prefix_end, span_flags, out
@@ -1861,20 +1861,20 @@ static int we_emit_field(
             if ((fl[i] & WE_CH_QUOTED) != 0 && we_is_fnmatch_meta(c)) {
                 if (!we_buf_push(&pat, '\\', 0)) {
                     we_buf_free(&pat);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             }
             if (!we_buf_push(&pat, c, 0)) {
                 we_buf_free(&pat);
-                return MICROS_WRDE_NOSPACE;
+                return PLIBC_WRDE_NOSPACE;
             }
         }
         grc = wc->ops->glob_match(
             wc->ops->ctx, pat.data != NULL ? pat.data : "", &matches, &mcount
         );
         we_buf_free(&pat);
-        if (grc == MICROS_WRDE_NOSPACE) {
-            return MICROS_WRDE_NOSPACE;
+        if (grc == PLIBC_WRDE_NOSPACE) {
+            return PLIBC_WRDE_NOSPACE;
         }
         if (grc == 0 && mcount > 0 && matches != NULL) {
             for (size_t i = 0; i < mcount; ++i) {
@@ -1883,7 +1883,7 @@ static int we_emit_field(
                         free(matches[j]);
                     }
                     free(matches);
-                    return MICROS_WRDE_NOSPACE;
+                    return PLIBC_WRDE_NOSPACE;
                 }
             }
             free(matches);
@@ -1906,13 +1906,13 @@ static int we_emit_field(
             }
             if (!we_buf_push(&clean, data[i], 0)) {
                 we_buf_free(&clean);
-                return MICROS_WRDE_NOSPACE;
+                return PLIBC_WRDE_NOSPACE;
             }
         }
         copy = we_strdup_n(clean.data != NULL ? clean.data : "", clean.len);
         we_buf_free(&clean);
         if (!we_list_push(out, copy)) {
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
     }
     return 0;
@@ -1985,7 +1985,7 @@ static int we_split_and_emit(
         }
         if (!we_buf_push(&cur, b->data[i], b->flags[i])) {
             we_buf_free(&cur);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         cur_active = true;
         ++i;
@@ -2018,7 +2018,7 @@ static int we_scan_next_word(
         return 0;
     }
     if (we_is_badchar(words[i])) {
-        return MICROS_WRDE_BADCHAR;
+        return PLIBC_WRDE_BADCHAR;
     }
     *wstart_out = i;
     while (i < len && words[i] != ' ' && words[i] != '\t') {
@@ -2026,7 +2026,7 @@ static int we_scan_next_word(
 
         if (c == '\\') {
             if (i + 1U >= len) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             i += 2U;
             continue;
@@ -2035,7 +2035,7 @@ static int we_scan_next_word(
             size_t sq_end = 0;
 
             if (!we_scan_squote(words, len, i, &sq_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             i = sq_end + 1U;
             continue;
@@ -2044,7 +2044,7 @@ static int we_scan_next_word(
             size_t dq_end = 0;
 
             if (!we_scan_dquote(words, len, i, 1, &dq_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             i = dq_end + 1U;
             continue;
@@ -2053,7 +2053,7 @@ static int we_scan_next_word(
             size_t bt_end = 0;
 
             if (!we_scan_backtick(words, len, i, &bt_end)) {
-                return MICROS_WRDE_SYNTAX;
+                return PLIBC_WRDE_SYNTAX;
             }
             i = bt_end + 1U;
             continue;
@@ -2063,21 +2063,21 @@ static int we_scan_next_word(
 
             if (words[i + 1U] == '{') {
                 if (!we_scan_brace(words, len, i + 1U, false, 1, &sub_end)) {
-                    return MICROS_WRDE_SYNTAX;
+                    return PLIBC_WRDE_SYNTAX;
                 }
                 i = sub_end + 1U;
                 continue;
             }
             if (words[i + 1U] == '(') {
                 if (!we_scan_dollar_paren(words, len, i + 1U, 1, &sub_end)) {
-                    return MICROS_WRDE_SYNTAX;
+                    return PLIBC_WRDE_SYNTAX;
                 }
                 i = sub_end + 1U;
                 continue;
             }
         }
         if (we_is_badchar(c)) {
-            return MICROS_WRDE_BADCHAR;
+            return PLIBC_WRDE_BADCHAR;
         }
         ++i;
     }
@@ -2135,7 +2135,7 @@ static int we_tokenize_and_expand(struct we_ctx *wc, const char *words, struct w
  *   raw[1 + active_offs + c]     = NULL terminator
  * Exposed pointer is pwordexp->we_wordv = raw + 1.
  */
-void micros_wordfree_run(micros_wordexp_t *pwordexp)
+void plibc_wordfree_run(plibc_wordexp_t *pwordexp)
 {
     char **raw;
     size_t offs;
@@ -2153,25 +2153,25 @@ void micros_wordfree_run(micros_wordexp_t *pwordexp)
     pwordexp->we_wordc = 0;
 }
 
-int micros_wordexp_run(
+int plibc_wordexp_run(
     const char *words,
-    micros_wordexp_t *pwordexp,
+    plibc_wordexp_t *pwordexp,
     int flags,
-    const struct micros_wordexp_ops *ops
+    const struct plibc_wordexp_ops *ops
 )
 {
     struct we_ctx wc = {.ops = ops, .flags = flags, .depth = 0};
     struct we_list staged = {0};
-    bool append = (flags & MICROS_WRDE_APPEND) != 0;
-    bool reuse = (flags & MICROS_WRDE_REUSE) != 0;
-    size_t offs = (flags & MICROS_WRDE_DOOFFS) != 0 && pwordexp != NULL ? pwordexp->we_offs : 0U;
+    bool append = (flags & PLIBC_WRDE_APPEND) != 0;
+    bool reuse = (flags & PLIBC_WRDE_REUSE) != 0;
+    size_t offs = (flags & PLIBC_WRDE_DOOFFS) != 0 && pwordexp != NULL ? pwordexp->we_offs : 0U;
     int rc;
 
     if (words == NULL || pwordexp == NULL || (flags & ~WE_ALL_FLAGS) != 0) {
-        return MICROS_WRDE_SYNTAX;
+        return PLIBC_WRDE_SYNTAX;
     }
     if (reuse) {
-        micros_wordfree_run(pwordexp);
+        plibc_wordfree_run(pwordexp);
         append = false;
     } else if (!append) {
         pwordexp->we_wordc = 0;
@@ -2192,17 +2192,17 @@ int micros_wordexp_run(
         if (existing_offs > SIZE_MAX - old_count
             || existing_offs + old_count > SIZE_MAX - staged.count - 2U) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         total = 1U + existing_offs + old_count + staged.count + 1U;
         if (total > SIZE_MAX / sizeof(*grown)) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         grown = (char **)realloc(raw, total * sizeof(*grown));
         if (grown == NULL) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         for (size_t i = 0; i < staged.count; ++i) {
             grown[1U + existing_offs + old_count + i] = staged.items[i];
@@ -2219,17 +2219,17 @@ int micros_wordexp_run(
 
         if (offs > SIZE_MAX - staged.count - 2U) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         total = 1U + offs + staged.count + 1U;
         if (total > SIZE_MAX / sizeof(*raw)) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         raw = (char **)calloc(total, sizeof(*raw));
         if (raw == NULL) {
             we_list_free(&staged);
-            return MICROS_WRDE_NOSPACE;
+            return PLIBC_WRDE_NOSPACE;
         }
         raw[0] = (char *)(uintptr_t)offs;
         for (size_t i = 0; i < staged.count; ++i) {

@@ -15,7 +15,7 @@ int micros_set_no_new_privs(void)
     );
 
     if (err != APP_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, pm_res.result);
+        return plibc_fail_pm(err, pm_res.result);
     }
     return 0;
 }
@@ -29,7 +29,7 @@ int micros_get_no_new_privs(void)
     );
 
     if (err != APP_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, pm_res.result);
+        return plibc_fail_pm(err, pm_res.result);
     }
     return (flags & SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1 : 0;
 }
@@ -44,7 +44,7 @@ int prctl(int option, ...)
         arg2 = va_arg(ap, unsigned long);
         va_end(ap);
         if (arg2 != 1UL) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         return micros_set_no_new_privs();
     }
@@ -52,7 +52,7 @@ int prctl(int option, ...)
     if (option == PR_GET_NO_NEW_PRIVS) {
         return micros_get_no_new_privs();
     }
-    return micros_posix_set_errno(EINVAL);
+    return plibc_set_errno(EINVAL);
 }
 
 int pledge(const char *promises, const char *execpromises)
@@ -68,13 +68,13 @@ int pledge(const char *promises, const char *execpromises)
     }
     if (promises != NULL) {
         if (!sandbox_parse_promises(promises, &cur_mask)) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         subflags |= PM_SANDBOX_PLEDGE_SET_CUR;
     }
     if (execpromises != NULL) {
         if (!sandbox_parse_promises(execpromises, &exec_mask)) {
-            return micros_posix_set_errno(EINVAL);
+            return plibc_set_errno(EINVAL);
         }
         subflags |= PM_SANDBOX_PLEDGE_SET_EXEC;
     }
@@ -83,7 +83,7 @@ int pledge(const char *promises, const char *execpromises)
         NULL, NULL, NULL, &pm_res
     );
     if (err != APP_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, pm_res.result);
+        return plibc_fail_pm(err, pm_res.result);
     }
     return 0;
 }
@@ -98,7 +98,7 @@ static int sync_unveil_no_new_privs(unsigned int flags)
     );
 
     if (err != APP_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
-        return micros_posix_fail_pm(err, pm_res.result);
+        return plibc_fail_pm(err, pm_res.result);
     }
     return 0;
 }
@@ -113,33 +113,33 @@ int unveil_flags(const char *path, const char *permissions, unsigned int flags)
     enum app_client_error err;
 
     if ((flags & ~UNVEIL_PERSIST_EXEC) != 0U) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if ((flags & UNVEIL_PERSIST_EXEC) != 0U) {
         wire_flags |= SANDBOX_UNVEIL_FLAG_PERSIST_EXEC;
     }
     if ((path == NULL) != (permissions == NULL)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
     if (path == NULL) {
         wire_flags |= SANDBOX_UNVEIL_FLAG_LOCK;
         err = app_vfs_unveil(NULL, NULL, 0U, wire_flags, &vfs_res);
         if (err != APP_CLIENT_OK || vfs_res.result != VFS_RESULT_OK) {
-            return micros_posix_fail_vfs(err, vfs_res.result);
+            return plibc_fail_vfs(err, vfs_res.result);
         }
         return sync_unveil_no_new_privs(flags);
     }
     if (path[0] == '\0' || !sandbox_parse_unveil_perms(permissions, &perms)) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
-        return micros_posix_set_errno(ENOMEM);
+        return plibc_set_errno(ENOMEM);
     }
     err = app_vfs_unveil(client, path, (uint32_t)perms, wire_flags, &vfs_res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || vfs_res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, vfs_res.result);
+        return plibc_fail_vfs(err, vfs_res.result);
     }
     return sync_unveil_no_new_privs(flags);
 }

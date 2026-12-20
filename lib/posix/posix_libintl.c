@@ -26,7 +26,7 @@ struct li_binding {
 
 struct li_cache_entry {
     char *path;
-    struct micros_mo_db *db;
+    struct plibc_mo_db *db;
 };
 
 static char *li_cur_domain;
@@ -87,7 +87,7 @@ static void li_cache_invalidate_all(void)
 {
     for (size_t i = 0; i < li_cache_count; ++i) {
         free(li_cache[i].path);
-        micros_mo_free(li_cache[i].db);
+        plibc_mo_free(li_cache[i].db);
     }
     li_cache_count = 0;
 }
@@ -189,7 +189,7 @@ static const char *li_category_name(int category)
     }
 }
 
-static const struct micros_mo_db *li_cache_find(const char *path)
+static const struct plibc_mo_db *li_cache_find(const char *path)
 {
     for (size_t i = 0; i < li_cache_count; ++i) {
         if (strcmp(li_cache[i].path, path) == 0) {
@@ -199,14 +199,14 @@ static const struct micros_mo_db *li_cache_find(const char *path)
     return NULL;
 }
 
-static const struct micros_mo_db *li_load_mo(const char *path)
+static const struct plibc_mo_db *li_load_mo(const char *path)
 {
-    const struct micros_mo_db *existing = li_cache_find(path);
+    const struct plibc_mo_db *existing = li_cache_find(path);
     int fd;
     uint8_t *buf = NULL;
     size_t len = 0;
     size_t cap = 0;
-    struct micros_mo_db *db;
+    struct plibc_mo_db *db;
     char *path_copy;
 
     if (existing != NULL) {
@@ -258,7 +258,7 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     }
     (void)close(fd);
 
-    db = micros_mo_parse(buf, len);
+    db = plibc_mo_parse(buf, len);
     free(buf);
     if (db == NULL) {
         return NULL;
@@ -266,7 +266,7 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     /* Re-check after blocking I/O in case another thread cached the same path. */
     existing = li_cache_find(path);
     if (existing != NULL) {
-        micros_mo_free(db);
+        plibc_mo_free(db);
         return existing;
     }
     if (li_cache_count == li_cache_cap) {
@@ -276,7 +276,7 @@ static const struct micros_mo_db *li_load_mo(const char *path)
         );
 
         if (nc == NULL) {
-            micros_mo_free(db);
+            plibc_mo_free(db);
             return NULL;
         }
         li_cache = nc;
@@ -284,7 +284,7 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     }
     path_copy = li_dup_str(path);
     if (path_copy == NULL) {
-        micros_mo_free(db);
+        plibc_mo_free(db);
         return NULL;
     }
     li_cache[li_cache_count].path = path_copy;
@@ -293,7 +293,7 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     return db;
 }
 
-static const struct micros_mo_db *li_resolve_db(
+static const struct plibc_mo_db *li_resolve_db(
     const char *domainname,
     int category,
     bool has_locale_arg,
@@ -318,10 +318,10 @@ static const struct micros_mo_db *li_resolve_db(
             return NULL;
         }
         is_utf8 = (locale == LC_GLOBAL_LOCALE)
-            ? micros_posix_locale_category_is_utf8(category)
-            : micros_posix_locale_obj_category_is_utf8(locale, category);
+            ? plibc_locale_category_is_utf8(category)
+            : plibc_locale_obj_category_is_utf8(locale, category);
     } else {
-        is_utf8 = micros_posix_locale_category_is_utf8(category);
+        is_utf8 = plibc_locale_category_is_utf8(category);
     }
     /* Per POSIX.1-2024: "C"/"POSIX" locale does not translate messages. */
     if (!is_utf8) {
@@ -331,7 +331,7 @@ static const struct micros_mo_db *li_resolve_db(
     dir = (b != NULL && b->dirname != NULL) ? b->dirname : li_default_dir;
     n = snprintf(path, sizeof(path), "%s/C.UTF-8/%s/%s.mo", dir, cat, dom);
     if (n > 0 && (size_t)n < sizeof(path)) {
-        const struct micros_mo_db *db = li_load_mo(path);
+        const struct plibc_mo_db *db = li_load_mo(path);
 
         if (db != NULL) {
             return db;
@@ -353,7 +353,7 @@ static char *li_dcgettext_impl(
 )
 {
     int saved_errno = errno;
-    const struct micros_mo_db *db;
+    const struct plibc_mo_db *db;
     const char *found;
 
     if (msgid == NULL) {
@@ -363,7 +363,7 @@ static char *li_dcgettext_impl(
         return (char *)msgid;
     }
     db = li_resolve_db(domainname, category, has_locale_arg, locale);
-    found = db != NULL ? micros_mo_lookup(db, msgid, strlen(msgid), NULL) : NULL;
+    found = db != NULL ? plibc_mo_lookup(db, msgid, strlen(msgid), NULL) : NULL;
     errno = saved_errno;
     return (char *)(found != NULL ? found : msgid);
 }
@@ -379,7 +379,7 @@ static char *li_dcngettext_impl(
 )
 {
     int saved_errno = errno;
-    const struct micros_mo_db *db;
+    const struct plibc_mo_db *db;
     const char *found;
     const char *fallback = (n == 1UL) ? msgid1 : msgid2;
 
@@ -387,7 +387,7 @@ static char *li_dcngettext_impl(
         return (char *)fallback;
     }
     db = li_resolve_db(domainname, category, has_locale_arg, locale);
-    found = db != NULL ? micros_mo_lookup_plural(db, msgid1, msgid2, n) : NULL;
+    found = db != NULL ? plibc_mo_lookup_plural(db, msgid1, msgid2, n) : NULL;
     errno = saved_errno;
     return (char *)(found != NULL ? found : fallback);
 }

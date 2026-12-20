@@ -81,8 +81,8 @@ static int run_scan_ex(
         .max_pushback = max_pushback,
         .pushback_violation = false,
     };
-    struct micros_fenv_state fenv = {0};
-    struct micros_scanf_ops ops = {
+    struct plibc_fenv_state fenv = {0};
+    struct plibc_scanf_ops ops = {
         .ctx = &cur,
         .getc_fn = tc_getc,
         .ungetc_fn = tc_ungetc,
@@ -93,7 +93,7 @@ static int run_scan_ex(
     int rc;
 
     va_start(ap, fmt);
-    rc = micros_scanf_run(&ops, fmt, ap, err_out);
+    rc = plibc_scanf_run(&ops, fmt, ap, err_out);
     va_end(ap);
     if (cur_out != NULL) {
         *cur_out = cur;
@@ -111,8 +111,8 @@ static int run_scan(const char *input, int *err_out, const char *fmt, ...)
         .max_pushback = 1U,
         .pushback_violation = false,
     };
-    struct micros_fenv_state fenv = {0};
-    struct micros_scanf_ops ops = {
+    struct plibc_fenv_state fenv = {0};
+    struct plibc_scanf_ops ops = {
         .ctx = &cur,
         .getc_fn = tc_getc,
         .ungetc_fn = tc_ungetc,
@@ -123,7 +123,7 @@ static int run_scan(const char *input, int *err_out, const char *fmt, ...)
     int rc;
 
     va_start(ap, fmt);
-    rc = micros_scanf_run(&ops, fmt, ap, err_out);
+    rc = plibc_scanf_run(&ops, fmt, ap, err_out);
     va_end(ap);
     if (cur.pushback_violation) {
         fprintf(stderr, "FAIL: pushback limit violation on input='%s' fmt='%s'\n", input, fmt);
@@ -383,93 +383,93 @@ static bool test_memstream_core(void)
     {
         char buf[16] = "hello\0world";
         uint8_t out[16] = {0};
-        struct micros_fmem_state *st;
+        struct plibc_fmem_state *st;
 
         /* Invalid modes and buf==NULL without '+' */
-        CHECK(micros_fmem_create(buf, sizeof(buf), "x", &err) == NULL && err == EINVAL);
-        CHECK(micros_fmem_create(buf, sizeof(buf), "r++", &err) == NULL && err == EINVAL);
-        CHECK(micros_fmem_create(NULL, 16, "r", &err) == NULL && err == EINVAL);
-        CHECK(micros_fmem_create(NULL, 16, "w", &err) == NULL && err == EINVAL);
+        CHECK(plibc_fmem_create(buf, sizeof(buf), "x", &err) == NULL && err == EINVAL);
+        CHECK(plibc_fmem_create(buf, sizeof(buf), "r++", &err) == NULL && err == EINVAL);
+        CHECK(plibc_fmem_create(NULL, 16, "r", &err) == NULL && err == EINVAL);
+        CHECK(plibc_fmem_create(NULL, 16, "w", &err) == NULL && err == EINVAL);
 
         /* Mode "r" reads past embedded NUL up to full size */
-        st = micros_fmem_create(buf, 11, "r", &err);
+        st = plibc_fmem_create(buf, 11, "r", &err);
         CHECK(st != NULL && err == 0);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_END, &err) == 11);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
-        CHECK(micros_fmem_read(st, out, 16) == 11 && memcmp(out, "hello\0world", 11) == 0);
-        CHECK(micros_fmem_read(st, out, 4) == 0);
-        CHECK(micros_fmem_seek(st, -1, MICROS_MEM_SEEK_SET, &err) == -1 && err == EINVAL);
-        CHECK(micros_fmem_seek(st, 12, MICROS_MEM_SEEK_SET, &err) == -1 && err == EINVAL);
-        CHECK(micros_fmem_close(st) == 0);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_END, &err) == 11);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_SET, &err) == 0);
+        CHECK(plibc_fmem_read(st, out, 16) == 11 && memcmp(out, "hello\0world", 11) == 0);
+        CHECK(plibc_fmem_read(st, out, 4) == 0);
+        CHECK(plibc_fmem_seek(st, -1, PLIBC_MEM_SEEK_SET, &err) == -1 && err == EINVAL);
+        CHECK(plibc_fmem_seek(st, 12, PLIBC_MEM_SEEK_SET, &err) == -1 && err == EINVAL);
+        CHECK(plibc_fmem_close(st) == 0);
 
         /* Mode "a+" starts at first NUL byte, appends even after seek */
         memset(buf, 'X', sizeof(buf));
         memcpy(buf, "hi\0zzz", 6);
-        st = micros_fmem_create(buf, 8, "a+", &err);
-        CHECK(st != NULL && micros_fmem_seek(st, 0, MICROS_MEM_SEEK_CUR, &err) == 2);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"!?", 2, &err) == 2);
-        CHECK(micros_fmem_flush(st) == 0 && strcmp(buf, "hi!?") == 0);
+        st = plibc_fmem_create(buf, 8, "a+", &err);
+        CHECK(st != NULL && plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_CUR, &err) == 2);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_SET, &err) == 0);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"!?", 2, &err) == 2);
+        CHECK(plibc_fmem_flush(st) == 0 && strcmp(buf, "hi!?") == 0);
         /* Fill to cap and hit ENOSPC */
-        CHECK(micros_fmem_write(st, (const uint8_t *)"123456", 6, &err) == 4);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"56", 2, &err) == -1 && err == ENOSPC);
-        CHECK(micros_fmem_close(st) == 0);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"123456", 6, &err) == 4);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"56", 2, &err) == -1 && err == ENOSPC);
+        CHECK(plibc_fmem_close(st) == 0);
 
         /* Mode "w+" with buf == NULL auto-allocates and starts with len=0 */
-        st = micros_fmem_create(NULL, 10, "w+", &err);
-        CHECK(st != NULL && micros_fmem_read(st, out, 4) == 0);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"abcde", 5, &err) == 5);
-        CHECK(micros_fmem_seek(st, 1, MICROS_MEM_SEEK_SET, &err) == 1);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"Z", 1, &err) == 1);
-        CHECK(micros_fmem_flush(st) == 0);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
-        CHECK(micros_fmem_read(st, out, 10) == 5 && memcmp(out, "aZcde", 5) == 0);
-        CHECK(micros_fmem_close(st) == 0);
+        st = plibc_fmem_create(NULL, 10, "w+", &err);
+        CHECK(st != NULL && plibc_fmem_read(st, out, 4) == 0);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"abcde", 5, &err) == 5);
+        CHECK(plibc_fmem_seek(st, 1, PLIBC_MEM_SEEK_SET, &err) == 1);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"Z", 1, &err) == 1);
+        CHECK(plibc_fmem_flush(st) == 0);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_SET, &err) == 0);
+        CHECK(plibc_fmem_read(st, out, 10) == 5 && memcmp(out, "aZcde", 5) == 0);
+        CHECK(plibc_fmem_close(st) == 0);
 
         /* size == 0 is allowed by POSIX.1-2024 */
-        st = micros_fmem_create(NULL, 0, "r+", &err);
-        CHECK(st != NULL && micros_fmem_read(st, out, 1) == 0);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"a", 1, &err) == -1 && err == ENOSPC);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
-        CHECK(micros_fmem_close(st) == 0);
+        st = plibc_fmem_create(NULL, 0, "r+", &err);
+        CHECK(st != NULL && plibc_fmem_read(st, out, 1) == 0);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"a", 1, &err) == -1 && err == ENOSPC);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_SET, &err) == 0);
+        CHECK(plibc_fmem_close(st) == 0);
     }
 
     /* 2. open_memstream: growth, backward seek + flush NUL + restore, forward seek zero-fill */
     {
         char *mbuf = NULL;
         size_t msz = 99;
-        struct micros_mstream_state *ms;
+        struct plibc_mstream_state *ms;
 
-        CHECK(micros_mstream_create(NULL, &msz, &err) == NULL && err == EINVAL);
+        CHECK(plibc_mstream_create(NULL, &msz, &err) == NULL && err == EINVAL);
         /* Create does not mutate outputs until flush; destroy frees buffer without leak */
-        ms = micros_mstream_create(&mbuf, &msz, &err);
+        ms = plibc_mstream_create(&mbuf, &msz, &err);
         CHECK(ms != NULL && mbuf == NULL && msz == 99);
-        micros_mstream_destroy(ms);
+        plibc_mstream_destroy(ms);
         CHECK(mbuf == NULL && msz == 99);
 
-        ms = micros_mstream_create(&mbuf, &msz, &err);
-        CHECK(ms != NULL && micros_mstream_flush(ms) == 0 && mbuf != NULL && msz == 0);
+        ms = plibc_mstream_create(&mbuf, &msz, &err);
+        CHECK(ms != NULL && plibc_mstream_flush(ms) == 0 && mbuf != NULL && msz == 0);
 
-        CHECK(micros_mstream_write(ms, (const uint8_t *)"hello world", 11, &err) == 11);
-        CHECK(micros_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
+        CHECK(plibc_mstream_write(ms, (const uint8_t *)"hello world", 11, &err) == 11);
+        CHECK(plibc_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
 
         /* Backward seek + flush NUL-terminates; ftell (seek CUR 0) & invalid seek preserve NUL */
-        CHECK(micros_mstream_seek(ms, 5, MICROS_MEM_SEEK_SET, &err) == 5);
-        CHECK(micros_mstream_flush(ms) == 0 && msz == 5 && strcmp(mbuf, "hello") == 0);
-        CHECK(micros_mstream_seek(ms, 0, MICROS_MEM_SEEK_CUR, &err) == 5
+        CHECK(plibc_mstream_seek(ms, 5, PLIBC_MEM_SEEK_SET, &err) == 5);
+        CHECK(plibc_mstream_flush(ms) == 0 && msz == 5 && strcmp(mbuf, "hello") == 0);
+        CHECK(plibc_mstream_seek(ms, 0, PLIBC_MEM_SEEK_CUR, &err) == 5
               && mbuf[5] == '\0' && strcmp(mbuf, "hello") == 0);
-        CHECK(micros_mstream_seek(ms, -1, MICROS_MEM_SEEK_SET, &err) == -1 && err == EINVAL
+        CHECK(plibc_mstream_seek(ms, -1, PLIBC_MEM_SEEK_SET, &err) == -1 && err == EINVAL
               && mbuf[5] == '\0' && strcmp(mbuf, "hello") == 0);
-        CHECK(micros_mstream_seek(ms, 0, MICROS_MEM_SEEK_END, &err) == 11);
-        CHECK(micros_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
+        CHECK(plibc_mstream_seek(ms, 0, PLIBC_MEM_SEEK_END, &err) == 11);
+        CHECK(plibc_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
 
         /* Forward seek past len + flush without write keeps *sizep == len */
-        CHECK(micros_mstream_seek(ms, 20, MICROS_MEM_SEEK_SET, &err) == 20);
-        CHECK(micros_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
+        CHECK(plibc_mstream_seek(ms, 20, PLIBC_MEM_SEEK_SET, &err) == 20);
+        CHECK(plibc_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
 
         /* Writing at pos > len zero-fills [11..19] */
-        CHECK(micros_mstream_write(ms, (const uint8_t *)"XY", 2, &err) == 2);
-        CHECK(micros_mstream_flush(ms) == 0 && msz == 22);
+        CHECK(plibc_mstream_write(ms, (const uint8_t *)"XY", 2, &err) == 2);
+        CHECK(plibc_mstream_flush(ms) == 0 && msz == 22);
         CHECK(memcmp(mbuf, "hello world", 11) == 0);
         for (size_t k = 11; k < 20; ++k) {
             CHECK(mbuf[k] == '\0');
@@ -481,9 +481,9 @@ static bool test_memstream_core(void)
             uint8_t chunk[200];
 
             memset(chunk, 'A', sizeof(chunk));
-            CHECK(micros_mstream_write(ms, chunk, sizeof(chunk), &err) == 200);
+            CHECK(plibc_mstream_write(ms, chunk, sizeof(chunk), &err) == 200);
         }
-        CHECK(micros_mstream_close(ms) == 0);
+        CHECK(plibc_mstream_close(ms) == 0);
         CHECK(msz == 222 && mbuf[22] == 'A' && mbuf[221] == 'A' && mbuf[222] == '\0');
         free(mbuf);
     }
@@ -556,33 +556,33 @@ static bool test_review_regressions(void)
     {
         char buf[16];
         uint8_t out[16];
-        struct micros_fmem_state *st;
+        struct plibc_fmem_state *st;
 
         memset(buf, 'Q', sizeof(buf));
-        st = micros_fmem_create(buf, sizeof(buf), "w+", &err);
+        st = plibc_fmem_create(buf, sizeof(buf), "w+", &err);
         CHECK(st != NULL);
-        CHECK(micros_fmem_seek(st, 5, MICROS_MEM_SEEK_SET, &err) == 5);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"AB", 2, &err) == 2);
-        CHECK(micros_fmem_flush(st) == 0);
-        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
-        CHECK(micros_fmem_read(st, out, 16) == 7);
+        CHECK(plibc_fmem_seek(st, 5, PLIBC_MEM_SEEK_SET, &err) == 5);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"AB", 2, &err) == 2);
+        CHECK(plibc_fmem_flush(st) == 0);
+        CHECK(plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_SET, &err) == 0);
+        CHECK(plibc_fmem_read(st, out, 16) == 7);
         CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0 && out[4] == 0
               && out[5] == 'A' && out[6] == 'B' && buf[7] == '\0');
-        CHECK(micros_fmem_close(st) == 0);
+        CHECK(plibc_fmem_close(st) == 0);
 
         /* Non-update "w" writes NUL at pos on flush */
         memset(buf, 'R', sizeof(buf));
-        st = micros_fmem_create(buf, sizeof(buf), "w", &err);
-        CHECK(st != NULL && micros_fmem_write(st, (const uint8_t *)"abc", 3, &err) == 3);
-        CHECK(micros_fmem_flush(st) == 0 && strcmp(buf, "abc") == 0);
-        CHECK(micros_fmem_close(st) == 0);
+        st = plibc_fmem_create(buf, sizeof(buf), "w", &err);
+        CHECK(st != NULL && plibc_fmem_write(st, (const uint8_t *)"abc", 3, &err) == 3);
+        CHECK(plibc_fmem_flush(st) == 0 && strcmp(buf, "abc") == 0);
+        CHECK(plibc_fmem_close(st) == 0);
 
         /* "a" with no NUL in buffer starts at cap -> write returns ENOSPC */
         memset(buf, 'N', 4);
-        st = micros_fmem_create(buf, 4, "a", &err);
-        CHECK(st != NULL && micros_fmem_seek(st, 0, MICROS_MEM_SEEK_CUR, &err) == 4);
-        CHECK(micros_fmem_write(st, (const uint8_t *)"x", 1, &err) == -1 && err == ENOSPC);
-        CHECK(micros_fmem_close(st) == 0);
+        st = plibc_fmem_create(buf, 4, "a", &err);
+        CHECK(st != NULL && plibc_fmem_seek(st, 0, PLIBC_MEM_SEEK_CUR, &err) == 4);
+        CHECK(plibc_fmem_write(st, (const uint8_t *)"x", 1, &err) == -1 && err == ENOSPC);
+        CHECK(plibc_fmem_close(st) == 0);
     }
 
     /* Finding 10a + Optional 2: reject %1$*d and %hhC / %lS */
@@ -637,8 +637,8 @@ static bool test_review_regressions(void)
             uint64_t hi = 0;
             uint64_t back;
 
-            micros_fpfmt_f64_to_f128_bits(samples[k], &lo, &hi);
-            back = micros_fpfmt_f128_to_f64_bits(lo, hi);
+            plibc_fpfmt_f64_to_f128_bits(samples[k], &lo, &hi);
+            back = plibc_fpfmt_f128_to_f64_bits(lo, hi);
             CHECK(back == samples[k]);
         }
     }

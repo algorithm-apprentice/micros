@@ -50,7 +50,7 @@ static int mo_cmp_bytes(const uint8_t *a, size_t alen, const uint8_t *b, size_t 
     return 0;
 }
 
-static void mo_extract_plural_header(struct micros_mo_db *db)
+static void mo_extract_plural_header(struct plibc_mo_db *db)
 {
     size_t hlen = 0;
     const char *hdr;
@@ -58,7 +58,7 @@ static void mo_extract_plural_header(struct micros_mo_db *db)
 
     db->nplurals = 2U;
     db->plural_expr = NULL;
-    hdr = micros_mo_lookup(db, "", 0, &hlen);
+    hdr = plibc_mo_lookup(db, "", 0, &hlen);
     if (hdr == NULL || hlen == 0) {
         return;
     }
@@ -125,7 +125,7 @@ static void mo_extract_plural_header(struct micros_mo_db *db)
     }
 }
 
-struct micros_mo_db *micros_mo_parse(const uint8_t *bytes, size_t size)
+struct plibc_mo_db *plibc_mo_parse(const uint8_t *bytes, size_t size)
 {
     uint32_t magic;
     bool swapped;
@@ -133,7 +133,7 @@ struct micros_mo_db *micros_mo_parse(const uint8_t *bytes, size_t size)
     uint32_t nstrings;
     uint32_t orig_off;
     uint32_t trans_off;
-    struct micros_mo_db *db;
+    struct plibc_mo_db *db;
     bool sorted = true;
     const uint8_t *prev_ptr = NULL;
     size_t prev_len = 0;
@@ -186,7 +186,7 @@ struct micros_mo_db *micros_mo_parse(const uint8_t *bytes, size_t size)
         prev_len = cur_plen;
     }
 
-    db = (struct micros_mo_db *)calloc(1U, sizeof(*db));
+    db = (struct plibc_mo_db *)calloc(1U, sizeof(*db));
     if (db == NULL) {
         return NULL;
     }
@@ -206,7 +206,7 @@ struct micros_mo_db *micros_mo_parse(const uint8_t *bytes, size_t size)
     return db;
 }
 
-void micros_mo_free(struct micros_mo_db *db)
+void plibc_mo_free(struct plibc_mo_db *db)
 {
     if (db != NULL) {
         free(db->plural_expr);
@@ -215,8 +215,8 @@ void micros_mo_free(struct micros_mo_db *db)
     }
 }
 
-const char *micros_mo_lookup(
-    const struct micros_mo_db *db,
+const char *plibc_mo_lookup(
+    const struct plibc_mo_db *db,
     const char *key,
     size_t key_len,
     size_t *trans_len_out
@@ -510,7 +510,7 @@ static uint64_t pl_cond(struct pl_parser *ps)
     return cond;
 }
 
-uint64_t micros_mo_plural_eval(const char *expr, uint64_t n, bool *ok_out)
+uint64_t plibc_mo_plural_eval(const char *expr, uint64_t n, bool *ok_out)
 {
     struct pl_parser ps = {.p = expr, .n = n, .depth = 0, .err = false};
     uint64_t val;
@@ -529,8 +529,8 @@ uint64_t micros_mo_plural_eval(const char *expr, uint64_t n, bool *ok_out)
     return val;
 }
 
-const char *micros_mo_lookup_plural(
-    const struct micros_mo_db *db,
+const char *plibc_mo_lookup_plural(
+    const struct plibc_mo_db *db,
     const char *msgid1,
     const char *msgid2,
     unsigned long n
@@ -548,11 +548,11 @@ const char *micros_mo_lookup_plural(
         return NULL;
     }
     l1 = strlen(msgid1);
-    trans = micros_mo_lookup(db, msgid1, l1, &tlen);
+    trans = plibc_mo_lookup(db, msgid1, l1, &tlen);
     if (trans == NULL) {
         return NULL;
     }
-    idx = micros_mo_plural_eval(db->plural_expr, (uint64_t)n, NULL);
+    idx = plibc_mo_plural_eval(db->plural_expr, (uint64_t)n, NULL);
     if (idx >= db->nplurals) {
         idx = 0U;
     }
@@ -571,7 +571,7 @@ const char *micros_mo_lookup_plural(
 
 /* ---- POSIX.1-2024 getsubopt() ---- */
 
-int micros_getsubopt_core(
+int plibc_getsubopt_core(
     char **optionp,
     char *const *keylistp,
     char **valuep

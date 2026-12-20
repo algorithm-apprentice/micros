@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_POSIX_ISSUE8_CORE_H
-#define MICROS_LIB_POSIX_ISSUE8_CORE_H
+#ifndef PLIBC_LIB_POSIX_ISSUE8_CORE_H
+#define PLIBC_LIB_POSIX_ISSUE8_CORE_H
 
 #include "lib/posix/posix_wchar_core.h"
 
@@ -10,55 +10,55 @@
 
 /* ---- Byte-order conversions (<endian.h>) ---- */
 
-uint16_t micros_htobe16(uint16_t v);
-uint16_t micros_htole16(uint16_t v);
-uint16_t micros_be16toh(uint16_t v);
-uint16_t micros_le16toh(uint16_t v);
-uint32_t micros_htobe32(uint32_t v);
-uint32_t micros_htole32(uint32_t v);
-uint32_t micros_be32toh(uint32_t v);
-uint32_t micros_le32toh(uint32_t v);
-uint64_t micros_htobe64(uint64_t v);
-uint64_t micros_htole64(uint64_t v);
-uint64_t micros_be64toh(uint64_t v);
-uint64_t micros_le64toh(uint64_t v);
+uint16_t plibc_htobe16(uint16_t v);
+uint16_t plibc_htole16(uint16_t v);
+uint16_t plibc_be16toh(uint16_t v);
+uint16_t plibc_le16toh(uint16_t v);
+uint32_t plibc_htobe32(uint32_t v);
+uint32_t plibc_htole32(uint32_t v);
+uint32_t plibc_be32toh(uint32_t v);
+uint32_t plibc_le32toh(uint32_t v);
+uint64_t plibc_htobe64(uint64_t v);
+uint64_t plibc_htole64(uint64_t v);
+uint64_t plibc_be64toh(uint64_t v);
+uint64_t plibc_le64toh(uint64_t v);
 
 /* ---- UTF-16 / UTF-32 conversions (<uchar.h>) ---- */
 
-size_t micros_mbrtoc16_core(
+size_t plibc_mbrtoc16_core(
     uint16_t *pc16,
     const char *s,
     size_t n,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 );
-size_t micros_c16rtomb_core(
+size_t plibc_c16rtomb_core(
     char *s,
     uint16_t c16,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 );
-size_t micros_mbrtoc32_core(
+size_t plibc_mbrtoc32_core(
     uint32_t *pc32,
     const char *s,
     size_t n,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 );
-size_t micros_c32rtomb_core(
+size_t plibc_c32rtomb_core(
     char *s,
     uint32_t c32,
-    struct micros_mbstate *ps,
+    struct plibc_mbstate *ps,
     bool utf8,
     int *err_out
 );
 
 /* ---- Monetary formatting (<monetary.h>) ---- */
 
-int64_t micros_vstrfmon_core(
+int64_t plibc_vstrfmon_core(
     char *s,
     size_t maxsize,
     const char *format,
@@ -68,22 +68,22 @@ int64_t micros_vstrfmon_core(
 
 /* ---- Message catalogs (<nl_types.h>) ---- */
 
-struct micros_cat_entry {
+struct plibc_cat_entry {
     int set_id;
     int msg_id;
     char *text;
 };
 
-struct micros_cat_db {
-    struct micros_cat_entry *entries;
+struct plibc_cat_db {
+    struct plibc_cat_entry *entries;
     size_t count;
     size_t cap;
 };
 
-struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *err_out);
-const char *micros_cat_lookup_core(const struct micros_cat_db *db, int set_id, int msg_id);
-void micros_cat_free_core(struct micros_cat_db *db);
-bool micros_nlspath_expand_core(
+struct plibc_cat_db *plibc_cat_parse_core(const char *data, size_t len, int *err_out);
+const char *plibc_cat_lookup_core(const struct plibc_cat_db *db, int set_id, int msg_id);
+void plibc_cat_free_core(struct plibc_cat_db *db);
+bool plibc_nlspath_expand_core(
     const char *tmpl,
     size_t tmpl_len,
     const char *name,
@@ -94,45 +94,45 @@ bool micros_nlspath_expand_core(
 
 /* ---- String & memory utilities (<string.h>) ---- */
 
-size_t micros_strlcpy_core(char *dst, const char *src, size_t dstsize);
-size_t micros_strlcat_core(char *dst, const char *src, size_t dstsize);
-void *micros_memmem_core(
+size_t plibc_strlcpy_core(char *dst, const char *src, size_t dstsize);
+size_t plibc_strlcat_core(char *dst, const char *src, size_t dstsize);
+void *plibc_memmem_core(
     const void *haystack,
     size_t haystacklen,
     const void *needle,
     size_t needlelen
 );
-char *micros_stpcpy_core(char *dst, const char *src);
-char *micros_stpncpy_core(char *dst, const char *src, size_t n);
-void *micros_memccpy_core(void *dst, const void *src, int c, size_t n);
+char *plibc_stpcpy_core(char *dst, const char *src);
+char *plibc_stpncpy_core(char *dst, const char *src, size_t n);
+void *plibc_memccpy_core(void *dst, const void *src, int c, size_t n);
 
 /* ---- Signal name conversions (<signal.h> & <string.h>) ---- */
 
-int micros_sig2str_core(int signum, char *str);
-int micros_str2sig_core(const char *str, int *pnum);
-const char *micros_strsignal_core(int signum, char *rt_buf, size_t rt_cap);
+int plibc_sig2str_core(int signum, char *str);
+int plibc_str2sig_core(const char *str, int *pnum);
+const char *plibc_strsignal_core(int signum, char *rt_buf, size_t rt_cap);
 
 /* ---- Canonical path resolution (realpath) ---- */
 
-enum micros_rp_kind {
-    MICROS_RP_MISSING = 0,
-    MICROS_RP_FILE = 1,
-    MICROS_RP_DIR = 2,
-    MICROS_RP_SYMLINK = 3,
+enum plibc_rp_kind {
+    PLIBC_RP_MISSING = 0,
+    PLIBC_RP_FILE = 1,
+    PLIBC_RP_DIR = 2,
+    PLIBC_RP_SYMLINK = 3,
 };
 
-struct micros_realpath_ops {
+struct plibc_realpath_ops {
     void *ctx;
     bool (*getcwd_fn)(void *ctx, char *buf, size_t cap, int *err_out);
-    int (*lstat_fn)(void *ctx, const char *path, enum micros_rp_kind *kind_out, int *err_out);
+    int (*lstat_fn)(void *ctx, const char *path, enum plibc_rp_kind *kind_out, int *err_out);
     int64_t (*readlink_fn)(void *ctx, const char *path, char *buf, size_t cap, int *err_out);
 };
 
-char *micros_realpath_core(
+char *plibc_realpath_core(
     const char *file_name,
     char *resolved_name,
     size_t path_max,
-    const struct micros_realpath_ops *ops,
+    const struct plibc_realpath_ops *ops,
     int *err_out
 );
 
@@ -143,7 +143,7 @@ enum {
     NET_DEV_NAME_CAP = 16,
 };
 
-size_t micros_parse_proc_net_dev_ifaces_core(
+size_t plibc_parse_proc_net_dev_ifaces_core(
     const char *text,
     size_t len,
     char names_out[][NET_DEV_NAME_CAP],

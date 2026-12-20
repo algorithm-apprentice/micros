@@ -1060,11 +1060,11 @@ static int test_c17_archive_linking_and_shared_elf(const char *dir)
     CHECK(so_bytes != NULL && so_sz > 4096U);
 
     /* Validate ET_DYN shared library through the real micros dynamic loader core! */
-    struct micros_dl_image_plan plan = {0};
-    struct micros_dl_dynamic_info dyn = {0};
+    struct plibc_dl_image_plan plan = {0};
+    struct plibc_dl_dynamic_info dyn = {0};
     char dl_err[128] = {0};
 
-    CHECK(micros_dl_parse_elf(so_bytes, so_sz, &plan, dl_err, sizeof(dl_err)));
+    CHECK(plibc_dl_parse_elf(so_bytes, so_sz, &plan, dl_err, sizeof(dl_err)));
     CHECK(plan.load_count == 3U && plan.has_dynamic);
     CHECK(plan.map_size <= EMU_MEM_SIZE - 0x20000U);
 
@@ -1077,26 +1077,26 @@ static int test_c17_archive_linking_and_shared_elf(const char *dir)
     const uintptr_t load_bias = (uintptr_t)(EMU_BASE + so_off);
     uint8_t *mapped = e->mem + so_off;
 
-    CHECK(micros_dl_load_segments(so_bytes, so_sz, &plan, mapped, (size_t)plan.map_size, dl_err, sizeof(dl_err)));
-    CHECK(micros_dl_parse_dynamic(mapped, &plan, &dyn, dl_err, sizeof(dl_err)));
+    CHECK(plibc_dl_load_segments(so_bytes, so_sz, &plan, mapped, (size_t)plan.map_size, dl_err, sizeof(dl_err)));
+    CHECK(plibc_dl_parse_dynamic(mapped, &plan, &dyn, dl_err, sizeof(dl_err)));
     CHECK(dyn.has_symtab && dyn.has_strtab && dyn.has_hash && dyn.has_rela);
-    CHECK(micros_dl_apply_relocations(mapped, &plan, &dyn, load_bias, emu_dl_resolver, NULL, dl_err, sizeof(dl_err)));
+    CHECK(plibc_dl_apply_relocations(mapped, &plan, &dyn, load_bias, emu_dl_resolver, NULL, dl_err, sizeof(dl_err)));
 
     uintptr_t fn_addr = 0U;
     uint64_t fn_sz = 0U;
     uint8_t fn_bind = 0U;
-    CHECK(micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "plug_compute", &fn_addr, &fn_sz, &fn_bind));
-    CHECK(fn_addr > load_bias && fn_bind == MICROS_DL_STB_GLOBAL);
+    CHECK(plibc_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "plug_compute", &fn_addr, &fn_sz, &fn_bind));
+    CHECK(fn_addr > load_bias && fn_bind == PLIBC_DL_STB_GLOBAL);
 
     /* Verify dladdr reverse lookup resolves both exact entry and interior PC of plug_compute. */
     const char *rev_name = NULL;
     uintptr_t rev_addr = 0U;
-    CHECK(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr, &rev_name, &rev_addr));
+    CHECK(plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr, &rev_name, &rev_addr));
     CHECK(rev_name != NULL && strcmp(rev_name, "plug_compute") == 0 && rev_addr == fn_addr);
     CHECK(fn_sz >= 8U);
     rev_name = NULL;
     rev_addr = 0U;
-    CHECK(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr + 4U, &rev_name, &rev_addr));
+    CHECK(plibc_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr + 4U, &rev_name, &rev_addr));
     CHECK(rev_name != NULL && strcmp(rev_name, "plug_compute") == 0 && rev_addr == fn_addr);
 
     /* Execute plug_compute(6, 7) on RV64IM emulator at load_bias: 6*7 + 1 + strlen("micros_so")(9) = 52! */
@@ -1666,43 +1666,43 @@ static int test_c17_pie_dt_needed_and_relro(const char *dir)
     uint8_t *praw = c17_read_file(pie_app, &psz);
     CHECK(praw != NULL && psz > 4096U && psz < 65536U);
 
-    struct micros_dl_image_plan plan = {0};
-    struct micros_dl_dynamic_info dyn = {0};
-    struct micros_dl_protect_run runs[MICROS_DL_MAX_PROTECT_RUNS];
+    struct plibc_dl_image_plan plan = {0};
+    struct plibc_dl_dynamic_info dyn = {0};
+    struct plibc_dl_protect_run runs[PLIBC_DL_MAX_PROTECT_RUNS];
     size_t run_cnt = 0U;
 
-    CHECK(micros_dl_parse_elf(praw, psz, &plan, err, sizeof(err)));
+    CHECK(plibc_dl_parse_elf(praw, psz, &plan, err, sizeof(err)));
     CHECK(plan.has_interp && strcmp(plan.interp_path, "/lib/ld.so") == 0);
     CHECK(plan.has_relro && plan.relro_size == 4096U);
-    CHECK(micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    CHECK(plibc_dl_validate_pie_entry(&plan, err, sizeof(err)));
 
     uint8_t *mapped = (uint8_t *)calloc(1U, (size_t)plan.map_size);
     CHECK(mapped != NULL);
-    CHECK(micros_dl_load_segments(praw, psz, &plan, mapped, (size_t)plan.map_size, err, sizeof(err)));
-    CHECK(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    CHECK(plibc_dl_load_segments(praw, psz, &plan, mapped, (size_t)plan.map_size, err, sizeof(err)));
+    CHECK(plibc_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
     CHECK(dyn.is_pie && dyn.bind_now);
     CHECK(dyn.needed_count == 1U);
-    const char *need0 = micros_dl_dyn_string(mapped, &plan, &dyn, dyn.needed_offs[0]);
+    const char *need0 = plibc_dl_dyn_string(mapped, &plan, &dyn, dyn.needed_offs[0]);
     CHECK(need0 != NULL && strcmp(need0, "libmid.so") == 0);
     CHECK(dyn.has_runpath);
-    const char *rp = micros_dl_dyn_string(mapped, &plan, &dyn, dyn.runpath_off);
+    const char *rp = plibc_dl_dyn_string(mapped, &plan, &dyn, dyn.runpath_off);
     CHECK(rp != NULL && strcmp(rp, dir) == 0);
 
     /* Relocate at a randomized ASLR load_bias and verify Full RELRO protection plan! */
-    CHECK(micros_dl_apply_relocations(
+    CHECK(plibc_dl_apply_relocations(
         mapped, &plan, &dyn, (uintptr_t)0x5b400000U, test_pie_resolve_sym, NULL, err, sizeof(err)
     ));
-    CHECK(micros_dl_build_protect_plan(&plan, runs, MICROS_DL_MAX_PROTECT_RUNS, &run_cnt, err, sizeof(err)));
+    CHECK(plibc_dl_build_protect_plan(&plan, runs, PLIBC_DL_MAX_PROTECT_RUNS, &run_cnt, err, sizeof(err)));
     bool saw_rx = false, saw_relro_ro = false, saw_rw = false;
     uint64_t relro_off = plan.relro_vaddr - plan.min_vaddr;
     for (size_t i = 0; i < run_cnt; ++i) {
-        if (runs[i].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_EXEC)) saw_rx = true;
+        if (runs[i].prot == (PLIBC_DL_PROT_READ | PLIBC_DL_PROT_EXEC)) saw_rx = true;
         if (relro_off >= runs[i].offset
             && relro_off + plan.relro_size <= runs[i].offset + runs[i].length
-            && runs[i].prot == MICROS_DL_PROT_READ) {
+            && runs[i].prot == PLIBC_DL_PROT_READ) {
             saw_relro_ro = true;
         }
-        if (runs[i].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_WRITE)) saw_rw = true;
+        if (runs[i].prot == (PLIBC_DL_PROT_READ | PLIBC_DL_PROT_WRITE)) saw_rw = true;
     }
     CHECK(saw_rx && saw_relro_ro && saw_rw);
 
@@ -1710,18 +1710,18 @@ static int test_c17_pie_dt_needed_and_relro(const char *dir)
     size_t msz = 0U;
     uint8_t *mraw = c17_read_file(so_mid, &msz);
     CHECK(mraw != NULL);
-    struct micros_dl_image_plan mplan = {0};
-    struct micros_dl_dynamic_info mdyn = {0};
-    CHECK(micros_dl_parse_elf(mraw, msz, &mplan, err, sizeof(err)));
+    struct plibc_dl_image_plan mplan = {0};
+    struct plibc_dl_dynamic_info mdyn = {0};
+    CHECK(plibc_dl_parse_elf(mraw, msz, &mplan, err, sizeof(err)));
     CHECK(!mplan.has_interp && mplan.entry_vaddr == 0U && mplan.has_relro);
     uint8_t *mmapped = (uint8_t *)calloc(1U, (size_t)mplan.map_size);
     CHECK(mmapped != NULL);
-    CHECK(micros_dl_load_segments(mraw, msz, &mplan, mmapped, (size_t)mplan.map_size, err, sizeof(err)));
-    CHECK(micros_dl_parse_dynamic(mmapped, &mplan, &mdyn, err, sizeof(err)));
+    CHECK(plibc_dl_load_segments(mraw, msz, &mplan, mmapped, (size_t)mplan.map_size, err, sizeof(err)));
+    CHECK(plibc_dl_parse_dynamic(mmapped, &mplan, &mdyn, err, sizeof(err)));
     CHECK(!mdyn.is_pie && mdyn.has_soname && mdyn.needed_count == 1U && mdyn.has_runpath);
-    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.soname_off), "libmid.so") == 0);
-    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.needed_offs[0]), "libbase.so") == 0);
-    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.runpath_off), "$ORIGIN") == 0);
+    CHECK(strcmp(plibc_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.soname_off), "libmid.so") == 0);
+    CHECK(strcmp(plibc_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.needed_offs[0]), "libbase.so") == 0);
+    CHECK(strcmp(plibc_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.runpath_off), "$ORIGIN") == 0);
 
     free(mmapped);
     free(mraw);

@@ -402,17 +402,17 @@ static void test_msg_utils(void)
             out[n] = '\0';
             (void)fclose(fp);
             int err = 0;
-            struct micros_cat_db *db = micros_cat_parse_core(out, n, &err);
+            struct plibc_cat_db *db = plibc_cat_parse_core(out, n, &err);
 
             EXPECT_TRUE(db != NULL && err == 0);
             if (db != NULL) {
-                const char *v1 = micros_cat_lookup_core(db, 1, 1);
-                const char *v3 = micros_cat_lookup_core(db, 1, 3);
+                const char *v1 = plibc_cat_lookup_core(db, 1, 1);
+                const char *v3 = plibc_cat_lookup_core(db, 1, 3);
                 EXPECT_TRUE(v1 != NULL && strcmp(v1, "hello\tAworld") == 0);
-                EXPECT_TRUE(micros_cat_lookup_core(db, 1, 2) == NULL);
+                EXPECT_TRUE(plibc_cat_lookup_core(db, 1, 2) == NULL);
                 EXPECT_TRUE(v3 != NULL && strcmp(v3, "plain\nline") == 0);
-                EXPECT_TRUE(micros_cat_lookup_core(db, 2, 1) == NULL);
-                micros_cat_free_core(db);
+                EXPECT_TRUE(plibc_cat_lookup_core(db, 2, 1) == NULL);
+                plibc_cat_free_core(db);
             }
         }
         (void)unlink(cat_path);
@@ -475,26 +475,26 @@ static void test_msg_utils(void)
             uint8_t mobuf[2048];
             size_t n = fread(mobuf, 1, sizeof(mobuf), fp);
             (void)fclose(fp);
-            struct micros_mo_db *db = micros_mo_parse(mobuf, n);
+            struct plibc_mo_db *db = plibc_mo_parse(mobuf, n);
 
             EXPECT_TRUE(db != NULL && db->sorted && db->nplurals == 3U);
             if (db != NULL) {
-                const char *v = micros_mo_lookup(db, "hello", 5, NULL);
+                const char *v = plibc_mo_lookup(db, "hello", 5, NULL);
                 EXPECT_TRUE(v != NULL && strcmp(v, "bonjour") == 0);
                 const char ctx_key[] = "menu\x04" "File";
-                v = micros_mo_lookup(db, ctx_key, sizeof(ctx_key) - 1U, NULL);
+                v = plibc_mo_lookup(db, ctx_key, sizeof(ctx_key) - 1U, NULL);
                 EXPECT_TRUE(v != NULL && strcmp(v, "Fichier") == 0);
-                EXPECT_TRUE(micros_mo_lookup(db, "skip_fuzzy", 10, NULL) == NULL);
-                EXPECT_TRUE(micros_mo_lookup(db, "untranslated", 12, NULL) == NULL);
-                v = micros_mo_lookup(db, "after_obsolete", 14, NULL);
+                EXPECT_TRUE(plibc_mo_lookup(db, "skip_fuzzy", 10, NULL) == NULL);
+                EXPECT_TRUE(plibc_mo_lookup(db, "untranslated", 12, NULL) == NULL);
+                v = plibc_mo_lookup(db, "after_obsolete", 14, NULL);
                 EXPECT_TRUE(v != NULL && strcmp(v, "preserved") == 0);
-                v = micros_mo_lookup_plural(db, "item", "other_plural", 1);
+                v = plibc_mo_lookup_plural(db, "item", "other_plural", 1);
                 EXPECT_TRUE(v != NULL && strcmp(v, "one_item") == 0);
-                v = micros_mo_lookup_plural(db, "item", "items", 3);
+                v = plibc_mo_lookup_plural(db, "item", "items", 3);
                 EXPECT_TRUE(v != NULL && strcmp(v, "few_items") == 0);
-                v = micros_mo_lookup_plural(db, "item", "items", 11);
+                v = plibc_mo_lookup_plural(db, "item", "items", 11);
                 EXPECT_TRUE(v != NULL && strcmp(v, "many_items") == 0);
-                micros_mo_free(db);
+                plibc_mo_free(db);
             }
         }
         /* Duplicate msgid (singular/singular and singular/plural) fails */

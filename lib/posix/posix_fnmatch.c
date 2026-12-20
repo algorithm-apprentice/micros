@@ -97,34 +97,34 @@ static int pfn_match_bracket(
 
 static bool pfn_is_leading_period(const char *str_start, const char *s, int flags)
 {
-    if ((flags & MICROS_POSIX_FNM_PERIOD) == 0 || *s != '.') {
+    if ((flags & PLIBC_FNM_PERIOD) == 0 || *s != '.') {
         return false;
     }
     if (s == str_start) {
         return true;
     }
-    if ((flags & MICROS_POSIX_FNM_PATHNAME) != 0 && s[-1] == '/') {
+    if ((flags & PLIBC_FNM_PATHNAME) != 0 && s[-1] == '/') {
         return true;
     }
     return false;
 }
 
-int micros_posix_fnmatch(const char *pattern, const char *string, int flags)
+int plibc_fnmatch(const char *pattern, const char *string, int flags)
 {
     const char *p = pattern;
     const char *s = string;
     const char *star_p = NULL;
     const char *star_s = NULL;
-    bool pathname = (flags & MICROS_POSIX_FNM_PATHNAME) != 0;
-    bool noescape = (flags & MICROS_POSIX_FNM_NOESCAPE) != 0;
+    bool pathname = (flags & PLIBC_FNM_PATHNAME) != 0;
+    bool noescape = (flags & PLIBC_FNM_NOESCAPE) != 0;
 
     if (pattern == NULL || string == NULL) {
-        return MICROS_POSIX_FNM_NOMATCH;
+        return PLIBC_FNM_NOMATCH;
     }
     for (;;) {
         if (*p == '*') {
             if (pfn_is_leading_period(string, s, flags)) {
-                return MICROS_POSIX_FNM_NOMATCH;
+                return PLIBC_FNM_NOMATCH;
             }
             while (*p == '*') {
                 ++p;
@@ -134,7 +134,7 @@ int micros_posix_fnmatch(const char *pattern, const char *string, int flags)
             continue;
         }
         if (*s == '\0') {
-            return *p == '\0' ? 0 : MICROS_POSIX_FNM_NOMATCH;
+            return *p == '\0' ? 0 : PLIBC_FNM_NOMATCH;
         }
         if (*p == '?') {
             if ((pathname && *s == '/') || pfn_is_leading_period(string, s, flags)) {
@@ -182,28 +182,28 @@ int micros_posix_fnmatch(const char *pattern, const char *string, int flags)
 backtrack:
         if (star_p != NULL) {
             if (pathname && *star_s == '/') {
-                return MICROS_POSIX_FNM_NOMATCH;
+                return PLIBC_FNM_NOMATCH;
             }
             if (*star_s == '\0') {
-                return MICROS_POSIX_FNM_NOMATCH;
+                return PLIBC_FNM_NOMATCH;
             }
             ++star_s;
             p = star_p;
             s = star_s;
             continue;
         }
-        return MICROS_POSIX_FNM_NOMATCH;
+        return PLIBC_FNM_NOMATCH;
     }
 }
 
 #ifndef MICROS_HOST_TEST
-_Static_assert(MICROS_POSIX_FNM_NOMATCH == FNM_NOMATCH, "FNM_NOMATCH mismatch");
-_Static_assert(MICROS_POSIX_FNM_PATHNAME == FNM_PATHNAME, "FNM_PATHNAME mismatch");
-_Static_assert(MICROS_POSIX_FNM_PERIOD == FNM_PERIOD, "FNM_PERIOD mismatch");
-_Static_assert(MICROS_POSIX_FNM_NOESCAPE == FNM_NOESCAPE, "FNM_NOESCAPE mismatch");
+_Static_assert(PLIBC_FNM_NOMATCH == FNM_NOMATCH, "FNM_NOMATCH mismatch");
+_Static_assert(PLIBC_FNM_PATHNAME == FNM_PATHNAME, "FNM_PATHNAME mismatch");
+_Static_assert(PLIBC_FNM_PERIOD == FNM_PERIOD, "FNM_PERIOD mismatch");
+_Static_assert(PLIBC_FNM_NOESCAPE == FNM_NOESCAPE, "FNM_NOESCAPE mismatch");
 
 int fnmatch(const char *pattern, const char *string, int flags)
 {
-    return micros_posix_fnmatch(pattern, string, flags);
+    return plibc_fnmatch(pattern, string, flags);
 }
 #endif

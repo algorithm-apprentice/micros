@@ -35,20 +35,20 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
     struct app_client *client;
     int slot = -1;
 
-    if (!micros_posix_check_path(path)) {
+    if (!plibc_check_path(path)) {
         return -1;
     }
     if (buf == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_statvfs(client, path, &wire, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);
     return 0;
@@ -63,19 +63,19 @@ int fstatvfs(int fildes, struct statvfs *buf)
     int slot = -1;
 
     if (fildes < 0 || fildes >= SPAWN_DESCRIPTOR_CAPACITY) {
-        return micros_posix_set_errno(EBADF);
+        return plibc_set_errno(EBADF);
     }
     if (buf == NULL) {
-        return micros_posix_set_errno(EINVAL);
+        return plibc_set_errno(EINVAL);
     }
-    client = micros_posix_acquire_client(&slot);
+    client = plibc_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
     err = app_fstatvfs(client, (uint32_t)fildes, &wire, &res);
-    micros_posix_release_client(slot);
+    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return plibc_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);
     return 0;
