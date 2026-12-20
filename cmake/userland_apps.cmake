@@ -648,6 +648,8 @@ if(
                 lib/bsd/bsd_compat.c
                 lib/bsd/bsd_getopt_long.c
                 lib/bsd/bsd_fts.c
+                lib/bsd/bsd_setmode.c
+                lib/bsd/bsd_util.c
             )
             add_library(
                 micros_sysroot_libc STATIC

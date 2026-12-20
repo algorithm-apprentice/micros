@@ -1592,6 +1592,11 @@ pid_t fork(void)
     return (pid_t)res.pid;
 }
 
+pid_t vfork(void)
+{
+    return fork();
+}
+
 struct shebang_scratch {
     char line[128];
     char interp[128];

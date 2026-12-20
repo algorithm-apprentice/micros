@@ -55,6 +55,7 @@
 #endif
 
 #define __UNCONST(a) ((void *)(unsigned long)(const void *)(a))
+#define __UNVOLATILE(a) ((void *)(unsigned long)(volatile void *)(a))
 #define __DECONST(type, var) ((type)(unsigned long)(const void *)(var))
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
 #define __BIT(n) (((unsigned int)(n) >= 64U) ? 0ULL : (1ULL << (n)))

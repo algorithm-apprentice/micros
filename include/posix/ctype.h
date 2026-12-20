@@ -20,6 +20,8 @@ int isupper(int c);
 int isxdigit(int c);
 int tolower(int c);
 int toupper(int c);
+int isascii(int c);
+int toascii(int c);
 
 int isalnum_l(int c, locale_t locale);
 int isalpha_l(int c, locale_t locale);

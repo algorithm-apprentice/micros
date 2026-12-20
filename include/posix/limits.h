@@ -67,6 +67,7 @@
 #define OPEN_MAX 32
 #define ARG_MAX 4096
 #define ATEXIT_MAX 32
+#define _POSIX2_LINE_MAX 2048
 #define LINE_MAX 2048
 #define LOGIN_NAME_MAX 64
 #define HOST_NAME_MAX 255

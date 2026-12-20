@@ -16,6 +16,8 @@ typedef struct {
     regoff_t rm_eo;
 } regmatch_t;
 
+#define REG_BASIC 0
+#define REG_GNU 0
 #define REG_EXTENDED (1 << 0)
 #define REG_ICASE (1 << 1)
 #define REG_NOSUB (1 << 2)

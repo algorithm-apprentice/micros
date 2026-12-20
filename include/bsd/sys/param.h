@@ -15,7 +15,7 @@
 #else
 #define MAXSYMLINKS _POSIX_SYMLOOP_MAX
 #endif
-#define MAXBSIZE 65536
+#define MAXBSIZE 16384
 #define DEV_BSIZE 512
 #define DEV_BSHIFT 9
 #define NBBY CHAR_BIT

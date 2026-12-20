@@ -163,6 +163,15 @@ static int getopt_long_impl(
     if (argv == NULL || optstring == NULL) {
         return -1;
     }
+#ifndef MICROS_BSD_HOST_TEST
+    if (optreset != 0) {
+        optreset = 0;
+        if (optind <= 0) {
+            optind = 1;
+        }
+        gl_reset_state();
+    } else
+#endif
     if (optind <= 0) {
         optind = 1;
         gl_reset_state();

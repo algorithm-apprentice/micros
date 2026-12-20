@@ -64,6 +64,7 @@ PROBE_C = r"""
 #include <math.h>
 #include <paths.h>
 #include <pthread.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,10 +74,12 @@ PROBE_C = r"""
 #include <sys/queue.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <sysexits.h>
 #include <unistd.h>
+#include <util.h>
 #include <utime.h>
 
 _Static_assert(__BITS(63, 0) == ~0ULL, "__BITS(63, 0) must be all ones");
@@ -209,6 +212,40 @@ int main(int argc, char **argv)
             errx(6, "utime failed to update mtime");
         }
         (void)unlink("/tmp/ut_probe");
+    }
+
+    /* Exercise M21.3 BSD/NetBSD ABI symbols: siginterrupt, F_MAXFD, setmode/getmode, signals, sysctl. */
+    {
+        if (siginterrupt(SIGUSR1, 1) != 0) {
+            errx(6, "siginterrupt(SIGUSR1, 1) failed");
+        }
+        errno = 0;
+        if (siginterrupt(SIGUSR1, 0) != -1 || errno != ENOTSUP) {
+            errx(6, "siginterrupt(SIGUSR1, 0) did not return ENOTSUP");
+        }
+        errno = 0;
+        if (siginterrupt(999, 1) != -1 || errno != EINVAL) {
+            errx(6, "siginterrupt(999, 1) did not return EINVAL");
+        }
+        if (fcntl(0, F_MAXFD) < 2) {
+            errx(6, "fcntl(F_MAXFD) failed");
+        }
+        mode_t old_um = umask(0022);
+        void *mset = setmode("=rx");
+        if (mset == NULL || getmode(mset, 0777) != 0555) {
+            errx(6, "setmode/getmode =rx mismatch");
+        }
+        free(mset);
+        (void)umask(old_um);
+        if (signalnumber("TERM") != SIGTERM || signalnumber("9") != 0 || signalnumber("RTMIN") != 32) {
+            errx(6, "signalnumber mismatch");
+        }
+        int mib[2] = {CTL_USER, USER_CS_PATH};
+        char cspath[64] = {0};
+        size_t cslen = sizeof(cspath);
+        if (sysctl(mib, 2U, cspath, &cslen, NULL, 0U) != 0 || strstr(cspath, "/bin") == NULL) {
+            errx(6, "sysctl(USER_CS_PATH) failed");
+        }
     }
 
     void *h = dlopen("/lib/libcalc.so", RTLD_NOW);
