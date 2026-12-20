@@ -22,11 +22,11 @@
 static uint64_t fnv1a64(const void *data, size_t len)
 {
     const uint8_t *p = (const uint8_t *)data;
-    uint64_t h = MICROS_MFS_FNV_OFFSET;
+    uint64_t h = MFS_FNV_OFFSET;
 
     for (size_t i = 0U; i < len; ++i) {
         h ^= (uint64_t)p[i];
-        h *= MICROS_MFS_FNV_PRIME;
+        h *= MFS_FNV_PRIME;
     }
     return h;
 }
@@ -348,8 +348,8 @@ static bool vfs_step_ok(
 static bool vfs_call_blkctl(
     struct vfs_core_test_context *ctx,
     endpoint_t ep,
-    struct micros_blkctl_wire *wire,
-    enum micros_vfs_result expect
+    struct blkctl_wire *wire,
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_BLKCTL);
@@ -377,7 +377,7 @@ static bool vfs_call_mount(
     const char *tgt,
     const char *fstype,
     uint32_t flags,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_mount_wire wire;
@@ -417,7 +417,7 @@ static bool vfs_fd_write_at(
     uint64_t pos,
     const void *data,
     uint32_t len,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
@@ -445,7 +445,7 @@ static bool vfs_fd_read_at(
     uint64_t pos,
     void *data,
     uint32_t len,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
@@ -520,11 +520,11 @@ static bool format_mfs_v2_on_fd(
     memset(&blk, 0, sizeof(blk));
     blk.dirents[0].inode = 1U;
     blk.dirents[0].name_len = 1U;
-    blk.dirents[0].file_type = MICROS_MFS_DTYPE_DIR;
+    blk.dirents[0].file_type = MFS_DTYPE_DIR;
     blk.dirents[0].name[0] = '.';
     blk.dirents[1].inode = 1U;
     blk.dirents[1].name_len = 2U;
-    blk.dirents[1].file_type = MICROS_MFS_DTYPE_DIR;
+    blk.dirents[1].file_type = MFS_DTYPE_DIR;
     blk.dirents[1].name[0] = '.';
     blk.dirents[1].name[1] = '.';
     CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_FIRST_DATA_BLOCK * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
@@ -540,7 +540,7 @@ static bool format_mfs_v2_on_fd(
     blk.sb.zmap_block = MFS_ZMAP_BLOCK;
     blk.sb.inode_table_block = MFS_INODE_TABLE_BLOCK;
     blk.sb.first_data_block = MFS_FIRST_DATA_BLOCK;
-    blk.sb.mount_state = MICROS_MFS_STATE_CLEAN;
+    blk.sb.mount_state = MFS_STATE_CLEAN;
     blk.sb.mount_generation = 1U;
     blk.sb.commit_seq = 1U;
     blk.sb.checksum = fnv1a64(&blk.sb, offsetof(struct mfs_superblock, checksum));
@@ -583,7 +583,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     CHECK(vfs_find_process(&ctx.state, ep, &pslot));
     ctx.state.processes[pslot].euid = 1000U;
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
@@ -592,7 +592,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
 
     /* Attach /disk.img to /dev/loop0 via LOOP_AUTO. */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = MICROS_BLKCTL_LOOP_AUTO};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = BLKCTL_LOOP_AUTO};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
@@ -600,7 +600,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     }
     /* Duplicate attach of same backing file MUST fail with BUSY. */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = MICROS_BLKCTL_LOOP_AUTO};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = BLKCTL_LOOP_AUTO};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
@@ -632,7 +632,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t loop_fd = g_act.descriptor;
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_DETACH, .index = 0U};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
     }
     CHECK(format_mfs_v2_on_fd(&ctx, ep, loop_fd, 64U));
@@ -647,7 +647,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", 0U, VFS_RESULT_OK));
     /* Detaching mounted /dev/loop0 MUST fail with BUSY. */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_DETACH, .index = 0U};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
     }
     req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/mnt/sub", 0U, 0755U);
@@ -667,7 +667,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     req.descriptor = mfd;
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
-    /* Unmount /mnt and verify MFS superblock was cleanly marked MICROS_MFS_STATE_CLEAN. */
+    /* Unmount /mnt and verify MFS superblock was cleanly marked MFS_STATE_CLEAN. */
     req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
@@ -713,14 +713,14 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
 
     /* Wrong passphrase fails with ACCESS; correct passphrase opens /dev/mapper/vault. */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_OPEN};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_OPEN};
         strcpy(w.path, "/vault.img"); w.path_len = 10U;
         strcpy(w.name, "vault"); w.name_len = 5U;
         memcpy(w.passphrase, "bad-password", 12U); w.pass_len = 12U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_ACCESS));
     }
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_OPEN};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_OPEN};
         strcpy(w.path, "/vault.img"); w.path_len = 10U;
         strcpy(w.name, "vault"); w.name_len = 5U;
         memcpy(w.passphrase, "vault-secret", 12U); w.pass_len = 12U;
@@ -768,7 +768,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     /* Reading tampered block through /dev/mapper/vault MUST fail closed with MICROS_VFS_RESULT_IO! */
     CHECK(vfs_fd_read_at(&ctx, ep, cfd, 100U, dec_txt, (uint32_t)sizeof(secret_txt), VFS_RESULT_IO));
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_STATUS};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_STATUS};
         strcpy(w.name, "vault"); w.name_len = 5U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
         CHECK(w.auth_failures == 1U);
@@ -779,13 +779,13 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     req.descriptor = cfd;
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_CLOSE};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_CLOSE};
         strcpy(w.name, "vault"); w.name_len = 5U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     CHECK(vfs_bytes_are_zero(&ctx.state.crypts[0], sizeof(ctx.state.crypts[0])));
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_DETACH, .index = 0U};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     CHECK(vfs_bytes_are_zero(&ctx.state.loops[0], sizeof(ctx.state.loops[0])));
@@ -797,7 +797,7 @@ static bool vfs_call_rename(
     endpoint_t ep,
     const char *oldp,
     const char *newp,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     uint8_t buf[256];
@@ -908,7 +908,7 @@ static bool test_review_regressions(void)
 
     /* 2. Finding #8a: LOOP_ATTACH with read-only grant fails with GRANT and rolls back cleanly! */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/reg.img");
         w.path_len = 8U;
         req = vfs_core_test_request(&ctx, VFS_MESSAGE_BLKCTL);
@@ -925,7 +925,7 @@ static bool test_review_regressions(void)
 
     /* Attach /reg.img on loop0 and format MFS v2 with non-zero root uid=100, gid=200. */
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/reg.img"); w.path_len = 8U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
@@ -935,29 +935,29 @@ static bool test_review_regressions(void)
     /* Attach /cr.img read-only on loop1 -> RW CRYPT_OPEN fails explicitly with READ_ONLY; RO succeeds;
      * mount -t mfs on crypt-claimed loop1 fails with BUSY! */
     {
-        struct micros_blkctl_wire w = {
-            .op = MICROS_BLKCTL_LOOP_ATTACH, .index = 1U, .flags = MICROS_BLKCTL_FLAG_RDONLY
+        struct blkctl_wire w = {
+            .op = BLKCTL_LOOP_ATTACH, .index = 1U, .flags = BLKCTL_FLAG_RDONLY
         };
         strcpy(w.path, "/cr.img"); w.path_len = 7U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_OPEN};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_OPEN};
         strcpy(w.path, "/dev/loop1"); w.path_len = 10U;
         strcpy(w.name, "robox"); w.name_len = 5U;
         memcpy(w.passphrase, "pw", 2U); w.pass_len = 2U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_READ_ONLY));
-        w.flags = MICROS_BLKCTL_FLAG_RDONLY;
+        w.flags = BLKCTL_FLAG_RDONLY;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     CHECK(vfs_call_mount(&ctx, ep, "/dev/loop1", "/mnt", "mfs", VFS_MOUNT_RDONLY, VFS_RESULT_BUSY));
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_CLOSE};
+        struct blkctl_wire w = {.op = BLKCTL_CRYPT_CLOSE};
         strcpy(w.name, "robox"); w.name_len = 5U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 1U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_DETACH, .index = 1U};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
 
@@ -1122,7 +1122,7 @@ static bool test_review_regressions(void)
     lfd = g_act.descriptor;
     union { uint8_t bytes[4096]; struct mfs_superblock sb; } sb_chk;
     CHECK(vfs_fd_read_at(&ctx, ep, lfd, 0U, sb_chk.bytes, 4096U, VFS_RESULT_OK));
-    CHECK(sb_chk.sb.mount_state == MICROS_MFS_STATE_CLEAN);
+    CHECK(sb_chk.sb.mount_state == MFS_STATE_CLEAN);
     req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = lfd;
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
@@ -1131,9 +1131,9 @@ static bool test_review_regressions(void)
     req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_CHROOT, "/jail", 0U, 0U);
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_FIND};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_FIND};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
-        w.op = MICROS_BLKCTL_LOOP_STATUS;
+        w.op = BLKCTL_LOOP_STATUS;
         w.index = 0U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
     }
@@ -1146,7 +1146,7 @@ static bool test_review_regressions(void)
     ctx.state.processes[pslot].root_vnode = 1U;
     CHECK(vfs_release_vnode_reference(&ctx.state, (size_t)(old_rt - 1U), &ctx.fixture.io) == VFS_CORE_OK);
     {
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_DETACH, .index = 0U};
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
 
@@ -1155,7 +1155,7 @@ static bool test_review_regressions(void)
     {
         struct vfs_request uv = vfs_core_test_request(&ctx, VFS_MESSAGE_UNVEIL);
         uv.source = ep;
-        uv.mode = MICROS_UNVEIL_READ;
+        uv.mode = SANDBOX_UNVEIL_READ;
         uv.grant = vfs_test_fixture_add_application_grant(
             &ctx.fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)"/cr.img", 8U
         );
@@ -1167,24 +1167,24 @@ static bool test_review_regressions(void)
         lock.source = ep;
         CHECK(vfs_step_ok(&ctx, &lock) && g_act.result == VFS_RESULT_OK);
 
-        struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 1U};
+        struct blkctl_wire w = {.op = BLKCTL_LOOP_ATTACH, .index = 1U};
         strcpy(w.path, "/cr.img"); w.path_len = 7U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_ACCESS));
 
-        w.flags = MICROS_BLKCTL_FLAG_RDONLY;
+        w.flags = BLKCTL_FLAG_RDONLY;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
 
         /* /dev/loop1 was NOT unveiled, so CRYPT_OPEN on /dev/loop1 must fail with NOT_FOUND! */
         memset(&w, 0, sizeof(w));
-        w.op = MICROS_BLKCTL_CRYPT_OPEN;
-        w.flags = MICROS_BLKCTL_FLAG_RDONLY;
+        w.op = BLKCTL_CRYPT_OPEN;
+        w.flags = BLKCTL_FLAG_RDONLY;
         strcpy(w.path, "/dev/loop1"); w.path_len = 10U;
         strcpy(w.name, "uvdeny"); w.name_len = 6U;
         memcpy(w.passphrase, "pw", 2U); w.pass_len = 2U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_NOT_FOUND));
 
         memset(&w, 0, sizeof(w));
-        w.op = MICROS_BLKCTL_LOOP_DETACH;
+        w.op = BLKCTL_LOOP_DETACH;
         w.index = 1U;
         CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }

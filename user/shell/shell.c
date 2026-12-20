@@ -14,7 +14,7 @@ static bool shell_write(
     size_t size
 )
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     return micros_application_write_all(
         client,

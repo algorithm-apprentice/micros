@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_NET_HW_CADENCE_GEM_H
-#define MICROS_LIB_NET_HW_CADENCE_GEM_H
+#ifndef NET_HW_CADENCE_GEM_H
+#define NET_HW_CADENCE_GEM_H
 
 #include <stdbool.h>
 #include <stddef.h>

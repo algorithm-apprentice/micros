@@ -412,7 +412,7 @@ void pm_control_exit_detach_commit_prevalidated(
         &objects->threads[plan->thread.slot];
     struct process *process =
         &objects->processes[plan->process.slot];
-    uint32_t generation = thread->generation; MICROS_TEST_STACK_DETACHING(objects, plan->thread);
+    uint32_t generation = thread->generation; TEST_STACK_DETACHING(objects, plan->thread);
 
     thread->scheduler_assigned = false;
     thread->scheduler_preemptible = false;

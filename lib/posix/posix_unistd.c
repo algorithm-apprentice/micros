@@ -19,7 +19,7 @@
 #include "lib/runtime/memory.h"
 #include "micros/termios.h"
 
-static ssize_t fail_transfer(enum micros_application_client_error error, enum micros_vfs_result result)
+static ssize_t fail_transfer(enum micros_application_client_error error, enum vfs_result result)
 {
     if (error == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_ACCESS) {
         return micros_posix_set_errno(EBADF);
@@ -83,7 +83,7 @@ static __attribute__((noinline)) ssize_t read_timed(
         }
         struct micros_application_time_result wait;
 
-        error = micros_application_clock_nanosleep(MICROS_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
+        error = micros_application_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
         if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != PM_RESULT_OK) {
             return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
                 error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : PM_RESULT_STATE
@@ -954,7 +954,7 @@ static bool blkdev_copy_str(char *dst, size_t cap, const char *src, uint32_t *le
 }
 
 static void blkdev_fill_status(
-    const struct micros_blkctl_wire *w,
+    const struct blkctl_wire *w,
     struct micros_blkdev_status *out
 )
 {
@@ -977,7 +977,7 @@ static void blkdev_fill_status(
     out->backing_path[sizeof(out->backing_path) - 1U] = '\0';
 }
 
-static int blkdev_call(struct micros_blkctl_wire *w)
+static int blkdev_call(struct blkctl_wire *w)
 {
     struct micros_application_vfs_result res = {0};
     struct micros_application_client *client;
@@ -998,10 +998,10 @@ static int blkdev_call(struct micros_blkctl_wire *w)
 
 int micros_loop_find_free(void)
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
 
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_LOOP_FIND;
+    w.op = BLKCTL_LOOP_FIND;
     if (blkdev_call(&w) != 0) {
         return -1;
     }
@@ -1015,7 +1015,7 @@ int micros_loop_attach(
     int *assigned_index_out
 )
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
     char resolved[PATH_MAX];
     const char *send_path = backing_path;
 
@@ -1034,8 +1034,8 @@ int micros_loop_attach(
         errno = saved;
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_LOOP_ATTACH;
-    w.index = loop_index < 0 ? MICROS_BLKCTL_LOOP_AUTO : (uint32_t)loop_index;
+    w.op = BLKCTL_LOOP_ATTACH;
+    w.index = loop_index < 0 ? BLKCTL_LOOP_AUTO : (uint32_t)loop_index;
     w.flags = flags;
     if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)) {
         return micros_posix_set_errno(ENAMETOOLONG);
@@ -1051,26 +1051,26 @@ int micros_loop_attach(
 
 int micros_loop_detach(int loop_index)
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
 
     if (loop_index < 0) {
         return micros_posix_set_errno(EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_LOOP_DETACH;
+    w.op = BLKCTL_LOOP_DETACH;
     w.index = (uint32_t)loop_index;
     return blkdev_call(&w);
 }
 
 int micros_loop_status(int loop_index, struct micros_blkdev_status *status_out)
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
 
     if (loop_index < 0) {
         return micros_posix_set_errno(EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_LOOP_STATUS;
+    w.op = BLKCTL_LOOP_STATUS;
     w.index = (uint32_t)loop_index;
     if (blkdev_call(&w) != 0) {
         return -1;
@@ -1087,7 +1087,7 @@ int micros_crypt_open(
     unsigned int flags
 )
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
     char resolved[PATH_MAX];
     const char *send_path = backing_path;
 
@@ -1108,7 +1108,7 @@ int micros_crypt_open(
         errno = saved;
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_CRYPT_OPEN;
+    w.op = BLKCTL_CRYPT_OPEN;
     w.flags = flags;
     if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)
         || !blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
@@ -1124,13 +1124,13 @@ int micros_crypt_open(
 
 int micros_crypt_close(const char *map_name)
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
 
     if (map_name == NULL || map_name[0] == '\0') {
         return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_CRYPT_CLOSE;
+    w.op = BLKCTL_CRYPT_CLOSE;
     if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
         return micros_posix_set_errno(ENAMETOOLONG);
     }
@@ -1139,13 +1139,13 @@ int micros_crypt_close(const char *map_name)
 
 int micros_crypt_status(const char *map_name, struct micros_blkdev_status *status_out)
 {
-    struct micros_blkctl_wire w;
+    struct blkctl_wire w;
 
     if (map_name == NULL || map_name[0] == '\0') {
         return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
     }
     micros_runtime_memset(&w, 0, sizeof(w));
-    w.op = MICROS_BLKCTL_CRYPT_STATUS;
+    w.op = BLKCTL_CRYPT_STATUS;
     if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
         return micros_posix_set_errno(ENAMETOOLONG);
     }
@@ -2116,7 +2116,7 @@ pid_t getppid(void)
     struct micros_application_client *client;
     int slot = -1;
     uint64_t ppid = 1;
-    enum micros_pm_result pm_res = PM_RESULT_OK;
+    enum pm_result pm_res = PM_RESULT_OK;
 
     client = micros_posix_acquire_client(&slot);
     if (client != NULL) {
@@ -2422,7 +2422,7 @@ int setgroups(size_t size, const gid_t *list)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (size > MICROS_CRED_GROUPS_MAX) {
+    if (size > PM_CRED_GROUPS_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_setgroups((uint32_t)size, list, &res);

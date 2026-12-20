@@ -555,7 +555,7 @@ uint64_t net_next_timeout_ms(
 bool net_consume_readiness_dirty(struct net_state *state);
 
 /* Socket operations (return VFS_RESULT_* codes) */
-enum micros_vfs_result net_socket_create_ns(
+enum vfs_result net_socket_create_ns(
     struct net_state *state,
     uint8_t net_ns,
     uint16_t domain,
@@ -565,7 +565,7 @@ enum micros_vfs_result net_socket_create_ns(
     uint32_t *handle_out
 );
 
-enum micros_vfs_result net_socket_create(
+enum vfs_result net_socket_create(
     struct net_state *state,
     uint16_t domain,
     uint16_t sock_type,
@@ -574,32 +574,32 @@ enum micros_vfs_result net_socket_create(
     uint32_t *handle_out
 );
 
-enum micros_vfs_result net_socket_close(
+enum vfs_result net_socket_close(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle
 );
 
-enum micros_vfs_result net_socket_bind(
+enum vfs_result net_socket_bind(
     struct net_state *state,
     uint32_t handle,
     const struct net_addr *addr
 );
 
-enum micros_vfs_result net_socket_listen(
+enum vfs_result net_socket_listen(
     struct net_state *state,
     uint32_t handle,
     uint32_t backlog
 );
 
-enum micros_vfs_result net_socket_accept(
+enum vfs_result net_socket_accept(
     struct net_state *state,
     uint32_t handle,
     uint32_t *new_handle_out,
     struct net_addr *peer_out
 );
 
-enum micros_vfs_result net_socket_connect(
+enum vfs_result net_socket_connect(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -607,7 +607,7 @@ enum micros_vfs_result net_socket_connect(
     bool nonblock
 );
 
-enum micros_vfs_result net_socket_send(
+enum vfs_result net_socket_send(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -618,7 +618,7 @@ enum micros_vfs_result net_socket_send(
     size_t *sent_out
 );
 
-enum micros_vfs_result net_socket_recv(
+enum vfs_result net_socket_recv(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -630,26 +630,26 @@ enum micros_vfs_result net_socket_recv(
     uint32_t *out_flags
 );
 
-enum micros_vfs_result net_socket_shutdown(
+enum vfs_result net_socket_shutdown(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     uint32_t how
 );
 
-enum micros_vfs_result net_socket_getsockname(
+enum vfs_result net_socket_getsockname(
     const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 );
 
-enum micros_vfs_result net_socket_getpeername(
+enum vfs_result net_socket_getpeername(
     const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 );
 
-enum micros_vfs_result net_socket_getsockopt(
+enum vfs_result net_socket_getsockopt(
     struct net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -658,7 +658,7 @@ enum micros_vfs_result net_socket_getsockopt(
     uint32_t *opt_len_out
 );
 
-enum micros_vfs_result net_socket_setsockopt(
+enum vfs_result net_socket_setsockopt(
     struct net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -756,7 +756,7 @@ void net_fill_wg_snapshot(
     struct net_wg_snapshot *out
 );
 
-enum micros_vfs_result net_config(
+enum vfs_result net_config(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,

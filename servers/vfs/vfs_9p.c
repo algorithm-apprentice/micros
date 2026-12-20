@@ -146,7 +146,7 @@ static uint32_t p9_alloc_fid(struct vfs_9p_vol *vol)
     return P9_NOFID;
 }
 
-static enum micros_vfs_result p9_ecode_to_vfs(uint32_t ecode)
+static enum vfs_result p9_ecode_to_vfs(uint32_t ecode)
 {
     switch (ecode) {
     case P9_EPERM: return VFS_RESULT_PERM;
@@ -171,7 +171,7 @@ static enum micros_vfs_result p9_ecode_to_vfs(uint32_t ecode)
     }
 }
 
-static void p9_fail_vfs(struct vfs_ramfs_response *resp, enum micros_vfs_result vr)
+static void p9_fail_vfs(struct vfs_ramfs_response *resp, enum vfs_result vr)
 {
     vfs_zero_bytes(resp, sizeof(*resp));
     resp->failure = vr;
@@ -313,7 +313,7 @@ static void p9_clunk_fid(
     }
 }
 
-static enum micros_vfs_result p9_do_getattr(
+static enum vfs_result p9_do_getattr(
     struct vfs_9p_vol *vol,
     const struct vfs_io *io,
     uint32_t fid,
@@ -338,7 +338,7 @@ static enum micros_vfs_result p9_do_getattr(
     return st == P9_DECODE_OK ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
-static enum micros_vfs_result p9_do_walk_single(
+static enum vfs_result p9_do_walk_single(
     struct vfs_9p_vol *vol,
     const struct vfs_io *io,
     uint32_t fid,
@@ -379,7 +379,7 @@ static enum micros_vfs_result p9_do_walk_single(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result p9_do_lopen(
+static enum vfs_result p9_do_lopen(
     struct vfs_9p_vol *vol,
     const struct vfs_io *io,
     uint32_t fid,
@@ -406,7 +406,7 @@ static enum micros_vfs_result p9_do_lopen(
     return st == P9_DECODE_OK ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
-static enum micros_vfs_result p9_ensure_io_fid(
+static enum vfs_result p9_ensure_io_fid(
     struct vfs_9p_vol *vol,
     const struct vfs_io *io,
     struct vfs_9p_node *node,
@@ -417,7 +417,7 @@ static enum micros_vfs_result p9_ensure_io_fid(
     uint8_t granted_mode = want_mode;
     uint32_t new_fid;
     uint32_t iounit = 0U;
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (node->io_fid != 0U) {
         if (
@@ -583,7 +583,7 @@ static void p9_fill_node_resp(
     resp->position = (uint64_t)n->uid | ((uint64_t)n->gid << 32);
 }
 
-static enum micros_vfs_result p9_register_or_dedup_node(
+static enum vfs_result p9_register_or_dedup_node(
     struct vfs_state *state,
     struct vfs_9p_vol *vol,
     const struct vfs_io *io,
@@ -697,7 +697,7 @@ bool vfs_9p_node_is_valid(const struct vfs_state *state, uint64_t node)
     return p9_resolve_node((struct vfs_state *)state, node, NULL, NULL) != NULL;
 }
 
-enum micros_vfs_result vfs_9p_mount(
+enum vfs_result vfs_9p_mount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t mount_id,
@@ -723,7 +723,7 @@ enum micros_vfs_result vfs_9p_mount(
     struct p9_getattr ga;
     uint32_t root_mode = 0U;
     enum p9_decode_status st;
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (
         state == NULL
@@ -848,7 +848,7 @@ enum micros_vfs_result vfs_9p_mount(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result vfs_9p_set_readonly(
+enum vfs_result vfs_9p_set_readonly(
     struct vfs_state *state,
     uint8_t vol_slot,
     bool readonly
@@ -862,7 +862,7 @@ enum micros_vfs_result vfs_9p_set_readonly(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result vfs_9p_unmount(
+enum vfs_result vfs_9p_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot
@@ -889,7 +889,7 @@ enum micros_vfs_result vfs_9p_unmount(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result vfs_9p_fsync(
+enum vfs_result vfs_9p_fsync(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint64_t node
@@ -902,7 +902,7 @@ enum micros_vfs_result vfs_9p_fsync(
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
     enum p9_decode_status st;
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (n == NULL || vol == NULL) {
         return VFS_RESULT_STATE;
@@ -943,7 +943,7 @@ static enum vfs_backend_status p9_handle_lookup(
     uint32_t tmp_fid;
     bool tmp_is_live = false;
     struct p9_getattr ga;
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (start_node == NULL || vol == NULL) {
         p9_fail_vfs(resp, VFS_RESULT_NOT_FOUND);
@@ -1157,7 +1157,7 @@ static enum vfs_backend_status p9_handle_create_or_mkdir(
         resp->result = RAMFS_RESULT_NO_SPACE;
         return VFS_BACKEND_OK;
     }
-    enum micros_vfs_result r = p9_do_walk_single(vol, io, parent->walk_fid, open_fid, NULL, 0U, NULL);
+    enum vfs_result r = p9_do_walk_single(vol, io, parent->walk_fid, open_fid, NULL, 0U, NULL);
     if (r != VFS_RESULT_OK) {
         p9_fail_vfs(resp, r);
         return VFS_BACKEND_OK;
@@ -1233,7 +1233,7 @@ static enum vfs_backend_status p9_handle_read_write(
     struct vfs_9p_node *node = p9_resolve_node(state, req->node, &vol, NULL);
     uint8_t *buf = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
     bool is_write = req->operation == VFS_RAMFS_WRITE;
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (node == NULL || vol == NULL || req->count > VFS_TRANSFER_MAX) {
         return VFS_BACKEND_INVARIANT;
@@ -1371,7 +1371,7 @@ static enum vfs_backend_status p9_handle_getdents(
     uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
     size_t rec_size = VFS_BACKEND_DIRENT_SIZE;
     uint64_t dir_end = vfs_node_directory_end(state, req->node);
-    enum micros_vfs_result r;
+    enum vfs_result r;
 
     if (node == NULL || vol == NULL) {
         p9_fail_vfs(resp, VFS_RESULT_NOT_FOUND);
@@ -1782,7 +1782,7 @@ enum vfs_backend_status vfs_9p_call(
         return VFS_BACKEND_OK;
     }
     case VFS_RAMFS_FSYNC: {
-        enum micros_vfs_result fr = vfs_9p_fsync(state, io, req->node);
+        enum vfs_result fr = vfs_9p_fsync(state, io, req->node);
 
         if (fr != VFS_RESULT_OK) {
             p9_fail_vfs(resp, fr);
@@ -1862,7 +1862,7 @@ enum vfs_backend_status vfs_9p_call(
         struct vfs_9p_vol *vol = NULL;
         struct vfs_9p_node *node = p9_resolve_node(state, req->node, &vol, NULL);
         struct p9_getattr ga;
-        enum micros_vfs_result r;
+        enum vfs_result r;
         uint32_t canon_mode = 0U;
 
         if (node == NULL || vol == NULL) {

@@ -63,7 +63,7 @@ static bool verify_tty_stage_1101(
     fixture->tty_uart_pte = handoff_test_leaf_pte_for(fixture,
         fixture->objects,
         fixture->processes[HANDOFF_GRANTEE],
-        MICROS_TTY_UART_VIRTUAL_BASE
+        TTY_UART_VIRTUAL_BASE
     );
     if (
         fixture->tty_spare_pte == NULL
@@ -201,7 +201,7 @@ static bool verify_tty_stage_1105(
     if (
         user_address_space_lookup(
             fixture->processes[HANDOFF_GRANTEE],
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             &fixture->physical_address,
             &fixture->permissions
         ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
@@ -225,7 +225,7 @@ static bool verify_tty_stage_1106(
     if (
         user_address_space_translate(
             fixture->processes[HANDOFF_GRANTEE],
-            MICROS_TTY_UART_VIRTUAL_BASE + 17,
+            TTY_UART_VIRTUAL_BASE + 17,
             &fixture->physical_address,
             &fixture->permissions,
             &fixture->contiguous
@@ -281,7 +281,7 @@ static bool verify_tty_stage_1108(
     if (
         ipc_buffer_snapshot(
             fixture->processes[HANDOFF_GRANTEE],
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             IPC_BUFFER_READ,
             &fixture->observed_message
         ) != IPC_BUFFER_ERROR_INVARIANT
@@ -366,7 +366,7 @@ static bool verify_tty_stage_1109(
     if (
         user_address_space_release_page(
             fixture->processes[HANDOFF_GRANTEE],
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             &fixture->physical_address
         ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || fixture->physical_address != UINT64_C(0x1122334455667788)
@@ -448,7 +448,7 @@ static bool verify_tty_stage_1110(
     fixture->grant_frame.a0 = UINT64_C(0x1122334455667788);
     handoff_test_fill_bytes(fixture, &fixture->grant_arguments, 0, sizeof(fixture->grant_arguments));
     fixture->grant_arguments.a0 = fixture->endpoints[HANDOFF_GRANTOR];
-    fixture->grant_arguments.a1 = MICROS_TTY_UART_VIRTUAL_BASE;
+    fixture->grant_arguments.a1 = TTY_UART_VIRTUAL_BASE;
     fixture->grant_arguments.a2 = TTY_UART_MAPPED_LENGTH;
     fixture->grant_arguments.a3 = GRANT_PERMISSION_READ;
     fixture->grant_arguments.a7 = SYSCALL_ABI_GRANT_CREATE;
@@ -512,7 +512,7 @@ static bool verify_tty_stage_1111(
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->device_copy_grant,
             0,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             16
         ) != GRANT_ERROR_INVARIANT
     ) {
@@ -538,7 +538,7 @@ static bool verify_tty_stage_1111(
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->device_copy_grant,
             0,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             16
         ) != GRANT_ERROR_INVARIANT
     ) {
@@ -560,7 +560,7 @@ static bool verify_tty_stage_1111(
     handoff_test_fill_bytes(fixture, &fixture->grant_arguments, 0, sizeof(fixture->grant_arguments));
     fixture->grant_arguments.a0 = fixture->endpoints[HANDOFF_GRANTOR];
     fixture->grant_arguments.a1 = fixture->device_copy_grant;
-    fixture->grant_arguments.a3 = MICROS_TTY_UART_VIRTUAL_BASE;
+    fixture->grant_arguments.a3 = TTY_UART_VIRTUAL_BASE;
     fixture->grant_arguments.a4 = 16;
     fixture->grant_arguments.a7 = SYSCALL_ABI_GRANT_COPY_FROM;
     if (

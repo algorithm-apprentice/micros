@@ -74,7 +74,7 @@ static bool elf_spawn_decode_pm_result(
     ) {
         return false;
     }
-    candidate.result = (enum micros_pm_result)(int32_t)elf_spawn_client_read_u32(message->payload + 8);
+    candidate.result = (enum pm_result)(int32_t)elf_spawn_client_read_u32(message->payload + 8);
     candidate.pid = elf_spawn_client_read_u64(message->payload + 16);
     candidate.exit_kind = (enum pm_exit_kind)elf_spawn_client_read_u32(message->payload + 24);
     candidate.exit_code = (int32_t)elf_spawn_client_read_u32(message->payload + 28);
@@ -162,7 +162,7 @@ bool elf_spawn_client_startup(int argc, char *argv[], char *envp[], bool init)
         || argv[argc] != NULL
         || micros_application_pid != (uint64_t)(init ? ELF_SPAWN_INIT_PID
                                                     : ELF_SPAWN_CHILD_PID)
-        || micros_application_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || micros_application_page_size != SPAWN_APP_STACK_PAGE_SIZE
         || micros_application_pm_endpoint == micros_application_vfs_endpoint
     ) {
         return false;

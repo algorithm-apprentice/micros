@@ -90,7 +90,7 @@ static enum vm_core_error prepare_binary_plans(
     struct application_stack_plan *stack_plan
 )
 {
-    if (executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
+    if (executable_size > SPAWN_APP_EXECUTABLE_SIZE_MAX) {
         return vm_core_prepare_failure(state, VM_CORE_ERROR_TOO_BIG);
     }
     if (request_size > SPAWN_REQUEST_SIZE_MAX) {
@@ -609,7 +609,7 @@ static bool build_load_data_entries(
         } else {
             entry->virtual_address = index < state->transaction.elf_plan.page_count
                 ? state->transaction.elf_plan.pages[index].virtual_address
-                : MICROS_APPLICATION_STACK_BASE;
+                : SPAWN_APP_STACK_BASE;
             entry->permissions = index < state->transaction.elf_plan.page_count
                 ? state->transaction.elf_plan.pages[index].permissions
                 : SV39_PERMISSION_USER
@@ -718,7 +718,7 @@ enum vm_core_error vm_load_next_page(
             < state->transaction.elf_plan.page_count
         ? state->transaction.elf_plan.pages[page_index]
             .virtual_address
-        : MICROS_APPLICATION_STACK_BASE;
+        : SPAWN_APP_STACK_BASE;
     candidate.physical_address =
         state->transaction.data_frames[page_index];
     candidate.permissions = page_index
@@ -790,7 +790,7 @@ enum vm_core_error vm_load_fill_scratch(
     if (
         state == NULL
         || page == NULL
-        || page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || page_size != SPAWN_APP_STACK_PAGE_SIZE
         || image_bytes_size > page_size
         || (image_bytes_size != 0 && image_bytes == NULL)
     ) {

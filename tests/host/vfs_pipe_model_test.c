@@ -47,7 +47,7 @@ struct model {
 };
 
 struct expected_reply {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     unsigned units;
     uint8_t byte;
 };

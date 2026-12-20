@@ -25,17 +25,17 @@ enum {
     MFS_SINGLE_INDIRECT_END =
         MFS_DIRECT_BLOCKS + MFS_INDIRECT_ENTRIES,
     MFS_FILE_BLOCKS_MAX = MFS_MAX_TOTAL_BLOCKS,
-    MICROS_MFS_FILE_SIZE_MAX = MFS_FILE_BLOCKS_MAX * MFS_BLOCK_SIZE,
+    MFS_FILE_SIZE_MAX = MFS_FILE_BLOCKS_MAX * MFS_BLOCK_SIZE,
     MFS_DIRENT_SIZE = 64,
     MFS_DIRENT_EXT_SIZE = 72,
     MFS_DIRENT_EXT256_SIZE = 272,
     MFS_DIRENTS_PER_BLOCK = 64,
     MFS_DIRECTORY_BLOCKS_MAX = 32,
     MFS_DIRECTORY_SLOTS_MAX = MFS_DIRECTORY_BLOCKS_MAX * MFS_DIRENTS_PER_BLOCK,
-    MICROS_MFS_NAME_MAX = 56,
+    MFS_NAME_MAX = 56,
     MFS_EXT2_NAME_MAX = 255,
     MFS_EXT2_MAX_TOTAL_BLOCKS = 2097152, /* 8 GiB at 4 KiB blocks */
-    MICROS_MFS_SYMLINK_MAX = 256,
+    MFS_SYMLINK_MAX = 256,
     MFS_TRANSFER_MAX = 4096,
     MFS_LOCK_CAPACITY = 128,
     MFS_DATA_CACHE_SLOTS = 64,
@@ -47,29 +47,29 @@ enum {
 #define MFS_EXT2_CURSOR_END UINT32_C(0xffffffff)
 
 #define MFS_MAGIC UINT32_C(0x3153464d)
-#define MICROS_MFS_FNV_OFFSET UINT64_C(14695981039346656037)
-#define MICROS_MFS_FNV_PRIME UINT64_C(1099511628211)
+#define MFS_FNV_OFFSET UINT64_C(14695981039346656037)
+#define MFS_FNV_PRIME UINT64_C(1099511628211)
 
 enum mfs_mount_state {
-    MICROS_MFS_STATE_CLEAN = 1,
-    MICROS_MFS_STATE_DIRTY = 2,
+    MFS_STATE_CLEAN = 1,
+    MFS_STATE_DIRTY = 2,
 };
 
-#define MICROS_MFS_MODE_TYPE_MASK UINT32_C(0x0000f000)
-#define MICROS_MFS_MODE_FIFO UINT32_C(0x00001000)
+#define MFS_MODE_TYPE_MASK UINT32_C(0x0000f000)
+#define MFS_MODE_FIFO UINT32_C(0x00001000)
 #define MFS_MODE_DIRECTORY UINT32_C(0x00004000)
 #define MFS_MODE_REGULAR UINT32_C(0x00008000)
-#define MICROS_MFS_MODE_SYMLINK UINT32_C(0x0000a000)
+#define MFS_MODE_SYMLINK UINT32_C(0x0000a000)
 #define MFS_MODE_SOCKET UINT32_C(0x0000c000)
 #define MFS_MODE_PERMISSIONS UINT32_C(0x00000fff)
 
-enum micros_mfs_dirent_type {
-    MICROS_MFS_DTYPE_UNKNOWN = 0,
-    MICROS_MFS_DTYPE_REG = 1,
-    MICROS_MFS_DTYPE_DIR = 2,
-    MICROS_MFS_DTYPE_SYMLINK = 3,
-    MICROS_MFS_DTYPE_FIFO = 4,
-    MICROS_MFS_DTYPE_SOCK = 5,
+enum mfs_dirent_type {
+    MFS_DTYPE_UNKNOWN = 0,
+    MFS_DTYPE_REG = 1,
+    MFS_DTYPE_DIR = 2,
+    MFS_DTYPE_SYMLINK = 3,
+    MFS_DTYPE_FIFO = 4,
+    MFS_DTYPE_SOCK = 5,
 };
 
 #define MFS_SETATTR_MODE UINT32_C(0x00000001)
@@ -118,11 +118,11 @@ struct mfs_superblock {
 
 _Static_assert(
     sizeof(struct mfs_superblock) == MFS_BLOCK_SIZE,
-    "micros_mfs_superblock must be exactly 4096 bytes"
+    "mfs_superblock must be exactly 4096 bytes"
 );
 _Static_assert(
     offsetof(struct mfs_superblock, checksum) == 4088,
-    "micros_mfs_superblock checksum must be at offset 4088"
+    "mfs_superblock checksum must be at offset 4088"
 );
 
 /* On-disk 128-byte POSIX inode */
@@ -145,7 +145,7 @@ struct mfs_disk_inode {
 
 _Static_assert(
     sizeof(struct mfs_disk_inode) == 128,
-    "micros_mfs_disk_inode must be exactly 128 bytes"
+    "mfs_disk_inode must be exactly 128 bytes"
 );
 
 /* On-disk 64-byte directory entry (also returned by GETDENTS when flags == 0) */
@@ -153,27 +153,27 @@ struct mfs_dirent {
     uint32_t inode;
     uint16_t name_len;
     uint16_t file_type;
-    char name[MICROS_MFS_NAME_MAX];
+    char name[MFS_NAME_MAX];
 };
 
 _Static_assert(
     sizeof(struct mfs_dirent) == MFS_DIRENT_SIZE,
-    "micros_mfs_dirent must be exactly 64 bytes"
+    "mfs_dirent must be exactly 64 bytes"
 );
 
-/* Extended 72-byte directory entry returned by GETDENTS with MICROS_MFS_GETDENTS_FLAG_EXT */
+/* Extended 72-byte directory entry returned by GETDENTS with MFS_GETDENTS_FLAG_EXT */
 struct mfs_dirent_ext {
     uint32_t inode;
     uint32_t generation;
     uint16_t name_len;
     uint16_t file_type;
     uint32_t reserved;
-    char name[MICROS_MFS_NAME_MAX];
+    char name[MFS_NAME_MAX];
 };
 
 _Static_assert(
     sizeof(struct mfs_dirent_ext) == MFS_DIRENT_EXT_SIZE,
-    "micros_mfs_dirent_ext must be exactly 72 bytes"
+    "mfs_dirent_ext must be exactly 72 bytes"
 );
 
 /* Extended 272-byte directory entry returned by GETDENTS with MFS_GETDENTS_FLAG_EXT256 (ext2 root) */
@@ -191,8 +191,8 @@ _Static_assert(
     "mfs_dirent_ext256 must be exactly 272 bytes"
 );
 
-/* 80-byte POSIX stat payload returned by MICROS_MFS_MESSAGE_STAT */
-struct micros_mfs_stat {
+/* 80-byte POSIX stat payload returned by MFS_MESSAGE_STAT */
+struct mfs_stat {
     uint32_t ino;
     uint32_t generation;
     uint32_t mode;
@@ -208,8 +208,8 @@ struct micros_mfs_stat {
 };
 
 _Static_assert(
-    sizeof(struct micros_mfs_stat) == 80,
-    "micros_mfs_stat must be exactly 80 bytes"
+    sizeof(struct mfs_stat) == 80,
+    "mfs_stat must be exactly 80 bytes"
 );
 
 /* IPC message namespace (0x000a0001..0x000a0016) */

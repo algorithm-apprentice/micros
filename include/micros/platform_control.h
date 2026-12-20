@@ -33,7 +33,7 @@ enum platform_control_command {
 #define PLATFORM_BLK_FLAG_FLUSH UINT32_C(0x00000002)
 #define PLATFORM_BLK_FLAG_PRIMARY_PRESENT UINT32_C(0x00000004)
 
-struct micros_platform_blk_info {
+struct platform_blk_info {
     uint32_t version;
     uint32_t device_index;
     uint32_t slot_index;
@@ -47,8 +47,8 @@ struct micros_platform_blk_info {
 };
 
 _Static_assert(
-    sizeof(struct micros_platform_blk_info) == 48U,
-    "micros_platform_blk_info ABI must remain 48 bytes"
+    sizeof(struct platform_blk_info) == 48U,
+    "platform_blk_info ABI must remain 48 bytes"
 );
 
 #define PLATFORM_SNAPSHOT_FLAG_FROM_FDT UINT32_C(0x00000001)
@@ -72,7 +72,7 @@ struct p9_device_info {
 
 _Static_assert(
     sizeof(struct p9_device_info) == 64U,
-    "micros_p9_device_info ABI must remain 64 bytes"
+    "p9_device_info ABI must remain 64 bytes"
 );
 
 struct platform_virtio_slot_snapshot {
@@ -89,7 +89,7 @@ struct platform_virtio_slot_snapshot {
 
 _Static_assert(
     sizeof(struct platform_virtio_slot_snapshot) == 72U,
-    "micros_platform_virtio_slot_snapshot ABI must remain 72 bytes"
+    "platform_virtio_slot_snapshot ABI must remain 72 bytes"
 );
 
 struct platform_snapshot {
@@ -141,7 +141,7 @@ struct platform_snapshot {
 
 _Static_assert(
     sizeof(struct platform_snapshot) == 1592U,
-    "micros_platform_snapshot ABI must remain 1592 bytes"
+    "platform_snapshot ABI must remain 1592 bytes"
 );
 
 #endif

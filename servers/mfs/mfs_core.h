@@ -106,7 +106,7 @@ struct mfs_state {
             uint32_t block_alloc_hint;
             struct mfs_volume_walk recover_walk;
             uint8_t recover_zmap[MFS_BLOCK_SIZE];
-            char recover_names[MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
+            char recover_names[MFS_DIRECTORY_SLOTS_MAX][MFS_NAME_MAX];
         };
         struct ext2_root_state ext2;
     };

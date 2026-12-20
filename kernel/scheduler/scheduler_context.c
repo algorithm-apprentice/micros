@@ -60,8 +60,8 @@ struct kernel_objects *scheduler_runtime_authoritative_objects(void)
 }
 
 void scheduler_runtime_copy_user_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 )
 {
     (void)micros_runtime_memcpy(destination, source, sizeof(*destination));

@@ -33,7 +33,7 @@ static size_t median_of_three(
     size_t a,
     size_t b,
     size_t c,
-    micros_bounded_sort_compare compare,
+    bounded_sort_compare compare,
     void *context
 )
 {
@@ -58,7 +58,7 @@ static void insertion_sort_range(
     size_t start,
     size_t count,
     size_t width,
-    micros_bounded_sort_compare compare,
+    bounded_sort_compare compare,
     void *context
 )
 {
@@ -85,17 +85,17 @@ static void insertion_sort_range(
     }
 }
 
-enum micros_bounded_sort_result micros_bounded_sort(
+enum bounded_sort_result bounded_sort(
     void *base,
     size_t count,
     size_t width,
-    micros_bounded_sort_compare compare,
+    bounded_sort_compare compare,
     void *context
 )
 {
     /* Defer the larger partition so each nested active range at least halves. */
     struct bounded_sort_range pending[8];
-    _Static_assert(MICROS_BOUNDED_SORT_COUNT_MAX <= 128, "recheck range stack and index bounds");
+    _Static_assert(BOUNDED_SORT_COUNT_MAX <= 128, "recheck range stack and index bounds");
     size_t pending_count = 0;
     uint8_t *bytes = base;
     size_t start;
@@ -104,13 +104,13 @@ enum micros_bounded_sort_result micros_bounded_sort(
     if (
         width == 0
         || compare == NULL
-        || count > MICROS_BOUNDED_SORT_COUNT_MAX
+        || count > BOUNDED_SORT_COUNT_MAX
         || (count != 0 && (base == NULL || width > SIZE_MAX / count))
     ) {
-        return MICROS_BOUNDED_SORT_ERROR_ARGUMENT;
+        return BOUNDED_SORT_ERROR_ARGUMENT;
     }
     if (count < 2) {
-        return MICROS_BOUNDED_SORT_OK;
+        return BOUNDED_SORT_OK;
     }
 
     start = 0;
@@ -309,5 +309,5 @@ enum micros_bounded_sort_result micros_bounded_sort(
             length = pending[pending_count].count;
         }
     }
-    return MICROS_BOUNDED_SORT_OK;
+    return BOUNDED_SORT_OK;
 }

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct micros_user_context {
+struct user_context {
     uint64_t ra;
     uint64_t sp;
     uint64_t gp;
@@ -42,7 +42,7 @@ struct micros_user_context {
 
 #define USER_CONTEXT_ASSERT_OFFSET(field, offset) \
     _Static_assert( \
-        offsetof(struct micros_user_context, field) == (offset), \
+        offsetof(struct user_context, field) == (offset), \
         "user context " #field " offset mismatch" \
     )
 
@@ -81,7 +81,7 @@ USER_CONTEXT_ASSERT_OFFSET(sstatus, 248);
 USER_CONTEXT_ASSERT_OFFSET(sepc, 256);
 
 _Static_assert(
-    sizeof(struct micros_user_context) == 264,
+    sizeof(struct user_context) == 264,
     "user context size mismatch"
 );
 

@@ -80,7 +80,7 @@ void trap_dispatch(struct trap_frame *frame)
             )
         ) {
             smp_exit_to_user_unlocked(
-                hart, (const struct micros_user_context *)frame
+                hart, (const struct user_context *)frame
             );
         }
         if (
@@ -88,7 +88,7 @@ void trap_dispatch(struct trap_frame *frame)
             && scheduler_try_bkl_free_timer_tick(hart, frame)
         ) {
             smp_exit_to_user_unlocked(
-                hart, (const struct micros_user_context *)frame
+                hart, (const struct user_context *)frame
             );
         }
     }
@@ -99,7 +99,7 @@ void trap_dispatch(struct trap_frame *frame)
         if (smp_is_active()) {
             smp_exit_to_user_unlocked(
                 hart,
-                (const struct micros_user_context *)frame
+                (const struct user_context *)frame
             );
         }
         return;

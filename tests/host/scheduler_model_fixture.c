@@ -7,11 +7,11 @@ struct scheduler_model_fixture *scheduler_model_fixture(void)
     return &fixture_state;
 }
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -63,7 +63,7 @@ bool scheduler_model_setup_fixture(struct scheduler_model_fixture *fixture)
         return false;
     }
     for (index = 0; index < MODEL_THREAD_COUNT; ++index) {
-        struct micros_user_context context =
+        struct user_context context =
             context_pattern(UINT64_C(0x5000) + index * UINT64_C(0x100));
         uintptr_t bottom =
             UINT64_C(0x10000000)

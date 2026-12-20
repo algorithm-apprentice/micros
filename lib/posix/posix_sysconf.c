@@ -84,7 +84,7 @@ int gethostname(char *name, size_t namelen)
 
 static int psc_map_container_pm_error(
     enum micros_application_client_error err,
-    enum micros_pm_result res,
+    enum pm_result res,
     bool busy_as_eexist
 )
 {
@@ -125,7 +125,7 @@ int unshare(int flags)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (flags <= 0 || ((uint32_t)flags & ~MICROS_CLONE_DEFINED_MASK) != 0U) {
+    if (flags <= 0 || ((uint32_t)flags & ~KCLONE_DEFINED_MASK) != 0U) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_container_unshare((uint32_t)flags, &res);

@@ -90,7 +90,7 @@ static enum vfs_core_error vnet_exchange(
     uint32_t arg1,
     uint32_t grant_perm,
     uint32_t grant_len,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *v0_out,
     uint32_t *v1_out
 )
@@ -111,7 +111,7 @@ static enum vfs_core_error vnet_exchange(
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         struct ipc_message msg;
         grant_t grant = GRANT_NONE;
-        enum micros_vfs_result gres = VFS_RESULT_OK;
+        enum vfs_result gres = VFS_RESULT_OK;
 
         if (grant_perm != 0U) {
             if (grant_len == 0U || grant_len > VFS_TRANSFER_MAX) {
@@ -182,7 +182,7 @@ static enum vfs_core_error vnet_exchange(
             || vnet_rd32_le(&msg.payload[0]) != NET_PROTOCOL_VERSION) {
             return VFS_CORE_ERROR_INVARIANT;
         }
-        *res_out = (enum micros_vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]);
+        *res_out = (enum vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]);
         if (v0_out != NULL) {
             *v0_out = vnet_rd32_le(&msg.payload[8]);
         }
@@ -250,7 +250,7 @@ enum vfs_core_error vfs_net_handle_create(
     size_t fd = 0U;
     size_t file_slot = 0U;
     size_t sock_slot = 0U;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t new_h = 0U;
     uint32_t v1 = 0U;
 
@@ -336,7 +336,7 @@ static enum vfs_core_error vnet_try_accept(
     uint64_t app_offset,
     uint32_t app_count,
     const struct vfs_io *io,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *new_fd_out
 )
 {
@@ -457,7 +457,7 @@ static enum vfs_core_error vnet_try_send_buf(
     uint32_t msg_flags,
     uint32_t payload_len,
     const struct vfs_io *io,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *sent_out
 )
 {
@@ -488,7 +488,7 @@ static enum vfs_core_error vnet_try_recv_buf(
     uint32_t msg_flags,
     uint32_t cap,
     const struct vfs_io *io,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *got_out
 )
 {
@@ -524,7 +524,7 @@ enum vfs_core_error vfs_net_handle_socket(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t v0 = 0U;
     uint32_t v1 = 0U;
     enum vfs_core_error err;
@@ -808,7 +808,7 @@ enum vfs_core_error vfs_net_handle_socket(
         uint32_t msg_flags = request->argument & UINT32_C(0xffff);
         uint32_t max_fds = (request->argument >> 16) & UINT32_C(0xff);
         bool nb = nonblock || (msg_flags & VFS_MSG_DONTWAIT) != 0;
-        enum micros_vfs_result val_res = VFS_RESULT_OK;
+        enum vfs_result val_res = VFS_RESULT_OK;
 
         if ((request->argument >> 24) != 0U
             || max_fds > VFS_SOCKET_SCM_RIGHTS_MAX
@@ -1097,8 +1097,8 @@ enum vfs_core_error vfs_net_handle_rw(
     bool is_read = request->type == VFS_MESSAGE_READ;
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (is_read && (request->flags & VFS_READ_FLAG_NONBLOCK) != 0);
-    enum micros_vfs_result val_res = VFS_RESULT_OK;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result val_res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t xfer = 0U;
     uint32_t max_payload = VFS_SOCKET_PAYLOAD_MAX;
     uint32_t count = request->count < max_payload ? request->count : max_payload;
@@ -1281,7 +1281,7 @@ void vfs_net_refresh_poll_masks(
 {
     struct ipc_message msg;
     grant_t grant = GRANT_NONE;
-    enum micros_vfs_result gres = VFS_RESULT_OK;
+    enum vfs_result gres = VFS_RESULT_OK;
 
     if (!vfs_net_is_active(state, io) || state->client_page_owner != VFS_PAGE_FREE) {
         return;
@@ -1319,7 +1319,7 @@ void vfs_net_refresh_poll_masks(
         return;
     }
     if (msg.type == NET_MESSAGE_RESULT
-        && (enum micros_vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]) == VFS_RESULT_OK) {
+        && (enum vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]) == VFS_RESULT_OK) {
         const struct net_poll_snapshot *snap =
             (const struct net_poll_snapshot *)state->client_page;
         uint32_t n = snap->count < NET_POLL_CAPACITY ? snap->count : NET_POLL_CAPACITY;
@@ -1369,11 +1369,11 @@ static enum vfs_core_error vnet_wake_socket_waiters(
                 break;
             }
             vfs_socket_unlink_waiter(state, pslot);
-            enum micros_vfs_result conn_res = VFS_RESULT_OK;
+            enum vfs_result conn_res = VFS_RESULT_OK;
 
             if ((sock->net_poll_mask & (NET_POLL_ERR | NET_POLL_HUP)) != 0U) {
                 uint32_t v0 = 0U, v1 = 0U;
-                enum micros_vfs_result gopt_res = VFS_RESULT_OK;
+                enum vfs_result gopt_res = VFS_RESULT_OK;
 
                 state->client_page_owner = VFS_PAGE_SYNCHRONOUS;
                 (void)vnet_exchange(
@@ -1387,7 +1387,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
                 } else if (gopt_res == VFS_RESULT_OK) {
                     int32_t soerr = (int32_t)((struct vfs_socket_wire *)state->client_page)->opt_val[0];
 
-                    conn_res = soerr != 0 ? (enum micros_vfs_result)soerr : VFS_RESULT_CONN_REFUSED;
+                    conn_res = soerr != 0 ? (enum vfs_result)soerr : VFS_RESULT_CONN_REFUSED;
                 } else {
                     conn_res = VFS_RESULT_CONN_REFUSED;
                 }
@@ -1440,7 +1440,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
             }
             continue;
         }
-        enum micros_vfs_result sres = VFS_RESULT_OK;
+        enum vfs_result sres = VFS_RESULT_OK;
         uint32_t sent = 0U;
         enum vfs_core_error serr = vnet_try_send_buf(
             state, sock, w.msg_flags, payload_len, io, &sres, &sent
@@ -1477,7 +1477,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
         reply.request_type = w.req_type;
 
         if (w.op == VFS_SOCK_WAIT_ACCEPT) {
-            enum micros_vfs_result ares = VFS_RESULT_OK;
+            enum vfs_result ares = VFS_RESULT_OK;
             uint32_t new_fd = 0U;
 
             state->client_page_owner = VFS_PAGE_SYNCHRONOUS;
@@ -1507,7 +1507,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
         uint32_t cap = w.req_type == VFS_MESSAGE_READ
             ? w.count
             : (w.count - VFS_SOCKET_WIRE_HEADER_SIZE);
-        enum micros_vfs_result rres = VFS_RESULT_OK;
+        enum vfs_result rres = VFS_RESULT_OK;
         uint32_t got = 0U;
 
         if (io->client_validate != NULL) {

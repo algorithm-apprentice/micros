@@ -59,7 +59,7 @@ static bool create_proc_thread(
     endpoint_t *ep_out
 )
 {
-    struct micros_user_context context;
+    struct user_context context;
     uintptr_t stack_bottom =
         UINT64_C(0x10000000) + slot_index * UINT64_C(0x8000);
 

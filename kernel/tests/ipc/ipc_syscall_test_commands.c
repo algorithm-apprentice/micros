@@ -3,7 +3,7 @@
 void ipc_syscall_test_arm_command(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     uint64_t operation,
     uint64_t a0,
@@ -28,7 +28,7 @@ void ipc_syscall_test_arm_command(
 void ipc_syscall_test_arm_send(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint32_t type,
@@ -58,7 +58,7 @@ void ipc_syscall_test_arm_send(
 void ipc_syscall_test_arm_receive(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t source
 )
@@ -90,7 +90,7 @@ void ipc_syscall_test_arm_receive(
 void ipc_syscall_test_arm_call(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint32_t type,
@@ -120,7 +120,7 @@ void ipc_syscall_test_arm_call(
 void ipc_syscall_test_arm_reply(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     uint64_t token,
     uint32_t type,
@@ -150,7 +150,7 @@ void ipc_syscall_test_arm_reply(
 void ipc_syscall_test_arm_reply_receive(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t token,
     uint32_t type,
     uint8_t seed
@@ -190,7 +190,7 @@ void ipc_syscall_test_arm_reply_receive(
 void ipc_syscall_test_arm_notify(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint64_t mask

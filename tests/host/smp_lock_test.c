@@ -64,7 +64,7 @@ static uint64_t rd64(const uint8_t *p)
 static bool test_lock_hierarchy_and_inversions(void)
 {
     struct smp_lock_table tbl;
-    struct micros_lockstat_snapshot snap;
+    struct lockstat_snapshot snap;
 
     smp_lock_table_init(&tbl);
 
@@ -133,7 +133,7 @@ static bool test_lock_hierarchy_and_inversions(void)
     smp_lock_note_steal_success(&tbl);
 
     smp_lockstat_capture(&tbl, 4U, &snap);
-    CHECK(snap.version == MICROS_LOCKSTAT_VERSION);
+    CHECK(snap.version == LOCKSTAT_VERSION);
     CHECK(snap.size == sizeof(snap));
     CHECK(snap.online_harts == 4U);
     CHECK(snap.order_violations == 12U);
@@ -248,7 +248,7 @@ static void *stress_worker(void *arg)
 static bool test_multithread_lock_stress(void)
 {
     struct smp_lock_table tbl;
-    struct micros_lockstat_snapshot snap;
+    struct lockstat_snapshot snap;
     uint64_t shared_counters[8] = {0};
     pthread_t th[4];
     struct stress_ctx ctx[4];
@@ -294,7 +294,7 @@ static bool test_affinity_steal_and_migrate(void)
     struct hart_handle harts[4];
     struct process_handle proc;
     struct thread_handle t_pinned, t_pair, t_cur;
-    struct micros_user_context uctx;
+    struct user_context uctx;
     uint64_t online = UINT64_C(0x0f);
     uint64_t stored = 0U, eff = 0U;
     size_t target_slot = 99U;
@@ -373,7 +373,7 @@ static bool test_affinity_steal_and_migrate(void)
 
 /* ---------- 4. Decode + SCHED LOCKSTAT + VFS /proc/lockstat + PM AFFINITY ---------- */
 
-static struct micros_lockstat_snapshot g_mock_ls;
+static struct lockstat_snapshot g_mock_ls;
 
 static int64_t mock_sched_set_policy(
     void *ctx, endpoint_t ep, uint8_t prio, uint64_t qt, uint32_t fl
@@ -383,14 +383,14 @@ static int64_t mock_sched_set_policy(
     return SYSCALL_ABI_OK;
 }
 
-static int64_t mock_sched_lockstat(void *ctx, struct micros_lockstat_snapshot *out)
+static int64_t mock_sched_lockstat(void *ctx, struct lockstat_snapshot *out)
 {
     (void)ctx;
     *out = g_mock_ls;
     return SYSCALL_ABI_OK;
 }
 
-static struct micros_lockstat_snapshot g_copied_ls;
+static struct lockstat_snapshot g_copied_ls;
 
 static int64_t mock_sched_grant_copy_to(
     void *ctx, endpoint_t grantor, grant_t grant, const void *src, size_t size
@@ -404,7 +404,7 @@ static int64_t mock_sched_grant_copy_to(
     return SYSCALL_ABI_OK;
 }
 
-static bool mock_vfs_query_lockstat(void *ctx, struct micros_lockstat_snapshot *out)
+static bool mock_vfs_query_lockstat(void *ctx, struct lockstat_snapshot *out)
 {
     (void)ctx;
     *out = g_mock_ls;
@@ -486,12 +486,12 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_LOCKSTAT;
     args.a1 = UINT64_C(0x40010000);
-    args.a2 = sizeof(struct micros_lockstat_snapshot);
+    args.a2 = sizeof(struct lockstat_snapshot);
     CHECK(sched_control_decode(&args, &sreq) == SYSCALL_ABI_OK);
     CHECK(sreq.command == SCHED_CONTROL_LOCKSTAT);
 
     memset(&g_mock_ls, 0, sizeof(g_mock_ls));
-    g_mock_ls.version = MICROS_LOCKSTAT_VERSION;
+    g_mock_ls.version = LOCKSTAT_VERSION;
     g_mock_ls.size = sizeof(g_mock_ls);
     g_mock_ls.online_harts = 4U;
     g_mock_ls.bkl_bypass_syscalls = 42U;
@@ -590,7 +590,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     /* 4c-bis. Chunked 512-byte BUFSIZ reads of /proc/lockstat must not tear when live
      * counters grow across a power of 10 between sequential read() calls. */
     {
-        struct micros_lockstat_snapshot saved_ls = g_mock_ls;
+        struct lockstat_snapshot saved_ls = g_mock_ls;
         const char *path = "/proc/lockstat";
         struct vfs_request oreq = vfs_core_test_request(&vfs, VFS_MESSAGE_OPEN);
         struct vfs_result_action oact = {0};

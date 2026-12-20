@@ -120,12 +120,12 @@ static bool prepared_execution_is_valid(
         && thread->scheduler_assigned
         && thread->scheduler_preemptible
         && thread->scheduler_priority
-            == MICROS_APPLICATION_SCHEDULER_PRIORITY
+            == SPAWN_APP_SCHEDULER_PRIORITY
         && thread->scheduler_hart.slot == context->hart.slot
         && thread->quantum_counter_ticks
-            == MICROS_APPLICATION_SCHEDULER_QUANTUM
+            == SPAWN_APP_SCHEDULER_QUANTUM
         && thread->remaining_counter_ticks
-            == MICROS_APPLICATION_SCHEDULER_QUANTUM
+            == SPAWN_APP_SCHEDULER_QUANTUM
         && endpoint_resolve_internal(
             &context->endpoints,
             &context->objects,
@@ -280,10 +280,10 @@ static bool reprepare_and_activate(
         && context->objects.threads[activate.thread.slot]
             .ready_linked
         && context->objects.harts[context->hart.slot]
-            .ready_head[MICROS_APPLICATION_SCHEDULER_PRIORITY].slot
+            .ready_head[SPAWN_APP_SCHEDULER_PRIORITY].slot
             == activate.thread.slot
         && context->objects.harts[context->hart.slot]
-            .ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY].slot
+            .ready_tail[SPAWN_APP_SCHEDULER_PRIORITY].slot
             == activate.thread.slot
         && pm_control_state_validate(&context->control)
             == PM_CONTROL_OK
@@ -411,7 +411,7 @@ bool test_prepared_corruption_is_invariant(
     hart->current_thread = prepare.thread;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     hart->current_thread = (struct thread_handle){0, 0};
-    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct thread_handle){127, 1};
+    hart->ready_tail[SPAWN_APP_SCHEDULER_PRIORITY] = (struct thread_handle){127, 1};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token)
                 && kernel_objects_validate(&context->objects) == KERNEL_OBJECT_ERROR_INVARIANT
                 && pm_control_abort_prepared_preflight(
@@ -420,7 +420,7 @@ bool test_prepared_corruption_is_invariant(
                     prepare.prepared_token, &abort
                 ) == PM_CONTROL_OK
                 && abort.thread.slot == prepare.thread.slot && abort.thread.generation == prepare.thread.generation);
-    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct thread_handle){0, 0};
+    hart->ready_tail[SPAWN_APP_SCHEDULER_PRIORITY] = (struct thread_handle){0, 0};
 
     ++thread->scheduler_priority;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));

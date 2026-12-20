@@ -197,8 +197,8 @@ static bool trace_advance(struct panic_trace_cursor *cursor)
     } else {
         cursor->frame = cursor->last;
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
-        MICROS_TEST_WORK_HIT(
-            "panic-trace-advance", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_LINK_TRAVERSE, 1
+        TEST_WORK_HIT(
+            "panic-trace-advance", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_LINK_TRAVERSE, 1
         );
 #endif
         return true;

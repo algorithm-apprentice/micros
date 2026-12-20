@@ -239,7 +239,7 @@ bool elf_spawn_test_process_report(struct hart *hart, struct trap_frame *frame)
             if (!VM01_FINISH()) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-vm-work");
             }
-            MICROS_TEST_STACK_REPORT(); if (!VM01_REPORT()) {
+            TEST_STACK_REPORT(); if (!VM01_REPORT()) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-vm-work-report");
             }
             (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);

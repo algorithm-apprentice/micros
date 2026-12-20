@@ -165,7 +165,7 @@ static enum vfs_core_error call_spawn_lookup(
         *mount_id_out = 0U;
     }
     if (caller_proc != NULL) {
-        enum micros_vfs_result vfs_res = VFS_RESULT_OK;
+        enum vfs_result vfs_res = VFS_RESULT_OK;
         enum vfs_core_error err = vfs_namespace_lookup_path_ex(
             state, caller_proc, path, decoded->path.size, false, 0U, false, false,
             state->spawn_executable_bytes, io, response, &vfs_res, mount_id_out
@@ -547,7 +547,7 @@ static enum vfs_core_error lookup_interp_path(
     *mount_id_out = 0U;
     vfs_zero_bytes(response, sizeof(*response));
     if (caller_proc != NULL) {
-        enum micros_vfs_result vfs_res = VFS_RESULT_OK;
+        enum vfs_result vfs_res = VFS_RESULT_OK;
         enum vfs_core_error err = vfs_namespace_lookup_path_ex(
             state, caller_proc, (const uint8_t *)interp_path, interp_path_size,
             false, 0U, false, false,
@@ -721,7 +721,7 @@ static enum vfs_core_error maybe_resolve_elf_interp(
             && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
             && interp_path[9] == 'o';
 
-        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         if (is_default_ldso) {
             state->active_sandbox_flags |= VFS_ACTIVE_SB_SKIP_UNVEIL;
         }
@@ -751,7 +751,7 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         *result = VFS_CONTROL_RESULT_ACCESS;
     } else if (interp_lookup.file_size == 0U) {
         *result = VFS_CONTROL_RESULT_EXECUTABLE;
-    } else if (interp_lookup.file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
+    } else if (interp_lookup.file_size > SPAWN_APP_EXECUTABLE_SIZE_MAX) {
         *result = VFS_CONTROL_RESULT_TOO_BIG;
     } else {
         error = read_spawn_executable(
@@ -819,7 +819,7 @@ static enum vfs_core_error transfer_spawn_executable(
 )
 {
     enum vfs_core_error error;
-    bool oversized = lookup->file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX;
+    bool oversized = lookup->file_size > SPAWN_APP_EXECUTABLE_SIZE_MAX;
 
     *written_bytes = 0;
     *effective_exec_size = oversized
@@ -830,7 +830,7 @@ static enum vfs_core_error transfer_spawn_executable(
     if (*result == VFS_CONTROL_RESULT_OK) {
         /*
          * Static ELF images transferred directly to VM are bounded by
-         * MICROS_APPLICATION_EXECUTABLE_SIZE_MAX. For larger files, read only
+         * SPAWN_APP_EXECUTABLE_SIZE_MAX. For larger files, read only
          * the leading page to probe for a PT_INTERP dynamic PIE (loaded by
          * /lib/ld.so up to MICROS_DL_MAX_IMAGE_SIZE) before returning TOO_BIG.
          */
@@ -1086,7 +1086,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
         if (!request->trusted_init && vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
             caller_proc = &state->processes[caller_slot];
         }
-        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         state->active_sandbox_flags = 0U;
         error = call_spawn_lookup(
             state,

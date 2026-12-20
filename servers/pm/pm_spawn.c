@@ -104,9 +104,9 @@ static enum pm_model_error allocate_record(
         table->ext[slot].rlim_nofile_cur = SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_nofile_max = SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_stack_cur =
-            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+            (uint32_t)(SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE);
         table->ext[slot].rlim_stack_max =
-            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+            (uint32_t)(SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE);
         table->ext[slot].rlim_as_cur =
             VM_DYNAMIC_LIMIT - USER_VIRTUAL_BASE;
         table->ext[slot].rlim_as_max =
@@ -135,8 +135,8 @@ static enum pm_model_error allocate_record(
         table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
         table->ext[slot].rlim_cpu_warn_count = 0;
         table->sandbox[slot] = table->sandbox[parent.slot];
-        if ((table->sandbox[slot].flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
-            table->sandbox[slot].flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
+        if ((table->sandbox[slot].flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
+            table->sandbox[slot].flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
             table->sandbox[slot].promises = table->sandbox[slot].exec_promises;
         }
     }
@@ -592,7 +592,7 @@ void pm_spawn_commit_activation(
         record->sgid = parent->egid;
         record->ngroups = parent->ngroups;
         record->nice_value = parent->nice_value;
-        for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
+        for (size_t g = 0; g < PM_CRED_GROUPS_MAX; ++g) {
             record->groups[g] = parent->groups[g];
         }
     }
@@ -766,7 +766,7 @@ enum pm_model_error pm_fork_complete(
     record->ngroups = parent_record->ngroups;
     record->nice_value = parent_record->nice_value;
     pm_container_inherit_child(table, slot, parent.slot, child_pid);
-    for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
+    for (size_t g = 0; g < PM_CRED_GROUPS_MAX; ++g) {
         record->groups[g] = parent_record->groups[g];
     }
     pm_signal_inherit_on_fork(table, parent.slot, slot);

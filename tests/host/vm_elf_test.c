@@ -25,9 +25,9 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
     EXPECT_TRUE(
         vm_elf_plan(context->elf_bytes, file_size, &plan)
             == VM_ELF_OK
-        && plan.entry == MICROS_APPLICATION_ENTRY
-        && plan.segment_count == MICROS_APPLICATION_ELF_SEGMENT_COUNT
-        && plan.page_count == MICROS_APPLICATION_IMAGE_PAGE_MIN
+        && plan.entry == SPAWN_APP_ENTRY
+        && plan.segment_count == SPAWN_APP_ELF_SEGMENT_COUNT
+        && plan.page_count == SPAWN_APP_IMAGE_PAGE_MIN
         && plan.segments[0].permissions
             == (
                 SV39_PERMISSION_USER
@@ -45,7 +45,7 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
                 | SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE
             )
-        && plan.pages[0].virtual_address == MICROS_APPLICATION_ENTRY
+        && plan.pages[0].virtual_address == SPAWN_APP_ENTRY
         && plan.pages[0].file_offset == 0
         && plan.pages[0].file_size == 4096
         && plan.pages[2].file_offset == 8192
@@ -72,13 +72,13 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
         vm_elf_plan(context->elf_bytes, file_size, &plan)
             == VM_ELF_OK
         && vm_elf_plan_matches(context->elf_bytes, file_size, &plan)
-        && plan.page_count == MICROS_APPLICATION_IMAGE_PAGE_MAX
-        && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].virtual_address
-            == MICROS_APPLICATION_ENTRY
-                + (MICROS_APPLICATION_IMAGE_PAGE_MAX - 1) * UINT64_C(4096)
-        && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].file_size == 0
+        && plan.page_count == SPAWN_APP_IMAGE_PAGE_MAX
+        && plan.pages[SPAWN_APP_IMAGE_PAGE_MAX - 1].virtual_address
+            == SPAWN_APP_ENTRY
+                + (SPAWN_APP_IMAGE_PAGE_MAX - 1) * UINT64_C(4096)
+        && plan.pages[SPAWN_APP_IMAGE_PAGE_MAX - 1].file_size == 0
     );
-    plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].file_size = 1;
+    plan.pages[SPAWN_APP_IMAGE_PAGE_MAX - 1].file_size = 1;
     EXPECT_TRUE(!vm_elf_plan_matches(context->elf_bytes, file_size, &plan));
     file_size = spawn_abi_test_build_valid_elf(context, 43, 42, 43);
     EXPECT_TRUE(
@@ -92,12 +92,12 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
     EXPECT_TRUE(
         vm_elf_plan(
             context->elf_bytes,
-            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
+            SPAWN_APP_EXECUTABLE_SIZE_MAX,
             &plan
         ) == VM_ELF_OK
         && vm_elf_plan_matches(
             context->elf_bytes,
-            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
+            SPAWN_APP_EXECUTABLE_SIZE_MAX,
             &plan
         )
     );
@@ -105,13 +105,13 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
     EXPECT_TRUE(
         !vm_elf_plan_matches(
             context->elf_bytes,
-            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
+            SPAWN_APP_EXECUTABLE_SIZE_MAX,
             &plan
         )
     );
     EXPECT_TRUE(
         elf_plan_is_unchanged_on_error(context,
-            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1,
+            SPAWN_APP_EXECUTABLE_SIZE_MAX + 1,
             VM_ELF_ERROR_TOO_BIG
         )
     );
@@ -199,7 +199,7 @@ static bool reject_elf_fixed_header_values(struct spawn_abi_test_context *contex
         VM_ELF_ERROR_EXECUTABLE
     ));
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
-    spawn_abi_test_write_u64_le(&context->elf_bytes[24], MICROS_APPLICATION_ENTRY + 4);
+    spawn_abi_test_write_u64_le(&context->elf_bytes[24], SPAWN_APP_ENTRY + 4);
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
         VM_ELF_ERROR_EXECUTABLE
@@ -308,7 +308,7 @@ static bool reject_elf_segment_type_permissions_and_geometry(struct spawn_abi_te
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 16],
-        MICROS_APPLICATION_ENTRY + 4097
+        SPAWN_APP_ENTRY + 4097
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -317,7 +317,7 @@ static bool reject_elf_segment_type_permissions_and_geometry(struct spawn_abi_te
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 24],
-        MICROS_APPLICATION_ENTRY + 4097
+        SPAWN_APP_ENTRY + 4097
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -326,7 +326,7 @@ static bool reject_elf_segment_type_permissions_and_geometry(struct spawn_abi_te
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 24],
-        MICROS_APPLICATION_ENTRY + 8192
+        SPAWN_APP_ENTRY + 8192
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -392,11 +392,11 @@ static bool reject_elf_overlap_contiguity_and_scratch(struct spawn_abi_test_cont
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph0 + 16],
-        MICROS_APPLICATION_ENTRY + 4096
+        SPAWN_APP_ENTRY + 4096
     );
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph0 + 24],
-        MICROS_APPLICATION_ENTRY + 4096
+        SPAWN_APP_ENTRY + 4096
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -405,11 +405,11 @@ static bool reject_elf_overlap_contiguity_and_scratch(struct spawn_abi_test_cont
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 16],
-        MICROS_APPLICATION_ENTRY + 8192
+        SPAWN_APP_ENTRY + 8192
     );
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 24],
-        MICROS_APPLICATION_ENTRY + 8192
+        SPAWN_APP_ENTRY + 8192
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -418,11 +418,11 @@ static bool reject_elf_overlap_contiguity_and_scratch(struct spawn_abi_test_cont
     spawn_abi_test_build_valid_elf(context, 1, 1, 1);
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 16],
-        MICROS_APPLICATION_ENTRY
+        SPAWN_APP_ENTRY
     );
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 24],
-        MICROS_APPLICATION_ENTRY
+        SPAWN_APP_ENTRY
     );
     EXPECT_TRUE(elf_plan_is_unchanged_on_error(context,
         file_size,
@@ -439,7 +439,7 @@ static bool reject_elf_overlap_contiguity_and_scratch(struct spawn_abi_test_cont
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph0 + 40],
         VM_SCRATCH_VIRTUAL_ADDRESS
-            - MICROS_APPLICATION_ENTRY
+            - SPAWN_APP_ENTRY
     );
     spawn_abi_test_write_u64_le(
         &context->elf_bytes[ph1 + 16],

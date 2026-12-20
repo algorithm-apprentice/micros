@@ -12,7 +12,7 @@ static bool snapshot_range_valid(uint64_t address, uint64_t length)
         length == DIAGNOSTIC_SNAPSHOT_SIZE
         && address >= USER_IMAGE_BASE
         && (address % SV39_PAGE_SIZE) == 0U
-        && address <= MICROS_TTY_UART_VIRTUAL_BASE - DIAGNOSTIC_SNAPSHOT_SIZE
+        && address <= TTY_UART_VIRTUAL_BASE - DIAGNOSTIC_SNAPSHOT_SIZE
     );
 }
 

@@ -190,7 +190,7 @@ static bool freeze_load(
         vm_load_freeze_plan(&context->state, &freeze_plan)
             == VM_CORE_OK
         && freeze_plan.load_token == UINT64_C(0x2202)
-        && freeze_plan.entry == MICROS_APPLICATION_ENTRY
+        && freeze_plan.entry == SPAWN_APP_ENTRY
         && freeze_plan.stack_pointer
             == context->state.transaction.stack_plan.stack_pointer
         && freeze_plan.image_page_count == 3

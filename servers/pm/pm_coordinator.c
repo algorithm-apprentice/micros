@@ -105,7 +105,7 @@ enum pm_coordinator_error pm_coordinator_validate_instance(
 
 enum pm_coordinator_step pm_coordinator_prepare_snapshot(
     struct pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
-    bool init, struct spawn_stack_layout *layout, enum micros_pm_result *rejection
+    bool init, struct spawn_stack_layout *layout, enum pm_result *rejection
 )
 {
     struct spawn_request request;
@@ -138,7 +138,7 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
 /* ---- Call frontend, reply helpers, and peer exchanges ---- */
 
 enum pm_coordinator_error pm_coordinator_reply_response(
-    uint32_t request_type, uint64_t token, enum micros_pm_result result, uint64_t pid,
+    uint32_t request_type, uint64_t token, enum pm_result result, uint64_t pid,
     enum pm_exit_kind exit_kind, int32_t exit_code,
     struct pm_coordinator_response *response
 )
@@ -170,7 +170,7 @@ void pm_coordinator_no_reply_response(
 enum pm_coordinator_step pm_coordinator_preflight_call(
     const struct pm_coordinator *coordinator, uint32_t expected_type,
     const struct ipc_message *message, struct pm_request *request,
-    struct pm_process_handle *caller, enum micros_pm_result *rejection
+    struct pm_process_handle *caller, enum pm_result *rejection
 )
 {
     enum pm_protocol_status status = pm_decode_request(message, request);
@@ -407,7 +407,7 @@ enum pm_coordinator_error pm_coordinator_spawn_init(
     spawn.init = true;
     spawn.parent_endpoint = ENDPOINT_NONE;
     spawn.request_size = request_size;
-    spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    spawn.expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
     model_error = pm_begin_init_named(
         coordinator->table, &command, &spawn.child, &spawn.pid
     );
@@ -454,7 +454,7 @@ enum pm_coordinator_error pm_coordinator_parent_lost(
 }
 
 static enum pm_coordinator_error build_spawn_response(
-    uint32_t request_type, uint64_t reply_token, enum micros_pm_result result, uint64_t pid,
+    uint32_t request_type, uint64_t reply_token, enum pm_result result, uint64_t pid,
     struct pm_coordinator_response *response
 )
 {
@@ -628,7 +628,7 @@ enum pm_coordinator_error pm_coordinator_spawn_request(
     struct pm_process_handle parent;
     struct spawn_stack_layout layout;
     struct pm_coordinator_spawn spawn;
-    enum micros_pm_result result;
+    enum pm_result result;
     enum pm_coordinator_step step;
 
     if (coordinator == NULL || message == NULL || response == NULL
@@ -669,6 +669,6 @@ enum pm_coordinator_error pm_coordinator_spawn_request(
     if (step != PM_COORDINATOR_ADVANCED) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    spawn.expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
     return reserve_public_child(&spawn, &request, parent, response);
 }

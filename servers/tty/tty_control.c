@@ -42,7 +42,7 @@ micros_runtime_result_t tty_control_commit(
         TTY_CONTROL_VERSION,
         TTY_SERVICE_ID,
         self_endpoint,
-        MICROS_TTY_UART_VIRTUAL_BASE,
+        TTY_UART_VIRTUAL_BASE,
         tty_control_uart_physical_base,
         irq_and_length,
         SYSCALL_ABI_TTY_CONTROL

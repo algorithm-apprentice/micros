@@ -16,7 +16,7 @@ struct test_string {
 
 struct spawn_abi_test_context {
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
-    uint8_t elf_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1];
+    uint8_t elf_bytes[SPAWN_APP_EXECUTABLE_SIZE_MAX + 1];
     uint8_t boundary_path[SPAWN_STRING_SIZE_MAX];
     uint8_t boundary_arguments[
         SPAWN_ARGUMENT_CAPACITY

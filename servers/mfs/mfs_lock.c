@@ -164,7 +164,7 @@ enum mfs_result mfs_lock(struct mfs_request *request)
     if (result != MFS_RESULT_OK) {
         return result;
     }
-    if (mfs_dirent_type(mfs_inode(request, wanted.ino)->mode) != MICROS_MFS_DTYPE_REG) {
+    if (mfs_dirent_type(mfs_inode(request, wanted.ino)->mode) != MFS_DTYPE_REG) {
         return MFS_RESULT_INVALID_OP;
     }
     return mfs_lock_apply(request, op, &wanted);

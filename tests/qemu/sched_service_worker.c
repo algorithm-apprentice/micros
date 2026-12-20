@@ -19,7 +19,7 @@ static bool tty_call(
     uint64_t request_id,
     grant_t grant,
     uint64_t count,
-    enum micros_tty_result *result_out,
+    enum tty_result *result_out,
     uint64_t *transferred_out
 )
 {
@@ -45,7 +45,7 @@ static bool tty_call(
         return false;
     }
     *result_out =
-        (enum micros_tty_result)(int32_t)ds_test_read_u32(&msg.payload[8]);
+        (enum tty_result)(int32_t)ds_test_read_u32(&msg.payload[8]);
     *transferred_out = ds_test_read_u64(&msg.payload[24]);
     return true;
 }
@@ -73,7 +73,7 @@ static bool write_pass_marker_and_drain(void)
     static const uint8_t marker[] = MICROS_SCHED_TEST_PASS;
     size_t len = sizeof(marker) - 1;
     grant_t grant = GRANT_NONE;
-    enum micros_tty_result res;
+    enum tty_result res;
     uint64_t transferred = 0;
     uint64_t events = 0;
     bool ok;

@@ -560,7 +560,7 @@ bool net_port_in_use(
         }
         /* Allow reuse when both sockets set SO_REUSEADDR and existing socket is in TIME_WAIT
          * (or when non-overlapping concrete addresses). */
-        if (reuseaddr && s->tcp_state == MICROS_TCP_TIME_WAIT) {
+        if (reuseaddr && s->tcp_state == NET_TCP_TIME_WAIT) {
             continue;
         }
         if (s->domain == domain) {
@@ -581,7 +581,7 @@ bool net_port_in_use(
                     continue;
                 }
             }
-            if (reuseaddr && s->reuseaddr && !s->listening && s->tcp_state != MICROS_TCP_LISTEN) {
+            if (reuseaddr && s->reuseaddr && !s->listening && s->tcp_state != NET_TCP_LISTEN) {
                 continue;
             }
             return true;
@@ -884,8 +884,8 @@ uint64_t net_next_timeout_ms(
             earliest = s->retrans_deadline_ms;
         }
         if (
-            (s->tcp_state == MICROS_TCP_TIME_WAIT
-             || (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->owner_closed))
+            (s->tcp_state == NET_TCP_TIME_WAIT
+             || (s->tcp_state == NET_TCP_FIN_WAIT_2 && s->owner_closed))
             && s->timewait_deadline_ms != 0U
             && (earliest == 0U || s->timewait_deadline_ms < earliest)
         ) {
@@ -907,7 +907,7 @@ bool net_consume_readiness_dirty(struct net_state *state)
     return true;
 }
 
-enum micros_vfs_result net_socket_create_ns(
+enum vfs_result net_socket_create_ns(
     struct net_state *state,
     uint8_t net_ns,
     uint16_t domain,
@@ -983,7 +983,7 @@ enum micros_vfs_result net_socket_create_ns(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_create(
+enum vfs_result net_socket_create(
     struct net_state *state,
     uint16_t domain,
     uint16_t sock_type,
@@ -995,7 +995,7 @@ enum micros_vfs_result net_socket_create(
     return net_socket_create_ns(state, 0U, domain, sock_type, protocol, is_root, handle_out);
 }
 
-enum micros_vfs_result net_socket_close(
+enum vfs_result net_socket_close(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle
@@ -1015,7 +1015,7 @@ enum micros_vfs_result net_socket_close(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_bind(
+enum vfs_result net_socket_bind(
     struct net_state *state,
     uint32_t handle,
     const struct net_addr *addr
@@ -1073,7 +1073,7 @@ enum micros_vfs_result net_socket_bind(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_listen(
+enum vfs_result net_socket_listen(
     struct net_state *state,
     uint32_t handle,
     uint32_t backlog
@@ -1109,11 +1109,11 @@ enum micros_vfs_result net_socket_listen(
     }
     s->backlog = (uint8_t)backlog;
     s->listening = true;
-    s->tcp_state = MICROS_TCP_LISTEN;
+    s->tcp_state = NET_TCP_LISTEN;
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_accept(
+enum vfs_result net_socket_accept(
     struct net_state *state,
     uint32_t handle,
     uint32_t *new_handle_out,
@@ -1128,7 +1128,7 @@ enum micros_vfs_result net_socket_accept(
     if (ls->sock_type != VFS_SOCK_STREAM) {
         return VFS_RESULT_NOT_SUPPORTED;
     }
-    if (ls->tcp_state != MICROS_TCP_LISTEN) {
+    if (ls->tcp_state != NET_TCP_LISTEN) {
         return VFS_RESULT_MALFORMED;
     }
     while (ls->accept_count > 0U) {
@@ -1152,7 +1152,7 @@ enum micros_vfs_result net_socket_accept(
     return VFS_RESULT_AGAIN;
 }
 
-enum micros_vfs_result net_socket_connect(
+enum vfs_result net_socket_connect(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -1185,7 +1185,7 @@ enum micros_vfs_result net_socket_connect(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_send(
+enum vfs_result net_socket_send(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -1223,7 +1223,7 @@ enum micros_vfs_result net_socket_send(
     return VFS_RESULT_NOT_SUPPORTED;
 }
 
-enum micros_vfs_result net_socket_recv(
+enum vfs_result net_socket_recv(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -1273,11 +1273,11 @@ enum micros_vfs_result net_socket_recv(
             s->peer_reset = false;
             return VFS_RESULT_CONN_RESET;
         }
-        if (s->rx_eof || s->tcp_state == MICROS_TCP_CLOSE_WAIT || s->tcp_state == MICROS_TCP_CLOSED) {
+        if (s->rx_eof || s->tcp_state == NET_TCP_CLOSE_WAIT || s->tcp_state == NET_TCP_CLOSED) {
             return s->connected ? VFS_RESULT_OK : VFS_RESULT_NOT_CONN;
         }
-        if (s->tcp_state != MICROS_TCP_ESTABLISHED && s->tcp_state != MICROS_TCP_FIN_WAIT_1
-            && s->tcp_state != MICROS_TCP_FIN_WAIT_2) {
+        if (s->tcp_state != NET_TCP_ESTABLISHED && s->tcp_state != NET_TCP_FIN_WAIT_1
+            && s->tcp_state != NET_TCP_FIN_WAIT_2) {
             return VFS_RESULT_NOT_CONN;
         }
         return VFS_RESULT_AGAIN;
@@ -1314,7 +1314,7 @@ enum micros_vfs_result net_socket_recv(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_shutdown(
+enum vfs_result net_socket_shutdown(
     struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
@@ -1346,7 +1346,7 @@ enum micros_vfs_result net_socket_shutdown(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_getsockname(
+enum vfs_result net_socket_getsockname(
     const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
@@ -1365,7 +1365,7 @@ enum micros_vfs_result net_socket_getsockname(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_getpeername(
+enum vfs_result net_socket_getpeername(
     const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
@@ -1386,7 +1386,7 @@ enum micros_vfs_result net_socket_getpeername(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_socket_getsockopt(
+enum vfs_result net_socket_getsockopt(
     struct net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -1464,7 +1464,7 @@ enum micros_vfs_result net_socket_getsockopt(
     return VFS_RESULT_NO_PROTO_OPT;
 }
 
-enum micros_vfs_result net_socket_setsockopt(
+enum vfs_result net_socket_setsockopt(
     struct net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -1552,13 +1552,13 @@ uint16_t net_socket_poll_mask(
         return NET_POLL_ERR;
     }
     if (s->sock_type == VFS_SOCK_STREAM) {
-        if (s->tcp_state == MICROS_TCP_LISTEN) {
+        if (s->tcp_state == NET_TCP_LISTEN) {
             if (s->accept_count > 0U) {
                 mask |= NET_POLL_IN;
             }
             return mask;
         }
-        if (s->tcp_state == MICROS_TCP_SYN_SENT) {
+        if (s->tcp_state == NET_TCP_SYN_SENT) {
             return 0U;
         }
         if (s->so_error != 0 || s->peer_reset) {
@@ -1574,12 +1574,12 @@ uint16_t net_socket_poll_mask(
         if (
             !s->shut_wr
             && !s->fin_queued
-            && (s->tcp_state == MICROS_TCP_ESTABLISHED || s->tcp_state == MICROS_TCP_CLOSE_WAIT)
+            && (s->tcp_state == NET_TCP_ESTABLISHED || s->tcp_state == NET_TCP_CLOSE_WAIT)
             && s->tx_len < NET_TCP_BUF_SIZE
         ) {
             mask |= NET_POLL_OUT;
         }
-        if (s->tcp_state == MICROS_TCP_CLOSED || s->tcp_state == MICROS_TCP_TIME_WAIT) {
+        if (s->tcp_state == NET_TCP_CLOSED || s->tcp_state == NET_TCP_TIME_WAIT) {
             mask |= NET_POLL_HUP | NET_POLL_IN;
         }
         return mask;
@@ -1664,7 +1664,7 @@ void net_fill_info_snapshot_ns(
             continue;
         }
         /* Hide internal unaccepted backlog children until accept(), and skip closed orphans. */
-        if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == MICROS_TCP_CLOSED)) {
+        if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == NET_TCP_CLOSED)) {
             continue;
         }
         struct net_socket_info *dst = &out->sockets[out->socket_count++];
@@ -1712,7 +1712,7 @@ void net_fill_info_snapshot(
     net_fill_info_snapshot_ns(state, 0U, out);
 }
 
-enum micros_vfs_result net_config(
+enum vfs_result net_config(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,

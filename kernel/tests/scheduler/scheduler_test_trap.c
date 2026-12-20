@@ -112,7 +112,7 @@ static enum scheduler_test_trap_action stage_captured_completion(
 )
 {
     struct scheduler_current_ipc_guard guard = {0};
-    struct micros_user_context context;
+    struct user_context context;
 
     if (
         user_execution_inspect(

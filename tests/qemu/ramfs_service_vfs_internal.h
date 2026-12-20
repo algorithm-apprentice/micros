@@ -22,7 +22,7 @@ struct vfs_ramfs_result {
 };
 
 struct vfs_tty_result {
-    enum micros_tty_result result;
+    enum tty_result result;
     uint64_t request_id;
     uint64_t transferred_count;
 };

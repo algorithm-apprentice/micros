@@ -65,7 +65,7 @@ enum vfs_core_error vfs_descriptor_handle_pipe(
     return VFS_CORE_OK;
 }
 
-static enum micros_vfs_result duplicate(
+static enum vfs_result duplicate(
     struct vfs_state *state, size_t process_slot, size_t source_slot,
     const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action, enum vfs_core_error *error
@@ -145,7 +145,7 @@ static bool fcntl_argument_is_valid(uint32_t command, uint32_t argument)
     return false;
 }
 
-static enum micros_vfs_result validate_descriptor_request(const struct vfs_request *request)
+static enum vfs_result validate_descriptor_request(const struct vfs_request *request)
 {
     if (request->type == VFS_MESSAGE_FSTAT) {
         if (request->path_length != 0 || request->open_flags != 0 || request->mode != 0
@@ -225,7 +225,7 @@ static enum micros_vfs_result validate_descriptor_request(const struct vfs_reque
     return VFS_RESULT_MALFORMED;
 }
 
-static enum micros_vfs_result fcntl_descriptor(
+static enum vfs_result fcntl_descriptor(
     struct vfs_process_record *process, struct vfs_open_file *file,
     const struct vfs_request *request, struct vfs_result_action *action
 )
@@ -248,7 +248,7 @@ static enum micros_vfs_result fcntl_descriptor(
     return VFS_RESULT_MALFORMED;
 }
 
-static enum micros_vfs_result seek_file(
+static enum vfs_result seek_file(
     struct vfs_state *state, size_t process_slot,
     struct vfs_open_file *file,
     const struct vfs_request *request, const struct vfs_io *io,
@@ -314,7 +314,7 @@ static enum micros_vfs_result seek_file(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result stat_file(
+static enum vfs_result stat_file(
     struct vfs_state *state, size_t process_slot,
     const struct vfs_open_file *file,
     const struct vfs_request *request, const struct vfs_io *io,
@@ -389,7 +389,7 @@ static enum micros_vfs_result stat_file(
         vfs_zero_bytes(&meta, sizeof(meta));
 
         if (backend_node != 0) {
-            enum micros_vfs_result meta_res = VFS_RESULT_OK;
+            enum vfs_result meta_res = VFS_RESULT_OK;
 
             if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
@@ -432,7 +432,7 @@ static enum micros_vfs_result stat_file(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result fchdir_file(
+static enum vfs_result fchdir_file(
     struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_io *io, enum vfs_core_error *error
 )
@@ -471,14 +471,14 @@ static enum micros_vfs_result fchdir_file(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result ftruncate_file(
+static enum vfs_result ftruncate_file(
     struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_request *request, const struct vfs_io *io,
     enum vfs_core_error *error
 )
 {
     const struct vfs_vnode *node;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     if (vfs_endpoint_has_tty_pending(state, request->source)) {
         return VFS_RESULT_BUSY;
@@ -524,7 +524,7 @@ static enum micros_vfs_result ftruncate_file(
     return result;
 }
 
-static enum micros_vfs_result fsync_file(
+static enum vfs_result fsync_file(
     struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_io *io, enum vfs_core_error *error
 )
@@ -629,14 +629,14 @@ static enum micros_vfs_result fsync_file(
     return VFS_RESULT_STATE;
 }
 
-static enum micros_vfs_result fstatvfs_file(
+static enum vfs_result fstatvfs_file(
     struct vfs_state *state, const struct vfs_open_file *file,
     const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action, enum vfs_core_error *error
 )
 {
     struct vfs_statvfs sv;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     bool synthetic_dev = true;
     uint8_t mount_id = 0U;
 
@@ -709,7 +709,7 @@ enum vfs_core_error vfs_descriptor_handle_request(
     struct vfs_open_file *file;
     size_t slot;
     enum vfs_core_error error = VFS_CORE_OK;
-    enum micros_vfs_result result = validate_descriptor_request(request);
+    enum vfs_result result = validate_descriptor_request(request);
 
     if (result == VFS_RESULT_OK) {
         result = vfs_resolve_descriptor(state, process_slot, request->descriptor, &slot, &file);

@@ -417,7 +417,7 @@ _Noreturn void bootstrap_test_handle_trap(
         "endpoints=staged readiness=acknowledged authority=revoked\n"
     );
     uart_flush();
-    MICROS_TEST_STACK_REPORT(); if (!BOOT02_REPORT()) {
+    TEST_STACK_REPORT(); if (!BOOT02_REPORT()) {
         test_failure(hart, frame, "bootstrap-command-work");
     }
     (void)sbi_system_reset(

@@ -33,7 +33,7 @@ bool vfs_core_state_constants_and_initialization_run(
         && VFS_DIRECTORY_RECORD_SIZE == 272
         && VFS_BACKEND_REFERENCE_THRESHOLD == 256
         && VFS_PENDING_OPERATION_CAPACITY == 32
-        && MICROS_VFS_RESIDENT_PAGE_LIMIT == 512
+        && VFS_RESIDENT_PAGE_LIMIT == 512
     );
     EXPECT_TRUE(
         VFS_RESULT_BAD_TYPE == -1
@@ -203,7 +203,7 @@ bool vfs_core_state_corruption_run(
     );
     context->state = context->snapshot;
     context->state.spawn.phase = VFS_SPAWN_IMAGE_PREPARED;
-    context->state.spawn.executable_size = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1;
+    context->state.spawn.executable_size = SPAWN_APP_EXECUTABLE_SIZE_MAX + 1;
     EXPECT_TRUE(
         vfs_handle_request(
             &context->state, &selected, &context->fixture.io, &action

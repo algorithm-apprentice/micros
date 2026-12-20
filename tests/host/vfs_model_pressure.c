@@ -34,7 +34,7 @@ static bool model_descriptor_pressure(struct vfs_model *selected) {
 
 static bool pressure_open(struct vfs_state *state, struct vfs_test_fixture *fixture,
                           endpoint_t endpoint, const char *path, uint32_t flags,
-                          enum micros_vfs_result expected) {
+                          enum vfs_result expected) {
     struct vfs_request request = {
         .type = VFS_MESSAGE_OPEN,
         .version = VFS_PROTOCOL_VERSION,

@@ -21,7 +21,7 @@ extern void secondary_hart_entry(void);
 extern void riscv_trap_install(struct hart *hart);
 extern _Noreturn void riscv_exit_user_trap(
     struct hart *hart,
-    const struct micros_user_context *context,
+    const struct user_context *context,
     uint32_t *old_stack_busy,
     uint32_t *new_stack_busy
 );
@@ -35,7 +35,7 @@ static _Alignas(4096) unsigned char
 static _Alignas(4096) unsigned char
     smp_secondary_emergency_stacks[HART_CAPACITY - 1]
                                   [EMERGENCY_TRAP_STACK_MIN_SIZE];
-static struct micros_user_context smp_return_contexts[HART_CAPACITY];
+static struct user_context smp_return_contexts[HART_CAPACITY];
 
 static volatile uint64_t g_smp_online_hart_id_mask;
 static volatile uint64_t g_smp_online_slot_mask;
@@ -456,7 +456,7 @@ void smp_rq_unlock_mask(uint64_t slot_mask)
     }
 }
 
-struct micros_user_context *smp_return_context_for_hart(
+struct user_context *smp_return_context_for_hart(
     const struct hart *hart
 )
 {
@@ -465,7 +465,7 @@ struct micros_user_context *smp_return_context_for_hart(
 
 _Noreturn void smp_exit_to_user(
     struct hart *hart,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     smp_exit_to_user_unlocked(hart, context);
@@ -473,10 +473,10 @@ _Noreturn void smp_exit_to_user(
 
 _Noreturn void smp_exit_to_user_unlocked(
     struct hart *hart,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
-    struct micros_user_context *private_ctx =
+    struct user_context *private_ctx =
         smp_return_context_for_hart(hart);
     uint32_t *old_busy = NULL;
     uint32_t *new_busy = NULL;

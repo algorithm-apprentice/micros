@@ -380,8 +380,8 @@ enum kernel_object_error kernel_objects_validate_base(
     enum kernel_object_error error;
 
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
-    MICROS_TEST_WORK_HIT("ipc01-target-object-base", MICROS_WORK_OWNER_KERNEL_OBJECTS,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("ipc01-target-object-base", WORK_OWNER_KERNEL_OBJECTS,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     error = kernel_object_require_initialized(objects);
     if (error != KERNEL_OBJECT_OK) {

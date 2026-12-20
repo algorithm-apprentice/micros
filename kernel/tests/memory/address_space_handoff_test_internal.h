@@ -76,7 +76,7 @@ struct handoff_syscall_script {
     bool preserve_state;
     enum handoff_syscall_command command;
     uint64_t expected_result;
-    struct micros_user_context captured;
+    struct user_context captured;
 };
 
 struct managed_inventory_context {
@@ -100,7 +100,7 @@ struct managed_inventory_context {
 #define TEST_SNAPSHOT_ADDRESS \
     (USER_VIRTUAL_BASE + UINT64_C(0x80000))
 #define TEST_TTY_STACK_ADDRESS \
-    (MICROS_TTY_UART_VIRTUAL_BASE + SV39_PAGE_SIZE)
+    (TTY_UART_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define TEST_SYSCALL_CONTROL_MAGIC UINT64_C(0x48414e444f464653)
 
 struct address_space_handoff_test_context {
@@ -154,8 +154,8 @@ struct address_space_handoff_test_context {
     struct bootstrap_binding tty_binding;
     struct bootstrap_manifest_entry tty_entry;
     struct process_handle empty_process;
-    struct micros_user_context contexts[HANDOFF_PROCESS_COUNT];
-    struct micros_user_context observed_context;
+    struct user_context contexts[HANDOFF_PROCESS_COUNT];
+    struct user_context observed_context;
     struct syscall_arguments grant_arguments;
     struct syscall_context grant_context;
     struct trap_frame grant_frame;
@@ -266,7 +266,7 @@ uint64_t *handoff_test_leaf_pte_for(
 );
 void handoff_test_prepare_context(
     struct address_space_handoff_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t process_index
 );
 uint64_t handoff_test_user_address_of(

@@ -192,8 +192,8 @@ bool test_coordinator_vm_control_contract(void)
         if (cases[index].command == VM_CONTROL_LOAD) {
             coordinator_test_write_word(&message.payload[16], 31);
             coordinator_test_write_word(&message.payload[24], 41);
-            coordinator_test_write_word(&message.payload[32], MICROS_APPLICATION_ENTRY);
-            coordinator_test_write_word(&message.payload[40], MICROS_APPLICATION_STACK_TOP - 128);
+            coordinator_test_write_word(&message.payload[32], SPAWN_APP_ENTRY);
+            coordinator_test_write_word(&message.payload[40], SPAWN_APP_STACK_TOP - 128);
         }
         COORDINATOR_EXPECT(
             pm_coordinator_decode_vm_result(
@@ -207,11 +207,11 @@ bool test_coordinator_vm_control_contract(void)
                 cases[index].command == VM_CONTROL_LOAD ? 41 : 0
             )
             && result.output[2] == (
-                cases[index].command == VM_CONTROL_LOAD ? MICROS_APPLICATION_ENTRY : 0
+                cases[index].command == VM_CONTROL_LOAD ? SPAWN_APP_ENTRY : 0
             )
             && result.output[3] == (
                 cases[index].command == VM_CONTROL_LOAD
-                    ? MICROS_APPLICATION_STACK_TOP - 128 : 0
+                    ? SPAWN_APP_STACK_TOP - 128 : 0
             )
         );
     }
@@ -301,7 +301,7 @@ static bool check_vfs_output_rejections(endpoint_t peer)
     } invalid[] = {
         {16, 0},
         {24, 0},
-        {24, (uint64_t)(MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1) << 32 | 1},
+        {24, (uint64_t)(SPAWN_APP_EXECUTABLE_SIZE_MAX + 1) << 32 | 1},
         {24, UINT64_C(4096) << 32},
         {32, 0},
         {32, (uint64_t)(SPAWN_REQUEST_SIZE_MIN - 1) << 32 | 1},
@@ -343,15 +343,15 @@ static bool check_vm_output_rejections(endpoint_t peer)
     );
     struct ipc_message message;
     const uint64_t invalid_stack[] = {
-        MICROS_APPLICATION_STACK_TOP, MICROS_APPLICATION_STACK_TOP - 1,
-        MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX - 16,
+        SPAWN_APP_STACK_TOP, SPAWN_APP_STACK_TOP - 1,
+        SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX - 16,
     };
     size_t index;
 
     coordinator_test_write_word(&baseline.payload[16], 31);
     coordinator_test_write_word(&baseline.payload[24], 41);
-    coordinator_test_write_word(&baseline.payload[32], MICROS_APPLICATION_ENTRY);
-    coordinator_test_write_word(&baseline.payload[40], MICROS_APPLICATION_STACK_TOP - 128);
+    coordinator_test_write_word(&baseline.payload[32], SPAWN_APP_ENTRY);
+    coordinator_test_write_word(&baseline.payload[40], SPAWN_APP_STACK_TOP - 128);
     for (index = 0; index < sizeof(invalid_stack) / sizeof(invalid_stack[0]); ++index) {
         message = baseline;
         coordinator_test_write_word(&message.payload[40], invalid_stack[index]);

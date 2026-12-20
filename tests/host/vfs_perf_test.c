@@ -36,7 +36,7 @@ static bool h_query_perf(void *ctx, struct perf_snapshot *out)
     return perf_snapshot(&g_perf_h->perf, &g_perf_h->objs, UINT64_C(50000), out);
 }
 
-static enum micros_vfs_result h_perf_ctl(void *ctx, const struct perf_control_req *req)
+static enum vfs_result h_perf_ctl(void *ctx, const struct perf_control_req *req)
 {
     (void)ctx;
     return perf_control(&g_perf_h->perf, req)
@@ -226,7 +226,7 @@ static bool write_ctl(
     struct vfs_perf_harness *h,
     endpoint_t ep,
     const char *cmd,
-    enum micros_vfs_result expect_res
+    enum vfs_result expect_res
 )
 {
     struct vfs_request req;

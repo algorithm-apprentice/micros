@@ -58,7 +58,7 @@ enum tty_service_error tty_service_handle_submit_write(
 enum tty_service_error tty_service_prepare_reply(
     uint64_t reply_token,
     uint32_t request_type,
-    enum micros_tty_result result,
+    enum tty_result result,
     uint64_t request_id,
     uint64_t transferred_count,
     struct tty_service_reply_action *action

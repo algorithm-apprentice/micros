@@ -146,11 +146,11 @@ static inline micros_runtime_result_t micros_posix_futex_wake_retry(
 int micros_posix_set_errno(int err);
 int micros_posix_fail_pm(
     enum micros_application_client_error err,
-    enum micros_pm_result res
+    enum pm_result res
 );
 int micros_posix_fail_vfs(
     enum micros_application_client_error err,
-    enum micros_vfs_result res
+    enum vfs_result res
 );
 int micros_posix_fail_vm(
     enum micros_application_client_error err,

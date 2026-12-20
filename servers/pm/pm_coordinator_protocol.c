@@ -118,7 +118,7 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
 
         return res == 0 && endpoint_word_is_valid(ep)
             && ((sub == VFS_SYNC_CRED_IDS && n == 0 && arguments[3] == 0 && arguments[4] == 0)
-                || (sub == VFS_SYNC_CRED_GROUPS && n <= MICROS_CRED_GROUPS_MAX));
+                || (sub == VFS_SYNC_CRED_GROUPS && n <= PM_CRED_GROUPS_MAX));
     }
     if (arguments[0] == 0) {
         return false;
@@ -195,14 +195,14 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
     switch (command) {
     case VM_CONTROL_LOAD:
         return (
-            grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
+            grant_pair_is_valid(arguments[2], 1, SPAWN_APP_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(arguments[3], SPAWN_REQUEST_SIZE_MIN,
                                    SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] == 0
         );
     case VM_CONTROL_EXEC_LOAD:
         return (
-            grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
+            grant_pair_is_valid(arguments[2], 1, SPAWN_APP_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(arguments[3], SPAWN_REQUEST_SIZE_MIN,
                                    SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] != 0
@@ -334,13 +334,13 @@ static bool vfs_success_output_is_valid(
     }
     if (command == VFS_CONTROL_PREPARE_IMAGE) {
         bool stack_ok = result->output[3] == 0U
-            || (result->output[3] < MICROS_APPLICATION_STACK_TOP
+            || (result->output[3] < SPAWN_APP_STACK_TOP
                 && result->output[3]
-                    >= MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX
+                    >= SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX
                 && (result->output[3] & 15U) == 0U);
         return (
             result->output[0] != 0
-            && grant_pair_is_valid(result->output[1], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
+            && grant_pair_is_valid(result->output[1], 1, SPAWN_APP_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(result->output[2], SPAWN_REQUEST_SIZE_MIN,
                                    SPAWN_REQUEST_SIZE_MAX)
             && stack_ok
@@ -399,10 +399,10 @@ static bool vm_success_output_is_valid(
     if (command == VM_CONTROL_LOAD || command == VM_CONTROL_EXEC_LOAD) {
         return (
             result->output[0] != 0 && result->output[1] != 0
-            && result->output[2] == MICROS_APPLICATION_ENTRY
+            && result->output[2] == SPAWN_APP_ENTRY
             && result->output[3]
-                >= MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX
-            && result->output[3] < MICROS_APPLICATION_STACK_TOP
+                >= SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX
+            && result->output[3] < SPAWN_APP_STACK_TOP
             && (result->output[3] & UINT64_C(15)) == 0
         );
     }

@@ -24,7 +24,7 @@ enum fake_scenario {
 
 struct fake_userland {
     enum fake_scenario scenario;
-    enum micros_pm_result spawn_result;
+    enum pm_result spawn_result;
     enum pm_exit_kind wait_kind;
     int32_t wait_exit_code;
     uint32_t orphan_reaps_remaining;
@@ -250,7 +250,7 @@ enum micros_application_client_error micros_application_wait_flags(
 enum micros_application_client_error micros_application_process_list(
     struct micros_application_client *client,
     struct micros_application_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 )
 {
     (void)client;
@@ -265,7 +265,7 @@ enum micros_application_client_error micros_application_process_list(
 enum micros_application_client_error micros_application_system_process_list(
     struct micros_application_client *client,
     struct micros_application_system_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 )
 {
     (void)client;
@@ -406,7 +406,7 @@ enum micros_application_client_error micros_application_write_all(
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     (void)client;
@@ -535,7 +535,7 @@ static bool test_init_policy(void)
     /* SOM-27: shell terminated by SIGTERM/SIGKILL during shutdown reaps orphans cleanly. */
     fake_reset(FAKE_INIT);
     fake.wait_kind = PM_EXIT_SIGNALED;
-    fake.wait_exit_code = MICROS_SIGTERM;
+    fake.wait_exit_code = KSIGTERM;
     fake.orphan_reaps_remaining = 2;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -592,7 +592,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_MFS_MODE_SYMLINK | UINT32_C(0777);
+    fake.rc_mode = MFS_MODE_SYMLINK | UINT32_C(0777);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -649,7 +649,7 @@ static bool test_init_policy(void)
     fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
     fake.wait_kind = PM_EXIT_SIGNALED;
-    fake.wait_exit_code = MICROS_SIGTERM;
+    fake.wait_exit_code = KSIGTERM;
     fake.orphan_reaps_remaining = 1;
     EXPECT_TRUE(
         micros_init_run_session(&client)

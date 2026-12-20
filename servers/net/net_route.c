@@ -786,7 +786,7 @@ bool net_route6_lookup(
     return false;
 }
 
-enum micros_vfs_result net_cfg_iface_set(
+enum vfs_result net_cfg_iface_set(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1036,7 +1036,7 @@ enum micros_vfs_result net_cfg_iface_set(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_cfg_route_add(
+enum vfs_result net_cfg_route_add(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1136,7 +1136,7 @@ enum micros_vfs_result net_cfg_route_add(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_cfg_route_del(
+enum vfs_result net_cfg_route_del(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1179,7 +1179,7 @@ enum micros_vfs_result net_cfg_route_del(
     return VFS_RESULT_NOT_FOUND;
 }
 
-enum micros_vfs_result net_cfg_route6_add(
+enum vfs_result net_cfg_route6_add(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1244,7 +1244,7 @@ enum micros_vfs_result net_cfg_route6_add(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_cfg_route6_del(
+enum vfs_result net_cfg_route6_del(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1285,7 +1285,7 @@ enum micros_vfs_result net_cfg_route6_del(
     return VFS_RESULT_NOT_FOUND;
 }
 
-enum micros_vfs_result net_cfg_arp_set(
+enum vfs_result net_cfg_arp_set(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req
@@ -1356,7 +1356,7 @@ enum micros_vfs_result net_cfg_arp_set(
     return VFS_RESULT_OK;
 }
 
-enum micros_vfs_result net_cfg_arp_del(
+enum vfs_result net_cfg_arp_del(
     struct net_state *state,
     const struct net_config_req *req
 )
@@ -1376,7 +1376,7 @@ enum micros_vfs_result net_cfg_arp_del(
     return VFS_RESULT_NOT_FOUND;
 }
 
-enum micros_vfs_result net_cfg_arp_flush(
+enum vfs_result net_cfg_arp_flush(
     struct net_state *state,
     const struct net_config_req *req
 )

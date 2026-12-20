@@ -376,7 +376,7 @@ static bool nonblocking_pipe_and_named_fifo(void)
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     static const uint8_t passed[] = "MICROS_VFS_POSIX_PROBE_PASS\n";
     static const uint8_t failed[] = "MICROS_TEST_FAILURE vfs-posix-probe\n";
 

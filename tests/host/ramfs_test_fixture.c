@@ -95,7 +95,7 @@ bool ramfs_test_load_seed(
     if (
         fseek(stream, 0, SEEK_END) != 0
         || (length = ftell(stream)) < 0
-        || (uint64_t)length > MICROS_RAMFS_SEED_IMAGE_MAX
+        || (uint64_t)length > RAMFS_SEED_IMAGE_MAX
         || fseek(stream, 0, SEEK_SET) != 0
         || fread(fixture->seed_image, 1, (size_t)length, stream) != (size_t)length
         || fclose(stream) != 0

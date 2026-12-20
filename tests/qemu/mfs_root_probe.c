@@ -154,7 +154,7 @@ static bool read_data(void)
         && reply.result == VFS_RESULT_OK;
 }
 
-static bool check_mapping_grant_pressure(uint32_t descriptor, enum micros_vfs_result expected_result)
+static bool check_mapping_grant_pressure(uint32_t descriptor, enum vfs_result expected_result)
 {
     static grant_t held[GRANT_CAPACITY];
     size_t count = 0;
@@ -344,7 +344,7 @@ static bool check_second_page(bool write)
 static bool report_file_mapping(void)
 {
     static const uint8_t marker[] = "MICROS_VM_FILE_PAGE_PASS\n";
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     return micros_application_write_all(&client, 1, marker, sizeof(marker) - 1, &result)
             == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_OK;
@@ -379,7 +379,7 @@ static bool read_directory(void)
             || sv_path.files != MFS_INODE_CAPACITY - 1U
             || sv_path.ffree >= sv_path.files
             || sv_path.fsid != MFS_FSID
-            || sv_path.namemax != MICROS_MFS_NAME_MAX
+            || sv_path.namemax != MFS_NAME_MAX
             || sv_fd.blocks != sv_path.blocks
             || sv_fd.bfree != sv_path.bfree
             || sv_fd.ffree != sv_path.ffree) {
@@ -729,7 +729,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
 {
     static const uint8_t written[] = "MICROS_MFS_ROOT_DATA_WRITTEN\n";
     static const uint8_t found[] = "MICROS_MFS_ROOT_DATA_PERSISTED\n";
-    enum micros_vfs_result result;
+    enum vfs_result result;
     bool write;
 
     (void)envp;

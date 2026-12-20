@@ -269,7 +269,7 @@ ramfs_service_test_handle_trap(
             "ramfs-service-test-uart-drain"
         );
     }
-    MICROS_TEST_STACK_REPORT(); (void)sbi_system_reset(
+    TEST_STACK_REPORT(); (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE
     );

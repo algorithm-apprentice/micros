@@ -247,7 +247,7 @@ size_t spawn_abi_test_build_valid_elf(
         rodata_pages,
         data_pages,
     };
-    uint64_t virtual_address = MICROS_APPLICATION_ENTRY;
+    uint64_t virtual_address = SPAWN_APP_ENTRY;
     size_t index;
 
     memset(context->elf_bytes, 0, sizeof(context->elf_bytes));
@@ -261,7 +261,7 @@ size_t spawn_abi_test_build_valid_elf(
     spawn_abi_test_write_u16_le(&context->elf_bytes[16], 2);
     spawn_abi_test_write_u16_le(&context->elf_bytes[18], 243);
     spawn_abi_test_write_u32_le(&context->elf_bytes[20], 1);
-    spawn_abi_test_write_u64_le(&context->elf_bytes[24], MICROS_APPLICATION_ENTRY);
+    spawn_abi_test_write_u64_le(&context->elf_bytes[24], SPAWN_APP_ENTRY);
     spawn_abi_test_write_u64_le(&context->elf_bytes[32], 64);
     spawn_abi_test_write_u16_le(&context->elf_bytes[52], 64);
     spawn_abi_test_write_u16_le(&context->elf_bytes[54], 56);

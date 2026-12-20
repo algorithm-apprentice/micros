@@ -2,7 +2,7 @@
 
 static bool map_lookup_result(
     const struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (!vfs_ramfs_response_fields_are_zero(response)) {
@@ -54,7 +54,7 @@ enum vfs_core_error vfs_ns_readlink_backend(
     bool use_backend_page,
     const struct vfs_io *io,
     uint32_t *copied_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct vfs_ramfs_request ramfs_request;
@@ -167,7 +167,7 @@ enum vfs_core_error vfs_ns_ramfs_lookup_raw(
     bool use_backend_page,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     bool *hit_symlink
 )
 {
@@ -280,7 +280,7 @@ enum vfs_core_error vfs_namespace_lookup_child(
     size_t name_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     enum vfs_core_error error;
@@ -321,7 +321,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
     uint8_t required_perms,
     bool use_backend_page,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 )
 {
     const struct vfs_process_record *proc;
@@ -345,7 +345,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
     if (need_tmp && state->tmp_dir_node_cached == 0U) {
         uint8_t tmp_name[5] = {'/', 't', 'm', 'p', 0};
         struct vfs_ramfs_response tresp;
-        enum micros_vfs_result tres = VFS_RESULT_OK;
+        enum vfs_result tres = VFS_RESULT_OK;
         uint64_t root0 = state->vnodes[0].node;
         enum vfs_core_error err;
 
@@ -427,7 +427,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
             }
             uint8_t dotdot[3] = {'.', '.', 0};
             struct vfs_ramfs_response up_resp;
-            enum micros_vfs_result up_res = VFS_RESULT_OK;
+            enum vfs_result up_res = VFS_RESULT_OK;
             uint64_t lookup_root = (cur_m == proc->root_mount_id)
                 ? root->node : state->mounts[cur_m].root_node;
             enum vfs_core_error err;
@@ -511,7 +511,7 @@ static enum vfs_core_error lookup_path_walk(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint32_t *resolved_path_length,
     bool *used_dirfd_search_out,
     struct vfs_lookup_parent *parent_out,
@@ -666,7 +666,7 @@ static enum vfs_core_error lookup_path_walk(
         (state->active_sandbox_flags & (VFS_ACTIVE_SB_SKIP_UNVEIL | VFS_ACTIVE_SB_SKIP_FOR_PARENT)) == 0U
         && (vfs_sandbox_unveil_is_active(state, pslot)
             || (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_TMPPATH) != 0U);
-    if (!sandbox_needs_walk && unveil_target_out == NULL && uid == MICROS_CRED_UID_ROOT && parent_out == NULL && cur_mount_id == 0U
+    if (!sandbox_needs_walk && unveil_target_out == NULL && uid == PM_CRED_UID_ROOT && parent_out == NULL && cur_mount_id == 0U
         && (state->dynamic_mount_count == 0U
             || (root->mount_root && start == root
                 && !vfs_mount_path_may_cross_dynamic(state, path, path_length)))) {
@@ -1026,7 +1026,7 @@ static enum vfs_core_error lookup_path_walk(
     vfs_zero_bytes(comp_buf, VFS_SYMLINK_MAX);
     vfs_zero_bytes(work_path, VFS_PATH_MAX);
     if ((state->active_sandbox_flags & (VFS_ACTIVE_SB_SKIP_UNVEIL | VFS_ACTIVE_SB_SKIP_FOR_PARENT)) == 0U) {
-        enum micros_vfs_result sb_res = VFS_RESULT_OK;
+        enum vfs_result sb_res = VFS_RESULT_OK;
 
         error = vfs_namespace_check_unveil_node(
             state, pslot, cur_mount_id, cur_resp.node, vfs_mode_is_directory(cur_resp.mode),
@@ -1089,7 +1089,7 @@ walk_fail_error:
         && (state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
         && (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_TMPPATH) != 0U
     ) {
-        enum micros_vfs_result sb_res = VFS_RESULT_OK;
+        enum vfs_result sb_res = VFS_RESULT_OK;
         enum vfs_core_error sb_err = vfs_namespace_check_unveil_node(
             state, pslot, cur_mount_id, cur_node, true, false, 0U, 0U, NULL, 0U,
             0U, use_backend_page, io, &sb_res
@@ -1134,7 +1134,7 @@ enum vfs_core_error vfs_namespace_lookup_path_ex(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out
 )
 {
@@ -1151,7 +1151,7 @@ enum vfs_core_error vfs_namespace_lookup_for_unveil(
     uint32_t path_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out,
     struct vfs_unveil_lookup_target *target_out
 )
@@ -1169,7 +1169,7 @@ enum vfs_core_error vfs_namespace_lookup_mount_target(
     uint32_t path_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out,
     bool *crossed_symlink_out
 )
@@ -1192,7 +1192,7 @@ enum vfs_core_error vfs_namespace_lookup_path_at(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     return lookup_path_walk(
@@ -1211,7 +1211,7 @@ enum vfs_core_error vfs_namespace_lookup_path_checked(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     return lookup_path_walk(
@@ -1227,7 +1227,7 @@ enum vfs_core_error vfs_ns_lookup_path_resolved(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint32_t *resolved_path_length,
     struct vfs_lookup_parent *parent_out,
     uint8_t *mount_id_out
@@ -1253,7 +1253,7 @@ enum vfs_core_error vfs_ns_lookup_parent_path(
     const struct vfs_process_record *process,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     bool *used_dirfd_search_out,
     uint8_t *mount_id_out
 )
@@ -1285,7 +1285,7 @@ enum vfs_core_error vfs_ns_lookup_path_mount(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out
 )
 {
@@ -1302,7 +1302,7 @@ enum vfs_core_error vfs_ns_lookup_path(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     return vfs_ns_lookup_path_resolved(

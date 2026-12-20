@@ -596,12 +596,12 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 1001;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[8], MICROS_SA_RESETHAND);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[8], KSA_RESETHAND);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], handler_pc);
     write_u64_sig(&msg.payload[24], restorer_pc);
-    write_u64_sig(&msg.payload[32], SIGNAL_BIT(MICROS_SIGUSR2));
+    write_u64_sig(&msg.payload[32], SIGNAL_BIT(KSIGUSR2));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -612,7 +612,7 @@ static bool coordinator_signal_full_lifecycle(void)
     );
 
     /* Reject SIGKILL catch attempt as MALFORMED. */
-    write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+    write_u32_sig(&msg.payload[4], KSIGKILL);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -626,15 +626,15 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_SIGPROCMASK;
     msg.reply_token = 1002;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
+    write_u32_sig(&msg.payload[4], KSIG_BLOCK);
     write_u64_sig(&msg.payload[8],
-                  SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGKILL));
+                  SIGNAL_BIT(KSIGUSR1) | SIGNAL_BIT(KSIGKILL));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && read_u64_sig(&resp.message.payload[16]) == 0
-        && fixture.table.records[1].signals.mask == SIGNAL_BIT(MICROS_SIGUSR1)
+        && fixture.table.records[1].signals.mask == SIGNAL_BIT(KSIGUSR1)
     );
 
     memset(&msg, 0, sizeof(msg));
@@ -642,14 +642,14 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 1003;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
     write_u64_sig(&msg.payload[8], 2);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && ctx.stage_count == 0
-        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGUSR1)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(KSIGUSR1)) != 0
     );
 
     /* 3. SIGSUSPEND with mask=0 unblocks SIGUSR1 -> stages handler with saved_mask=orig_mask,
@@ -666,20 +666,20 @@ static bool coordinator_signal_full_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
         && ctx.stage_count == 1
         && ctx.last_stage_ep == ep2
-        && ctx.last_stage.signo == MICROS_SIGUSR1
+        && ctx.last_stage.signo == KSIGUSR1
         && ctx.last_stage.handler_pc == handler_pc
         && ctx.last_stage.restorer_pc == restorer_pc
-        && ctx.last_stage.saved_mask == SIGNAL_BIT(MICROS_SIGUSR1)
+        && ctx.last_stage.saved_mask == SIGNAL_BIT(KSIGUSR1)
         && ctx.reply_count == 1
         && ctx.last_reply_token == 1004
         && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == PM_RESULT_INTERRUPTED
-        && (fixture.table.records[1].signals.caught & SIGNAL_BIT(MICROS_SIGUSR1)) == 0
+        && (fixture.table.records[1].signals.caught & SIGNAL_BIT(KSIGUSR1)) == 0
         && fixture.table.records[1].signals.mask
-            == (SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGUSR2))
+            == (SIGNAL_BIT(KSIGUSR1) | SIGNAL_BIT(KSIGUSR2))
     );
 
     /* 4. SIGRETURN restores saved_mask cleanly. */
-    ctx.return_saved_mask = SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.return_saved_mask = SIGNAL_BIT(KSIGUSR1);
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SIGRETURN;
@@ -690,7 +690,7 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
-        && fixture.table.records[1].signals.mask == SIGNAL_BIT(MICROS_SIGUSR1)
+        && fixture.table.records[1].signals.mask == SIGNAL_BIT(KSIGUSR1)
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -700,7 +700,7 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 1006;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+    write_u32_sig(&msg.payload[4], KSIGKILL);
     write_u64_sig(&msg.payload[8], 1);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -712,7 +712,7 @@ static bool coordinator_signal_full_lifecycle(void)
 
     msg.source = ep1;
     msg.reply_token = 1007;
-    write_u32_sig(&msg.payload[4], MICROS_SIGSTOP);
+    write_u32_sig(&msg.payload[4], KSIGSTOP);
     write_u64_sig(&msg.payload[8], 2);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -730,7 +730,7 @@ static bool coordinator_signal_full_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
         && read_u64_sig(&resp.message.payload[16]) == 2
         && read_u32_sig(&resp.message.payload[24]) == PM_EXIT_STOPPED
-        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGSTOP
+        && read_u32_sig(&resp.message.payload[28]) == KSIGSTOP
         && fixture.table.records[1].state == PM_PROCESS_RUNNING
     );
 
@@ -740,7 +740,7 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 1009;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    write_u32_sig(&msg.payload[4], KSIGCONT);
     write_u64_sig(&msg.payload[8], 2);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -756,7 +756,7 @@ static bool coordinator_signal_full_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
         && read_u64_sig(&resp.message.payload[16]) == 2
         && read_u32_sig(&resp.message.payload[24]) == PM_EXIT_CONTINUED
-        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGCONT
+        && read_u32_sig(&resp.message.payload[28]) == KSIGCONT
     );
 
     /* 6. Fork inheritance + Exec reset + Fault-to-SIGSEGV delivery! */
@@ -765,8 +765,8 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 1011;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGSEGV);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGSEGV);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], handler_pc);
     write_u64_sig(&msg.payload[24], restorer_pc);
     COORDINATOR_EXPECT(
@@ -779,12 +779,12 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_fault_exit(&fixture.coordinator, &backend, &ctx, ep2, 13)
             == PM_COORDINATOR_OK
         && ctx.stage_count == 2
-        && ctx.last_stage.signo == MICROS_SIGSEGV
+        && ctx.last_stage.signo == KSIGSEGV
         && fixture.table.records[1].state == PM_PROCESS_RUNNING
     );
 
     /* Fork inherits SIGSEGV handler & mask, clears pending; Exec resets SIGSEGV to SIG_DFL! */
-    fixture.table.records[1].signals.pending = SIGNAL_BIT(MICROS_SIGUSR2);
+    fixture.table.records[1].signals.pending = SIGNAL_BIT(KSIGUSR2);
     COORDINATOR_EXPECT(
         pm_fork_complete(
             &fixture.table,
@@ -792,7 +792,7 @@ static bool coordinator_signal_full_lifecycle(void)
             &fixture.table.records[1].command, 3, ep2 + 0x10U, 99, 77, &child3
         ) == PM_MODEL_OK
         && fixture.table.records[child3.slot].signals.pending == 0
-        && (fixture.table.records[child3.slot].signals.caught & SIGNAL_BIT(MICROS_SIGSEGV)) != 0
+        && (fixture.table.records[child3.slot].signals.caught & SIGNAL_BIT(KSIGSEGV)) != 0
         && fixture.table.records[child3.slot].signals.mask == fixture.table.records[1].signals.mask
         && pm_exec_complete(
             &fixture.table, child3, 100, 78, &fixture.table.records[1].command
@@ -810,7 +810,7 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 1012;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+    write_u32_sig(&msg.payload[4], KSIGKILL);
     write_u64_sig(&msg.payload[8], 3);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -820,7 +820,7 @@ static bool coordinator_signal_full_lifecycle(void)
         && ctx.kill_count == 1
         && fixture.table.records[child3.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[child3.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[child3.slot].exit_code == MICROS_SIGKILL
+        && fixture.table.records[child3.slot].exit_code == KSIGKILL
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
     write_u32_sig(&msg.payload[4], 0);
@@ -830,7 +830,7 @@ static bool coordinator_signal_full_lifecycle(void)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
     );
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
     msg.reply_token = 1014;
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -843,14 +843,14 @@ static bool coordinator_signal_full_lifecycle(void)
      * - PID 1 bad SIGRETURN returns MALFORMED without crashing PM;
      * - Signals (SIGTERM / caught SIGUSR1) sent to STOPPED child wait until SIGCONT;
      * - SA_NOCLDSTOP cleared on exec when SIGCHLD caught;
-     * - MICROS_FAULT_CAUSE_SIGNAL_STACK bypasses SA_NODEFER SIGSEGV handler and kills cleanly. */
+     * - SIG_FAULT_CAUSE_SIGNAL_STACK bypasses SA_NODEFER SIGSEGV handler and kills cleanly. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 1015;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_DFL);
+    write_u32_sig(&msg.payload[4], KSIGKILL);
+    write_u32_sig(&msg.payload[12], KSIG_DFL);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -880,24 +880,24 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 1017;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGSTOP);
+    write_u32_sig(&msg.payload[4], KSIGSTOP);
     write_u64_sig(&msg.payload[8], 2);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
     );
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
     msg.reply_token = 1018;
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && fixture.table.records[1].state == PM_PROCESS_RUNNING
-        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGTERM)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(KSIGTERM)) != 0
     );
     /* Clear pending SIGTERM and resume ep2 to verify SA_NOCLDSTOP reset + SIGNAL_STACK kill. */
-    fixture.table.records[1].signals.pending &= ~SIGNAL_BIT(MICROS_SIGTERM);
-    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    fixture.table.records[1].signals.pending &= ~SIGNAL_BIT(KSIGTERM);
+    write_u32_sig(&msg.payload[4], KSIGCONT);
     msg.reply_token = 1019;
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -911,15 +911,15 @@ static bool coordinator_signal_full_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 1020;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], handler_pc);
     write_u64_sig(&msg.payload[24], restorer_pc);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[0].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[0].signals.pending |= SIGNAL_BIT(KSIGUSR1);
     msg = exit_wait_test_message(ep1, PM_MESSAGE_WAIT, 1021, 2);
     {
         uint32_t before_replies = ctx.reply_count;
@@ -935,16 +935,16 @@ static bool coordinator_signal_full_lifecycle(void)
         );
     }
 
-    /* Caught SIGCHLD with SA_NOCLDSTOP cleared by exec; MICROS_FAULT_CAUSE_SIGNAL_STACK
+    /* Caught SIGCHLD with SA_NOCLDSTOP cleared by exec; SIG_FAULT_CAUSE_SIGNAL_STACK
      * bypasses SA_NODEFER SIGSEGV handler and kills ep2 cleanly with EXIT_SIGNALED + SIGSEGV. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 1022;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGCHLD);
-    write_u32_sig(&msg.payload[8], MICROS_SA_NOCLDSTOP);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGCHLD);
+    write_u32_sig(&msg.payload[8], KSA_NOCLDSTOP);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], handler_pc);
     write_u64_sig(&msg.payload[24], restorer_pc);
     COORDINATOR_EXPECT(
@@ -958,18 +958,18 @@ static bool coordinator_signal_full_lifecycle(void)
         ) == PM_MODEL_OK
         && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_NOCLDSTOP) == 0
     );
-    write_u32_sig(&msg.payload[4], MICROS_SIGSEGV);
-    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
+    write_u32_sig(&msg.payload[4], KSIGSEGV);
+    write_u32_sig(&msg.payload[8], KSA_NODEFER);
     msg.reply_token = 1023;
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && pm_coordinator_fault_exit(
-            &fixture.coordinator, &backend, &ctx, ep2, (int32_t)MICROS_FAULT_CAUSE_SIGNAL_STACK
+            &fixture.coordinator, &backend, &ctx, ep2, (int32_t)SIG_FAULT_CAUSE_SIGNAL_STACK
         ) == PM_COORDINATOR_OK
         && fixture.table.records[1].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[1].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[1].exit_code == MICROS_SIGSEGV
+        && fixture.table.records[1].exit_code == KSIGSEGV
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
     return true;
@@ -1134,7 +1134,7 @@ static bool coordinator_job_control_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
         && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == PM_RESULT_INTERRUPTED
         && (fixture.table.records[c3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
-        && fixture.table.records[c3.slot].signals.stop_signal == MICROS_SIGTTOU
+        && fixture.table.records[c3.slot].signals.stop_signal == KSIGTTOU
     );
 
     /* 4. WAIT with MICROS_PM_WAIT_PGID (ep2 waits for pgid=3 with WUNTRACED -> gets c3!). */
@@ -1146,7 +1146,7 @@ static bool coordinator_job_control_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
         && read_u64_sig(&resp.message.payload[16]) == 3
         && read_u32_sig(&resp.message.payload[24]) == PM_EXIT_STOPPED
-        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGTTOU
+        && read_u32_sig(&resp.message.payload[28]) == KSIGTTOU
     );
 
     /* 5. VFS BG_TTIN notification for ep2 (now bg after fg=3?) + VFS SIGINT kills fg pgid=2,
@@ -1157,10 +1157,10 @@ static bool coordinator_job_control_lifecycle(void)
         ) == PM_COORDINATOR_OK
         && fixture.table.records[1].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[1].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[1].exit_code == MICROS_SIGINT
+        && fixture.table.records[1].exit_code == KSIGINT
         && fixture.table.records[c3.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[c3.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[c3.slot].exit_code == MICROS_SIGHUP
+        && fixture.table.records[c3.slot].exit_code == KSIGHUP
         && fixture.table.records[c4.slot].state == PM_PROCESS_RUNNING
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
@@ -1171,7 +1171,7 @@ static bool coordinator_job_control_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 2012;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
     write_u64_sig(&msg.payload[8], 4);
     write_u32_sig(&msg.payload[16], PM_KILL_TARGET_PGID);
     COORDINATOR_EXPECT(
@@ -1180,7 +1180,7 @@ static bool coordinator_job_control_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && fixture.table.records[c4.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[c4.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[c4.slot].exit_code == MICROS_SIGTERM
+        && fixture.table.records[c4.slot].exit_code == KSIGTERM
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
     return true;
@@ -1214,38 +1214,38 @@ static bool pty_group_change_and_orphan_signals(void)
         == PM_COORDINATOR_OK && ctx.stop_count == 0 && leader->signals.pending == 0);
 
     request = exit_wait_test_message(leader->endpoint, PM_MESSAGE_SIGACTION, 3501, 0);
-    write_u32_sig(&request.payload[4], MICROS_SIGTSTP);
-    write_u32_sig(&request.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
-    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    write_u32_sig(&request.payload[4], KSIGTSTP);
+    write_u32_sig(&request.payload[12], KSIG_CATCH);
+    write_u64_sig(&request.payload[16], SPAWN_APP_ENTRY + 16);
+    write_u64_sig(&request.payload[24], SPAWN_APP_ENTRY + 32);
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
     ctx.pty_signals = TTY_EVENT_SIGTSTP;
     COORDINATOR_EXPECT(pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_PTY)
         == PM_COORDINATOR_OK && ctx.stop_count == 0 && ctx.last_stage_ep == leader->endpoint
-        && ctx.last_stage.signo == MICROS_SIGTSTP);
+        && ctx.last_stage.signo == KSIGTSTP);
 
     endpoint_t peer = leader->endpoint + 1U;
     COORDINATOR_EXPECT(pm_fork_complete(&fixture.table, leader_handle, &leader->command, 3, peer, 130, 80, &background)
         == PM_MODEL_OK);
     fixture.table.records[background.slot].pgid = 3;
-    fixture.table.records[background.slot].signals.mask = SIGNAL_BIT(MICROS_SIGTTOU);
-    leader->signals.ignored |= SIGNAL_BIT(MICROS_SIGINT);
+    fixture.table.records[background.slot].signals.mask = SIGNAL_BIT(KSIGTTOU);
+    leader->signals.ignored |= SIGNAL_BIT(KSIGINT);
     request = exit_wait_test_message(peer, PM_MESSAGE_SIGACTION, 3502, 0);
-    write_u32_sig(&request.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&request.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
-    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    write_u32_sig(&request.payload[4], KSIGUSR1);
+    write_u32_sig(&request.payload[12], KSIG_CATCH);
+    write_u64_sig(&request.payload[16], SPAWN_APP_ENTRY + 16);
+    write_u64_sig(&request.payload[24], SPAWN_APP_ENTRY + 32);
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
-    fixture.table.records[background.slot].signals.pending = SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[background.slot].signals.pending = SIGNAL_BIT(KSIGUSR1);
     ctx.pty_signals = TTY_EVENT_SIGINT;
     request = exit_wait_test_message(peer, PM_MESSAGE_TCSETPGRP, 3503, 0);
     write_u64_sig(&request.payload[8], 3);
     COORDINATOR_EXPECT(pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && response.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
         && ctx.reply_count == 1 && ctx.replies_at_last_stage == 1 && ctx.last_reply_token == 3503 && ctx.last_stage_ep == peer
-        && ctx.last_stage.signo == MICROS_SIGUSR1 && fixture.table.records[background.slot].signals.pending == 0);
+        && ctx.last_stage.signo == KSIGUSR1 && fixture.table.records[background.slot].signals.pending == 0);
 
     /* A group retains a qualifying live parent until delivery removes it. */
     struct pm_process_handle another;
@@ -1352,7 +1352,7 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_eintr_count == 1
         && ctx.bg_ttin_reply_io_count == 0
         && (fixture.table.records[p3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
-        && fixture.table.records[p3.slot].signals.stop_signal == MICROS_SIGTTIN
+        && fixture.table.records[p3.slot].signals.stop_signal == KSIGTTIN
         && (fixture.table.records[p5.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
         && ctx.vfs_interrupt_count >= 1
         && ctx.last_vfs_interrupt_mode == VFS_INTERRUPT_CONSOLE_ONLY
@@ -1394,9 +1394,9 @@ static bool coordinator_job_control_edge_cases(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 2998;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGWINCH);
-    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGWINCH);
+    write_u32_sig(&msg.payload[8], KSA_NODEFER);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
     write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
@@ -1409,7 +1409,7 @@ static bool coordinator_job_control_edge_cases(void)
         pm_coordinator_vfs_notification(
             &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_SIGWINCH
         ) == PM_COORDINATOR_OK
-        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
+        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == KSIGWINCH
     );
     /* PTY SIGWINCH routed via MICROS_VFS_PM_EVENT_PTY + MICROS_TTY_EVENT_SIGWINCH. */
     ctx.pty_session = 1;
@@ -1420,9 +1420,9 @@ static bool coordinator_job_control_edge_cases(void)
         pm_coordinator_vfs_notification(
             &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_PTY
         ) == PM_COORDINATOR_OK
-        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
+        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == KSIGWINCH
     );
-    write_u32_sig(&msg.payload[12], MICROS_SIG_DFL);
+    write_u32_sig(&msg.payload[12], KSIG_DFL);
     write_u64_sig(&msg.payload[16], 0);
     write_u64_sig(&msg.payload[24], 0);
     msg.reply_token = 2999;
@@ -1446,7 +1446,7 @@ static bool coordinator_job_control_edge_cases(void)
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_eintr_count == 3
         && (fixture.table.records[p3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
-        && fixture.table.records[p3.slot].signals.stop_signal == MICROS_SIGTTOU
+        && fixture.table.records[p3.slot].signals.stop_signal == KSIGTTOU
     );
     /* PTY BG_TTOU on orphaned p4: default -> REPLY_IO; ignoring SIGTTOU -> REPLY_ALLOW! */
     ctx.pending_bg_ttin_ep = ep4;
@@ -1458,7 +1458,7 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_io_count == 2
         && ctx.bg_ttin_reply_allow_count == 0
     );
-    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(KSIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
@@ -1468,8 +1468,8 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_allow_count == 1
     );
     /* Console BG_TTOU on blocked SIGTTOU -> REPLY_ALLOW; PTY BG_TTOU with NOT_BG -> REPLY_ALLOW. */
-    fixture.table.records[p4.slot].signals.ignored &= ~SIGNAL_BIT(MICROS_SIGTTOU);
-    fixture.table.records[p4.slot].signals.mask |= SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.ignored &= ~SIGNAL_BIT(KSIGTTOU);
+    fixture.table.records[p4.slot].signals.mask |= SIGNAL_BIT(KSIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
@@ -1478,7 +1478,7 @@ static bool coordinator_job_control_edge_cases(void)
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_allow_count == 2
     );
-    fixture.table.records[p4.slot].signals.mask &= ~SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.mask &= ~SIGNAL_BIT(KSIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU | VFS_BG_JOB_NOT_BG;
     COORDINATOR_EXPECT(
@@ -1502,7 +1502,7 @@ static bool coordinator_job_control_edge_cases(void)
      * SIGHUP; then p2 calling setsid() does NOT re-notify already-orphaned pgrp=4, while child
      * pgrp=3 (p3 & p5, previously witnessed by p2) becomes NEWLY orphaned -> SIGHUP+SIGCONT! */
     fixture.table.records[p4.slot].signals.flags |= PM_SIGNAL_FLAG_STOPPED;
-    fixture.table.records[p4.slot].signals.stop_signal = MICROS_SIGSTOP;
+    fixture.table.records[p4.slot].signals.stop_signal = KSIGSTOP;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SETPGID;
@@ -1531,9 +1531,9 @@ static bool coordinator_job_control_edge_cases(void)
         && read_u64_sig(&resp.message.payload[16]) == 2
         && fixture.table.records[p4.slot].state == PM_PROCESS_RUNNING
         && fixture.table.records[p3.slot].state == PM_PROCESS_ZOMBIE
-        && fixture.table.records[p3.slot].exit_code == MICROS_SIGHUP
+        && fixture.table.records[p3.slot].exit_code == KSIGHUP
         && fixture.table.records[p5.slot].state == PM_PROCESS_ZOMBIE
-        && fixture.table.records[p5.slot].exit_code == MICROS_SIGHUP
+        && fixture.table.records[p5.slot].exit_code == KSIGHUP
     );
 
     /* 4. Finding 1: setpgid causing caller itself to die from newly orphaned SIGHUP must return
@@ -1557,7 +1557,7 @@ static bool coordinator_job_control_edge_cases(void)
         fixture.table.records[c8.slot].sid = 2;
         fixture.table.records[c8.slot].pgid = fixture.table.records[c8.slot].pid;
         fixture.table.records[c8.slot].signals.flags |= PM_SIGNAL_FLAG_STOPPED;
-        fixture.table.records[c8.slot].signals.stop_signal = MICROS_SIGSTOP;
+        fixture.table.records[c8.slot].signals.stop_signal = KSIGSTOP;
         memset(&msg, 0, sizeof(msg));
         msg.source = ep7;
         msg.type = PM_MESSAGE_SETPGID;
@@ -1570,9 +1570,9 @@ static bool coordinator_job_control_edge_cases(void)
                 == PM_COORDINATOR_OK
             && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
             && fixture.table.records[c7.slot].state == PM_PROCESS_ZOMBIE
-            && fixture.table.records[c7.slot].exit_code == MICROS_SIGHUP
+            && fixture.table.records[c7.slot].exit_code == KSIGHUP
             && fixture.table.records[c8.slot].state == PM_PROCESS_ZOMBIE
-            && fixture.table.records[c8.slot].exit_code == MICROS_SIGHUP
+            && fixture.table.records[c8.slot].exit_code == KSIGHUP
         );
     }
 
@@ -1604,13 +1604,13 @@ static bool coordinator_job_control_edge_cases(void)
         fixture.table.records[ch_b.slot].sid = 2;
         fixture.table.records[ch_b.slot].pgid = fixture.table.records[ch_a.slot].pid;
         fixture.table.records[ch_b.slot].signals.flags |= PM_SIGNAL_FLAG_STOPPED;
-        fixture.table.records[ch_b.slot].signals.stop_signal = MICROS_SIGSTOP;
+        fixture.table.records[ch_b.slot].signals.stop_signal = KSIGSTOP;
         memset(&msg, 0, sizeof(msg));
         msg.source = ep_a;
         msg.type = PM_MESSAGE_KILL;
         msg.reply_token = 3004;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u32_sig(&msg.payload[4], KSIGKILL);
         write_u64_sig(&msg.payload[8], fixture.table.records[par.slot].pid);
         write_u32_sig(&msg.payload[16], PM_KILL_TARGET_PID);
         COORDINATOR_EXPECT(
@@ -1619,7 +1619,7 @@ static bool coordinator_job_control_edge_cases(void)
             && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
             && fixture.table.records[par.slot].state == PM_PROCESS_ZOMBIE
             && fixture.table.records[ch_a.slot].state == PM_PROCESS_ZOMBIE
-            && fixture.table.records[ch_a.slot].exit_code == MICROS_SIGHUP
+            && fixture.table.records[ch_a.slot].exit_code == KSIGHUP
         );
     }
 
@@ -1659,7 +1659,7 @@ static bool coordinator_job_control_edge_cases(void)
         msg.type = PM_MESSAGE_KILL;
         msg.reply_token = 3005;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u32_sig(&msg.payload[4], KSIGKILL);
         write_u64_sig(&msg.payload[8], fixture.table.records[sl.slot].pid);
         COORDINATOR_EXPECT(
             pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -1668,7 +1668,7 @@ static bool coordinator_job_control_edge_cases(void)
             && fixture.table.ctty_sid == 0
             && fixture.table.ctty_fg_pgid == 0
             && fixture.table.records[fg.slot].state == PM_PROCESS_ZOMBIE
-            && fixture.table.records[fg.slot].exit_code == MICROS_SIGHUP
+            && fixture.table.records[fg.slot].exit_code == KSIGHUP
         );
 
         /* KILL_TARGET_ALL from PID 1 terminates remaining processes while preserving PID 1! */
@@ -1677,7 +1677,7 @@ static bool coordinator_job_control_edge_cases(void)
         msg.type = PM_MESSAGE_KILL;
         msg.reply_token = 3006;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u32_sig(&msg.payload[4], KSIGKILL);
         write_u32_sig(&msg.payload[16], PM_KILL_TARGET_ALL);
         COORDINATOR_EXPECT(
             pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -1686,7 +1686,7 @@ static bool coordinator_job_control_edge_cases(void)
             && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
             && fixture.table.records[0].state == PM_PROCESS_RUNNING
             && fixture.table.records[other.slot].state == PM_PROCESS_ZOMBIE
-            && fixture.table.records[other.slot].exit_code == MICROS_SIGKILL
+            && fixture.table.records[other.slot].exit_code == KSIGKILL
             && pm_table_validate(&fixture.table) == PM_MODEL_OK
         );
     }
@@ -1792,7 +1792,7 @@ static bool coordinator_credentials_lifecycle(void)
     );
 
     /* Reclaim root via saved UID 0, verify SETREUID / SETRESUID / SETREGID / SETRESGID
-     * including MICROS_CRED_NO_CHANGE and saved-ID rules, then permanently drop to 1000. */
+     * including PM_CRED_NO_CHANGE and saved-ID rules, then permanently drop to 1000. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SETUID;
@@ -1805,10 +1805,10 @@ static bool coordinator_credentials_lifecycle(void)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
     );
-    /* SETREUID(500, MICROS_CRED_NO_CHANGE) while root: ruid=500, euid=0, suid=0. */
+    /* SETREUID(500, PM_CRED_NO_CHANGE) while root: ruid=500, euid=0, suid=0. */
     write_u32_sig(&msg.payload[4], PM_CRED_SET_REUID);
     write_u32_sig(&msg.payload[8], 500);
-    write_u32_sig(&msg.payload[12], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[12], PM_CRED_NO_CHANGE);
     msg.reply_token = 40051;
     COORDINATOR_EXPECT(
         pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -1834,16 +1834,16 @@ static bool coordinator_credentials_lifecycle(void)
     );
     write_u32_sig(&msg.payload[8], 500);
     write_u32_sig(&msg.payload[12], 700);
-    write_u32_sig(&msg.payload[16], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[16], PM_CRED_NO_CHANGE);
     msg.reply_token = 40053;
     COORDINATOR_EXPECT(
         pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_ACCESS
     );
-    write_u32_sig(&msg.payload[8], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[8], PM_CRED_NO_CHANGE);
     write_u32_sig(&msg.payload[12], 0);
-    write_u32_sig(&msg.payload[16], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[16], PM_CRED_NO_CHANGE);
     msg.reply_token = 40054;
     COORDINATOR_EXPECT(
         pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -1867,7 +1867,7 @@ static bool coordinator_credentials_lifecycle(void)
         && fixture.table.records[1].sgid == 300
     );
     write_u32_sig(&msg.payload[4], PM_CRED_SET_RESGID);
-    write_u32_sig(&msg.payload[8], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[8], PM_CRED_NO_CHANGE);
     write_u32_sig(&msg.payload[12], 200);
     write_u32_sig(&msg.payload[16], 0);
     msg.reply_token = 40056;
@@ -1920,7 +1920,7 @@ static bool coordinator_credentials_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 4009;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
     write_u64_sig(&msg.payload[8], 3);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -1938,7 +1938,7 @@ static bool coordinator_credentials_lifecycle(void)
     );
     /* Same-session SIGCONT exception: put p3 in ep2's session (sid=1) -> kill(p3, SIGCONT) OK! */
     fixture.table.records[p3.slot].sid = 1;
-    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    write_u32_sig(&msg.payload[4], KSIGCONT);
     write_u32_sig(&msg.payload[16], PM_KILL_TARGET_PID);
     msg.reply_token = 4011;
     COORDINATOR_EXPECT(
@@ -2014,16 +2014,16 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.reply_token = 5001;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_CLOCK_GETRES);
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_MONOTONIC);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_MONOTONIC);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && read_u64_sig(&resp.message.payload[16]) == 0
-        && read_u64_sig(&resp.message.payload[24]) == MICROS_CLOCK_RESOLUTION_NS
+        && read_u64_sig(&resp.message.payload[24]) == PM_CLOCK_RESOLUTION_NS
     );
     write_u32_sig(&msg.payload[4], PM_CLOCK_GETTIME);
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_PROCESS_CPUTIME_ID);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_PROCESS_CPUTIME_ID);
     msg.reply_token = 5002;
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2042,10 +2042,10 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && read_u32_sig(&resp.message.payload[12])
-            == (MICROS_CLOCK_PID_TAG | (uint32_t)fixture.table.records[1].pid)
+            == (PM_CLOCK_PID_TAG | (uint32_t)fixture.table.records[1].pid)
     );
     {
-        uint32_t p3_clk = MICROS_CLOCK_PID_TAG | (uint32_t)fixture.table.records[p3.slot].pid;
+        uint32_t p3_clk = PM_CLOCK_PID_TAG | (uint32_t)fixture.table.records[p3.slot].pid;
 
         write_u32_sig(&msg.payload[8], (uint32_t)fixture.table.records[p3.slot].pid);
         msg.reply_token = 50022;
@@ -2062,7 +2062,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
             && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
-            && read_u64_sig(&resp.message.payload[24]) == MICROS_CLOCK_RESOLUTION_NS
+            && read_u64_sig(&resp.message.payload[24]) == PM_CLOCK_RESOLUTION_NS
         );
         write_u32_sig(&msg.payload[4], PM_CLOCK_GETTIME);
         write_u32_sig(&msg.payload[8], p3_clk);
@@ -2083,7 +2083,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
             && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_NOT_FOUND
         );
         write_u32_sig(&msg.payload[4], PM_CLOCK_GETTIME);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_PID_TAG | 9999U);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_PID_TAG | 9999U);
         msg.reply_token = 50026;
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2122,7 +2122,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.source = ep3;
     msg.reply_token = 5003;
     write_u32_sig(&msg.payload[4], PM_CLOCK_SETTIME);
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
     write_u64_sig(&msg.payload[16], 100);
     write_u64_sig(&msg.payload[24], 0);
     COORDINATOR_EXPECT(
@@ -2148,7 +2148,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
             == PM_COORDINATOR_OK
         && read_u64_sig(&resp.message.payload[16]) == 100
     );
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_MONOTONIC);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_MONOTONIC);
     msg.reply_token = 5006;
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2163,7 +2163,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.type = PM_MESSAGE_NANOSLEEP;
     msg.reply_token = 5010;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_CLOCK_REALTIME);
+    write_u32_sig(&msg.payload[4], PM_CLOCK_REALTIME);
     write_u32_sig(&msg.payload[8], 0);
     write_u64_sig(&msg.payload[16], 0);
     write_u64_sig(&msg.payload[24], UINT64_C(500000000));
@@ -2175,7 +2175,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     );
     msg.source = ep2;
     msg.reply_token = 5011;
-    write_u32_sig(&msg.payload[8], MICROS_TIMER_ABSTIME);
+    write_u32_sig(&msg.payload[8], PM_TIMER_ABSTIME);
     write_u64_sig(&msg.payload[16], 105);
     write_u64_sig(&msg.payload[24], 0);
     COORDINATOR_EXPECT(
@@ -2192,7 +2192,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.reply_token = 5012;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_CLOCK_SETTIME);
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
     write_u64_sig(&msg.payload[16], 106);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2211,8 +2211,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 5013;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
     write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
@@ -2224,7 +2224,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
 
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGUSR1, false, &died
+                &fixture.coordinator, &backend, &ctx, p3, KSIGUSR1, false, &died
             ) == PM_COORDINATOR_OK
             && !died
             && fixture.table.records[p3.slot].sleep_reply_token == 0
@@ -2243,15 +2243,15 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 5020;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
     write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
     write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR2);
+    write_u32_sig(&msg.payload[4], KSIGUSR2);
     msg.reply_token = 5021;
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2264,14 +2264,14 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.reply_token = 5022;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_TIMER_CREATE);
-    write_u32_sig(&msg.payload[8], MICROS_CLOCK_MONOTONIC);
-    write_u32_sig(&msg.payload[12], MICROS_SIGUSR2);
+    write_u32_sig(&msg.payload[8], PM_CLOCK_MONOTONIC);
+    write_u32_sig(&msg.payload[12], KSIGUSR2);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
     tid1 = read_u32_sig(&resp.message.payload[12]);
-    write_u32_sig(&msg.payload[12], MICROS_SIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIGUSR1);
     msg.reply_token = 5023;
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2309,8 +2309,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
             == PM_COORDINATOR_OK
         && ctx.stage_log_count == 2
-        && ctx.stage_log_signos[0] == MICROS_SIGUSR1
-        && ctx.stage_log_signos[1] == MICROS_SIGUSR2
+        && ctx.stage_log_signos[0] == KSIGUSR1
+        && ctx.stage_log_signos[1] == KSIGUSR2
         && ctx.last_armed_ns == UINT64_C(1260000000)
     );
     /* Verify tid2 overruns == 3! */
@@ -2334,8 +2334,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.reply_token = 5027;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_ITIMER_ALARM);
-    write_u32_sig(&msg.payload[8], MICROS_ITIMER_REAL);
-    write_u64_sig(&msg.payload[16], MICROS_CLOCK_NS_PER_SEC);
+    write_u32_sig(&msg.payload[8], PM_ITIMER_REAL);
+    write_u64_sig(&msg.payload[16], PM_CLOCK_NS_PER_SEC);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -2367,11 +2367,11 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     msg.type = PM_MESSAGE_ITIMER;
     msg.reply_token = 5029;
     write_u32_sig(&msg.payload[4], PM_ITIMER_GET);
-    write_u32_sig(&msg.payload[8], MICROS_ITIMER_REAL);
+    write_u32_sig(&msg.payload[8], PM_ITIMER_REAL);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
-        && read_u64_sig(&resp.message.payload[16]) == MICROS_CLOCK_NS_PER_SEC
+        && read_u64_sig(&resp.message.payload[16]) == PM_CLOCK_NS_PER_SEC
     );
     /* Disarm ITIMER_REAL -> kernel timer disarms to 0! */
     write_u32_sig(&msg.payload[4], PM_ITIMER_ALARM);
@@ -2404,8 +2404,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5040;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_TIMER_CREATE);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
-        write_u32_sig(&msg.payload[12], MICROS_SIGUSR1);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[12], KSIGUSR1);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
@@ -2414,7 +2414,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         write_u32_sig(&msg.payload[4], PM_TIMER_SETTIME);
         write_u32_sig(&msg.payload[8], rel_rt_tid);
         write_u32_sig(&msg.payload[12], 0);
-        write_u64_sig(&msg.payload[16], MICROS_CLOCK_NS_PER_SEC);
+        write_u64_sig(&msg.payload[16], PM_CLOCK_NS_PER_SEC);
         write_u64_sig(&msg.payload[24], 0);
         msg.reply_token = 5041;
         COORDINATOR_EXPECT(
@@ -2428,7 +2428,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5042;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_CLOCK_SETTIME);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
         write_u64_sig(&msg.payload[16], 200);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2445,7 +2445,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
-            && read_u64_sig(&resp.message.payload[16]) == MICROS_CLOCK_NS_PER_SEC
+            && read_u64_sig(&resp.message.payload[16]) == PM_CLOCK_NS_PER_SEC
         );
         write_u32_sig(&msg.payload[4], PM_TIMER_DELETE);
         msg.reply_token = 5044;
@@ -2461,7 +2461,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5045;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_ITIMER_SET);
-        write_u32_sig(&msg.payload[8], MICROS_ITIMER_REAL);
+        write_u32_sig(&msg.payload[8], PM_ITIMER_REAL);
         write_u64_sig(&msg.payload[16], UINT64_C(10000000));
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2473,8 +2473,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.type = PM_MESSAGE_SIGACTION;
         msg.reply_token = 5046;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGALRM);
-        write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+        write_u32_sig(&msg.payload[4], KSIGALRM);
+        write_u32_sig(&msg.payload[12], KSIG_CATCH);
         write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
         write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
         COORDINATOR_EXPECT(
@@ -2503,8 +2503,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5050;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_TIMER_CREATE);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
-        write_u32_sig(&msg.payload[12], MICROS_SIGUSR1);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[12], KSIGUSR1);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
@@ -2512,8 +2512,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         abs_rt_tid = read_u32_sig(&resp.message.payload[12]);
         write_u32_sig(&msg.payload[4], PM_TIMER_SETTIME);
         write_u32_sig(&msg.payload[8], abs_rt_tid);
-        write_u32_sig(&msg.payload[12], MICROS_TIMER_ABSTIME);
-        write_u64_sig(&msg.payload[16], UINT64_C(210) * MICROS_CLOCK_NS_PER_SEC);
+        write_u32_sig(&msg.payload[12], PM_TIMER_ABSTIME);
+        write_u64_sig(&msg.payload[16], UINT64_C(210) * PM_CLOCK_NS_PER_SEC);
         msg.reply_token = 5051;
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2524,8 +2524,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.type = PM_MESSAGE_NANOSLEEP;
         msg.reply_token = 5052;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_CLOCK_REALTIME);
-        write_u32_sig(&msg.payload[8], MICROS_TIMER_ABSTIME);
+        write_u32_sig(&msg.payload[4], PM_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[8], PM_TIMER_ABSTIME);
         write_u64_sig(&msg.payload[16], 215);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2557,7 +2557,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5055;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_CLOCK_SETTIME);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
         write_u64_sig(&msg.payload[16], 220);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2574,8 +2574,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         msg.reply_token = 5056;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_CLOCK_SETTIME);
-        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
-        write_u64_sig(&msg.payload[16], ((uint64_t)INT64_MAX - UINT64_C(50000000)) / MICROS_CLOCK_NS_PER_SEC);
+        write_u32_sig(&msg.payload[8], PM_CLOCK_REALTIME);
+        write_u64_sig(&msg.payload[16], ((uint64_t)INT64_MAX - UINT64_C(50000000)) / PM_CLOCK_NS_PER_SEC);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
@@ -2587,7 +2587,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], PM_TIMER_SETTIME);
         write_u32_sig(&msg.payload[8], abs_rt_tid);
-        write_u32_sig(&msg.payload[12], MICROS_TIMER_ABSTIME);
+        write_u32_sig(&msg.payload[12], PM_TIMER_ABSTIME);
         write_u64_sig(&msg.payload[16], (uint64_t)INT64_MAX - UINT64_C(10000000));
         write_u64_sig(&msg.payload[24], UINT64_C(100000000));
         COORDINATOR_EXPECT(
@@ -2615,15 +2615,15 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         );
 
         /* (d) nanosleep with an already-pending unblocked caught signal replies EINTR immediately! */
-        fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
-        fixture.table.records[p3.slot].signals.mask &= ~SIGNAL_BIT(MICROS_SIGUSR1);
+        fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(KSIGUSR1);
+        fixture.table.records[p3.slot].signals.mask &= ~SIGNAL_BIT(KSIGUSR1);
         ctx.arm_count = 0;
         memset(&msg, 0, sizeof(msg));
         msg.source = ep3;
         msg.type = PM_MESSAGE_NANOSLEEP;
         msg.reply_token = 5060;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_CLOCK_MONOTONIC);
+        write_u32_sig(&msg.payload[4], PM_CLOCK_MONOTONIC);
         write_u64_sig(&msg.payload[16], 1);
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -2642,7 +2642,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
 struct som26_mock_ctx {
     struct signal_mock_ctx base;
     struct pm_rusage_snapshot mock_rusage[PM_PROCESS_CAPACITY];
-    struct micros_user_context mock_regs[PM_PROCESS_CAPACITY];
+    struct user_context mock_regs[PM_PROCESS_CAPACITY];
     uint64_t mock_word;
     uint64_t fault_claimed_mask;
     uint32_t trace_resume_count;
@@ -2657,7 +2657,7 @@ struct som26_mock_ctx {
     uint32_t last_core_size;
     struct pm_rusage_snapshot last_rusage_copied;
     uint32_t rusage_copy_count;
-    struct micros_user_context grant_regs_buf;
+    struct user_context grant_regs_buf;
     uint32_t vfs_rlimit_sync_count;
     uint32_t last_vfs_rlimit_res;
     uint64_t last_vfs_rlimit_cur;
@@ -2712,7 +2712,7 @@ static micros_runtime_result_t som26_rusage_read(
 }
 
 static micros_runtime_result_t som26_trace_regs(
-    void *c, endpoint_t ep, bool write, struct micros_user_context *regs
+    void *c, endpoint_t ep, bool write, struct user_context *regs
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2806,7 +2806,7 @@ static micros_runtime_result_t som26_grant_copy_from(
     (void)grantor;
     (void)grant;
     (void)off;
-    if (len == sizeof(struct micros_user_context)) {
+    if (len == sizeof(struct user_context)) {
         memcpy((void *)local, &m->grant_regs_buf, len);
         return SYSCALL_ABI_OK;
     }
@@ -2830,7 +2830,7 @@ static micros_runtime_result_t som26_grant_copy_to(
         ++m->rusage_copy_count;
         return SYSCALL_ABI_OK;
     }
-    if (len == sizeof(struct micros_user_context)) {
+    if (len == sizeof(struct user_context)) {
         memcpy(&m->grant_regs_buf, (const void *)local, len);
         return SYSCALL_ABI_OK;
     }
@@ -2974,16 +2974,16 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     );
 
     /* p3 hits ebreak (cause=3 -> SIGTRAP) -> stops for p2 without dying! */
-    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x40;
+    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x40;
     ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].a0 = 0x1111;
-    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 128;
+    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 128;
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(&fixture.coordinator, &backend, &ctx, ep3, 3)
             == PM_COORDINATOR_OK
         && fixture.table.records[p3.slot].state == PM_PROCESS_RUNNING
         && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_STOPPED) != 0
         && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_FAULT_CLAIMED) != 0
-        && fixture.table.ext[p3.slot].trace_stop_signal == MICROS_SIGTRAP
+        && fixture.table.ext[p3.slot].trace_stop_signal == KSIGTRAP
     );
 
     /* p2 calls WAIT(pid=3, flags=0 — WITHOUT WUNTRACED!) -> observes STOPPED + SIGTRAP! */
@@ -2994,7 +2994,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
         && read_u64_sig(&resp.message.payload[16]) == 3
         && read_u32_sig(&resp.message.payload[24]) == PM_EXIT_STOPPED
-        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGTRAP
+        && read_u32_sig(&resp.message.payload[28]) == KSIGTRAP
     );
 
     /* Non-tracer p4 cannot GETREGS/POKE p3 (ACCESS)! */
@@ -3019,10 +3019,10 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
-        && ctx.grant_regs_buf.sepc == MICROS_APPLICATION_ENTRY + 0x40
+        && ctx.grant_regs_buf.sepc == SPAWN_APP_ENTRY + 0x40
         && ctx.grant_regs_buf.a0 == 0x1111
     );
-    ctx.grant_regs_buf.sepc = MICROS_APPLICATION_ENTRY + 0x44;
+    ctx.grant_regs_buf.sepc = SPAWN_APP_ENTRY + 0x44;
     ctx.grant_regs_buf.a0 = 0x2222;
     write_u32_sig(&msg.payload[4], PM_PTRACE_SETREGS);
     msg.reply_token = 6006;
@@ -3040,7 +3040,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_PTRACE_PEEKDATA);
     write_u64_sig(&msg.payload[8], 3);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3100,10 +3100,10 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(
-            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
         ) == PM_COORDINATOR_OK
         && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_SYSCALL_STOP) != 0U
-        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(MICROS_SIGTRAP | 0x80U)
+        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(KSIGTRAP | 0x80U)
         && fixture.table.ext[p3.slot].trace_event_msg == PM_PTRACE_EVENT_SYSCALL_ENTRY
     );
     write_u32_sig(&msg.payload[4], PM_PTRACE_GETEVENTMSG);
@@ -3127,9 +3127,9 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(
-            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_EXIT
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)SIG_FAULT_CAUSE_SYSCALL_EXIT
         ) == PM_COORDINATOR_OK
-        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(MICROS_SIGTRAP | 0x80U)
+        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(KSIGTRAP | 0x80U)
         && fixture.table.ext[p3.slot].trace_event_msg == PM_PTRACE_EVENT_SYSCALL_EXIT
     );
     /* CONT(0) clears fault stop & disarms kernel syscall tracing while preserving SYSGOOD! */
@@ -3152,7 +3152,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep4) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(
-            &fixture.coordinator, &backend, &ctx, ep4, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            &fixture.coordinator, &backend, &ctx, ep4, (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
         ) == PM_COORDINATOR_OK
         && fixture.table.records[p4.slot].state == PM_PROCESS_RUNNING
         && ctx.trace_resume_count == 4
@@ -3161,7 +3161,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(
-            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
         ) == PM_COORDINATOR_OK
         && fixture.table.records[p3.slot].state == PM_PROCESS_RUNNING
         && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_STOPPED) == 0U
@@ -3175,7 +3175,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
         COORDINATOR_EXPECT(
             pm_coordinator_fault_exit(
-                &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+                &fixture.coordinator, &backend, &ctx, ep3, (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
             ) == PM_COORDINATOR_OK
             && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_SYSCALL_STOP) != 0U
             && pm_ptrace_on_tracer_exit(&fixture.coordinator, &backend, &ctx, p2)
@@ -3267,15 +3267,15 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.mock_rusage[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY] = (struct pm_rusage_snapshot){
         .utime_ns = 12000000, .stime_ns = 3000000, .maxrss_kib = 64, .minflt = 5, .nvcsw = 8, .nivcsw = 2,
     };
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x88;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 256;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x88;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 256;
     ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].a0 = 0x4242;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 6022;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGABRT);
+    write_u32_sig(&msg.payload[4], KSIGABRT);
     write_u64_sig(&msg.payload[8], 4);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -3289,7 +3289,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         && ctx.last_core[18] == 243 /* EM_RISCV */
         && fixture.table.records[p4.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[p4.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[p4.slot].exit_code == (MICROS_SIGABRT | PM_EXIT_FLAG_COREDUMP)
+        && fixture.table.records[p4.slot].exit_code == (KSIGABRT | PM_EXIT_FLAG_COREDUMP)
     );
     /* p2 reaps p4 with WAIT4 (MICROS_PM_WAIT_RUSAGE) -> copies exact rusage & accumulates child_rusage! */
     msg = exit_wait_test_message(ep2, PM_MESSAGE_WAIT, 6023, 4);
@@ -3316,10 +3316,10 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 6030;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGVTALRM);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGVTALRM);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3330,7 +3330,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     msg.reply_token = 6031;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_ITIMER_SET);
-    write_u32_sig(&msg.payload[8], MICROS_ITIMER_VIRTUAL);
+    write_u32_sig(&msg.payload[8], PM_ITIMER_VIRTUAL);
     write_u64_sig(&msg.payload[16], 2000000);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -3343,14 +3343,14 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
             == PM_COORDINATOR_OK
         && ctx.base.stage_count == 1
-        && ctx.base.last_stage.signo == MICROS_SIGVTALRM
+        && ctx.base.last_stage.signo == KSIGVTALRM
         && fixture.table.ext[p2.slot].itimer_virt_deadline_ns == 0
     );
 
     /* 5. Tracer exit auto-detaches and resumes trace-stopped tracee p3! */
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
-            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGUSR1, false, false
+            &fixture.coordinator, &backend, &ctx, p3, KSIGUSR1, false, false
         ) == PM_COORDINATOR_OK
         && (fixture.table.ext[p3.slot].trace_flags & PM_TRACE_FLAG_STOPPED) != 0
     );
@@ -3425,10 +3425,10 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 7001;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3446,11 +3446,11 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
-            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+            &fixture.coordinator, &backend, &ctx, p3, KSIGTRAP, true, false
         ) == PM_COORDINATOR_OK
     );
     /* Queue lower-numbered unmasked SIGINT while trace-stopped */
-    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGINT);
+    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(KSIGINT);
     ctx.base.stage_count = 0;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
@@ -3459,47 +3459,47 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_PTRACE_CONT);
     write_u64_sig(&msg.payload[8], 3);
-    write_u64_sig(&msg.payload[24], MICROS_SIGUSR1);
+    write_u64_sig(&msg.payload[24], KSIGUSR1);
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && ctx.base.stage_count == 1
-        && ctx.base.last_stage.signo == MICROS_SIGUSR1
+        && ctx.base.last_stage.signo == KSIGUSR1
         && fixture.table.records[p3.slot].state == PM_PROCESS_RUNNING
     );
 
     /* H3b: Fault-stopped tracee resumed with SIGSTOP transitions cleanly to stopped (NOT killed!),
      * and masked caught SIGUSR1 is deferred (NOT killed!). */
     fixture.table.records[p3.slot].signals.pending = 0;
-    fixture.table.records[p3.slot].signals.mask = SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[p3.slot].signals.mask = SIGNAL_BIT(KSIGUSR1);
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
-            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+            &fixture.coordinator, &backend, &ctx, p3, KSIGTRAP, true, false
         ) == PM_COORDINATOR_OK
     );
     ctx.trace_resume_count = 0;
     msg.reply_token = 7004;
-    write_u64_sig(&msg.payload[24], MICROS_SIGUSR1); /* masked! */
+    write_u64_sig(&msg.payload[24], KSIGUSR1); /* masked! */
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && fixture.table.records[p3.slot].state == PM_PROCESS_RUNNING
         && ctx.trace_resume_count == 1
-        && (fixture.table.records[p3.slot].signals.pending & SIGNAL_BIT(MICROS_SIGUSR1)) != 0
+        && (fixture.table.records[p3.slot].signals.pending & SIGNAL_BIT(KSIGUSR1)) != 0
     );
     fixture.table.records[p3.slot].signals.pending = 0;
     fixture.table.records[p3.slot].signals.mask = 0;
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
-            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+            &fixture.coordinator, &backend, &ctx, p3, KSIGTRAP, true, false
         ) == PM_COORDINATOR_OK
     );
     ctx.trace_resume_count = 0;
     msg.reply_token = 7005;
-    write_u64_sig(&msg.payload[24], MICROS_SIGSTOP);
+    write_u64_sig(&msg.payload[24], KSIGSTOP);
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3512,7 +3512,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
      * lift kernel signal_stop behind the tracer's back! */
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
-            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGSTOP, false, false
+            &fixture.coordinator, &backend, &ctx, p3, KSIGSTOP, false, false
         ) == PM_COORDINATOR_OK
     );
     ctx.base.stop_count = 0;
@@ -3520,7 +3520,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         bool died = false;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGCONT, false, &died
+                &fixture.coordinator, &backend, &ctx, p3, KSIGCONT, false, &died
             ) == PM_COORDINATOR_OK
             && !died
             && ctx.base.stop_count == 0 /* kernel stop stays engaged! */
@@ -3530,7 +3530,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     }
 
     /* H4.1: Queued pending signal during trace-stop is delivered on PTRACE_DETACH(0), NOT stranded! */
-    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(KSIGUSR1);
     ctx.base.stage_count = 0;
     msg.reply_token = 7006;
     write_u32_sig(&msg.payload[4], PM_PTRACE_DETACH);
@@ -3539,7 +3539,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && ctx.base.stage_count == 1
-        && ctx.base.last_stage.signo == MICROS_SIGUSR1
+        && ctx.base.last_stage.signo == KSIGUSR1
     );
 
     /* H4.2: PTRACE_ATTACH on an already job-control-stopped process immediately sets
@@ -3548,7 +3548,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         bool died = false;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGSTOP, false, &died
+                &fixture.coordinator, &backend, &ctx, p3, KSIGSTOP, false, &died
             ) == PM_COORDINATOR_OK
             && (fixture.table.records[p3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
         );
@@ -3630,15 +3630,15 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     );
     /* Also verify L4: unaligned crashing sp produces 8-byte aligned PT_LOAD p_vaddr! */
     fixture.table.ext[p4.slot].rlim_core_cur = 4096;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x40;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 253;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x40;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 253;
     ctx.fail_rusage_grant = true;
     ctx.base.reply_count = 0;
     {
         bool died = false;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, p4, MICROS_SIGABRT, false, &died
+                &fixture.coordinator, &backend, &ctx, p4, KSIGABRT, false, &died
             ) == PM_COORDINATOR_OK
             && died
             && ctx.core_write_count == 1
@@ -3675,11 +3675,11 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         fixture.table.ext[p3.slot].tracer = p2;
         fixture.table.ext[p3.slot].trace_flags =
             PM_TRACE_FLAG_STOPPED | PM_TRACE_FLAG_FAULT_CLAIMED;
-        fixture.table.ext[p3.slot].trace_stop_signal = MICROS_SIGTRAP;
+        fixture.table.ext[p3.slot].trace_stop_signal = KSIGTRAP;
         fixture.table.ext[p5.slot].tracer = p3;
         fixture.table.ext[p5.slot].trace_flags =
             PM_TRACE_FLAG_STOPPED | PM_TRACE_FLAG_FAULT_CLAIMED;
-        fixture.table.ext[p5.slot].trace_stop_signal = MICROS_SIGTRAP;
+        fixture.table.ext[p5.slot].trace_stop_signal = KSIGTRAP;
         msg = exit_wait_test_message(ep2, PM_MESSAGE_EXIT, 7013, 0);
         COORDINATOR_EXPECT(
             pm_coordinator_exit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -3769,15 +3769,15 @@ static bool coordinator_production_shutdown_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 8002;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(MICROS_SIGTERM);
+    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(KSIGTERM);
 
     /* Root p2 shutdown rejected with BUSY if a spawn transaction is already pending */
     memset(&msg, 0, sizeof(msg));
@@ -3814,7 +3814,7 @@ static bool coordinator_production_shutdown_lifecycle(void)
         && resp.kind == PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
         && fixture.coordinator.shutdown_phase == PM_SHUTDOWN_PHASE_GRACE
         && ctx.base.stage_count == 1
-        && ctx.base.last_stage.signo == MICROS_SIGTERM
+        && ctx.base.last_stage.signo == KSIGTERM
         && ctx.base.last_armed_ns == UINT64_C(3100000000)
         && ctx.system_shutdown_count == 0
     );
@@ -3845,7 +3845,7 @@ static bool coordinator_production_shutdown_lifecycle(void)
             == PM_COORDINATOR_OK
         && fixture.table.records[p4.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[p4.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[p4.slot].exit_code == MICROS_SIGKILL
+        && fixture.table.records[p4.slot].exit_code == KSIGKILL
         && ctx.vfs_quiesce_count == 1
         && ctx.system_shutdown_count == 1
         && ctx.last_shutdown_mode == PM_SHUTDOWN_POWEROFF
@@ -3869,10 +3869,10 @@ static bool coordinator_production_shutdown_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 8010;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGTERM);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3962,10 +3962,10 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGPROCMASK;
     msg.reply_token = 9101;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
+    write_u32_sig(&msg.payload[4], KSIG_BLOCK);
     write_u64_sig(
         &msg.payload[8],
-        SIGNAL_BIT(MICROS_SIGRTMIN) | SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+        SIGNAL_BIT(KSIGRTMIN) | SIGNAL_BIT(KSIGRTMIN + 2U)
     );
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -3974,7 +3974,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     );
 
     /* Queue SIGRTMIN+2 (200), SIGRTMIN (100), SIGRTMIN (101) */
-    const uint32_t q_sigs[3] = {MICROS_SIGRTMIN + 2U, MICROS_SIGRTMIN, MICROS_SIGRTMIN};
+    const uint32_t q_sigs[3] = {KSIGRTMIN + 2U, KSIGRTMIN, KSIGRTMIN};
     const uint64_t q_vals[3] = {200ULL, 100ULL, 101ULL};
 
     for (size_t i = 0; i < 3; ++i) {
@@ -3984,7 +3984,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         msg.reply_token = 9110 + i;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], q_sigs[i]);
-        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
         write_u64_sig(&msg.payload[16], pid);
         write_u64_sig(&msg.payload[24], q_vals[i]);
         COORDINATOR_EXPECT(
@@ -3997,7 +3997,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     }
 
     /* Consume via SIGTIMEDWAIT: expect priority SIGRTMIN (100), FIFO SIGRTMIN (101), then SIGRTMIN+2 (200) */
-    const uint32_t exp_sigs[3] = {MICROS_SIGRTMIN, MICROS_SIGRTMIN, MICROS_SIGRTMIN + 2U};
+    const uint32_t exp_sigs[3] = {KSIGRTMIN, KSIGRTMIN, KSIGRTMIN + 2U};
     const uint64_t exp_vals[3] = {100ULL, 101ULL, 200ULL};
 
     for (size_t i = 0; i < 3; ++i) {
@@ -4009,7 +4009,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
         write_u64_sig(
             &msg.payload[8],
-            SIGNAL_BIT(MICROS_SIGRTMIN) | SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+            SIGNAL_BIT(KSIGRTMIN) | SIGNAL_BIT(KSIGRTMIN + 2U)
         );
         COORDINATOR_EXPECT(
             pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4017,7 +4017,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
             && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
             && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
             && read_u32_sig(&resp.message.payload[12]) == exp_sigs[i]
-            && (int32_t)read_u32_sig(&resp.message.payload[16]) == MICROS_SI_QUEUE
+            && (int32_t)read_u32_sig(&resp.message.payload[16]) == KSI_QUEUE
             && read_u32_sig(&resp.message.payload[20]) == (uint32_t)pid
             && read_u64_sig(&resp.message.payload[32]) == exp_vals[i]
             && pm_table_validate(&fixture.table) == PM_MODEL_OK
@@ -4031,7 +4031,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9130;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4045,7 +4045,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9131;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGRTMIN));
     write_u64_sig(&msg.payload[24], UINT64_C(10000000));
     ctx.reply_count = 0;
     ctx.arm_count = 0;
@@ -4076,8 +4076,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         msg.type = PM_MESSAGE_SIGQUEUE;
         msg.reply_token = 9200 + i;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
-        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u32_sig(&msg.payload[4], KSIGRTMIN);
+        write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
         write_u64_sig(&msg.payload[16], pid);
         write_u64_sig(&msg.payload[24], (uint64_t)i);
         COORDINATOR_EXPECT(
@@ -4091,8 +4091,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGQUEUE;
     msg.reply_token = 9299;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
-    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u32_sig(&msg.payload[4], KSIGRTMIN);
+    write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
     write_u64_sig(&msg.payload[16], pid);
     write_u64_sig(&msg.payload[24], 999ULL);
     COORDINATOR_EXPECT(
@@ -4108,10 +4108,10 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 9300;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGRTMIN);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4122,16 +4122,16 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGPROCMASK;
     msg.reply_token = 9301;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIG_UNBLOCK);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u32_sig(&msg.payload[4], KSIG_UNBLOCK);
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && ctx.stage_count == 1
-        && ctx.last_stage.signo == MICROS_SIGRTMIN
-        && ctx.last_stage.si_code == MICROS_SI_QUEUE
+        && ctx.last_stage.signo == KSIGRTMIN
+        && ctx.last_stage.si_code == KSI_QUEUE
         && ctx.last_stage.si_value == 0ULL
-        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGRTMIN)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(KSIGRTMIN)) != 0
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4152,11 +4152,11 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGPROCMASK;
     msg.reply_token = 9401;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
+    write_u32_sig(&msg.payload[4], KSIG_BLOCK);
     write_u64_sig(
         &msg.payload[8],
-        SIGNAL_BIT(MICROS_SIGTSTP) | SIGNAL_BIT(MICROS_SIGCONT)
-            | SIGNAL_BIT(MICROS_SIGRTMIN)
+        SIGNAL_BIT(KSIGTSTP) | SIGNAL_BIT(KSIGCONT)
+            | SIGNAL_BIT(KSIGRTMIN)
     );
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4167,8 +4167,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGQUEUE;
     msg.reply_token = 9402;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGTSTP);
-    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u32_sig(&msg.payload[4], KSIGTSTP);
+    write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
     write_u64_sig(&msg.payload[16], pid);
     write_u64_sig(&msg.payload[24], 555ULL);
     COORDINATOR_EXPECT(
@@ -4183,12 +4183,12 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 9403;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    write_u32_sig(&msg.payload[4], KSIGCONT);
     write_u64_sig(&msg.payload[8], pid);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
-        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGTSTP)) == 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(KSIGTSTP)) == 0
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4198,7 +4198,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_KILL;
     msg.reply_token = 9404;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+    write_u32_sig(&msg.payload[4], KSIGRTMIN);
     write_u64_sig(&msg.payload[8], pid);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4211,13 +4211,13 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9405;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
-        && read_u32_sig(&resp.message.payload[12]) == MICROS_SIGRTMIN
-        && (int32_t)read_u32_sig(&resp.message.payload[16]) == MICROS_SI_USER
+        && read_u32_sig(&resp.message.payload[12]) == KSIGRTMIN
+        && (int32_t)read_u32_sig(&resp.message.payload[16]) == KSI_USER
         && read_u32_sig(&resp.message.payload[20]) == (uint32_t)pid
         && read_u32_sig(&resp.message.payload[24]) == 1001U
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
@@ -4230,7 +4230,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGTIMEDWAIT;
     msg.reply_token = 9410;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGCONT));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGCONT));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4244,7 +4244,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         ctx.stop_count = 0;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGSTOP, false, &died
+                &fixture.coordinator, &backend, &ctx, h1, KSIGSTOP, false, &died
             ) == PM_COORDINATOR_OK
             && !died
             && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
@@ -4254,7 +4254,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         ctx.reply_count = 0;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGCONT, false, &died
+                &fixture.coordinator, &backend, &ctx, h1, KSIGCONT, false, &died
             ) == PM_COORDINATOR_OK
             && !died
             && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_STOPPED) == 0
@@ -4263,7 +4263,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
             && !ctx.last_stop_value
             && ctx.reply_count == 1
             && ctx.last_reply_token == 9410
-            && read_u32_sig(&ctx.last_reply.payload[12]) == MICROS_SIGCONT
+            && read_u32_sig(&ctx.last_reply.payload[12]) == KSIGCONT
             && pm_table_validate(&fixture.table) == PM_MODEL_OK
         );
     }
@@ -4275,15 +4275,15 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 9420;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGUSR1);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[1].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[1].signals.pending |= SIGNAL_BIT(KSIGUSR1);
     ctx.stage_count = 0;
     ctx.reply_count = 0;
     ctx.arm_count = 0;
@@ -4293,14 +4293,14 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9421;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(KSIGRTMIN));
     write_u64_sig(&msg.payload[24], UINT64_C(10000000));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
         && ctx.stage_count == 1
-        && ctx.last_stage.signo == MICROS_SIGUSR1
+        && ctx.last_stage.signo == KSIGUSR1
         && ctx.reply_count == 1
         && ctx.last_reply_token == 9421
         && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == PM_RESULT_INTERRUPTED
@@ -4316,10 +4316,10 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 9430;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGCONT);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4330,8 +4330,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         msg.type = PM_MESSAGE_SIGQUEUE;
         msg.reply_token = 9440 + i;
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-        write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
-        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u32_sig(&msg.payload[4], KSIGRTMIN);
+        write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
         write_u64_sig(&msg.payload[16], pid);
         write_u64_sig(&msg.payload[24], (uint64_t)i);
         COORDINATOR_EXPECT(
@@ -4346,8 +4346,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGQUEUE;
     msg.reply_token = 9490;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGSTOP);
-    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u32_sig(&msg.payload[4], KSIGSTOP);
+    write_u32_sig(&msg.payload[8], (uint32_t)KSI_QUEUE);
     write_u64_sig(&msg.payload[16], pid);
     write_u64_sig(&msg.payload[24], 1ULL);
     COORDINATOR_EXPECT(
@@ -4367,15 +4367,15 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
 
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal(
-                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGSTOP, false, &died
+                &fixture.coordinator, &backend, &ctx, h1, KSIGSTOP, false, &died
             ) == PM_COORDINATOR_OK
             && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
         );
         ctx.stop_count = 0;
         COORDINATOR_EXPECT(
             pm_coordinator_post_signal_info(
-                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGCONT,
-                MICROS_SI_QUEUE, pid, 1001U, 77ULL, true, false, &qfull, &died, NULL
+                &fixture.coordinator, &backend, &ctx, h1, KSIGCONT,
+                KSI_QUEUE, pid, 1001U, 77ULL, true, false, &qfull, &died, NULL
             ) == PM_COORDINATOR_OK
             && qfull
             && ctx.stop_count == 0
@@ -4422,15 +4422,15 @@ static bool coordinator_priority_lifecycle(void)
 
     /* Monotonic nice-to-kernel-priority mapping across full [-20, 19] band strictly below server prio 8. */
     COORDINATOR_EXPECT(
-        pm_nice_to_kernel_priority(0) == MICROS_APPLICATION_SCHEDULER_PRIORITY
-        && pm_nice_to_kernel_priority(-20) == MICROS_APPLICATION_PRIORITY_MIN
-        && pm_nice_to_kernel_priority(19) == MICROS_APPLICATION_PRIORITY_MAX
+        pm_nice_to_kernel_priority(0) == SPAWN_APP_SCHEDULER_PRIORITY
+        && pm_nice_to_kernel_priority(-20) == SPAWN_APP_PRIORITY_MIN
+        && pm_nice_to_kernel_priority(19) == SPAWN_APP_PRIORITY_MAX
     );
     for (int n = -20; n <= 19; ++n) {
         uint8_t kp = pm_nice_to_kernel_priority((int8_t)n);
         COORDINATOR_EXPECT(
-            kp >= MICROS_APPLICATION_PRIORITY_MIN
-            && kp <= MICROS_APPLICATION_PRIORITY_MAX
+            kp >= SPAWN_APP_PRIORITY_MIN
+            && kp <= SPAWN_APP_PRIORITY_MAX
             && kp >= prev_kprio
         );
         prev_kprio = kp;
@@ -4581,7 +4581,7 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_NOT_FOUND
     );
 
-    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio MICROS_APPLICATION_PRIORITY_MIN. */
+    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio SPAWN_APP_PRIORITY_MIN. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = PM_MESSAGE_PRIORITY;
@@ -4597,7 +4597,7 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && fixture.table.records[1].nice_value == -20
         && ctx.set_count == 3
-        && ctx.last_priority == MICROS_APPLICATION_PRIORITY_MIN
+        && ctx.last_priority == SPAWN_APP_PRIORITY_MIN
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4678,7 +4678,7 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
 
     /* 1. Stop child p2, verify WNOWAIT preserves STOP_UNREPORTED and returns child_uid=1007. */
     COORDINATOR_EXPECT(
-        pm_coordinator_post_signal(&fixture.coordinator, &backend, &ctx, h2, MICROS_SIGSTOP, false, &died)
+        pm_coordinator_post_signal(&fixture.coordinator, &backend, &ctx, h2, KSIGSTOP, false, &died)
             == PM_COORDINATOR_OK
         && !died
     );
@@ -4699,7 +4699,7 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && read_u64_sig(&resp.message.payload[16]) == pid2
         && read_u32_sig(&resp.message.payload[24]) == PM_EXIT_STOPPED
-        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGSTOP
+        && read_u32_sig(&resp.message.payload[28]) == KSIGSTOP
         && read_u32_sig(&resp.message.payload[32]) == 1007U
         && read_u32_sig(&resp.message.payload[36]) == 0U
         && (fixture.table.records[1].signals.flags & PM_SIGNAL_FLAG_STOP_UNREPORTED) != 0
@@ -4979,11 +4979,11 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
     msg.type = PM_MESSAGE_SIGACTION;
     msg.reply_token = 8114;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u32_sig(&msg.payload[4], MICROS_SIGXCPU);
-    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
-    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u32_sig(&msg.payload[4], KSIGXCPU);
+    write_u32_sig(&msg.payload[8], KSA_NODEFER);
+    write_u32_sig(&msg.payload[12], KSIG_CATCH);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     write_u64_sig(&msg.payload[32], 0);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -5013,7 +5013,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
     COORDINATOR_EXPECT(
         pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == PM_COORDINATOR_OK
         && ctx.base.stage_count == 1
-        && ctx.base.last_stage.signo == MICROS_SIGXCPU
+        && ctx.base.last_stage.signo == KSIGXCPU
         && fixture.table.ext[p3.slot].rlim_cpu_warn_count == 1
     );
     /* Still 1.5s -> no duplicate SIGXCPU! */
@@ -5029,7 +5029,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
     COORDINATOR_EXPECT(
         pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == PM_COORDINATOR_OK
         && ctx.base.stage_count == 2
-        && ctx.base.last_stage.signo == MICROS_SIGXCPU
+        && ctx.base.last_stage.signo == KSIGXCPU
     );
     /* At 3.0s -> hard limit SIGKILL! */
     ctx.mock_rusage[s3].utime_ns = UINT64_C(3000000000);
@@ -5038,7 +5038,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
         pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == PM_COORDINATOR_OK
         && fixture.table.records[p3.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[p3.slot].exit_kind == PM_EXIT_SIGNALED
-        && fixture.table.records[p3.slot].exit_code == MICROS_SIGKILL
+        && fixture.table.records[p3.slot].exit_code == KSIGKILL
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 

@@ -23,7 +23,7 @@ static bool cat_startup_valid(
 
 static bool cat_write_error(const char *path)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t path_length;
 
     if (
@@ -67,7 +67,7 @@ static int cat_copy_descriptor(
 )
 {
     struct micros_application_vfs_result read_result;
-    enum micros_vfs_result write_result;
+    enum vfs_result write_result;
 
     for (;;) {
         if (

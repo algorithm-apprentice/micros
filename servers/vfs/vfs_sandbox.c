@@ -127,13 +127,13 @@ void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot)
     sb = &state->sandbox[process_slot];
     sb->kill_pending = 0U;
     sb->killed = 0U;
-    if ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
-        sb->flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
+    if ((sb->flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
+        sb->flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
         sb->promises = sb->exec_promises;
     }
-    if ((sb->flags & MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC) == 0U) {
+    if ((sb->flags & SANDBOX_FLAG_UNVEIL_PERSIST_EXEC) == 0U) {
         clear_process_unveil_entries(state, process_slot);
-        sb->flags &= ~(MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE | MICROS_SANDBOX_FLAG_UNVEIL_LOCKED);
+        sb->flags &= ~(SANDBOX_FLAG_UNVEIL_ACTIVE | SANDBOX_FLAG_UNVEIL_LOCKED);
     }
 }
 
@@ -153,23 +153,23 @@ bool vfs_sandbox_copy_for_spawn(
     vfs_sandbox_clear_process(state, child_slot);
     psb = &state->sandbox[parent_slot];
     csb = &state->sandbox[child_slot];
-    csb->flags = psb->flags & (MICROS_SANDBOX_FLAG_NO_NEW_PRIVS
-                               | MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE
-                               | MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE);
+    csb->flags = psb->flags & (SANDBOX_FLAG_NO_NEW_PRIVS
+                               | SANDBOX_FLAG_PLEDGE_ACTIVE
+                               | SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE);
     csb->promises = psb->promises;
     csb->exec_promises = psb->exec_promises;
-    if ((csb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
-        csb->flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
+    if ((csb->flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
+        csb->flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
         csb->promises = csb->exec_promises;
     }
-    if ((psb->flags & MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC) != 0U) {
+    if ((psb->flags & SANDBOX_FLAG_UNVEIL_PERSIST_EXEC) != 0U) {
         if (!clone_unveil_entries(state, child_slot, parent_slot)) {
             vfs_sandbox_clear_process(state, child_slot);
             return false;
         }
-        csb->flags |= psb->flags & (MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE
-                                    | MICROS_SANDBOX_FLAG_UNVEIL_LOCKED
-                                    | MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC);
+        csb->flags |= psb->flags & (SANDBOX_FLAG_UNVEIL_ACTIVE
+                                    | SANDBOX_FLAG_UNVEIL_LOCKED
+                                    | SANDBOX_FLAG_UNVEIL_PERSIST_EXEC);
     }
     return true;
 }
@@ -182,10 +182,10 @@ bool vfs_sandbox_blocks_setid(const struct vfs_state *state, size_t process_slot
         return false;
     }
     f = state->sandbox[process_slot].flags;
-    return (f & (MICROS_SANDBOX_FLAG_NO_NEW_PRIVS
-                 | MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE
-                 | MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE
-                 | MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC)) != 0U;
+    return (f & (SANDBOX_FLAG_NO_NEW_PRIVS
+                 | SANDBOX_FLAG_PLEDGE_ACTIVE
+                 | SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE
+                 | SANDBOX_FLAG_UNVEIL_PERSIST_EXEC)) != 0U;
 }
 
 bool vfs_sandbox_unveil_is_active(const struct vfs_state *state, size_t process_slot)
@@ -193,7 +193,7 @@ bool vfs_sandbox_unveil_is_active(const struct vfs_state *state, size_t process_
     if (state == NULL || process_slot >= VFS_PROCESS_CAPACITY) {
         return false;
     }
-    return (state->sandbox[process_slot].flags & MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE) != 0U;
+    return (state->sandbox[process_slot].flags & SANDBOX_FLAG_UNVEIL_ACTIVE) != 0U;
 }
 
 bool vfs_sandbox_validate_state(const struct vfs_state *state)
@@ -217,7 +217,7 @@ bool vfs_sandbox_validate_state(const struct vfs_state *state)
             || state->processes[e->owner_slot].state != VFS_PROCESS_ACTIVE
             || e->kind < VFS_UNVEIL_KIND_DIR_NODE
             || e->kind > VFS_UNVEIL_KIND_VIRTUAL_PREFIX
-            || (e->perms & ~MICROS_UNVEIL_MASK) != 0U
+            || (e->perms & ~SANDBOX_UNVEIL_MASK) != 0U
             || e->name_len >= VFS_UNVEIL_NAME_CAP
         ) {
             return false;
@@ -238,9 +238,9 @@ bool vfs_sandbox_validate_state(const struct vfs_state *state)
             continue;
         }
         if (
-            (sb->flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) != 0U
-            || (sb->promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
-            || (sb->exec_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+            (sb->flags & ~SANDBOX_FLAG_DEFINED_MASK) != 0U
+            || (sb->promises & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
+            || (sb->exec_promises & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
             || sb->kill_pending > 1U
             || sb->killed > 1U
             || sb->unveil_count != counted_per_proc[p]
@@ -252,7 +252,7 @@ bool vfs_sandbox_validate_state(const struct vfs_state *state)
     return true;
 }
 
-enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
+enum vfs_result vfs_sandbox_trigger_pledge_violation(
     struct vfs_state *state,
     size_t process_slot,
     const struct vfs_io *io
@@ -260,7 +260,7 @@ enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
 {
     struct vfs_sandbox_state *sb = &state->sandbox[process_slot];
 
-    if ((sb->promises & MICROS_PLEDGE_ERROR) != 0U) {
+    if ((sb->promises & SANDBOX_PLEDGE_ERROR) != 0U) {
         return VFS_RESULT_PERM;
     }
     sb->killed = 1U;
@@ -322,79 +322,79 @@ bool vfs_sandbox_check_request(
     switch (request->type) {
     case VFS_MESSAGE_OPEN:
         if ((request->open_flags & VFS_OPEN_CREATE) != 0U) {
-            need |= MICROS_PLEDGE_CPATH;
-            unveil_req |= MICROS_UNVEIL_CREATE;
+            need |= SANDBOX_PLEDGE_CPATH;
+            unveil_req |= SANDBOX_UNVEIL_CREATE;
         }
         if ((request->open_flags & (VFS_OPEN_WRITE | VFS_OPEN_TRUNC)) != 0U) {
-            need |= MICROS_PLEDGE_WPATH;
-            unveil_req |= MICROS_UNVEIL_WRITE;
+            need |= SANDBOX_PLEDGE_WPATH;
+            unveil_req |= SANDBOX_UNVEIL_WRITE;
         }
         if ((request->open_flags & VFS_OPEN_EXEC) != 0U) {
-            need |= MICROS_PLEDGE_RPATH;
-            unveil_req |= MICROS_UNVEIL_EXEC;
+            need |= SANDBOX_PLEDGE_RPATH;
+            unveil_req |= SANDBOX_UNVEIL_EXEC;
         }
         if ((request->open_flags & VFS_OPEN_READ) != 0U || unveil_req == 0U) {
-            need |= MICROS_PLEDGE_RPATH;
-            unveil_req |= MICROS_UNVEIL_READ;
+            need |= SANDBOX_PLEDGE_RPATH;
+            unveil_req |= SANDBOX_UNVEIL_READ;
         }
         tmppath_fallback = true;
-        if (need == MICROS_PLEDGE_RPATH && unveil_req == MICROS_UNVEIL_READ) {
+        if (need == SANDBOX_PLEDGE_RPATH && unveil_req == SANDBOX_UNVEIL_READ) {
             vminfo_fallback = true;
         }
         break;
     case VFS_MESSAGE_STAT:
     case VFS_MESSAGE_ACCESS:
     case VFS_MESSAGE_READLINK:
-        need = MICROS_PLEDGE_RPATH;
+        need = SANDBOX_PLEDGE_RPATH;
         tmppath_fallback = true;
-        unveil_req = MICROS_UNVEIL_READ;
+        unveil_req = SANDBOX_UNVEIL_READ;
         break;
     case VFS_MESSAGE_CHDIR:
     case VFS_MESSAGE_STATVFS:
-        need = MICROS_PLEDGE_RPATH;
-        unveil_req = MICROS_UNVEIL_READ;
+        need = SANDBOX_PLEDGE_RPATH;
+        unveil_req = SANDBOX_UNVEIL_READ;
         break;
     case VFS_MESSAGE_MKDIR:
     case VFS_MESSAGE_UNLINK:
     case VFS_MESSAGE_RMDIR:
     case VFS_MESSAGE_RENAME:
-        need = MICROS_PLEDGE_CPATH;
+        need = SANDBOX_PLEDGE_CPATH;
         tmppath_fallback = true;
-        unveil_req = MICROS_UNVEIL_CREATE;
+        unveil_req = SANDBOX_UNVEIL_CREATE;
         break;
     case VFS_MESSAGE_LINK:
     case VFS_MESSAGE_SYMLINK:
-        need = MICROS_PLEDGE_CPATH;
-        unveil_req = MICROS_UNVEIL_CREATE;
+        need = SANDBOX_PLEDGE_CPATH;
+        unveil_req = SANDBOX_UNVEIL_CREATE;
         break;
     case VFS_MESSAGE_MKFIFO:
-        need = MICROS_PLEDGE_DPATH;
-        unveil_req = MICROS_UNVEIL_CREATE;
+        need = SANDBOX_PLEDGE_DPATH;
+        unveil_req = SANDBOX_UNVEIL_CREATE;
         break;
     case VFS_MESSAGE_TRUNCATE:
-        need = MICROS_PLEDGE_WPATH;
+        need = SANDBOX_PLEDGE_WPATH;
         tmppath_fallback = true;
-        unveil_req = MICROS_UNVEIL_WRITE;
+        unveil_req = SANDBOX_UNVEIL_WRITE;
         break;
     case VFS_MESSAGE_CHMOD:
     case VFS_MESSAGE_CHOWN:
     case VFS_MESSAGE_UTIMENS:
-        need = MICROS_PLEDGE_FATTR;
-        unveil_req = MICROS_UNVEIL_WRITE;
+        need = SANDBOX_PLEDGE_FATTR;
+        unveil_req = SANDBOX_UNVEIL_WRITE;
         break;
     case VFS_MESSAGE_FCHMOD:
     case VFS_MESSAGE_FCHOWN:
     case VFS_MESSAGE_FUTIMENS:
-        need = MICROS_PLEDGE_FATTR;
+        need = SANDBOX_PLEDGE_FATTR;
         break;
     case VFS_MESSAGE_FLOCK:
-        need = MICROS_PLEDGE_FLOCK;
+        need = SANDBOX_PLEDGE_FLOCK;
         break;
     case VFS_MESSAGE_FCNTL:
-        need = MICROS_PLEDGE_STDIO;
+        need = SANDBOX_PLEDGE_STDIO;
         break;
     case VFS_MESSAGE_TTY_IOCTL:
-        need = MICROS_PLEDGE_TTY;
+        need = SANDBOX_PLEDGE_TTY;
         break;
     case VFS_MESSAGE_CHROOT:
     case VFS_MESSAGE_MOUNT:
@@ -402,26 +402,26 @@ bool vfs_sandbox_check_request(
     case VFS_MESSAGE_SWAPON:
     case VFS_MESSAGE_SWAPOFF:
     case VFS_MESSAGE_BLKCTL:
-        need = MICROS_PLEDGE_ADMIN;
-        unveil_req = MICROS_UNVEIL_READ;
+        need = SANDBOX_PLEDGE_ADMIN;
+        unveil_req = SANDBOX_UNVEIL_READ;
         break;
     case VFS_MESSAGE_SYNC:
-        need = MICROS_PLEDGE_ADMIN;
+        need = SANDBOX_PLEDGE_ADMIN;
         break;
     case VFS_MESSAGE_SOCKET:
         if (request->command == VFS_SOCKET_CREATE) {
             uint32_t stype = request->argument & VFS_SOCK_TYPE_MASK;
 
             if (stype == VFS_SOCK_RAW) {
-                need = MICROS_PLEDGE_ADMIN;
+                need = SANDBOX_PLEDGE_ADMIN;
             } else if (request->descriptor == VFS_AF_UNIX) {
-                need = MICROS_PLEDGE_UNIX;
+                need = SANDBOX_PLEDGE_UNIX;
             } else {
-                need = MICROS_PLEDGE_INET;
+                need = SANDBOX_PLEDGE_INET;
             }
         } else if (request->command == VFS_SOCKET_PAIR) {
             need = request->descriptor == VFS_AF_UNIX
-                ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_INET;
+                ? SANDBOX_PLEDGE_STDIO : SANDBOX_PLEDGE_INET;
         } else if (
             request->command == VFS_SOCKET_BIND
             || request->command == VFS_SOCKET_LISTEN
@@ -432,52 +432,52 @@ bool vfs_sandbox_check_request(
             uint8_t dom = 0U;
 
             if (socket_domain_for_fd(state, process_slot, request->descriptor, &dom)) {
-                need = dom == VFS_AF_UNIX ? MICROS_PLEDGE_UNIX : MICROS_PLEDGE_INET;
+                need = dom == VFS_AF_UNIX ? SANDBOX_PLEDGE_UNIX : SANDBOX_PLEDGE_INET;
                 if (dom == VFS_AF_UNIX) {
                     if (request->command == VFS_SOCKET_BIND) {
-                        unveil_req = MICROS_UNVEIL_CREATE | MICROS_UNVEIL_WRITE;
+                        unveil_req = SANDBOX_UNVEIL_CREATE | SANDBOX_UNVEIL_WRITE;
                     } else if (request->command == VFS_SOCKET_CONNECT) {
-                        unveil_req = MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE;
+                        unveil_req = SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE;
                     }
                 }
             } else {
-                need = MICROS_PLEDGE_STDIO;
+                need = SANDBOX_PLEDGE_STDIO;
             }
         } else {
             uint8_t dom = 0U;
 
-            need = MICROS_PLEDGE_STDIO;
+            need = SANDBOX_PLEDGE_STDIO;
             if (request->command == VFS_SOCKET_SEND
                 && socket_domain_for_fd(state, process_slot, request->descriptor, &dom)
                 && dom == VFS_AF_UNIX) {
-                unveil_req = MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE;
+                unveil_req = SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE;
             }
         }
         break;
     case VFS_MESSAGE_UNVEIL:
-        need = MICROS_PLEDGE_STDIO;
+        need = SANDBOX_PLEDGE_STDIO;
         break;
     default:
-        need = MICROS_PLEDGE_STDIO;
+        need = SANDBOX_PLEDGE_STDIO;
         break;
     }
 
     state->active_unveil_req = unveil_req;
 
-    if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
+    if ((sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
         if ((sb->promises & need) != need) {
             bool allowed_fallback = false;
 
-            if (tmppath_fallback && (sb->promises & MICROS_PLEDGE_TMPPATH) != 0U) {
+            if (tmppath_fallback && (sb->promises & SANDBOX_PLEDGE_TMPPATH) != 0U) {
                 state->active_sandbox_flags |= VFS_ACTIVE_SB_REQUIRE_TMPPATH;
                 allowed_fallback = true;
             }
-            if (vminfo_fallback && (sb->promises & MICROS_PLEDGE_VMINFO) != 0U) {
+            if (vminfo_fallback && (sb->promises & SANDBOX_PLEDGE_VMINFO) != 0U) {
                 state->active_sandbox_flags |= VFS_ACTIVE_SB_REQUIRE_VMINFO;
                 allowed_fallback = true;
             }
             if (!allowed_fallback) {
-                enum micros_vfs_result vres =
+                enum vfs_result vres =
                     vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
                 vfs_prepare_result(request, vres, action);
                 return false;
@@ -508,20 +508,20 @@ bool vfs_sandbox_check_sendto(
     uint8_t sock_type,
     uint16_t dest_family,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 )
 {
     const struct vfs_sandbox_state *sb = &state->sandbox[process_slot];
     uint32_t need = 0U;
 
     *result_out = VFS_RESULT_OK;
-    if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) == 0U) {
+    if ((sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) == 0U) {
         return true;
     }
     if (sock_type == VFS_SOCK_RAW) {
-        need = MICROS_PLEDGE_INET | MICROS_PLEDGE_ADMIN;
+        need = SANDBOX_PLEDGE_INET | SANDBOX_PLEDGE_ADMIN;
     } else if (dest_family != VFS_AF_UNSPEC) {
-        need = (domain == VFS_AF_UNIX) ? MICROS_PLEDGE_UNIX : MICROS_PLEDGE_INET;
+        need = (domain == VFS_AF_UNIX) ? SANDBOX_PLEDGE_UNIX : SANDBOX_PLEDGE_INET;
     } else {
         return true;
     }
@@ -540,7 +540,7 @@ bool vfs_sandbox_check_virtual_path(
     uint32_t path_length,
     uint8_t required_perms,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 )
 {
     const struct vfs_sandbox_state *sb = &state->sandbox[process_slot];
@@ -560,7 +560,7 @@ bool vfs_sandbox_check_virtual_path(
         if (
             canon_ok && is_proc
             && nlen == 13U && sb_mem_eq(norm, "/proc/meminfo", 13U)
-            && (required_perms & (uint8_t)~MICROS_UNVEIL_READ) == 0U
+            && (required_perms & (uint8_t)~SANDBOX_UNVEIL_READ) == 0U
         ) {
             return true;
         }
@@ -573,14 +573,14 @@ bool vfs_sandbox_check_virtual_path(
         return false;
     }
     /* Under pledge, writes to /proc control/sysctl files require ADMIN. */
-    if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
-        && (required_perms & MICROS_UNVEIL_WRITE) != 0U
+    if ((sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        && (required_perms & SANDBOX_UNVEIL_WRITE) != 0U
         && canon_ok && is_proc
-        && (sb->promises & MICROS_PLEDGE_ADMIN) == 0U) {
+        && (sb->promises & SANDBOX_PLEDGE_ADMIN) == 0U) {
         *result_out = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
         return false;
     }
-    if ((sb->flags & MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE) == 0U) {
+    if ((sb->flags & SANDBOX_FLAG_UNVEIL_ACTIVE) == 0U) {
         return true;
     }
     if (!canon_ok || nlen == 0U) {
@@ -682,7 +682,7 @@ bool vfs_sandbox_lookup_parent_name_entry(
     return false;
 }
 
-static enum micros_vfs_result upsert_unveil_entry(
+static enum vfs_result upsert_unveil_entry(
     struct vfs_state *state,
     size_t process_slot,
     uint8_t kind,
@@ -727,7 +727,7 @@ static enum micros_vfs_result upsert_unveil_entry(
                 return VFS_RESULT_PERM;
             }
             e->perms = perms;
-            sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE;
+            sb->flags |= SANDBOX_FLAG_UNVEIL_ACTIVE;
             return VFS_RESULT_OK;
         }
     }
@@ -750,7 +750,7 @@ static enum micros_vfs_result upsert_unveil_entry(
     }
     ++sb->unveil_count;
     ++state->unveil_used_count;
-    sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE;
+    sb->flags |= SANDBOX_FLAG_UNVEIL_ACTIVE;
     return VFS_RESULT_OK;
 }
 
@@ -819,8 +819,8 @@ enum vfs_core_error vfs_sandbox_handle_unveil(
     uint32_t perms = request->mode;
     uint32_t uflags = request->command;
 
-    if ((perms & ~(uint32_t)MICROS_UNVEIL_MASK) != 0U
-        || (uflags & ~MICROS_UNVEIL_FLAG_DEFINED_MASK) != 0U) {
+    if ((perms & ~(uint32_t)SANDBOX_UNVEIL_MASK) != 0U
+        || (uflags & ~SANDBOX_UNVEIL_FLAG_DEFINED_MASK) != 0U) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
@@ -831,23 +831,23 @@ enum vfs_core_error vfs_sandbox_handle_unveil(
             vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             return VFS_CORE_OK;
         }
-        sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE | MICROS_SANDBOX_FLAG_UNVEIL_LOCKED;
-        if ((uflags & MICROS_UNVEIL_FLAG_PERSIST_EXEC) != 0U) {
-            sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC | MICROS_SANDBOX_FLAG_NO_NEW_PRIVS;
+        sb->flags |= SANDBOX_FLAG_UNVEIL_ACTIVE | SANDBOX_FLAG_UNVEIL_LOCKED;
+        if ((uflags & SANDBOX_UNVEIL_FLAG_PERSIST_EXEC) != 0U) {
+            sb->flags |= SANDBOX_FLAG_UNVEIL_PERSIST_EXEC | SANDBOX_FLAG_NO_NEW_PRIVS;
         }
-        if (proc->euid != MICROS_CRED_UID_ROOT) {
-            sb->flags |= MICROS_SANDBOX_FLAG_NO_NEW_PRIVS;
+        if (proc->euid != PM_CRED_UID_ROOT) {
+            sb->flags |= SANDBOX_FLAG_NO_NEW_PRIVS;
         }
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
     }
 
-    if ((sb->flags & MICROS_SANDBOX_FLAG_UNVEIL_LOCKED) != 0U) {
+    if ((sb->flags & SANDBOX_FLAG_UNVEIL_LOCKED) != 0U) {
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
 
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err = vfs_copy_application_path(state, request, io, &res);
 
     if (err != VFS_CORE_OK) {
@@ -978,14 +978,14 @@ out:
     state->active_sandbox_flags = saved_sb_flags;
     state->client_page_owner = VFS_PAGE_FREE;
     if (res == VFS_RESULT_OK) {
-        if ((uflags & MICROS_UNVEIL_FLAG_PERSIST_EXEC) != 0U) {
-            sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC | MICROS_SANDBOX_FLAG_NO_NEW_PRIVS;
+        if ((uflags & SANDBOX_UNVEIL_FLAG_PERSIST_EXEC) != 0U) {
+            sb->flags |= SANDBOX_FLAG_UNVEIL_PERSIST_EXEC | SANDBOX_FLAG_NO_NEW_PRIVS;
         }
-        if ((uflags & MICROS_UNVEIL_FLAG_LOCK) != 0U) {
-            sb->flags |= MICROS_SANDBOX_FLAG_UNVEIL_LOCKED;
+        if ((uflags & SANDBOX_UNVEIL_FLAG_LOCK) != 0U) {
+            sb->flags |= SANDBOX_FLAG_UNVEIL_LOCKED;
         }
-        if (proc->euid != MICROS_CRED_UID_ROOT) {
-            sb->flags |= MICROS_SANDBOX_FLAG_NO_NEW_PRIVS;
+        if (proc->euid != PM_CRED_UID_ROOT) {
+            sb->flags |= SANDBOX_FLAG_NO_NEW_PRIVS;
         }
     }
     vfs_prepare_result(request, res, action);
@@ -1033,9 +1033,9 @@ enum vfs_core_error vfs_sandbox_handle_sync(
         if (
             !vfs_endpoint_is_canonical(target)
             || (request->image_token >> 32) != 0U
-            || (pm_flags & ~MICROS_SANDBOX_FLAG_PM_MASK) != 0U
-            || (pm_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
-            || (pm_exec_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+            || (pm_flags & ~SANDBOX_FLAG_PM_MASK) != 0U
+            || (pm_promises & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
+            || (pm_exec_promises & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
         ) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_MALFORMED, action);
             return VFS_CORE_OK;
@@ -1046,10 +1046,10 @@ enum vfs_core_error vfs_sandbox_handle_sync(
         }
         {
             struct vfs_sandbox_state *sb = &state->sandbox[slot];
-            uint32_t keep = sb->flags & (MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE
-                                         | MICROS_SANDBOX_FLAG_UNVEIL_LOCKED
-                                         | MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC
-                                         | MICROS_SANDBOX_FLAG_NO_NEW_PRIVS);
+            uint32_t keep = sb->flags & (SANDBOX_FLAG_UNVEIL_ACTIVE
+                                         | SANDBOX_FLAG_UNVEIL_LOCKED
+                                         | SANDBOX_FLAG_UNVEIL_PERSIST_EXEC
+                                         | SANDBOX_FLAG_NO_NEW_PRIVS);
 
             sb->flags = keep | pm_flags;
             sb->promises = pm_promises;

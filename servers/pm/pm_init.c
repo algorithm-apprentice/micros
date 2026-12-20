@@ -13,7 +13,7 @@ bool pm_service_build_production_init_request(
         "PATH=/bin:/sbin",
     };
 
-    return micros_spawn_request_build(
+    return spawn_request_build(
         bytes,
         capacity,
         "/sbin/init",

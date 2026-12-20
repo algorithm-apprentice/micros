@@ -31,7 +31,7 @@ struct ipc_test_context {
     struct hart hart_snapshot;
     struct ipc_message receive_buffers[IPC_TEST_PROCESS_COUNT];
     struct ipc_message send_messages[8];
-    struct micros_user_context context_snapshots[IPC_TEST_PROCESS_COUNT];
+    struct user_context context_snapshots[IPC_TEST_PROCESS_COUNT];
     uintptr_t root_snapshots[IPC_TEST_PROCESS_COUNT];
 };
 
@@ -71,7 +71,7 @@ bool ipc_test_thread_handles_equal(
     struct thread_handle right
 );
 bool ipc_test_thread_handle_is_zero(struct thread_handle handle);
-struct micros_user_context ipc_test_context_pattern(uint64_t base);
+struct user_context ipc_test_context_pattern(uint64_t base);
 bool ipc_test_snapshot_execution_state(
     struct ipc_test_context *fixture,
     const struct kernel_objects *objects,

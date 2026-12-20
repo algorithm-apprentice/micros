@@ -34,7 +34,7 @@ static bool test_contract_and_decode(void)
         .a1 = TTY_CONTROL_VERSION,
         .a2 = TTY_SERVICE_ID,
         .a3 = endpoint,
-        .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
+        .a4 = TTY_UART_VIRTUAL_BASE,
         .a5 = TTY_UART_PHYSICAL_BASE,
         .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
             | TTY_UART_MAPPED_LENGTH,
@@ -54,7 +54,7 @@ static bool test_contract_and_decode(void)
         && request.version == TTY_CONTROL_VERSION
         && request.service_id == TTY_SERVICE_ID
         && request.endpoint == endpoint
-        && request.virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
+        && request.virtual_base == TTY_UART_VIRTUAL_BASE
         && request.physical_base
             == TTY_UART_PHYSICAL_BASE
         && request.mapped_length
@@ -115,7 +115,7 @@ static bool test_commit_width_rejection(void)
         .a1 = TTY_CONTROL_VERSION,
         .a2 = TTY_SERVICE_ID,
         .a3 = UINT32_C(0x00007003),
-        .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
+        .a4 = TTY_UART_VIRTUAL_BASE,
         .a5 = TTY_UART_PHYSICAL_BASE,
         .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
             | TTY_UART_MAPPED_LENGTH,

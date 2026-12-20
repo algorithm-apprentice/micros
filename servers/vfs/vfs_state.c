@@ -356,7 +356,7 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
             || state->spawn.request_size < SPAWN_REQUEST_SIZE_MIN
             || state->spawn.request_size > SPAWN_REQUEST_SIZE_MAX
             || state->spawn.executable_size == 0
-            || state->spawn.executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            || state->spawn.executable_size > SPAWN_APP_EXECUTABLE_SIZE_MAX
             || !vfs_reference_is_valid(
                 state->spawn.executable_vnode,
                 VFS_VNODE_CAPACITY
@@ -408,7 +408,7 @@ bool vfs_filesystem_node_is_valid(const struct vfs_state *state, uint64_t node)
 
 uint64_t vfs_file_size_limit(const struct vfs_state *state)
 {
-    return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
+    return state->mfs_root ? MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
 }
 
 uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
@@ -420,7 +420,7 @@ uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
-                return MICROS_MFS_FILE_SIZE_MAX;
+                return MFS_FILE_SIZE_MAX;
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 return UINT64_C(0x40000000);
@@ -536,7 +536,7 @@ bool vfs_ramfs_response_fields_are_zero(
 
 void vfs_prepare_result(
     const struct vfs_request *request,
-    enum micros_vfs_result result,
+    enum vfs_result result,
     struct vfs_result_action *action
 )
 {
@@ -644,7 +644,7 @@ static enum vfs_core_error validate_processes(
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
             || process->waiter_kind > VFS_WAITER_SOCKET
             || (process->bg_ttin_pending != (process->waiter_kind == VFS_WAITER_BG_JOB))
-            || process->ngroups > MICROS_CRED_GROUPS_MAX
+            || process->ngroups > PM_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
             || process->cred_reserved != 0
             || state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].cur
@@ -704,7 +704,7 @@ static enum vfs_core_error validate_processes(
                 }
             }
         }
-        for (size_t g = process->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
+        for (size_t g = process->ngroups; g < PM_CRED_GROUPS_MAX; ++g) {
             if (process->groups[g] != 0) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -1748,7 +1748,7 @@ static enum vfs_core_error validate_spawn_stage_metadata(
         || spawn->request_size > SPAWN_REQUEST_SIZE_MAX
         || spawn->executable_size == 0
         || spawn->executable_size
-            > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            > SPAWN_APP_EXECUTABLE_SIZE_MAX
         || spawn_request_decode(
             state->spawn_request_bytes,
             spawn->request_size,

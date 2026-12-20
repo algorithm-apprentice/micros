@@ -103,7 +103,7 @@ static enum vm_service_error service_fill_pages(
         if (
             vm_load_fill_scratch(
                 state, page.page_index, image_bytes, page.file_size,
-                scratch, MICROS_APPLICATION_STACK_PAGE_SIZE
+                scratch, SPAWN_APP_STACK_PAGE_SIZE
             ) != VM_CORE_OK
             || backend->scratch_commit(context, state->transaction.load_token, &page)
                 != SYSCALL_ABI_OK
@@ -273,7 +273,7 @@ enum vm_service_error vm_service_load(
         return VM_SERVICE_OK;
     }
     if (
-        executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+        executable_size > SPAWN_APP_EXECUTABLE_SIZE_MAX
         || request_size > sizeof(state->request_bytes)
     ) {
         *result = VM_CONTROL_RESULT_TOO_BIG;

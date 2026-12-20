@@ -21,7 +21,7 @@ bool kernel_object_runtime_run_self_test(void)
     static unsigned char thread_stack[
         THREAD_KERNEL_STACK_SIZE
     ] __attribute__((aligned(TRAP_STACK_ALIGNMENT)));
-    static struct micros_user_context context;
+    static struct user_context context;
 
     saved_status = riscv_irq_save();
     work.objects = kernel_object_runtime_test_registry();

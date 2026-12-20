@@ -380,8 +380,8 @@ enum syscall_abi_result sched_control_decode(
     case SCHED_CONTROL_LOCKSTAT:
         if (
             arguments->a1 == 0
-            || (arguments->a1 % _Alignof(struct micros_lockstat_snapshot)) != 0
-            || arguments->a2 != sizeof(struct micros_lockstat_snapshot)
+            || (arguments->a1 % _Alignof(struct lockstat_snapshot)) != 0
+            || arguments->a2 != sizeof(struct lockstat_snapshot)
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0

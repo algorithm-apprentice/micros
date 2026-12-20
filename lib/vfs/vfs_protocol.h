@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VFS_PROTOCOL_H
-#define MICROS_LIB_VFS_PROTOCOL_H
+#ifndef VFS_PROTOCOL_H
+#define VFS_PROTOCOL_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -171,7 +171,7 @@ static inline bool vfs_success_fields_are_valid(
         if (mode != 0) {
             return descriptor < VFS_MAP_PIN_CAPACITY
                 && (mode & ~VFS_ACCESS_DEFINED_MASK) == 0
-                && count <= MICROS_MFS_FILE_SIZE_MAX
+                && count <= MFS_FILE_SIZE_MAX
                 && (position >> 32) != 0;
         }
         return descriptor == 0 && count <= VFS_TRANSFER_MAX && position == 0;
@@ -195,13 +195,13 @@ static inline bool vfs_success_fields_are_valid(
         }
         switch (mode & RAMFS_MODE_TYPE_MASK) {
         case RAMFS_MODE_REGULAR:
-            return (position >> 32) != 0 && count <= MICROS_MFS_FILE_SIZE_MAX;
+            return (position >> 32) != 0 && count <= MFS_FILE_SIZE_MAX;
         case RAMFS_MODE_DIRECTORY:
             return (position >> 32) != 0 && count == 0;
         case VFS_MODE_CHAR:
             return position != 0 && (position >> 32) == 0 && count == 0;
         case VFS_MODE_BLOCK:
-            return position != 0 && (position >> 32) == 0 && count <= MICROS_MFS_FILE_SIZE_MAX;
+            return position != 0 && (position >> 32) == 0 && count <= MFS_FILE_SIZE_MAX;
         case VFS_MODE_FIFO:
         case VFS_MODE_SOCK:
             if (count != 0 || position == 0) {

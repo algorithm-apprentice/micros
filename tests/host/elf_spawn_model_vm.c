@@ -88,8 +88,8 @@ static micros_runtime_result_t model_vm_map(
     size_t frame = model_frame_index(page->physical_address);
     uint32_t index = process == NULL ? 4 : process->page_count;
     uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
-    uint64_t address = index < 3 ? MICROS_APPLICATION_ENTRY + index * UINT64_C(4096)
-        : MICROS_APPLICATION_STACK_BASE;
+    uint64_t address = index < 3 ? SPAWN_APP_ENTRY + index * UINT64_C(4096)
+        : SPAWN_APP_STACK_BASE;
 
     permissions |= index == 0 ? SV39_PERMISSION_EXECUTE
         : index >= 2 ? SV39_PERMISSION_WRITE : 0;
@@ -192,7 +192,7 @@ static micros_runtime_result_t model_vm_freeze(
 
     if (!elf_model_kernel_require(context, process != NULL && process->phase == ELF_KERNEL_LOADING
         && !process->scratch_mapped && process->page_count == 4 && plan->version == 1
-        && plan->size == 96 && plan->entry == MICROS_APPLICATION_ENTRY
+        && plan->size == 96 && plan->entry == SPAWN_APP_ENTRY
         && plan->stack_pointer == UINT64_C(0x7fffff60) && plan->image_page_count == 3
         && plan->data_page_count == 4 && plan->reserved[0] == 0 && plan->reserved[1] == 0
         && kernel_table_plan_is_valid(context, plan) && plan->page_plan_digest == kernel_page_digest(process))) {

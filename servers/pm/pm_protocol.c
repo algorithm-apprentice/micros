@@ -21,7 +21,7 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
     bytes[3] = (uint8_t)(value >> 24);
 }
 
-static bool result_is_defined(enum micros_pm_result result)
+static bool result_is_defined(enum pm_result result)
 {
     return (
         result >= PM_RESULT_SANDBOX
@@ -173,8 +173,8 @@ enum pm_protocol_status pm_decode_request(
                 subflags == 0U
                 || (subflags & ~PM_SANDBOX_PLEDGE_OP_MASK) != 0U
                 || v0 > UINT32_MAX || v1 > UINT32_MAX
-                || (((uint32_t)v0) & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
-                || (((uint32_t)v1) & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+                || (((uint32_t)v0) & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
+                || (((uint32_t)v1) & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
                 || ((subflags & PM_SANDBOX_PLEDGE_SET_CUR) == 0U && v0 != 0U)
                 || ((subflags & PM_SANDBOX_PLEDGE_SET_EXEC) == 0U && v1 != 0U)
             ) {
@@ -200,7 +200,7 @@ enum pm_protocol_status pm_decode_request(
         }
         switch (flags) {
         case PM_CONTAINER_UNSHARE:
-            if (arg0 == 0U || (arg0 & ~MICROS_CLONE_DEFINED_MASK) != 0U
+            if (arg0 == 0U || (arg0 & ~KCLONE_DEFINED_MASK) != 0U
                 || arg1 != 0U || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
@@ -208,13 +208,13 @@ enum pm_protocol_status pm_decode_request(
         case PM_CONTAINER_SETNS: {
             uint64_t ns_cap = 0U;
 
-            if (arg0 == MICROS_CLONE_NEWNS) {
+            if (arg0 == KCLONE_NEWNS) {
                 ns_cap = MNT_NS_CAPACITY;
-            } else if (arg0 == MICROS_CLONE_NEWUTS) {
+            } else if (arg0 == KCLONE_NEWUTS) {
                 ns_cap = UTS_NS_CAPACITY;
-            } else if (arg0 == MICROS_CLONE_NEWPID) {
+            } else if (arg0 == KCLONE_NEWPID) {
                 ns_cap = PID_NS_CAPACITY;
-            } else if (arg0 == MICROS_CLONE_NEWNET) {
+            } else if (arg0 == KCLONE_NEWNET) {
                 ns_cap = NET_NS_CAPACITY;
             } else {
                 return PM_PROTOCOL_MALFORMED;
@@ -241,7 +241,7 @@ enum pm_protocol_status pm_decode_request(
         case PM_CONTAINER_CGROUP_CREATE:
         case PM_CONTAINER_CGROUP_DELETE:
             if (arg0 == 0U || arg0 == GRANT_NONE
-                || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
+                || arg1 == 0U || arg1 >= PM_CGROUP_NAME_MAX
                 || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
@@ -255,7 +255,7 @@ enum pm_protocol_status pm_decode_request(
             break;
         case PM_CONTAINER_CGROUP_ATTACH:
             if (arg0 == 0U || arg0 == GRANT_NONE
-                || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
+                || arg1 == 0U || arg1 >= PM_CGROUP_NAME_MAX
                 || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
@@ -389,17 +389,17 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             !signal_is_valid(flags)
-            || (sa_flags & ~(MICROS_SA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
-            || disp > MICROS_SIG_CATCH
+            || (sa_flags & ~(KSA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
+            || disp > KSIG_CATCH
             || (sa_mask & ~SIGNAL_ALL_MASK) != 0
             || !pm_common_bytes_are_zero(&message->payload[40], 8)
             || (query_only
                 && (disp != 0 || handler_pc != 0 || restorer_pc != 0
-                    || sa_mask != 0 || (sa_flags & MICROS_SA_DEFINED_MASK) != 0))
-            || (!query_only && disp == MICROS_SIG_CATCH
+                    || sa_mask != 0 || (sa_flags & KSA_DEFINED_MASK) != 0))
+            || (!query_only && disp == KSIG_CATCH
                 && (handler_pc == 0 || (handler_pc % 2U) != 0
                     || restorer_pc == 0 || (restorer_pc % 2U) != 0))
-            || (!query_only && disp != MICROS_SIG_CATCH
+            || (!query_only && disp != KSIG_CATCH
                 && (handler_pc != 0 || restorer_pc != 0 || sa_mask != 0))
             || (!query_only && signal_is_uncatchable(flags))
         ) {
@@ -409,9 +409,9 @@ enum pm_protocol_status pm_decode_request(
         uint64_t mask = pm_common_read_u64_le(&message->payload[8]);
 
         if (
-            flags > MICROS_SIG_SETMASK
+            flags > KSIG_SETMASK
             || (mask & ~SIGNAL_ALL_MASK) != 0
-            || (flags == MICROS_SIG_QUERY && mask != 0)
+            || (flags == KSIG_QUERY && mask != 0)
             || !pm_common_bytes_are_zero(&message->payload[16], 32)
         ) {
             return PM_PROTOCOL_MALFORMED;
@@ -433,7 +433,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             (flags != 0 && !signal_is_valid(flags))
-            || !micros_si_code_is_valid(si_code)
+            || !ksig_si_code_is_valid(si_code)
             || pad != 0
             || target_pid == 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
@@ -451,9 +451,9 @@ enum pm_protocol_status pm_decode_request(
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
             || ((flags & PM_SIGWAIT_HAS_TIMEOUT) == 0 && (sec != 0 || nsec != 0))
             || ((flags & PM_SIGWAIT_HAS_TIMEOUT) != 0
-                && (nsec >= MICROS_CLOCK_NS_PER_SEC
-                    || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-                    || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
+                && (nsec >= PM_CLOCK_NS_PER_SEC
+                    || sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+                    || sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
         ) {
             return PM_PROTOCOL_MALFORMED;
         }
@@ -486,11 +486,11 @@ enum pm_protocol_status pm_decode_request(
             }
         } else if (flags == PM_GROUPS_SET) {
             if (
-                count > MICROS_CRED_GROUPS_MAX
+                count > PM_CRED_GROUPS_MAX
                 || !pm_common_bytes_are_zero(&message->payload[44], 4)
                 || !pm_common_bytes_are_zero(
                     &message->payload[12 + count * 4],
-                    (MICROS_CRED_GROUPS_MAX - count) * 4
+                    (PM_CRED_GROUPS_MAX - count) * 4
                 )
             ) {
                 return PM_PROTOCOL_MALFORMED;
@@ -504,10 +504,10 @@ enum pm_protocol_status pm_decode_request(
         uint64_t sec = pm_common_read_u64_le(&message->payload[16]);
         uint64_t nsec = pm_common_read_u64_le(&message->payload[24]);
         bool pid_clock_id =
-            (clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
-            && (clock_id & MICROS_CLOCK_ID_MASK) != 0U;
+            (clock_id & PM_CLOCK_TAG_MASK) == PM_CLOCK_PID_TAG
+            && (clock_id & PM_CLOCK_ID_MASK) != 0U;
         bool valid_clock_id =
-            clock_id <= MICROS_CLOCK_THREAD_CPUTIME_ID || pid_clock_id;
+            clock_id <= PM_CLOCK_THREAD_CPUTIME_ID || pid_clock_id;
 
         if (
             pad != 0
@@ -517,14 +517,14 @@ enum pm_protocol_status pm_decode_request(
                 && flags != PM_CLOCK_GETRES
                 && flags != PM_CLOCK_GETCPUCLOCKID)
             || (flags == PM_CLOCK_GETCPUCLOCKID
-                && (clock_id > MICROS_CLOCK_ID_MASK || sec != 0 || nsec != 0))
+                && (clock_id > PM_CLOCK_ID_MASK || sec != 0 || nsec != 0))
             || (flags != PM_CLOCK_GETCPUCLOCKID && !valid_clock_id)
             || (flags != PM_CLOCK_SETTIME && (sec != 0 || nsec != 0))
             || (flags == PM_CLOCK_SETTIME
-                && (clock_id != MICROS_CLOCK_REALTIME
-                    || nsec >= MICROS_CLOCK_NS_PER_SEC
-                    || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-                    || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
+                && (clock_id != PM_CLOCK_REALTIME
+                    || nsec >= PM_CLOCK_NS_PER_SEC
+                    || sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+                    || sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
         ) {
             return PM_PROTOCOL_MALFORMED;
         }
@@ -537,11 +537,11 @@ enum pm_protocol_status pm_decode_request(
         if (
             pad != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
-            || (flags != MICROS_CLOCK_REALTIME && flags != MICROS_CLOCK_MONOTONIC)
-            || (sleep_flags & ~MICROS_TIMER_ABSTIME) != 0
-            || nsec >= MICROS_CLOCK_NS_PER_SEC
-            || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-            || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+            || (flags != PM_CLOCK_REALTIME && flags != PM_CLOCK_MONOTONIC)
+            || (sleep_flags & ~PM_TIMER_ABSTIME) != 0
+            || nsec >= PM_CLOCK_NS_PER_SEC
+            || sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+            || sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
         ) {
             return PM_PROTOCOL_MALFORMED;
         }
@@ -554,11 +554,11 @@ enum pm_protocol_status pm_decode_request(
         if (
             pad != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
-            || which > MICROS_ITIMER_PROF
+            || which > PM_ITIMER_PROF
             || (flags != PM_ITIMER_GET
                 && flags != PM_ITIMER_SET
                 && flags != PM_ITIMER_ALARM)
-            || (flags == PM_ITIMER_ALARM && which != MICROS_ITIMER_REAL)
+            || (flags == PM_ITIMER_ALARM && which != PM_ITIMER_REAL)
             || (flags == PM_ITIMER_GET && (val_ns != 0 || int_ns != 0))
             || (flags == PM_ITIMER_ALARM && int_ns != 0)
             || val_ns > (uint64_t)INT64_MAX
@@ -577,7 +577,7 @@ enum pm_protocol_status pm_decode_request(
         }
         if (flags == PM_TIMER_CREATE) {
             if (
-                (arg0 != MICROS_CLOCK_REALTIME && arg0 != MICROS_CLOCK_MONOTONIC)
+                (arg0 != PM_CLOCK_REALTIME && arg0 != PM_CLOCK_MONOTONIC)
                 || (arg1 != 0 && arg1 != TIMER_SIGEV_NONE
                     && !signal_is_valid(arg1))
                 || val_ns != 0
@@ -588,7 +588,7 @@ enum pm_protocol_status pm_decode_request(
             if (
                 arg0 == 0
                 || arg0 > UINT16_MAX
-                || (arg1 & ~MICROS_TIMER_ABSTIME) != 0
+                || (arg1 & ~PM_TIMER_ABSTIME) != 0
                 || val_ns > (uint64_t)INT64_MAX
                 || int_ns > (uint64_t)INT64_MAX
             ) {
@@ -837,7 +837,7 @@ enum pm_protocol_status pm_decode_request(
 
 enum pm_model_error pm_build_result(
     uint32_t request_type,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t child_pid,
     enum pm_exit_kind exit_kind,
     int32_t exit_code,
@@ -934,7 +934,7 @@ enum pm_model_error pm_build_result(
 }
 
 enum pm_model_error pm_build_process_list_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t record_count,
     struct ipc_message *message
 )
@@ -979,7 +979,7 @@ enum pm_model_error pm_build_process_list_result(
 }
 
 enum pm_model_error pm_build_service_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t pid,
     uint8_t rs_state,
     uint8_t restart_count,
@@ -1014,7 +1014,7 @@ enum pm_model_error pm_build_service_result(
 }
 
 enum pm_model_error pm_build_sigaction_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t old_flags,
     uint32_t old_disposition,
     uint64_t old_handler_pc,
@@ -1042,7 +1042,7 @@ enum pm_model_error pm_build_sigaction_result(
     if (result == PM_RESULT_OK) {
         write_u32_le(
             &built.payload[12],
-            (old_flags & MICROS_SA_DEFINED_MASK) | ((old_disposition & UINT32_C(0xffff)) << 16)
+            (old_flags & KSA_DEFINED_MASK) | ((old_disposition & UINT32_C(0xffff)) << 16)
         );
         pm_common_write_u64_le(&built.payload[16], old_handler_pc);
         pm_common_write_u64_le(&built.payload[24], old_restorer_pc);
@@ -1053,7 +1053,7 @@ enum pm_model_error pm_build_sigaction_result(
 }
 
 enum pm_model_error pm_build_sigprocmask_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t old_mask,
     uint64_t pending_mask,
     struct ipc_message *message
@@ -1082,7 +1082,7 @@ enum pm_model_error pm_build_sigprocmask_result(
 }
 
 enum pm_model_error pm_build_sigwait_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t signo,
     int32_t si_code,
     uint32_t si_pid,
@@ -1099,7 +1099,7 @@ enum pm_model_error pm_build_sigwait_result(
         || (result != PM_RESULT_OK
             && (signo != 0 || si_code != 0 || si_pid != 0 || si_uid != 0 || si_value != 0))
         || (result == PM_RESULT_OK
-            && (!signal_is_valid(signo) || !micros_si_code_is_valid(si_code)))
+            && (!signal_is_valid(signo) || !ksig_si_code_is_valid(si_code)))
     ) {
         return PM_MODEL_ERROR_ARGUMENT;
     }
@@ -1120,7 +1120,7 @@ enum pm_model_error pm_build_sigwait_result(
 }
 
 enum pm_model_error pm_build_cred_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t ngroups,
     uint32_t ruid,
     uint32_t euid,
@@ -1136,7 +1136,7 @@ enum pm_model_error pm_build_cred_result(
     if (
         message == NULL
         || !result_is_defined(result)
-        || (result == PM_RESULT_OK && ngroups > MICROS_CRED_GROUPS_MAX)
+        || (result == PM_RESULT_OK && ngroups > PM_CRED_GROUPS_MAX)
         || (result != PM_RESULT_OK
             && (ngroups != 0 || ruid != 0 || euid != 0 || suid != 0
                 || rgid != 0 || egid != 0 || sgid != 0))
@@ -1162,9 +1162,9 @@ enum pm_model_error pm_build_cred_result(
 }
 
 enum pm_model_error pm_build_groups_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t ngroups,
-    const uint32_t groups[MICROS_CRED_GROUPS_MAX],
+    const uint32_t groups[PM_CRED_GROUPS_MAX],
     struct ipc_message *message
 )
 {
@@ -1174,7 +1174,7 @@ enum pm_model_error pm_build_groups_result(
         message == NULL
         || !result_is_defined(result)
         || (result == PM_RESULT_OK
-            && (ngroups > MICROS_CRED_GROUPS_MAX || (ngroups > 0 && groups == NULL)))
+            && (ngroups > PM_CRED_GROUPS_MAX || (ngroups > 0 && groups == NULL)))
         || (result != PM_RESULT_OK && ngroups != 0)
     ) {
         return PM_MODEL_ERROR_ARGUMENT;

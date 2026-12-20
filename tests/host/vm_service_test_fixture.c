@@ -124,7 +124,7 @@ static micros_runtime_result_t service_test_map(
     struct vm_service_test_fixture *fixture = opaque;
     size_t image_pages = fixture->context->state.transaction.elf_plan.page_count;
     uint64_t expected_va = fixture->maps < image_pages
-        ? MICROS_APPLICATION_ENTRY + fixture->maps * 4096 : MICROS_APPLICATION_STACK_BASE;
+        ? SPAWN_APP_ENTRY + fixture->maps * 4096 : SPAWN_APP_STACK_BASE;
     uint32_t expected_permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
 
     if (fixture->maps == 0) {
@@ -139,7 +139,7 @@ static micros_runtime_result_t service_test_map(
             ? vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + 4 + fixture->maps)
             : fixture->context->state.transaction.data_frames[fixture->maps])
         || (page->kind == VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
-        || page->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
+        || page->file_size > SPAWN_APP_STACK_PAGE_SIZE) {
         fixture->violation = true;
         return SYSCALL_ABI_STATE;
     }
@@ -197,7 +197,7 @@ static bool service_test_page_is_correct(const struct vm_service_test_fixture *f
         && vm_service_test_read_word(&frame[88]) == 2
         && vm_service_test_read_word(&frame[96]) == 4
         && vm_service_test_read_word(&frame[104]) == 4096
-        && vm_service_test_read_word(&frame[112]) == MICROS_AT_VM_ENDPOINT
+        && vm_service_test_read_word(&frame[112]) == SPAWN_AT_VM_ENDPOINT
         && vm_service_test_read_word(&frame[120]) == TEST_VM_ENDPOINT
         && vm_service_test_read_word(&frame[128]) == 0
         && vm_service_test_read_word(&frame[136]) == 0
@@ -241,7 +241,7 @@ static micros_runtime_result_t service_test_freeze(
     if (fixture->mapped || fixture->commits != total_pages || plan->version != 1 || plan->size != 96
         || plan->load_token != 195 || plan->image_page_count != image_pages
         || plan->data_page_count != total_pages
-        || plan->entry != MICROS_APPLICATION_ENTRY
+        || plan->entry != SPAWN_APP_ENTRY
         || plan->stack_pointer != UINT64_C(0x7fffff60)
         || plan->reserved[0] != 0 || plan->reserved[1] != 0
         || plan->page_plan_digest != vm_core_test_expected_page_digest(fixture->context)) {
@@ -414,7 +414,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         token == 195 && vm_service_test_read_word(&reply.payload[0]) == UINT64_C(0x100000001)
         && vm_service_test_read_word(&reply.payload[8]) == 0
         && vm_service_test_read_word(&reply.payload[24]) == 301
-        && vm_service_test_read_word(&reply.payload[32]) == MICROS_APPLICATION_ENTRY
+        && vm_service_test_read_word(&reply.payload[32]) == SPAWN_APP_ENTRY
         && vm_service_test_read_word(&reply.payload[40]) == UINT64_C(0x7fffff60)
         && vm_state_validate(&fixture->context->state) == VM_CORE_OK
     );

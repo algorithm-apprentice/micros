@@ -203,7 +203,7 @@ static void aio_deliver_notify(const struct micros_aio_notify *n)
         struct micros_application_pm_result res = {0};
 
         (void)micros_application_sigqueue(
-            (uint64_t)getpid(), (uint32_t)n->signo, MICROS_SI_ASYNCIO, n->sival64, &res
+            (uint64_t)getpid(), (uint32_t)n->signo, KSI_ASYNCIO, n->sival64, &res
         );
         return;
     }

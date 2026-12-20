@@ -101,7 +101,7 @@ static void report_capture(const struct vm01_work_capture *capture)
         "validator", "copy", "copied", "clear", "cleared", "range", "hash",
     };
 
-    _Static_assert(sizeof(dimensions) / sizeof(dimensions[0]) == MICROS_WORK_KIND_COUNT,
+    _Static_assert(sizeof(dimensions) / sizeof(dimensions[0]) == WORK_KIND_COUNT,
                    "VM publishes every shared work dimension");
     uart_write("MICROS_VM01_CAPTURE");
     field("version", capture->work.version);
@@ -120,11 +120,11 @@ static void report_capture(const struct vm01_work_capture *capture)
         field("count", capture->commands[command]);
         uart_write("\n");
     }
-    for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
+    for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
         uart_write("MICROS_VM01_COUNTS");
         field("producer", capture->work.producer_label);
         field("owner", owner);
-        for (size_t kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+        for (size_t kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             field(dimensions[kind], capture->work.counts[owner][kind]);
         }
         uart_write("\n");

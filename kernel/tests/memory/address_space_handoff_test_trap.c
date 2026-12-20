@@ -50,7 +50,7 @@ address_space_handoff_test_handle_trap(
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
-    struct micros_user_context expected;
+    struct user_context expected;
     const uint64_t control_mask =
         RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE

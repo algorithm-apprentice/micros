@@ -31,7 +31,7 @@ int micros_get_no_new_privs(void)
     if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, pm_res.result);
     }
-    return (flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1 : 0;
+    return (flags & SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1 : 0;
 }
 
 int prctl(int option, ...)
@@ -67,13 +67,13 @@ int pledge(const char *promises, const char *execpromises)
         return 0;
     }
     if (promises != NULL) {
-        if (!micros_sandbox_parse_promises(promises, &cur_mask)) {
+        if (!sandbox_parse_promises(promises, &cur_mask)) {
             return micros_posix_set_errno(EINVAL);
         }
         subflags |= PM_SANDBOX_PLEDGE_SET_CUR;
     }
     if (execpromises != NULL) {
-        if (!micros_sandbox_parse_promises(execpromises, &exec_mask)) {
+        if (!sandbox_parse_promises(execpromises, &exec_mask)) {
             return micros_posix_set_errno(EINVAL);
         }
         subflags |= PM_SANDBOX_PLEDGE_SET_EXEC;
@@ -116,20 +116,20 @@ int unveil_flags(const char *path, const char *permissions, unsigned int flags)
         return micros_posix_set_errno(EINVAL);
     }
     if ((flags & UNVEIL_PERSIST_EXEC) != 0U) {
-        wire_flags |= MICROS_UNVEIL_FLAG_PERSIST_EXEC;
+        wire_flags |= SANDBOX_UNVEIL_FLAG_PERSIST_EXEC;
     }
     if ((path == NULL) != (permissions == NULL)) {
         return micros_posix_set_errno(EINVAL);
     }
     if (path == NULL) {
-        wire_flags |= MICROS_UNVEIL_FLAG_LOCK;
+        wire_flags |= SANDBOX_UNVEIL_FLAG_LOCK;
         err = micros_application_vfs_unveil(NULL, NULL, 0U, wire_flags, &vfs_res);
         if (err != MICROS_APPLICATION_CLIENT_OK || vfs_res.result != VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, vfs_res.result);
         }
         return sync_unveil_no_new_privs(flags);
     }
-    if (path[0] == '\0' || !micros_sandbox_parse_unveil_perms(permissions, &perms)) {
+    if (path[0] == '\0' || !sandbox_parse_unveil_perms(permissions, &perms)) {
         return micros_posix_set_errno(EINVAL);
     }
     client = micros_posix_acquire_client(&slot);

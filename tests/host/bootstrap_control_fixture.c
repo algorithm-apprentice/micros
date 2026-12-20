@@ -119,11 +119,11 @@ static void initialize_manifest(
     pm->role_flags = BOOTSTRAP_ROLE_PM;
 }
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -169,7 +169,7 @@ static bool create_control_objects(
         return false;
     }
     for (index = 0; index < preparation->service_count; ++index) {
-        struct micros_user_context context =
+        struct user_context context =
             context_pattern(UINT64_C(0x1000) + index * 0x100);
         uintptr_t root = UINT64_C(0x10000000)
             + index * UINT64_C(0x1000);

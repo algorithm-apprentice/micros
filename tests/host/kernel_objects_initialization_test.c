@@ -10,9 +10,9 @@ struct kernel_object_test_uninitialized_work {
     const struct process *resolved_process;
     const struct thread *resolved_thread;
     const struct hart *resolved_hart;
-    struct micros_user_context context;
-    struct micros_user_context context_output;
-    struct micros_user_context context_before;
+    struct user_context context;
+    struct user_context context_output;
+    struct user_context context_before;
     uintptr_t stack_bottom;
     uintptr_t stack_top;
 };

@@ -10,7 +10,7 @@ static void ptrace_write_u32_le(uint8_t *dst, uint32_t v)
 }
 
 static void ptrace_build_reply(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t word_out,
     struct ipc_message *reply
 )
@@ -58,7 +58,7 @@ bool pm_ptrace_tracer_is_root(const struct pm_table *table, uint16_t slot)
     return tracer.slot < PM_PROCESS_CAPACITY
         && table->records[tracer.slot].state == PM_PROCESS_RUNNING
         && table->records[tracer.slot].generation == tracer.generation
-        && table->records[tracer.slot].euid == MICROS_CRED_UID_ROOT;
+        && table->records[tracer.slot].euid == PM_CRED_UID_ROOT;
 }
 
 static bool ptrace_has_cycle(
@@ -89,7 +89,7 @@ static bool ptrace_creds_allow(
     const struct pm_process_record *target
 )
 {
-    if (caller->euid == MICROS_CRED_UID_ROOT) {
+    if (caller->euid == PM_CRED_UID_ROOT) {
         return true;
     }
     return caller->euid == target->ruid
@@ -191,7 +191,7 @@ static enum pm_coordinator_error ptrace_stop_internal(
 
         return pm_coordinator_post_signal(
             coordinator, backend, backend_context, tracer_handle,
-            MICROS_SIGCHLD, false, &ignored_died
+            KSIGCHLD, false, &ignored_died
         );
     }
     return PM_COORDINATOR_OK;
@@ -222,7 +222,7 @@ enum pm_coordinator_error pm_ptrace_stop_syscall(
 )
 {
     const struct pm_process_ext *ext = &coordinator->table->ext[target_handle.slot];
-    uint32_t signo = MICROS_SIGTRAP
+    uint32_t signo = KSIGTRAP
         | (((ext->trace_flags & PM_TRACE_FLAG_SYSGOOD) != 0U) ? 0x80U : 0U);
 
     return ptrace_stop_internal(
@@ -367,7 +367,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
                     bool deferred = false;
                     enum pm_coordinator_error err = pm_coordinator_kill_process(
                         coordinator, backend, backend_context, tracee,
-                        sig != 0 ? (uint32_t)sig : MICROS_SIGTRAP, &deferred
+                        sig != 0 ? (uint32_t)sig : KSIGTRAP, &deferred
                     );
                     if (err != PM_COORDINATOR_OK) {
                         coordinator->ptrace_exit_pending_mask = 0;
@@ -376,7 +376,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
                     }
                     if (deferred) {
                         rec->signals.deferred_kill_signal =
-                            sig != 0 ? sig : (uint8_t)MICROS_SIGTRAP;
+                            sig != 0 ? sig : (uint8_t)KSIGTRAP;
                     }
                 } else if ((rec->signals.flags & PM_SIGNAL_FLAG_STOPPED) == 0) {
                     bool died = false;
@@ -500,7 +500,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
     struct pm_request request;
     struct pm_process_handle caller_handle;
     struct pm_process_handle target_handle;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     struct pm_table *table;
     struct pm_process_record *caller;
@@ -582,12 +582,12 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
         if ((target->signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0) {
             err = pm_ptrace_stop_and_notify(
                 coordinator, backend, backend_context, target_handle,
-                MICROS_SIGSTOP, false, false
+                KSIGSTOP, false, false
             );
         } else {
             err = pm_coordinator_post_signal(
                 coordinator, backend, backend_context, target_handle,
-                MICROS_SIGSTOP, false, &died
+                KSIGSTOP, false, &died
             );
         }
         if (err != PM_COORDINATOR_OK) {
@@ -629,7 +629,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
         target_ext->trace_event_msg = 0;
         err = pm_coordinator_deliver_ptrace_signal(
             coordinator, backend, backend_context, target_handle,
-            MICROS_SIGKILL, was_fault, &died
+            KSIGKILL, was_fault, &died
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -750,7 +750,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
     /* 6. PTRACE_GETREGS / PTRACE_SETREGS */
     {
         bool write = request.flags == PM_PTRACE_SETREGS;
-        struct micros_user_context regs;
+        struct user_context regs;
         micros_runtime_result_t status;
 
         if (backend->trace_regs == NULL) {

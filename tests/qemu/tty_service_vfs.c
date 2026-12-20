@@ -18,7 +18,7 @@ static volatile uint64_t tty_service_vfs_data =
     UINT64_C(0x5454595646534441);
 
 struct tty_call_result {
-    enum micros_tty_result result;
+    enum tty_result result;
     uint64_t request_id;
     uint64_t transferred_count;
 };
@@ -241,7 +241,7 @@ static bool tty_result_matches(
     ) {
         return false;
     }
-    result->result = (enum micros_tty_result)(
+    result->result = (enum tty_result)(
         (int32_t)read_u32_le(&message->payload[8])
     );
     result->request_id = read_u64_le(&message->payload[16]);

@@ -71,7 +71,7 @@ static bool test_commit_tuple(void)
         && captured.a1 == TTY_CONTROL_VERSION
         && captured.a2 == TTY_SERVICE_ID
         && captured.a3 == endpoint
-        && captured.a4 == MICROS_TTY_UART_VIRTUAL_BASE
+        && captured.a4 == TTY_UART_VIRTUAL_BASE
         && captured.a5 == TTY_UART_PHYSICAL_BASE
         && captured.a6
             == (

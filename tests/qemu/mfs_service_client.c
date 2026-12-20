@@ -164,7 +164,7 @@ static _Noreturn void verify_recovery(struct ipc_message *mount_reply)
     struct node dir;
     struct node file;
     uint8_t actual[sizeof(expected_data) + 2];
-    struct micros_mfs_stat stat;
+    struct mfs_stat stat;
     struct ipc_message request;
 
     REQUIRE(ds_test_read_u32(mount_reply->payload + 20) == MFS_MOUNT_FLAG_RECOVERED

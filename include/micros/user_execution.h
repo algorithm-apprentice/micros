@@ -30,19 +30,19 @@ struct user_execution_binding {
     struct hart_handle hart;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 enum user_execution_error user_execution_prepare(
     struct thread_handle thread,
-    const struct micros_user_context *initial_context
+    const struct user_context *initial_context
 );
 
 enum user_execution_error
 user_execution_preflight_post_handoff(
     struct process_handle process,
     struct thread_handle thread,
-    const struct micros_user_context *initial_context,
+    const struct user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
 );
@@ -51,7 +51,7 @@ enum user_execution_error
 user_execution_preflight_post_handoff_fork(
     struct process_handle process,
     struct thread_handle thread,
-    const struct micros_user_context *parent_context,
+    const struct user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
 );
@@ -62,7 +62,7 @@ void user_execution_commit_post_handoff_prevalidated(
 
 enum user_execution_error user_execution_inspect(
     struct thread_handle thread,
-    struct micros_user_context *context
+    struct user_context *context
 );
 
 enum user_execution_error user_execution_detach(
@@ -84,18 +84,18 @@ user_execution_validate_return(
 enum user_execution_error
 user_execution_validate_context(
     struct thread_handle thread,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 enum user_execution_error
 user_execution_store_context(
     struct thread_handle thread,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 void user_execution_install_return_frame(
     struct trap_frame *frame,
-    const struct micros_user_context *context,
+    const struct user_context *context,
     struct hart *hart
 );
 

@@ -67,7 +67,7 @@ static bool flock_find_conflict(
     return found;
 }
 
-static enum micros_vfs_result flock_normalize_range(
+static enum vfs_result flock_normalize_range(
     const struct vfs_open_file *file, const struct vfs_vnode *vnode,
     uint32_t whence, int64_t l_start, int64_t l_len, uint64_t *start_out, uint64_t *end_out
 )
@@ -136,7 +136,7 @@ static bool flock_alloc_slot(const struct vfs_state *state, size_t *slot_out)
     return false;
 }
 
-static enum micros_vfs_result flock_apply_owner_range(
+static enum vfs_result flock_apply_owner_range(
     struct vfs_state *state, uint16_t vnode, uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end
 )
@@ -347,7 +347,7 @@ static enum vfs_core_error flock_wake_waiters(
             uint16_t w_owner = w.is_ofd != 0 ? w.open_file : cur;
 
             if (!flock_find_conflict(state, w.vnode, w_owner, w.is_ofd, w.lock_type, w.start, w.end, NULL)) {
-                enum micros_vfs_result res = flock_apply_owner_range(
+                enum vfs_result res = flock_apply_owner_range(
                     state, w.vnode, w_owner, w.is_ofd, w.lock_type, w.start, w.end
                 );
                 struct vfs_result_action reply = {
@@ -445,7 +445,7 @@ enum vfs_core_error vfs_flock_handle(
     uint32_t whence = request->argument >> 16;
     uint64_t start = 0;
     uint64_t end = 0;
-    enum micros_vfs_result res;
+    enum vfs_result res;
     bool is_ofd;
     uint32_t base_cmd;
 

@@ -76,12 +76,12 @@ bool user_execution_test_acquire(
 }
 
 void user_execution_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 )
 {
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -267,7 +267,7 @@ bool user_execution_test_stack_has_value(
 
 bool user_execution_test_context_has_valid_status(
     const struct user_execution_test_context *context,
-    const struct micros_user_context *user_context
+    const struct user_context *user_context
 )
 {
     const uint64_t control_mask =

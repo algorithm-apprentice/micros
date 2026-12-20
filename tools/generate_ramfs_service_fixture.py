@@ -208,7 +208,7 @@ def _render_ramfs_entry():
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
-        "MICROS_RAMFS_RESIDENT_PAGE_LIMIT,",
+        "RAMFS_RESIDENT_PAGE_LIMIT,",
         "            },",
     )
 

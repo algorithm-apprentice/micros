@@ -84,7 +84,7 @@ enum tty_test_drain_result tty_test_drain_handle(
 )
 {
     struct ipc_message reply = {.type = TTY_MESSAGE_RESULT};
-    enum micros_tty_result result;
+    enum tty_result result;
     uint64_t id;
 
     if (message == NULL) {

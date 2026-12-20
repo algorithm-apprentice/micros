@@ -5,19 +5,19 @@
 #include <sys/ptrace.h>
 
 _Static_assert(
-    sizeof(struct ptrace_regs) == sizeof(struct micros_user_context),
-    "ptrace_regs must match micros_user_context ABI"
+    sizeof(struct ptrace_regs) == sizeof(struct user_context),
+    "ptrace_regs must match user_context ABI"
 );
 
 long ptrace(int request, pid_t pid, void *addr, void *data)
 {
     struct micros_application_pm_result res = {0};
-    struct micros_user_context regs;
+    struct user_context regs;
     uint64_t word_out = 0;
     uint64_t wire_pid = 0;
     uint64_t wire_addr = 0;
     uint64_t wire_data = 0;
-    struct micros_user_context *regs_ptr = NULL;
+    struct user_context *regs_ptr = NULL;
     enum micros_application_client_error err;
 
     if (request < PTRACE_TRACEME || request > PTRACE_GETEVENTMSG) {

@@ -22,11 +22,11 @@ bool kernel_object_thread_resources_are_clear(const struct thread *thread);
 void kernel_object_clear_thread_scheduler_metadata(struct thread *thread);
 void kernel_object_clear_thread_ipc_state(struct thread *thread);
 void kernel_object_copy_user_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 );
-void kernel_object_clear_user_context(struct micros_user_context *context);
-bool kernel_object_user_context_is_zero(const struct micros_user_context *context);
+void kernel_object_clear_user_context(struct user_context *context);
+bool kernel_object_user_context_is_zero(const struct user_context *context);
 bool kernel_object_trap_anchor_is_zero(const struct hart_trap_anchor *trap);
 bool kernel_object_timer_state_is_initial(const struct hart_timer_state *timer);
 

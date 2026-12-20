@@ -206,8 +206,8 @@ static enum syscall_abi_result decode_signal_command(
 
         if (
             !signal_is_valid(signo)
-            || !micros_si_code_is_valid(si_code)
-            || (flags & ~MICROS_SA_DEFINED_MASK) != 0
+            || !ksig_si_code_is_valid(si_code)
+            || (flags & ~KSA_DEFINED_MASK) != 0
             || arguments->a3 == 0
             || (arguments->a3 % 2) != 0
             || arguments->a4 == 0
@@ -336,7 +336,7 @@ static enum syscall_abi_result decode_trace_command(
             arguments->a2 > 1
             || arguments->a3 == 0
             || (arguments->a3 % 8) != 0
-            || arguments->a4 != sizeof(struct micros_user_context)
+            || arguments->a4 != sizeof(struct user_context)
             || arguments->a5 != 0
             || arguments->a6 != 0
         ) {
@@ -519,8 +519,8 @@ enum syscall_abi_result pm_control_decode(
             arguments->a1 > UINT32_MAX
             || arguments->a1 == ENDPOINT_NONE
             || arguments->a1 == ENDPOINT_ANY
-            || arguments->a2 < MICROS_APPLICATION_PRIORITY_MIN
-            || arguments->a2 > MICROS_APPLICATION_PRIORITY_MAX
+            || arguments->a2 < SPAWN_APP_PRIORITY_MIN
+            || arguments->a2 > SPAWN_APP_PRIORITY_MAX
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0

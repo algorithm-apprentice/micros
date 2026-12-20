@@ -126,7 +126,7 @@ static bool harness_net_call(void *context, struct ipc_message *msg)
     if (msg->type == NET_MESSAGE_CLOSE) {
         ++h->net_close_calls;
         uint32_t handle = rd32_le(&msg->payload[4]);
-        enum micros_vfs_result r = net_socket_close(&h->net, &nio, handle);
+        enum vfs_result r = net_socket_close(&h->net, &nio, handle);
 
         memset(msg, 0, sizeof(*msg));
         msg->type = NET_MESSAGE_RESULT;
@@ -162,7 +162,7 @@ static bool harness_net_call(void *context, struct ipc_message *msg)
     uint32_t arg1 = rd32_le(&msg->payload[16]);
     uint32_t grant = rd32_le(&msg->payload[20]);
     uint32_t grant_len = rd32_le(&msg->payload[24]);
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t v0 = 0U;
     uint32_t v1 = 0U;
 
@@ -418,7 +418,7 @@ static endpoint_t harness_net_refresh(void *ctx, bool force_refresh)
     return h->vfs.state.net_endpoint;
 }
 
-static enum micros_vfs_result harness_perf_control(
+static enum vfs_result harness_perf_control(
     void *ctx,
     const struct perf_control_req *req
 )
@@ -433,7 +433,7 @@ static enum micros_vfs_result harness_perf_control(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result harness_net_config(
+static enum vfs_result harness_net_config(
     void *ctx,
     const struct net_config_req *req,
     uint32_t *val_out
@@ -875,7 +875,7 @@ static bool write_net_ctl(
     struct vfs_net_harness *h,
     endpoint_t ep,
     const char *cmd,
-    enum micros_vfs_result expect_res
+    enum vfs_result expect_res
 )
 {
     struct vfs_request req;
@@ -1338,7 +1338,7 @@ static bool write_proc_ctl(
     endpoint_t ep,
     const char *path,
     const char *cmd,
-    enum micros_vfs_result expected
+    enum vfs_result expected
 )
 {
     struct vfs_result_action act;

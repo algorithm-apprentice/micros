@@ -61,39 +61,39 @@ static bool test_arguments(void)
     uint32_t values[2] = {2, 1};
 
     EXPECT_TRUE(
-        micros_bounded_sort(NULL, 0, sizeof(uint32_t), compare_u32, NULL)
-            == MICROS_BOUNDED_SORT_OK
+        bounded_sort(NULL, 0, sizeof(uint32_t), compare_u32, NULL)
+            == BOUNDED_SORT_OK
     );
     EXPECT_TRUE(
-        micros_bounded_sort(values, 1, sizeof(uint32_t), compare_u32, NULL)
-            == MICROS_BOUNDED_SORT_OK
+        bounded_sort(values, 1, sizeof(uint32_t), compare_u32, NULL)
+            == BOUNDED_SORT_OK
         && values[0] == 2
         && values[1] == 1
     );
     EXPECT_TRUE(
-        micros_bounded_sort(NULL, 2, sizeof(uint32_t), compare_u32, NULL)
-            == MICROS_BOUNDED_SORT_ERROR_ARGUMENT
+        bounded_sort(NULL, 2, sizeof(uint32_t), compare_u32, NULL)
+            == BOUNDED_SORT_ERROR_ARGUMENT
     );
     EXPECT_TRUE(
-        micros_bounded_sort(values, 2, 0, compare_u32, NULL)
-            == MICROS_BOUNDED_SORT_ERROR_ARGUMENT
+        bounded_sort(values, 2, 0, compare_u32, NULL)
+            == BOUNDED_SORT_ERROR_ARGUMENT
     );
     EXPECT_TRUE(
-        micros_bounded_sort(values, 2, sizeof(uint32_t), NULL, NULL)
-            == MICROS_BOUNDED_SORT_ERROR_ARGUMENT
+        bounded_sort(values, 2, sizeof(uint32_t), NULL, NULL)
+            == BOUNDED_SORT_ERROR_ARGUMENT
     );
     EXPECT_TRUE(
-        micros_bounded_sort(
+        bounded_sort(
             values,
-            MICROS_BOUNDED_SORT_COUNT_MAX + 1,
+            BOUNDED_SORT_COUNT_MAX + 1,
             sizeof(uint32_t),
             compare_u32,
             NULL
-        ) == MICROS_BOUNDED_SORT_ERROR_ARGUMENT
+        ) == BOUNDED_SORT_ERROR_ARGUMENT
     );
     EXPECT_TRUE(
-        micros_bounded_sort(values, 2, SIZE_MAX, compare_u32, NULL)
-            == MICROS_BOUNDED_SORT_ERROR_ARGUMENT
+        bounded_sort(values, 2, SIZE_MAX, compare_u32, NULL)
+            == BOUNDED_SORT_ERROR_ARGUMENT
     );
     return true;
 }
@@ -117,7 +117,7 @@ static bool test_orders_and_boundaries(void)
 
     for (l = 0; l < sizeof(lengths) / sizeof(lengths[0]); ++l) {
         size_t n = lengths[l];
-        uint32_t values[MICROS_BOUNDED_SORT_COUNT_MAX];
+        uint32_t values[BOUNDED_SORT_COUNT_MAX];
         struct count_context ctx;
         size_t i;
 
@@ -127,8 +127,8 @@ static bool test_orders_and_boundaries(void)
         }
         ctx.comparisons = 0;
         EXPECT_TRUE(
-            micros_bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
-                == MICROS_BOUNDED_SORT_OK
+            bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
+                == BOUNDED_SORT_OK
             && verify_sorted_u32(values, n)
         );
         for (i = 0; i < n; ++i) {
@@ -141,8 +141,8 @@ static bool test_orders_and_boundaries(void)
         }
         ctx.comparisons = 0;
         EXPECT_TRUE(
-            micros_bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
-                == MICROS_BOUNDED_SORT_OK
+            bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
+                == BOUNDED_SORT_OK
             && verify_sorted_u32(values, n)
         );
         for (i = 0; i < n; ++i) {
@@ -155,8 +155,8 @@ static bool test_orders_and_boundaries(void)
         }
         ctx.comparisons = 0;
         EXPECT_TRUE(
-            micros_bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
-                == MICROS_BOUNDED_SORT_OK
+            bounded_sort(values, n, sizeof(uint32_t), compare_u32, &ctx)
+                == BOUNDED_SORT_OK
             && verify_sorted_u32(values, n)
             && ctx.comparisons <= n * 2 + 12
         );
@@ -166,8 +166,8 @@ static bool test_orders_and_boundaries(void)
             values[i] = (uint32_t)((i * 37 + 13) % 7);
         }
         EXPECT_TRUE(
-            micros_bounded_sort(values, n, sizeof(uint32_t), compare_u32, NULL)
-                == MICROS_BOUNDED_SORT_OK
+            bounded_sort(values, n, sizeof(uint32_t), compare_u32, NULL)
+                == BOUNDED_SORT_OK
             && verify_sorted_u32(values, n)
         );
     }
@@ -180,8 +180,8 @@ static bool test_seeded_permutations_and_odd_width(void)
     size_t trial;
 
     for (trial = 0; trial < 200; ++trial) {
-        size_t n = (trial % MICROS_BOUNDED_SORT_COUNT_MAX) + 1;
-        uint32_t values[MICROS_BOUNDED_SORT_COUNT_MAX];
+        size_t n = (trial % BOUNDED_SORT_COUNT_MAX) + 1;
+        uint32_t values[BOUNDED_SORT_COUNT_MAX];
         uint32_t sum_before = 0;
         uint32_t sum_after = 0;
         size_t i;
@@ -192,8 +192,8 @@ static bool test_seeded_permutations_and_odd_width(void)
             sum_before += values[i];
         }
         EXPECT_TRUE(
-            micros_bounded_sort(values, n, sizeof(uint32_t), compare_u32, NULL)
-                == MICROS_BOUNDED_SORT_OK
+            bounded_sort(values, n, sizeof(uint32_t), compare_u32, NULL)
+                == BOUNDED_SORT_OK
             && verify_sorted_u32(values, n)
         );
         for (i = 0; i < n; ++i) {
@@ -212,13 +212,13 @@ static bool test_seeded_permutations_and_odd_width(void)
             items[i].tag[1] = (uint8_t)(items[i].key ^ 0x5a);
         }
         EXPECT_TRUE(
-            micros_bounded_sort(
+            bounded_sort(
                 items,
                 12,
                 sizeof(struct odd_record),
                 compare_odd,
                 NULL
-            ) == MICROS_BOUNDED_SORT_OK
+            ) == BOUNDED_SORT_OK
         );
         for (i = 0; i < 12; ++i) {
             uint8_t expected = (uint8_t)(9 + i);

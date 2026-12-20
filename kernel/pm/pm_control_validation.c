@@ -35,12 +35,12 @@
     )
 
 static bool prepared_context_matches(
-    const struct micros_user_context *context,
+    const struct user_context *context,
     const struct vm_kernel_mapping_record *record,
     uint64_t initial_sstatus
 )
 {
-    struct micros_user_context remaining;
+    struct user_context remaining;
 
     if (
         context == NULL
@@ -401,15 +401,15 @@ static enum pm_control_error validate_prepared_objects(
         || hart_resolve(objects, state->prepared.hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
         || thread->scheduler_priority
-            != MICROS_APPLICATION_SCHEDULER_PRIORITY
+            != SPAWN_APP_SCHEDULER_PRIORITY
         || !pm_control_hart_handles_equal(
             thread->scheduler_hart,
             state->prepared.hart
         )
         || thread->quantum_counter_ticks
-            != MICROS_APPLICATION_SCHEDULER_QUANTUM
+            != SPAWN_APP_SCHEDULER_QUANTUM
         || thread->remaining_counter_ticks
-            != MICROS_APPLICATION_SCHEDULER_QUANTUM
+            != SPAWN_APP_SCHEDULER_QUANTUM
         || thread->ready_linked
         || !pm_control_thread_handle_is_zero(
             thread->ready_next

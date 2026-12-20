@@ -51,7 +51,7 @@ void micros_obj02_return_begin(
     ++observer.label;
     if (micros_test_work_begin(
         UINT64_C(0x4f424a3032540001), observer.label,
-        UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_EXECUTION
+        UINT32_C(1) << WORK_OWNER_KERNEL_EXECUTION
     ) != MICROS_TEST_WORK_OK) {
         observer.invalid = true;
         return;
@@ -67,9 +67,9 @@ void micros_obj02_return_validation(void)
         observer.invalid = true;
         return;
     }
-    micros_test_work_record(
-        MICROS_WORK_OWNER_KERNEL_EXECUTION,
-        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1
+    test_work_record(
+        WORK_OWNER_KERNEL_EXECUTION,
+        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1
     );
 }
 
@@ -103,8 +103,8 @@ static void copy_snapshot(
     destination->capture_label = source->capture_label;
     destination->owner_mask = source->owner_mask;
     destination->reserved1 = source->reserved1;
-    for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (size_t kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (size_t kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             destination->counts[owner][kind] = source->counts[owner][kind];
         }
     }
@@ -161,7 +161,7 @@ static void report_capture(size_t index, const struct return_capture *capture)
     };
 
     _Static_assert(
-        sizeof(dimensions) / sizeof(dimensions[0]) == MICROS_WORK_KIND_COUNT,
+        sizeof(dimensions) / sizeof(dimensions[0]) == WORK_KIND_COUNT,
         "OBJ02 reports every shared work dimension"
     );
     uart_write("MICROS_OBJ02_CONTEXT");
@@ -178,11 +178,11 @@ static void report_capture(size_t index, const struct return_capture *capture)
     report_field("selected_slot", capture->selected.slot);
     report_field("selected_generation", capture->selected.generation);
     uart_write("\n");
-    for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
+    for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
         uart_write("MICROS_OBJ02_CONTEXT_COUNTS");
         report_field("capture", capture->work.capture_label);
         report_field("owner", owner);
-        for (size_t kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+        for (size_t kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             report_field(dimensions[kind], capture->work.counts[owner][kind]);
         }
         uart_write("\n");
@@ -203,10 +203,10 @@ bool obj02_return_report(void)
             continue;
         }
         report_capture(index, capture);
-        for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-            for (size_t kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
-                uint64_t wanted = owner == MICROS_WORK_OWNER_KERNEL_EXECUTION
-                    && kind == MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL ? (index == 1 ? 2 : 1) : 0;
+        for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+            for (size_t kind = 0; kind < WORK_KIND_COUNT; ++kind) {
+                uint64_t wanted = owner == WORK_OWNER_KERNEL_EXECUTION
+                    && kind == WORK_KIND_COMPLETE_VALIDATOR_CALL ? (index == 1 ? 2 : 1) : 0;
 
                 if (capture->work.counts[owner][kind] != wanted) {
                     valid = false;

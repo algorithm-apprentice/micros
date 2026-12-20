@@ -136,14 +136,14 @@ static bool freeze_action_matches_runtime(
             action->process
         )
         || record->load_token != action->load_token
-        || action->entry != MICROS_APPLICATION_ENTRY
+        || action->entry != SPAWN_APP_ENTRY
     ) {
         return false;
     }
     if (is_fork_clone) {
         return (
             record->entry_count == 0
-            && action->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+            && action->entry_count >= SPAWN_APP_IMAGE_PAGE_MIN + 1
             && action->entry_count <= APPLICATION_RESIDENT_PAGE_MAX
         );
     }

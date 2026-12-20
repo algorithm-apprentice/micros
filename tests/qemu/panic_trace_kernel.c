@@ -17,7 +17,7 @@ struct micros_test_work_snapshot panic_trace_test_work_snapshot;
 _Alignas(4) unsigned char panic_trace_test_history[12012];
 
 static struct scheduler_return_plan selection;
-static struct micros_user_context initial_context;
+static struct user_context initial_context;
 static struct kernel_objects *objects;
 static struct hart *hart;
 static struct thread_handle selected_thread;
@@ -136,7 +136,7 @@ _Noreturn void panic_trace_test_run(uintptr_t hart_id)
     require(
         micros_test_work_begin(
             UINT64_C(0x504c415430330000) | scenario, 1,
-            UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
+            UINT32_C(1) << WORK_OWNER_KERNEL_DIAGNOSTIC
         ) == MICROS_TEST_WORK_OK
     );
     micros_panic_trace_test_observation.phase = MICROS_TRACE_TEST_ARMED;
@@ -332,13 +332,13 @@ void panic_trace_test_reset(uint32_t type, uint32_t reason)
     work = micros_test_work_finish(&panic_trace_test_work_snapshot);
     require(work == MICROS_TEST_WORK_OK);
     require(
-        panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_COMPARISON]
+        panic_trace_test_work_snapshot.counts[WORK_OWNER_KERNEL_DIAGNOSTIC][WORK_KIND_COMPARISON]
             >= physical_writes + forced_reads
     );
     require(
-        panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_RECORD_VISIT]
+        panic_trace_test_work_snapshot.counts[WORK_OWNER_KERNEL_DIAGNOSTIC][WORK_KIND_RECORD_VISIT]
             == micros_panic_trace_test_observation.read_words
-        && panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_LINK_TRAVERSE]
+        && panic_trace_test_work_snapshot.counts[WORK_OWNER_KERNEL_DIAGNOSTIC][WORK_KIND_LINK_TRAVERSE]
             == micros_panic_trace_test_observation.accepted_links
     );
     __asm__ volatile("csrr %0, sstatus" : "=r"(status));

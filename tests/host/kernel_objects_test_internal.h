@@ -85,7 +85,7 @@ struct lifecycle_model_thread {
     bool context_attached;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 struct lifecycle_model {
@@ -167,11 +167,11 @@ bool kernel_object_test_process_handles_equal(
     struct process_handle right
 );
 
-struct micros_user_context kernel_object_test_context_pattern(uint64_t base);
+struct user_context kernel_object_test_context_pattern(uint64_t base);
 
 bool kernel_object_test_contexts_equal(
-    const struct micros_user_context *left,
-    const struct micros_user_context *right
+    const struct user_context *left,
+    const struct user_context *right
 );
 
 bool kernel_object_test_initialization_is_checked_and_one_shot(void);

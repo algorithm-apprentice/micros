@@ -70,7 +70,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
             TTY_SERVICE_ID,
             micros_bootstrap_service_config.services[tty_index]
                 .endpoint,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             console_cfg.physical_base,
             irq_and_length,
             SYSCALL_ABI_VM_HANDOFF
@@ -81,7 +81,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
     context->tty_mapping.mapped = true;
     context->tty_mapping.endpoint =
         micros_bootstrap_service_config.services[tty_index].endpoint;
-    context->tty_mapping.virtual_base = MICROS_TTY_UART_VIRTUAL_BASE;
+    context->tty_mapping.virtual_base = TTY_UART_VIRTUAL_BASE;
     context->tty_mapping.physical_base = console_cfg.physical_base;
     context->tty_mapping.irq_source = console_cfg.irq_source;
     context->tty_mapping.mapped_length = console_cfg.mapped_length;

@@ -5,7 +5,7 @@
 
 struct endpoint_held_case {
     endpoint_t endpoint;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 struct endpoint_lifecycle_case {

@@ -19,24 +19,24 @@ user_execution_resolve_thread_and_process(
 enum user_execution_error
 user_execution_prepare_post_handoff_context(
     struct process_handle process,
-    const struct micros_user_context *initial_context,
+    const struct user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_user_context *prepared
+    struct user_context *prepared
 );
 
 enum user_execution_error
 user_execution_prepare_post_handoff_fork_context(
     struct process_handle process,
-    const struct micros_user_context *parent_context,
+    const struct user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_user_context *prepared
+    struct user_context *prepared
 );
 
 enum user_execution_error
 user_execution_prepare_bootstrap_context(
     struct process_handle process,
-    const struct micros_user_context *initial_context,
-    struct micros_user_context *prepared
+    const struct user_context *initial_context,
+    struct user_context *prepared
 );
 
 enum user_execution_error

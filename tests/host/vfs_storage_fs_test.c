@@ -84,7 +84,7 @@ struct storage_harness {
 
 static struct storage_harness *g_sh = NULL;
 
-static bool sh_blk_info(void *ctx, uint32_t idx, struct micros_platform_blk_info *out)
+static bool sh_blk_info(void *ctx, uint32_t idx, struct platform_blk_info *out)
 {
     (void)ctx;
     if (idx >= 2U) {
@@ -257,7 +257,7 @@ static bool mount_fs(
     const char *src,
     const char *target,
     uint32_t flags,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_mount_wire w;
@@ -432,7 +432,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
 
     CHECK(init_sh(&h));
 
@@ -609,12 +609,12 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
     CHECK(close_fd(&h, lpfd));
 
     {
-        struct micros_blkctl_wire bw;
+        struct blkctl_wire bw;
         struct vfs_request breq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_BLKCTL);
 
         memset(&bw, 0, sizeof(bw));
-        bw.op = MICROS_BLKCTL_LOOP_ATTACH;
-        bw.index = MICROS_BLKCTL_LOOP_AUTO;
+        bw.op = BLKCTL_LOOP_ATTACH;
+        bw.index = BLKCTL_LOOP_AUTO;
         strcpy(bw.path, "/lp.img");
         bw.path_len = 7U;
         grant_t bg = vfs_test_fixture_add_application_grant(
@@ -638,7 +638,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
 
         /* Detach while /dev/loop0p1 is open -> MUST fail BUSY! */
         memset(&bw, 0, sizeof(bw));
-        bw.op = MICROS_BLKCTL_LOOP_DETACH;
+        bw.op = BLKCTL_LOOP_DETACH;
         bw.index = 0U;
         bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
@@ -653,7 +653,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
 
         /* RESCAN on idle /dev/loop0 succeeds */
         memset(&bw, 0, sizeof(bw));
-        bw.op = MICROS_BLKCTL_RESCAN;
+        bw.op = BLKCTL_RESCAN;
         strcpy(bw.path, "/dev/loop0");
         bw.path_len = 10U;
         bg = vfs_test_fixture_add_application_grant(
@@ -667,7 +667,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
 
         /* Now detach succeeds and /dev/loop0p1 vanishes */
         memset(&bw, 0, sizeof(bw));
-        bw.op = MICROS_BLKCTL_LOOP_DETACH;
+        bw.op = BLKCTL_LOOP_DETACH;
         bw.index = 0U;
         bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
@@ -748,7 +748,7 @@ static bool pwrite_fd(
     const uint8_t *src,
     size_t len,
     bool do_fsync,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MAP_IO);
@@ -775,7 +775,7 @@ static bool ftruncate_fd(
     struct storage_harness *h,
     uint32_t fd,
     int64_t new_size,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_FTRUNCATE);
@@ -823,7 +823,7 @@ static bool unveil_op(
 static bool blkctl_op(
     struct storage_harness *h,
     uint32_t cmd,
-    struct micros_blkctl_wire *w,
+    struct blkctl_wire *w,
     struct vfs_result_action *act
 )
 {
@@ -852,7 +852,7 @@ static bool test_review_regressions(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
 
     CHECK(init_sh(&h));
     CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mfat", 0U, 0755U, &act) && act.result == VFS_RESULT_OK);
@@ -1220,12 +1220,12 @@ static bool test_review_regressions(void)
         CHECK(write_all(&h, act.descriptor, lp_img, sizeof(lp_img)));
         CHECK(close_fd(&h, act.descriptor));
 
-        struct micros_blkctl_wire w;
+        struct blkctl_wire w;
         memset(&w, 0, sizeof(w));
-        w.index = MICROS_BLKCTL_LOOP_AUTO;
+        w.index = BLKCTL_LOOP_AUTO;
         strcpy(w.path, "/lp2.img");
         w.path_len = (uint32_t)strlen(w.path);
-        CHECK(blkctl_op(&h, MICROS_BLKCTL_LOOP_ATTACH, &w, &act)
+        CHECK(blkctl_op(&h, BLKCTL_LOOP_ATTACH, &w, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/dev/loop0p1", VFS_OPEN_READ, 0U, &act)
               && act.result == VFS_RESULT_OK);
@@ -1238,13 +1238,13 @@ static bool test_review_regressions(void)
         w.name_len = (uint32_t)strlen(w.name);
         strcpy((char *)w.passphrase, "pass");
         w.pass_len = 4U;
-        CHECK(blkctl_op(&h, MICROS_BLKCTL_CRYPT_OPEN, &w, &act)
+        CHECK(blkctl_op(&h, BLKCTL_CRYPT_OPEN, &w, &act)
               && act.result == VFS_RESULT_BUSY);
 
         CHECK(close_fd(&h, pfd));
         memset(&w, 0, sizeof(w));
         w.index = 0U;
-        CHECK(blkctl_op(&h, MICROS_BLKCTL_LOOP_DETACH, &w, &act)
+        CHECK(blkctl_op(&h, BLKCTL_LOOP_DETACH, &w, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(path_op(&h, VFS_MESSAGE_UNLINK, "/lp2.img", 0U, 0U, &act)
               && act.result == VFS_RESULT_OK);
@@ -1252,9 +1252,9 @@ static bool test_review_regressions(void)
 
     /* Finding 1 (unveil on vfat subdir) & Finding 7 (RESCAN blocked by unveil) */
     {
-        CHECK(unveil_op(&h, "/mfat/a", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
+        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
               && act.result == VFS_RESULT_OK);
-        CHECK(unveil_op(&h, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
+        CHECK(unveil_op(&h, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
               && act.result == VFS_RESULT_OK);
         /* Opening /mfat/a/b/leaf.txt walks ".." from b -> a and MUST succeed under unveil("/mfat/a")! */
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt", VFS_OPEN_READ, 0U, &act)
@@ -1264,11 +1264,11 @@ static bool test_review_regressions(void)
         CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat/rdst.txt", 0U, 0U, &act)
               && act.result == VFS_RESULT_NOT_FOUND);
         /* RESCAN on un-unveiled /dev/vdc MUST fail ENOENT */
-        struct micros_blkctl_wire w;
+        struct blkctl_wire w;
         memset(&w, 0, sizeof(w));
         strcpy(w.path, "/dev/vdc");
         w.path_len = (uint32_t)strlen(w.path);
-        CHECK(blkctl_op(&h, MICROS_BLKCTL_RESCAN, &w, &act)
+        CHECK(blkctl_op(&h, BLKCTL_RESCAN, &w, &act)
               && act.result == VFS_RESULT_NOT_FOUND);
     }
 
@@ -1280,7 +1280,7 @@ static bool test_name_max_255(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
     char long_name[VFS_NAME_MAX + 1];
     char over_name[VFS_NAME_MAX + 2];
     char ramfs_over[RAMFS_NAME_MAX + 2];

@@ -436,7 +436,7 @@ enum vfs_core_error vfs_pipe_handle_fifo_open(
     }
 
     {
-        enum micros_vfs_result fifo_err = VFS_RESULT_OK;
+        enum vfs_result fifo_err = VFS_RESULT_OK;
 
         if (!vfs_find_free_descriptor(state, process_slot, 0, &descriptor)) {
             fifo_err = VFS_RESULT_DESCRIPTOR_LIMIT;
@@ -653,7 +653,7 @@ enum vfs_core_error vfs_pipe_handle_transfer(
     bool read = request->type == VFS_MESSAGE_READ;
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (request->flags & VFS_READ_FLAG_NONBLOCK) != 0;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
 
     if (!pipe_shape_is_valid(pipe)) {

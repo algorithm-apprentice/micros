@@ -26,7 +26,7 @@ bool vm_tty_mapping_matches(
         && request->version == TTY_MAPPING_VERSION
         && request->service_id == TTY_SERVICE_ID
         && request->endpoint == tty_endpoint
-        && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
+        && request->virtual_base == TTY_UART_VIRTUAL_BASE
         && request->physical_base == platform_uart_physical_base()
         && request->irq_source == platform_uart_irq_source()
         && request->mapped_length == platform_uart_mapped_length()

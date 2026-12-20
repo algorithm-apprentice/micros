@@ -14,10 +14,10 @@
 #define MICROS_VM01_SERVICE_PRODUCER UINT64_C(0x564d303154530001)
 #define MICROS_VM01_KERNEL_OWNER_MASK ((UINT32_C(1) << 17) - 1)
 #define MICROS_VM01_SERVICE_OWNER_MASK \
-    ((UINT32_C(1) << MICROS_WORK_OWNER_RUNTIME) \
-     | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_VM) \
-     | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_SPAWN) \
-     | (UINT32_C(1) << MICROS_WORK_OWNER_VM_SERVICE))
+    ((UINT32_C(1) << WORK_OWNER_RUNTIME) \
+     | (UINT32_C(1) << WORK_OWNER_LIB_VM) \
+     | (UINT32_C(1) << WORK_OWNER_LIB_SPAWN) \
+     | (UINT32_C(1) << WORK_OWNER_VM_SERVICE))
 
 struct vm01_work_capture {
     struct micros_test_work_snapshot work;
@@ -40,7 +40,7 @@ bool micros_vm01_service_finish(uint32_t command);
 #define VM01_WORK_HIT(site, owner, kind, units) \
     do { \
         if (micros_vm01_work_active()) { \
-            MICROS_TEST_WORK_HIT(site, owner, kind, units); \
+            TEST_WORK_HIT(site, owner, kind, units); \
         } \
     } while (false)
 #else

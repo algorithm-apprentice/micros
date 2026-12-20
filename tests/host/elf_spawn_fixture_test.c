@@ -45,7 +45,7 @@ static bool check_request(enum elf_spawn_request_kind kind)
           == SPAWN_REQUEST_OK);
     CHECK(spawn_stack_layout_plan(&request, &layout)
           == SPAWN_STACK_LAYOUT_OK);
-    CHECK(layout.occupied_size <= MICROS_APPLICATION_STACK_OCCUPIED_MAX);
+    CHECK(layout.occupied_size <= SPAWN_APP_STACK_OCCUPIED_MAX);
     CHECK(request.argument_count == (init ? 1 : 2));
     CHECK(request.environment_count == 1);
     CHECK(request.descriptor_action_count == (init ? 0 : missing ? 1 : 3));

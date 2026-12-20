@@ -41,7 +41,7 @@ static bool h_query_vm_maps(
     return true;
 }
 
-static enum micros_vfs_result h_vm_aslr_ctl(
+static enum vfs_result h_vm_aslr_ctl(
     void *ctx,
     uint32_t op,
     uint32_t mode,
@@ -219,7 +219,7 @@ static bool write_aslr_path(
     struct vfs_aslr_harness *h,
     endpoint_t ep,
     const char *text,
-    enum micros_vfs_result *write_res_out
+    enum vfs_result *write_res_out
 )
 {
     struct vfs_result_action act;
@@ -374,7 +374,7 @@ static bool test_elf_interp_parser_and_rewriter(void)
     uint32_t new_sz = 0U;
     uint64_t new_sp = 0U;
 
-    CHECK(micros_spawn_request_build(
+    CHECK(spawn_request_build(
         orig_req, sizeof(orig_req), "/persist/dynapp", argv, 2U, envp, 4U, da, 1U, &orig_sz
     ) == SPAWN_REQUEST_BUILD_OK);
     CHECK(spawn_request_decode(orig_req, orig_sz, &dec) == SPAWN_REQUEST_OK);
@@ -394,7 +394,7 @@ static bool test_elf_interp_parser_and_rewriter(void)
     CHECK(strcmp((const char *)&new_req[re_dec.arguments[3].offset], "--") == 0);
     CHECK(strcmp((const char *)&new_req[re_dec.arguments[4].offset], "custom_name") == 0);
     CHECK(strcmp((const char *)&new_req[re_dec.arguments[5].offset], "arg1") == 0);
-    CHECK((new_sp & 15U) == 0U && new_sp < MICROS_APPLICATION_STACK_TOP);
+    CHECK((new_sp & 15U) == 0U && new_sp < SPAWN_APP_STACK_TOP);
 
     /* Secure mode strips LD_LIBRARY_PATH + LD_PRELOAD and passes --exec-secure */
     CHECK(vfs_elf_rewrite_interp_request(
@@ -416,7 +416,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     struct vfs_result_action act;
     char buf[2048];
     size_t len = 0U;
-    enum micros_vfs_result wres = VFS_RESULT_OK;
+    enum vfs_result wres = VFS_RESULT_OK;
     endpoint_t ep;
     size_t pslot = 0U;
 
@@ -640,7 +640,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     /* 1. PREPARE_IMAGE on setuid /pie_app rewrites to /lib/ld.so --exec-secure and strips LD_LIBRARY_PATH! */
     const char *argv[] = {"pie_app", "hello"};
     const char *envp[] = {"PATH=/bin", "LD_LIBRARY_PATH=/tmp/evil"};
-    CHECK(micros_spawn_request_build(
+    CHECK(spawn_request_build(
         spawn_req, sizeof(spawn_req), "/pie_app", argv, 2U, envp, 2U, NULL, 0U, &spawn_sz
     ) == SPAWN_REQUEST_BUILD_OK);
     CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
@@ -688,7 +688,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
 
     /* 2. Recursive PT_INTERP (/rec_app -> /pie_app -> /lib/ld.so) MUST be rejected with EXECUTABLE! */
     const char *rargv[] = {"rec_app"};
-    CHECK(micros_spawn_request_build(
+    CHECK(spawn_request_build(
         spawn_req, sizeof(spawn_req), "/rec_app", rargv, 1U, NULL, 0U, NULL, 0U, &spawn_sz
     ) == SPAWN_REQUEST_BUILD_OK);
     CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
@@ -708,7 +708,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     {
         char fd_path[32];
         snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%u", exec_fd);
-        CHECK(micros_spawn_request_build(
+        CHECK(spawn_request_build(
             spawn_req, sizeof(spawn_req), fd_path, argv, 2U, envp, 2U, NULL, 0U, &spawn_sz
         ) == SPAWN_REQUEST_BUILD_OK);
         CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
@@ -744,13 +744,13 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     }
 
     /*
-     * 4. Oversized (> MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) PT_INTERP PIE (e.g., self-hosted
+     * 4. Oversized (> SPAWN_APP_EXECUTABLE_SIZE_MAX) PT_INTERP PIE (e.g., self-hosted
      *    /persist/c17_s2) probes only the leading 4 KiB header page and delegates loading to
      *    /lib/ld.so without growing VFS's static executable buffer; oversized static ET_EXEC
      *    without PT_INTERP still returns MICROS_VFS_CONTROL_RESULT_TOO_BIG.
      */
     {
-        size_t big_sz = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1U;
+        size_t big_sz = SPAWN_APP_EXECUTABLE_SIZE_MAX + 1U;
         uint8_t *big_buf = (uint8_t *)calloc(1U, big_sz);
         const char *bargv[] = {"big_pie", "--version"};
 
@@ -761,7 +761,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
             &h.vfs.fixture, "big_pie", RAMFS_MODE_REGULAR | UINT32_C(0755),
             big_buf, big_sz
         ));
-        CHECK(micros_spawn_request_build(
+        CHECK(spawn_request_build(
             spawn_req, sizeof(spawn_req), "/big_pie", bargv, 2U, NULL, 0U, NULL, 0U, &spawn_sz
         ) == SPAWN_REQUEST_BUILD_OK);
         CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
@@ -794,7 +794,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
             &h.vfs.fixture, "big_static", RAMFS_MODE_REGULAR | UINT32_C(0755),
             big_buf, big_sz
         ));
-        CHECK(micros_spawn_request_build(
+        CHECK(spawn_request_build(
             spawn_req, sizeof(spawn_req), "/big_static", bargv, 1U, NULL, 0U, NULL, 0U, &spawn_sz
         ) == SPAWN_REQUEST_BUILD_OK);
         CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));

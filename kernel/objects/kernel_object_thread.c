@@ -250,7 +250,7 @@ enum kernel_object_error thread_attach_execution_context(
     struct thread_handle thread_handle,
     uintptr_t kernel_stack_bottom,
     uintptr_t kernel_stack_top,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     struct thread *thread;
@@ -286,14 +286,14 @@ enum kernel_object_error thread_attach_execution_context(
     thread->kernel_stack_bottom = kernel_stack_bottom;
     thread->kernel_stack_top = kernel_stack_top;
     kernel_object_copy_user_context(&thread->user_context, context);
-    MICROS_TEST_STACK_ATTACHED(objects, thread_handle);
+    TEST_STACK_ATTACHED(objects, thread_handle);
     return KERNEL_OBJECT_OK;
 }
 
 enum kernel_object_error thread_capture_execution_context(
     struct kernel_objects *objects,
     struct thread_handle thread_handle,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     struct thread *thread;
@@ -328,7 +328,7 @@ enum kernel_object_error thread_capture_execution_context(
 enum kernel_object_error thread_inspect_execution_context(
     const struct kernel_objects *objects,
     struct thread_handle thread_handle,
-    struct micros_user_context *context,
+    struct user_context *context,
     uintptr_t *kernel_stack_bottom,
     uintptr_t *kernel_stack_top
 )
@@ -386,7 +386,7 @@ enum kernel_object_error thread_detach_execution_context(
             return KERNEL_OBJECT_ERROR_STATE;
         }
     }
-    MICROS_TEST_STACK_DETACHING(objects, thread_handle);
+    TEST_STACK_DETACHING(objects, thread_handle);
     thread->context_attached = false;
     thread->kernel_stack_bottom = 0U;
     thread->kernel_stack_top = 0U;

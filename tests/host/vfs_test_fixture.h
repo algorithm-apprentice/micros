@@ -10,7 +10,7 @@
 enum {
     VFS_TEST_APPLICATION_GRANT_CAPACITY = 64,
     VFS_TEST_NODE_DATA_CAPACITY =
-        MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1,
+        SPAWN_APP_EXECUTABLE_SIZE_MAX + 1,
 };
 
 struct vfs_test_application_grant {
@@ -119,7 +119,7 @@ struct vfs_test_fixture {
     bool inject_tty_result;
     uint64_t read_completion_timestamp;
     enum vfs_tty_operation injected_tty_operation;
-    enum micros_tty_result injected_tty_result;
+    enum tty_result injected_tty_result;
     struct vfs_result_action async_replies[32];
     size_t async_reply_count;
     bool fail_vm_authorize;

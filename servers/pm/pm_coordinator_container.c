@@ -52,7 +52,7 @@ static bool grant_failure_is_expected(micros_runtime_result_t status)
 }
 
 static void build_container_reply(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t w0,
     uint64_t w1,
     uint64_t w2,
@@ -429,7 +429,7 @@ enum pm_coordinator_error pm_container_on_process_exit(
             struct pm_process_handle h = {.slot = slots[k], .generation = gens[k]};
             bool died = false;
             enum pm_coordinator_error err = pm_coordinator_post_signal(
-                coordinator, backend, backend_context, h, MICROS_SIGKILL, false, &died
+                coordinator, backend, backend_context, h, KSIGKILL, false, &died
             );
 
             if (err != PM_COORDINATOR_OK) {
@@ -486,7 +486,7 @@ static bool find_cgroup_by_name(
 {
     for (uint8_t i = 0U; i < CGROUP_CAPACITY; ++i) {
         if (table->cgroups[i].in_use != 0U
-            && str_eq_bounded(table->cgroups[i].name, name, MICROS_CGROUP_NAME_MAX)) {
+            && str_eq_bounded(table->cgroups[i].name, name, PM_CGROUP_NAME_MAX)) {
             *id_out = i;
             return true;
         }
@@ -551,7 +551,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     struct pm_table *table;
     struct pm_process_record *proc;
@@ -670,7 +670,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
             e->memory_current_bytes = vm_res.output[0] * UINT64_C(4096);
             e->memory_max_bytes = cg->memory_max_bytes;
             e->cpu_usage_ns = live_cpu_ns;
-            for (size_t k = 0U; k < MICROS_CGROUP_NAME_MAX; ++k) {
+            for (size_t k = 0U; k < PM_CGROUP_NAME_MAX; ++k) {
                 e->name[k] = cg->name[k];
             }
         }
@@ -690,7 +690,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
     }
 
     /* All remaining container operations require root (euid == 0). */
-    if (proc->euid != MICROS_CRED_UID_ROOT) {
+    if (proc->euid != PM_CRED_UID_ROOT) {
         build_container_reply(PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
         return PM_COORDINATOR_OK;
     }
@@ -702,7 +702,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
         uint8_t new_net = cp->net_ns;
 
         /* Pre-allocate check for UTS and PID slots before touching VFS so failure is atomic. */
-        if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
+        if ((arg0 & KCLONE_NEWUTS) != 0U) {
             for (uint8_t i = 1U; i < UTS_NS_CAPACITY; ++i) {
                 if (table->uts_ns[i].in_use == 0U) {
                     new_uts = i;
@@ -714,7 +714,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 return PM_COORDINATOR_OK;
             }
         }
-        if ((arg0 & MICROS_CLONE_NEWPID) != 0U) {
+        if ((arg0 & KCLONE_NEWPID) != 0U) {
             for (uint8_t i = 1U; i < PID_NS_CAPACITY; ++i) {
                 if (table->pid_ns[i].in_use == 0U) {
                     new_pid = i;
@@ -726,8 +726,8 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 return PM_COORDINATOR_OK;
             }
         }
-        bool want_mnt = (arg0 & MICROS_CLONE_NEWNS) != 0U;
-        bool want_net = (arg0 & MICROS_CLONE_NEWNET) != 0U;
+        bool want_mnt = (arg0 & KCLONE_NEWNS) != 0U;
+        bool want_net = (arg0 & KCLONE_NEWNET) != 0U;
 
         if ((want_mnt || want_net) && backend != NULL && backend->call != NULL) {
             uint64_t vfs_op = want_mnt
@@ -784,7 +784,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
         }
         cp->mnt_ns = new_mnt;
         cp->net_ns = new_net;
-        if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
+        if ((arg0 & KCLONE_NEWUTS) != 0U) {
             uint8_t old_uts = cp->uts_ns;
             bool old_uts_freed = false;
 
@@ -811,7 +811,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
         }
-        if ((arg0 & MICROS_CLONE_NEWPID) != 0U) {
+        if ((arg0 & KCLONE_NEWPID) != 0U) {
             uint8_t old_pend = cp->pending_pid_ns;
 
             pm_common_zero_bytes(&table->pid_ns[new_pid], sizeof(table->pid_ns[new_pid]));
@@ -825,7 +825,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 }
             }
         }
-        if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
+        if ((arg0 & KCLONE_NEWUTS) != 0U) {
             if (sync_proc_to_vfs(coordinator, backend, backend_context, caller.slot)
                 != PM_COORDINATOR_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
@@ -842,7 +842,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
             build_container_reply(PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
             return PM_COORDINATOR_OK;
         }
-        if (arg0 == MICROS_CLONE_NEWUTS) {
+        if (arg0 == KCLONE_NEWUTS) {
             if (arg1 >= UTS_NS_CAPACITY || table->uts_ns[arg1].in_use == 0U) {
                 build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
@@ -870,7 +870,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
-        } else if (arg0 == MICROS_CLONE_NEWPID) {
+        } else if (arg0 == KCLONE_NEWPID) {
             if (arg1 >= PID_NS_CAPACITY || table->pid_ns[arg1].in_use == 0U) {
                 build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
@@ -892,7 +892,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                     pm_common_zero_bytes(&table->pid_ns[old_pend], sizeof(table->pid_ns[old_pend]));
                 }
             }
-        } else if (arg0 == MICROS_CLONE_NEWNS) {
+        } else if (arg0 == KCLONE_NEWNS) {
             if (arg1 >= MNT_NS_CAPACITY) {
                 build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
@@ -924,7 +924,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 }
             }
             cp->mnt_ns = (uint8_t)arg1;
-        } else if (arg0 == MICROS_CLONE_NEWNET) {
+        } else if (arg0 == KCLONE_NEWNET) {
             if (arg1 >= NET_NS_CAPACITY) {
                 build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
@@ -1008,7 +1008,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
             build_container_reply(PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
             return PM_COORDINATOR_OK;
         }
-        char name_buf[MICROS_CGROUP_NAME_MAX];
+        char name_buf[PM_CGROUP_NAME_MAX];
         pm_common_zero_bytes(name_buf, sizeof(name_buf));
         micros_runtime_result_t st = backend->grant_copy_from(
             backend_context, proc->endpoint, (grant_t)arg0, 0U,
@@ -1176,13 +1176,13 @@ enum pm_coordinator_error pm_coordinator_container_request(
         }
         struct pm_cgroup *cg = &table->cgroups[cg_id];
 
-        if (wire.limit_kind == MICROS_CGROUP_LIMIT_PIDS_MAX) {
+        if (wire.limit_kind == PM_CGROUP_LIMIT_PIDS_MAX) {
             if (wire.value > UINT32_MAX) {
                 build_container_reply(PM_RESULT_MALFORMED, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
             }
             cg->pids_max = (uint32_t)wire.value;
-        } else if (wire.limit_kind == MICROS_CGROUP_LIMIT_MEMORY_MAX) {
+        } else if (wire.limit_kind == PM_CGROUP_LIMIT_MEMORY_MAX) {
             uint64_t pages = (wire.value == 0U)
                 ? 0U
                 : (((wire.value - UINT64_C(1)) / UINT64_C(4096)) + UINT64_C(1));
@@ -1197,7 +1197,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             cg->memory_max_bytes = pages * UINT64_C(4096);
-        } else if (wire.limit_kind == MICROS_CGROUP_LIMIT_CPU_WEIGHT) {
+        } else if (wire.limit_kind == PM_CGROUP_LIMIT_CPU_WEIGHT) {
             if (wire.value < CGROUP_CPU_WEIGHT_MIN
                 || wire.value > CGROUP_CPU_WEIGHT_MAX) {
                 build_container_reply(PM_RESULT_MALFORMED, 0U, 0U, 0U, &response->message);

@@ -42,7 +42,7 @@ struct scheduler_test_context {
     struct thread_handle threads[2];
     endpoint_t endpoints[2];
     struct endpoint_registry *registry;
-    struct micros_user_context prepared_contexts[2];
+    struct user_context prepared_contexts[2];
     uint64_t code_physical[2];
     uint64_t counter_physical[2];
     uint64_t stack_physical[2];
@@ -188,7 +188,7 @@ scheduler_test_completion_test_mismatch(uint64_t stage);
 uint64_t scheduler_test_read_satp(void);
 
 void scheduler_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 );
 

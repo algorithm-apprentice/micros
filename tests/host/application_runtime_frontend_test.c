@@ -36,9 +36,9 @@ static void prepare_frontend(const struct application_runtime_fixture *fixture)
     memset(&frontend, 0, sizeof(frontend));
     frontend.values = fixture->values;
     frontend.arguments_address =
-        MICROS_APPLICATION_STACK_BASE + fixture->plan.arguments_offset;
+        SPAWN_APP_STACK_BASE + fixture->plan.arguments_offset;
     frontend.environment_address =
-        MICROS_APPLICATION_STACK_BASE + fixture->plan.environment_offset;
+        SPAWN_APP_STACK_BASE + fixture->plan.environment_offset;
     micros_application_pm_endpoint = UINT32_C(0xa5a50002);
     micros_application_vfs_endpoint = UINT32_C(0xa5a50003);
     micros_application_pid = UINT64_C(0xa5a50000feed0007);
@@ -56,7 +56,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         && micros_application_vfs_endpoint == frontend.values.vfs_endpoint
         && micros_application_vm_endpoint == frontend.values.vm_endpoint
         && micros_application_pid == frontend.values.pid
-        && micros_application_page_size == MICROS_APPLICATION_STACK_PAGE_SIZE
+        && micros_application_page_size == SPAWN_APP_STACK_PAGE_SIZE
     );
     return frontend.main_result;
 }

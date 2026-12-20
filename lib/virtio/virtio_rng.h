@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VIRTIO_VIRTIO_RNG_H
-#define MICROS_LIB_VIRTIO_VIRTIO_RNG_H
+#ifndef VIRTIO_RNG_H
+#define VIRTIO_RNG_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -52,7 +52,7 @@ struct virtio_rng_dma {
 
 _Static_assert(
     sizeof(struct virtio_rng_dma) == 4096U,
-    "micros_virtio_rng_dma must occupy exactly 1 DMA page"
+    "virtio_rng_dma must occupy exactly 1 DMA page"
 );
 
 struct virtio_rng_device {

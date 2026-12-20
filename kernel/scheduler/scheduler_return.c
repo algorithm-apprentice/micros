@@ -77,7 +77,7 @@ static enum scheduler_error capture_outgoing_custody(
         }
         scheduler_runtime_copy_user_context(
             &outgoing->context,
-            (const struct micros_user_context *)frame
+            (const struct user_context *)frame
         );
         if (
             OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
@@ -203,7 +203,7 @@ bool scheduler_runtime_deliver_syscall_exit_stop(
     );
     if (
         vm_dynamic_enqueue_pm_fault(
-            sel->owner, selected, MICROS_FAULT_CAUSE_SYSCALL_EXIT
+            sel->owner, selected, SIG_FAULT_CAUSE_SYSCALL_EXIT
         )
     ) {
         return false;
@@ -220,7 +220,7 @@ bool scheduler_runtime_deliver_staged_signal(
 )
 {
     struct thread *thread = &objects->threads[selected.slot];
-    struct micros_user_context *selected_ctx =
+    struct user_context *selected_ctx =
         &runtime->selected_context[scheduler_runtime_hart_slot(hart)];
     struct signal_frame sigframe;
     struct {
@@ -323,7 +323,7 @@ bool scheduler_runtime_deliver_staged_signal(
         scheduler_runtime_copy_user_context(&thread->user_context, selected_ctx);
         if (
             !vm_dynamic_enqueue_pm_fault(
-                thread->owner, selected, MICROS_FAULT_CAUSE_SIGNAL_STACK
+                thread->owner, selected, SIG_FAULT_CAUSE_SIGNAL_STACK
             )
         ) {
             scheduler_runtime_panic_scheduler_invariant(hart, "signal-stack-fault", frame);

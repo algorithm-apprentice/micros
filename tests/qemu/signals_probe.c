@@ -20,7 +20,7 @@ static volatile uint64_t segv_page_va;
 static bool write_line(const char *text)
 {
     size_t len = 0;
-    enum micros_vfs_result ignored;
+    enum vfs_result ignored;
 
     while (text[len] != '\0') {
         ++len;
@@ -33,7 +33,7 @@ static bool write_line(const char *text)
 static void handle_usr1(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo != MICROS_SIGUSR1) {
+    if (signo != KSIGUSR1) {
         return;
     }
     ++usr1_count;
@@ -43,7 +43,7 @@ static void handle_usr1(uint32_t signo, struct signal_frame *frame)
         trigger_nested_usr2 = false;
         nested_order = nested_order * 10U + 1U;
         if (
-            micros_application_kill(0, MICROS_SIGUSR2, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+            micros_application_kill(0, KSIGUSR2, &pm_res) == MICROS_APPLICATION_CLIENT_OK
             && pm_res.result == PM_RESULT_OK
         ) {
             nested_order = nested_order * 10U + 3U;
@@ -54,7 +54,7 @@ static void handle_usr1(uint32_t signo, struct signal_frame *frame)
 static void handle_usr2(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo != MICROS_SIGUSR2) {
+    if (signo != KSIGUSR2) {
         return;
     }
     ++usr2_count;
@@ -64,14 +64,14 @@ static void handle_usr2(uint32_t signo, struct signal_frame *frame)
 static void handle_chld(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo == MICROS_SIGCHLD) {
+    if (signo == KSIGCHLD) {
         ++chld_count;
     }
 }
 
 static void handle_sigill(uint32_t signo, struct signal_frame *frame)
 {
-    if (signo == MICROS_SIGILL && frame != NULL) {
+    if (signo == KSIGILL && frame != NULL) {
         caught_sigill = 1;
         /* Skip the 2-byte compressed c.unimp instruction. */
         frame->saved_context.sepc += 2;
@@ -82,7 +82,7 @@ static void handle_sigsegv(uint32_t signo, struct signal_frame *frame)
 {
     struct micros_application_vm_result vm_res;
 
-    if (signo == MICROS_SIGSEGV && frame != NULL && segv_page_va != 0) {
+    if (signo == KSIGSEGV && frame != NULL && segv_page_va != 0) {
         if (
             micros_application_mprotect(
                 segv_page_va, 4096, VM_PROT_READ | VM_PROT_WRITE, &vm_res
@@ -104,11 +104,11 @@ static bool check_basic_masks_nested_and_suspend(void)
     /* 1. Reject catching SIGKILL / SIGSTOP. */
     if (
         micros_application_sigaction(
-            MICROS_SIGKILL, MICROS_SIG_CATCH, handle_usr1, 0, 0, &sa
+            KSIGKILL, KSIG_CATCH, handle_usr1, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_MALFORMED
         || micros_application_sigaction(
-            MICROS_SIGSTOP, MICROS_SIG_IGN, NULL, 0, 0, &sa
+            KSIGSTOP, KSIG_IGN, NULL, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_MALFORMED
     ) {
@@ -119,18 +119,18 @@ static bool check_basic_masks_nested_and_suspend(void)
     usr1_count = 0;
     if (
         micros_application_sigaction(
-            MICROS_SIGUSR1, MICROS_SIG_CATCH, handle_usr1, 0, MICROS_SA_RESETHAND, &sa
+            KSIGUSR1, KSIG_CATCH, handle_usr1, 0, KSA_RESETHAND, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
-        || sa.disposition != MICROS_SIG_DFL
-        || micros_application_kill(0, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || sa.disposition != KSIG_DFL
+        || micros_application_kill(0, KSIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || usr1_count != 1
         || micros_application_sigaction(
-            MICROS_SIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
+            KSIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
-        || sa.disposition != MICROS_SIG_DFL
+        || sa.disposition != KSIG_DFL
     ) {
         return false;
     }
@@ -139,22 +139,22 @@ static bool check_basic_masks_nested_and_suspend(void)
     usr2_count = 0;
     if (
         micros_application_sigaction(
-            MICROS_SIGUSR2, MICROS_SIG_CATCH, handle_usr2, 0, 0, &sa
+            KSIGUSR2, KSIG_CATCH, handle_usr2, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
         || micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            KSIG_BLOCK, SIGNAL_BIT(KSIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || sm.old_mask != 0
-        || micros_application_kill(0, MICROS_SIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(0, KSIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || usr2_count != 0
-        || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_sigprocmask(KSIG_QUERY, 0, &sm) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
-        || (sm.pending_mask & SIGNAL_BIT(MICROS_SIGUSR2)) == 0
+        || (sm.pending_mask & SIGNAL_BIT(KSIGUSR2)) == 0
         || micros_application_sigprocmask(
-            MICROS_SIG_UNBLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            KSIG_UNBLOCK, SIGNAL_BIT(KSIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || usr2_count != 1
@@ -169,10 +169,10 @@ static bool check_basic_masks_nested_and_suspend(void)
     trigger_nested_usr2 = true;
     if (
         micros_application_sigaction(
-            MICROS_SIGUSR1, MICROS_SIG_CATCH, handle_usr1, 0, 0, &sa
+            KSIGUSR1, KSIG_CATCH, handle_usr1, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
-        || micros_application_kill(0, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(0, KSIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || usr1_count != 1
         || usr2_count != 1
@@ -186,7 +186,7 @@ static bool check_basic_masks_nested_and_suspend(void)
     usr1_count = 0;
     if (
         micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR1), &sm
+            KSIG_BLOCK, SIGNAL_BIT(KSIGUSR1), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
@@ -196,7 +196,7 @@ static bool check_basic_masks_nested_and_suspend(void)
     }
     if (pm.pid == 0) {
         if (
-            micros_application_kill(parent_pid, MICROS_SIGUSR1, &pm)
+            micros_application_kill(parent_pid, KSIGUSR1, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
         ) {
@@ -211,12 +211,12 @@ static bool check_basic_masks_nested_and_suspend(void)
             micros_application_sigsuspend(0, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_INTERRUPTED
             || usr1_count != 1
-            || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
+            || micros_application_sigprocmask(KSIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
             || sm.result != PM_RESULT_OK
-            || sm.old_mask != SIGNAL_BIT(MICROS_SIGUSR1)
+            || sm.old_mask != SIGNAL_BIT(KSIGUSR1)
             || micros_application_sigprocmask(
-                MICROS_SIG_SETMASK, 0, &sm
+                KSIG_SETMASK, 0, &sm
             ) != MICROS_APPLICATION_CLIENT_OK
             || sm.result != PM_RESULT_OK
             || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
@@ -297,10 +297,10 @@ static bool check_ipc_eintr(void)
     }
     /* Ensure child has entered read(r1) in VFS before signaling. */
     for (uint32_t i = 0; i < 4U; ++i) {
-        (void)micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm);
+        (void)micros_application_sigprocmask(KSIG_QUERY, 0, &sm);
     }
     if (
-        micros_application_kill(child_pid, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
+        micros_application_kill(child_pid, KSIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
@@ -363,17 +363,17 @@ static bool check_ipc_eintr(void)
             || pm.result != PM_RESULT_INTERRUPTED
             || usr1_count != 1
         ) {
-            (void)micros_application_kill(gc_pid, MICROS_SIGKILL, &pm);
+            (void)micros_application_kill(gc_pid, KSIGKILL, &pm);
             (void)micros_application_wait(gc_pid, &pm);
             micros_application_exit(22);
         }
         if (
-            micros_application_kill(gc_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
+            micros_application_kill(gc_pid, KSIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_wait(gc_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || pm.exit_kind != PM_EXIT_SIGNALED
-            || pm.exit_code != MICROS_SIGKILL
+            || pm.exit_code != KSIGKILL
         ) {
             micros_application_exit(23);
         }
@@ -389,10 +389,10 @@ static bool check_ipc_eintr(void)
         return false;
     }
     for (uint32_t i = 0; i < 4U; ++i) {
-        (void)micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm);
+        (void)micros_application_sigprocmask(KSIG_QUERY, 0, &sm);
     }
     if (
-        micros_application_kill(child_pid, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
+        micros_application_kill(child_pid, KSIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
@@ -417,9 +417,9 @@ static bool check_job_control_chld_and_kill(void)
 
     /* 1. PID 1 protection: SIGKILL and SIGSTOP do not harm init! */
     if (
-        micros_application_kill(1, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
+        micros_application_kill(1, KSIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
-        || micros_application_kill(1, MICROS_SIGSTOP, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(1, KSIGSTOP, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
     ) {
         return false;
@@ -473,7 +473,7 @@ static bool check_job_control_chld_and_kill(void)
         if (
             micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_OK
-            || micros_application_kill(child_pid, MICROS_SIGSTOP, &pm)
+            || micros_application_kill(child_pid, KSIGSTOP, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_wait_flags(child_pid, PM_WAIT_UNTRACED, &pm)
@@ -481,11 +481,11 @@ static bool check_job_control_chld_and_kill(void)
             || pm.result != PM_RESULT_OK
             || pm.pid != child_pid
             || pm.exit_kind != PM_EXIT_STOPPED
-            || pm.exit_code != MICROS_SIGSTOP
+            || pm.exit_code != KSIGSTOP
             || micros_application_write(&client, w1, (const uint8_t *)"G", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_OK
-            || micros_application_kill(child_pid, MICROS_SIGCONT, &pm)
+            || micros_application_kill(child_pid, KSIGCONT, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_wait_flags(child_pid, PM_WAIT_CONTINUED, &pm)
@@ -493,7 +493,7 @@ static bool check_job_control_chld_and_kill(void)
             || pm.result != PM_RESULT_OK
             || pm.pid != child_pid
             || pm.exit_kind != PM_EXIT_CONTINUED
-            || pm.exit_code != MICROS_SIGCONT
+            || pm.exit_code != KSIGCONT
             || micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_OK
             || client.page[0] != 'A'
@@ -501,15 +501,15 @@ static bool check_job_control_chld_and_kill(void)
             return false;
         }
         for (uint32_t i = 0; i < 4U; ++i) {
-            (void)micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm);
+            (void)micros_application_sigprocmask(KSIG_QUERY, 0, &sm);
         }
         if (
-            micros_application_kill(child_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
+            micros_application_kill(child_pid, KSIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || pm.exit_kind != PM_EXIT_SIGNALED
-            || pm.exit_code != MICROS_SIGKILL
+            || pm.exit_code != KSIGKILL
             || micros_application_close(r0, &vr) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_close(w1, &vr) != MICROS_APPLICATION_CLIENT_OK
         ) {
@@ -521,7 +521,7 @@ static bool check_job_control_chld_and_kill(void)
     chld_count = 0;
     if (
         micros_application_sigaction(
-            MICROS_SIGCHLD, MICROS_SIG_CATCH, handle_chld, 0, 0, &sa
+            KSIGCHLD, KSIG_CATCH, handle_chld, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
@@ -539,7 +539,7 @@ static bool check_job_control_chld_and_kill(void)
         || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         || chld_count == 0
-        || micros_application_sigaction(MICROS_SIGCHLD, MICROS_SIG_DFL, NULL, 0, 0, &sa)
+        || micros_application_sigaction(KSIGCHLD, KSIG_DFL, NULL, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
     ) {
@@ -560,10 +560,10 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
      * exec resets caught handlers cleanly. */
     if (
         micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            KSIG_BLOCK, SIGNAL_BIT(KSIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
-        || micros_application_kill(0, MICROS_SIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(0, KSIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
@@ -575,16 +575,16 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         static const char *const envp[] = {"PATH=/bin"};
 
         if (
-            micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
+            micros_application_sigprocmask(KSIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
             || sm.result != PM_RESULT_OK
-            || sm.old_mask != SIGNAL_BIT(MICROS_SIGUSR2)
+            || sm.old_mask != SIGNAL_BIT(KSIGUSR2)
             || sm.pending_mask != 0
             || micros_application_sigaction(
-                MICROS_SIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
+                KSIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
-            || sa.disposition != MICROS_SIG_CATCH
+            || sa.disposition != KSIG_CATCH
         ) {
             micros_application_exit(31);
         }
@@ -594,9 +594,9 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     child_pid = pm.pid;
     /* Discard parent's pending SIGUSR2 and unblock. */
     if (
-        micros_application_sigaction(MICROS_SIGUSR2, MICROS_SIG_IGN, NULL, 0, 0, &sa)
+        micros_application_sigaction(KSIGUSR2, KSIG_IGN, NULL, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
-        || micros_application_sigprocmask(MICROS_SIG_SETMASK, 0, &sm)
+        || micros_application_sigprocmask(KSIG_SETMASK, 0, &sm)
             != MICROS_APPLICATION_CLIENT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
@@ -617,7 +617,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         caught_sigill = 0;
         if (
             micros_application_sigaction(
-                MICROS_SIGILL, MICROS_SIG_CATCH, handle_sigill, 0, 0, &sa
+                KSIGILL, KSIG_CATCH, handle_sigill, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
         ) {
@@ -661,7 +661,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         segv_page_va = vm_res.address;
         if (
             micros_application_sigaction(
-                MICROS_SIGSEGV, MICROS_SIG_CATCH, handle_sigsegv, 0, 0, &sa
+                KSIGSEGV, KSIG_CATCH, handle_sigsegv, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
         ) {
@@ -695,7 +695,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     if (pm.pid == 0) {
         if (
             micros_application_sigaction(
-                MICROS_SIGSEGV, MICROS_SIG_CATCH, handle_sigsegv, 0, MICROS_SA_NODEFER, &sa
+                KSIGSEGV, KSIG_CATCH, handle_sigsegv, 0, KSA_NODEFER, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
         ) {
@@ -715,7 +715,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_SIGNALED
-        || pm.exit_code != MICROS_SIGSEGV
+        || pm.exit_code != KSIGSEGV
     ) {
         return false;
     }
@@ -735,7 +735,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_SIGNALED
-        || pm.exit_code != MICROS_SIGSEGV
+        || pm.exit_code != KSIGSEGV
     ) {
         return false;
     }
@@ -749,7 +749,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         return false;
     }
     if (pm.pid == 0) {
-        (void)micros_application_kill(0, MICROS_SIGSTOP, &pm);
+        (void)micros_application_kill(0, KSIGSTOP, &pm);
         micros_application_exit(71);
     }
     child_pid = pm.pid;
@@ -758,19 +758,19 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_STOPPED
-        || pm.exit_code != MICROS_SIGSTOP
-        || micros_application_kill(child_pid, MICROS_SIGTERM, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.exit_code != KSIGSTOP
+        || micros_application_kill(child_pid, KSIGTERM, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait_flags(child_pid, PM_WAIT_NOHANG, &pm)
             != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.pid != 0
-        || micros_application_kill(child_pid, MICROS_SIGCONT, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(child_pid, KSIGCONT, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_SIGNALED
-        || pm.exit_code != MICROS_SIGTERM
+        || pm.exit_code != KSIGTERM
     ) {
         return false;
     }

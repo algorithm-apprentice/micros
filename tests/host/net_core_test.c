@@ -366,7 +366,7 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
     for (uint32_t iter = 0; iter < 64U && recv_total < sizeof(send_pat); ++iter) {
         if (sent_total < sizeof(send_pat)) {
             size_t n = 0U;
-            enum micros_vfs_result sr = net_socket_send(
+            enum vfs_result sr = net_socket_send(
                 &lan->nodes[0],
                 &lan->ios[0],
                 cli,
@@ -385,7 +385,7 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
         {
             size_t got = 0U;
             uint32_t of = 0U;
-            enum micros_vfs_result rr = net_socket_recv(
+            enum vfs_result rr = net_socket_recv(
                 &lan->nodes[1],
                 &lan->ios[1],
                 acc,
@@ -690,7 +690,7 @@ static int test_review_regressions(struct virtual_lan *lan)
     bool saw_tcp_listen = false, saw_udp_bound = false;
     for (uint8_t i = 0; i < snap.socket_count; ++i) {
         if (snap.sockets[i].sock_type == VFS_SOCK_STREAM
-            && snap.sockets[i].tcp_state == MICROS_TCP_LISTEN
+            && snap.sockets[i].tcp_state == NET_TCP_LISTEN
             && snap.sockets[i].local_port == 8080U) {
             saw_tcp_listen = true;
         }

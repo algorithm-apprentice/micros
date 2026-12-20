@@ -39,7 +39,7 @@ static uint32_t read_u32_le(const uint8_t *in)
 static bool write_stdout(const char *text)
 {
     size_t len = 0;
-    enum micros_vfs_result vfs_res;
+    enum vfs_result vfs_res;
 
     while (text[len] != '\0') {
         ++len;

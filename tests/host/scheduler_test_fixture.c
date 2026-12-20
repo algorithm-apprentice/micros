@@ -18,11 +18,11 @@ bool scheduler_host_handles_equal(
     );
 }
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -75,7 +75,7 @@ bool scheduler_host_setup_fixture(struct scheduler_host_fixture *fixture)
     }
 
     for (index = 0; index < TEST_THREAD_COUNT; ++index) {
-        struct micros_user_context context =
+        struct user_context context =
             context_pattern(UINT64_C(0x1000) + index * UINT64_C(0x100));
         uintptr_t bottom =
             UINT64_C(0x10000000)

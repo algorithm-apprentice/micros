@@ -38,8 +38,8 @@
     )
 
 static void copy_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 )
 {
     unsigned char *destination_bytes =
@@ -121,7 +121,7 @@ static bool status_is_valid_user_return(
 
 static enum user_execution_error validate_user_mappings(
     struct process_handle process,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     uint64_t physical_address;
@@ -245,7 +245,7 @@ user_execution_resolve_thread_and_process(
 static enum user_execution_error
 validate_address_space_context(
     struct process_handle process,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     enum user_execution_error error;
@@ -266,8 +266,8 @@ validate_address_space_context(
 static enum user_execution_error
 finish_prepared_context(
     uint64_t live_status,
-    const struct micros_user_context *source,
-    struct micros_user_context *prepared
+    const struct user_context *source,
+    struct user_context *prepared
 )
 {
     if (
@@ -284,12 +284,12 @@ finish_prepared_context(
 enum user_execution_error
 user_execution_prepare_post_handoff_context(
     struct process_handle process,
-    const struct micros_user_context *initial_context,
+    const struct user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_user_context *prepared
+    struct user_context *prepared
 )
 {
-    struct micros_user_context canonical;
+    struct user_context canonical;
     enum user_execution_error error;
 
     if (initial_context == NULL || mapping == NULL || prepared == NULL) {
@@ -327,12 +327,12 @@ user_execution_prepare_post_handoff_context(
 enum user_execution_error
 user_execution_prepare_post_handoff_fork_context(
     struct process_handle process,
-    const struct micros_user_context *parent_context,
+    const struct user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_user_context *prepared
+    struct user_context *prepared
 )
 {
-    struct micros_user_context candidate;
+    struct user_context candidate;
     enum user_execution_error error;
 
     if (parent_context == NULL || mapping == NULL || prepared == NULL) {
@@ -362,8 +362,8 @@ user_execution_prepare_post_handoff_fork_context(
 enum user_execution_error
 user_execution_prepare_bootstrap_context(
     struct process_handle process,
-    const struct micros_user_context *initial_context,
-    struct micros_user_context *prepared
+    const struct user_context *initial_context,
+    struct user_context *prepared
 )
 {
     enum user_execution_error error;
@@ -511,11 +511,11 @@ user_execution_validate_return(
         return USER_EXECUTION_ERROR_CONTEXT;
     }
     {
-        struct micros_user_context candidate;
+        struct user_context candidate;
 
         copy_context(
             &candidate,
-            (const struct micros_user_context *)frame
+            (const struct user_context *)frame
         );
         error = validate_user_mappings(
             thread->owner,
@@ -528,12 +528,12 @@ user_execution_validate_return(
 enum user_execution_error
 user_execution_validate_context(
     struct thread_handle thread_handle,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-context", MICROS_WORK_OWNER_KERNEL_EXECUTION,
-                         MICROS_WORK_KIND_INDEX_PROBE, 1);
+    TEST_WORK_HIT("boot02-context", WORK_OWNER_KERNEL_EXECUTION,
+                         WORK_KIND_INDEX_PROBE, 1);
 #endif
     struct kernel_objects *objects;
     const struct thread *thread;

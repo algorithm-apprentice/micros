@@ -34,7 +34,7 @@ bool test_vm_service_runtime_backend(struct vm_core_test_context *context)
     struct vm_load_freeze_plan plan = {0};
     struct vm_load_freeze_result freeze;
     struct vm_load_page_action page = {
-        .virtual_address = MICROS_APPLICATION_ENTRY,
+        .virtual_address = SPAWN_APP_ENTRY,
         .physical_address = UINT64_C(0x80100000),
         .permissions = 0x1b,
     };
@@ -53,12 +53,12 @@ bool test_vm_service_runtime_backend(struct vm_core_test_context *context)
                                          32, 0, 0, 0, SYSCALL_ABI_VM_HANDOFF)
         && backend->scratch_map(NULL, 201, &page) == SYSCALL_ABI_UNAUTHORIZED
         && service_backend_registers_are(context, VM_SCRATCH_MAP, 201,
-                                         MICROS_APPLICATION_ENTRY, UINT64_C(0x80100000),
+                                         SPAWN_APP_ENTRY, UINT64_C(0x80100000),
                                          0x1b, UINT64_C(0x7fffe000), 0, SYSCALL_ABI_VM_HANDOFF)
         && (uintptr_t)backend->scratch_page(NULL) == UINT64_C(0x7fffe000)
         && backend->scratch_commit(NULL, 201, &page) == SYSCALL_ABI_UNAUTHORIZED
         && service_backend_registers_are(context, VM_SCRATCH_COMMIT, 201,
-                                         MICROS_APPLICATION_ENTRY, UINT64_C(0x80100000),
+                                         SPAWN_APP_ENTRY, UINT64_C(0x80100000),
                                          UINT64_C(0x7fffe000), 0, 0, SYSCALL_ABI_VM_HANDOFF)
         && backend->freeze(NULL, &plan, &freeze) == SYSCALL_ABI_UNAUTHORIZED
         && service_backend_registers_are(context, VM_LOAD_FREEZE, (uintptr_t)&plan, 96,

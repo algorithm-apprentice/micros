@@ -233,7 +233,7 @@ static void pt_sync_pm_mask(void)
     pt_spin_unlock(&pthread_table_lock);
     /* Always push to PM: kernel signal delivery alters PM's mask without updating user space
      * (e.g. siglongjmp() out of a signal handler relies on sigprocmask(SIG_SETMASK) restoring it). */
-    (void)micros_application_sigprocmask(MICROS_SIG_SETMASK, effective, &res);
+    (void)micros_application_sigprocmask(KSIG_SETMASK, effective, &res);
     pt_spin_unlock(&pthread_pm_mask_lock);
 }
 
@@ -935,7 +935,7 @@ static int pt_thread_cputime_hook(clockid_t clockid, bool query_time, uint64_t *
     uint64_t ktok = 0U;
     uint64_t cpu_ns = 0U;
 
-    if ((raw & MICROS_CLOCK_TAG_MASK) != MICROS_CLOCK_THREAD_TAG || gen == 0U) {
+    if ((raw & PM_CLOCK_TAG_MASK) != PM_CLOCK_THREAD_TAG || gen == 0U) {
         return EINVAL;
     }
     if (pthread_slots == NULL || slot >= PTHREAD_THREADS_MAX) {
@@ -1024,7 +1024,7 @@ static bool pt_ensure_init(void)
             if (micros_runtime_thread_self(&sinfo) == SYSCALL_ABI_OK) {
                 main_tcb->kernel_token = sinfo.token;
             }
-            if (micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &mres)
+            if (micros_application_sigprocmask(KSIG_QUERY, 0, &mres)
                     == MICROS_APPLICATION_CLIENT_OK
                 && mres.result == PM_RESULT_OK) {
                 main_tcb->sig_mask = mres.old_mask & SIGNAL_ALL_MASK;
@@ -1083,7 +1083,7 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
                     : NULL;
 
             if (client != NULL && snap != NULL) {
-                enum micros_pm_result pm_res = PM_RESULT_MALFORMED;
+                enum pm_result pm_res = PM_RESULT_MALFORMED;
                 enum micros_application_client_error err = micros_application_process_list(
                     client, snap, &pm_res
                 );
@@ -2036,6 +2036,6 @@ int pthread_getcpuclockid(pthread_t thread_id, clockid_t *clock_id)
     if (gen == 0U || ktok == 0U) {
         return ESRCH;
     }
-    *clock_id = (clockid_t)(MICROS_CLOCK_THREAD_TAG | (gen << 8) | (slot & 0xffU));
+    *clock_id = (clockid_t)(PM_CLOCK_THREAD_TAG | (gen << 8) | (slot & 0xffU));
     return 0;
 }

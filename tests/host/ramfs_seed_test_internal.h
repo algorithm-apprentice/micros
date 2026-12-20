@@ -21,8 +21,8 @@
     } while (false)
 
 struct ramfs_seed_test_fixture {
-    uint8_t seed_image[MICROS_RAMFS_SEED_IMAGE_MAX];
-    uint8_t mutated_image[MICROS_RAMFS_SEED_IMAGE_MAX];
+    uint8_t seed_image[RAMFS_SEED_IMAGE_MAX];
+    uint8_t mutated_image[RAMFS_SEED_IMAGE_MAX];
     size_t seed_image_size;
 };
 

@@ -214,7 +214,7 @@ static bool vm_core_transaction_buffers_are_canonical(
     return (
         state->transaction.executable_size >= VM_ELF_HEADER_BYTES
         && state->transaction.executable_size
-            <= MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            <= SPAWN_APP_EXECUTABLE_SIZE_MAX
         && state->transaction.request_size
             <= sizeof(state->request_bytes)
         && vm_core_bytes_are_zero(
@@ -345,14 +345,14 @@ static bool vm_core_transaction_header_is_canonical(
             != transaction->semantic_pid
         || transaction->executable_size == 0
         || transaction->executable_size
-            > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            > SPAWN_APP_EXECUTABLE_SIZE_MAX
         || transaction->request_size
             < SPAWN_REQUEST_SIZE_MIN
         || transaction->request_size > SPAWN_REQUEST_SIZE_MAX
         || transaction->elf_plan.page_count
-            < MICROS_APPLICATION_IMAGE_PAGE_MIN
+            < SPAWN_APP_IMAGE_PAGE_MIN
         || transaction->elf_plan.page_count
-            > MICROS_APPLICATION_IMAGE_PAGE_MAX
+            > SPAWN_APP_IMAGE_PAGE_MAX
         || transaction->page_count
             != transaction->elf_plan.page_count + 1
         || transaction->page_count
@@ -526,7 +526,7 @@ static bool vm_core_record_matches_transaction(
         } else {
             virtual_address = index < transaction->elf_plan.page_count
                 ? transaction->elf_plan.pages[index].virtual_address
-                : MICROS_APPLICATION_STACK_BASE;
+                : SPAWN_APP_STACK_BASE;
             permissions = index < transaction->elf_plan.page_count
                 ? transaction->elf_plan.pages[index].permissions
                 : SV39_PERMISSION_USER
@@ -664,8 +664,8 @@ static bool validate_data_entry(
     size_t data_index = entry_index - VM_PAGE_TABLE_FRAME_COUNT;
     size_t data_count = record->entry_count - VM_PAGE_TABLE_FRAME_COUNT;
     uint64_t expected_address = data_index + 1 == data_count
-        ? MICROS_APPLICATION_STACK_BASE
-        : MICROS_APPLICATION_ENTRY + data_index * FRAME_SIZE;
+        ? SPAWN_APP_STACK_BASE
+        : SPAWN_APP_ENTRY + data_index * FRAME_SIZE;
     uint32_t stack_permissions =
         SV39_PERMISSION_USER
         | SV39_PERMISSION_READ
@@ -1029,8 +1029,8 @@ enum vm_core_error vm_core_validate_state(
     bool allow_staged_idle_inputs
 )
 {
-    VM01_WORK_HIT("vm01-service-state", MICROS_WORK_OWNER_VM_SERVICE,
-                        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-service-state", WORK_OWNER_VM_SERVICE,
+                        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     struct vm_validation_counts counts;
 
     vm_core_zero_bytes(&counts, sizeof(counts));
@@ -1177,15 +1177,15 @@ static bool selected_input_frames_are_reserved(const struct vm_state *state)
 static bool retained_segments_are_valid(const struct vm_state *state)
 {
     const struct vm_elf_plan *plan = &state->transaction.elf_plan;
-    uint64_t virtual_end = MICROS_APPLICATION_ENTRY;
+    uint64_t virtual_end = SPAWN_APP_ENTRY;
     uint64_t file_end = 0;
     uint64_t pages = 0;
 
-    if (plan->entry != MICROS_APPLICATION_ENTRY
-        || plan->segment_count != MICROS_APPLICATION_ELF_SEGMENT_COUNT) {
+    if (plan->entry != SPAWN_APP_ENTRY
+        || plan->segment_count != SPAWN_APP_ELF_SEGMENT_COUNT) {
         return false;
     }
-    for (size_t index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
+    for (size_t index = 0; index < SPAWN_APP_ELF_SEGMENT_COUNT; ++index) {
         const struct vm_elf_segment *segment = &plan->segments[index];
         uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ
             | (index == 0 ? SV39_PERMISSION_EXECUTE : index == 2 ? SV39_PERMISSION_WRITE : 0);
@@ -1193,7 +1193,7 @@ static bool retained_segments_are_valid(const struct vm_state *state)
         if (segment->reserved != 0 || segment->permissions != permissions
             || segment->virtual_address != virtual_end
             || segment->memory_size == 0 || segment->memory_size % FRAME_SIZE != 0
-            || segment->memory_size / FRAME_SIZE > MICROS_APPLICATION_IMAGE_PAGE_MAX - pages
+            || segment->memory_size / FRAME_SIZE > SPAWN_APP_IMAGE_PAGE_MAX - pages
             || segment->file_size > segment->memory_size
             || segment->file_offset % FRAME_SIZE != 0
             || segment->file_offset < file_end
@@ -1212,21 +1212,21 @@ static bool retained_stack_is_valid(const struct application_stack_plan *plan)
 {
     uint32_t start;
 
-    if (plan->occupied_size == 0 || plan->occupied_size > MICROS_APPLICATION_STACK_OCCUPIED_MAX
+    if (plan->occupied_size == 0 || plan->occupied_size > SPAWN_APP_STACK_OCCUPIED_MAX
         || plan->occupied_size % 16 != 0 || plan->frame_size == 0
         || plan->frame_size > plan->occupied_size || plan->occupied_size - plan->frame_size >= 16
-        || plan->stack_pointer != MICROS_APPLICATION_STACK_TOP - plan->occupied_size) {
+        || plan->stack_pointer != SPAWN_APP_STACK_TOP - plan->occupied_size) {
         return false;
     }
-    start = MICROS_APPLICATION_STACK_PAGE_SIZE - plan->occupied_size;
+    start = SPAWN_APP_STACK_PAGE_SIZE - plan->occupied_size;
     return plan->argc_offset == start
         && plan->arguments_offset == start + sizeof(uint64_t)
         && plan->environment_offset > plan->arguments_offset
         && plan->environment_offset % sizeof(uint64_t) == 0
         && plan->auxiliary_offset > plan->environment_offset
         && plan->auxiliary_offset % 16 == 0
-        && plan->auxiliary_offset <= MICROS_APPLICATION_STACK_PAGE_SIZE - MICROS_APPLICATION_AUXV_COUNT * 16
-        && plan->strings_offset == plan->auxiliary_offset + MICROS_APPLICATION_AUXV_COUNT * 16
+        && plan->auxiliary_offset <= SPAWN_APP_STACK_PAGE_SIZE - SPAWN_APP_AUXV_COUNT * 16
+        && plan->strings_offset == plan->auxiliary_offset + SPAWN_APP_AUXV_COUNT * 16
         && plan->strings_offset < start + plan->frame_size;
 }
 
@@ -1234,12 +1234,12 @@ static bool retained_image_page_is_valid(const struct vm_state *state, size_t pa
 {
     const struct vm_elf_plan *plan = &state->transaction.elf_plan;
     const struct vm_image_page *page = &plan->pages[page_index];
-    uint64_t virtual_address = MICROS_APPLICATION_ENTRY + page_index * FRAME_SIZE;
+    uint64_t virtual_address = SPAWN_APP_ENTRY + page_index * FRAME_SIZE;
 
     if (page->virtual_address != virtual_address) {
         return false;
     }
-    for (size_t index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
+    for (size_t index = 0; index < SPAWN_APP_ELF_SEGMENT_COUNT; ++index) {
         const struct vm_elf_segment *segment = &plan->segments[index];
         uint64_t offset, file_offset = 0, file_size = 0;
 
@@ -1307,8 +1307,8 @@ static bool retained_load_set_is_valid(const struct vm_state *state)
 
 enum vm_core_error vm_core_validate_selected_state(const struct vm_state *state)
 {
-    VM01_WORK_HIT("vm01-service-selected", MICROS_WORK_OWNER_VM_SERVICE,
-                        MICROS_WORK_KIND_INDEX_PROBE, 1);
+    VM01_WORK_HIT("vm01-service-selected", WORK_OWNER_VM_SERVICE,
+                        WORK_KIND_INDEX_PROBE, 1);
     const struct vm_service_load_transaction *transaction;
     const struct vm_mapping_record *record;
 

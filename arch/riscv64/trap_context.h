@@ -1,5 +1,5 @@
-#ifndef MICROS_ARCH_RISCV64_TRAP_CONTEXT_H
-#define MICROS_ARCH_RISCV64_TRAP_CONTEXT_H
+#ifndef ARCH_RISCV64_TRAP_CONTEXT_H
+#define ARCH_RISCV64_TRAP_CONTEXT_H
 
 #define TRAP_CONTEXT_RA_OFFSET 0
 #define TRAP_CONTEXT_SP_OFFSET 8
@@ -154,12 +154,12 @@ _Static_assert(
     "trap context size mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_user_context, sstatus)
+    offsetof(struct user_context, sstatus)
         == TRAP_CONTEXT_SSTATUS_OFFSET,
     "user and trap sstatus offsets must match"
 );
 _Static_assert(
-    offsetof(struct micros_user_context, sepc)
+    offsetof(struct user_context, sepc)
         == TRAP_CONTEXT_SEPC_OFFSET,
     "user and trap sepc offsets must match"
 );

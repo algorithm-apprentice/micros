@@ -76,7 +76,7 @@ struct sched_backend {
     );
     int64_t (*lockstat_query)(
         void *context,
-        struct micros_lockstat_snapshot *snap_out
+        struct lockstat_snapshot *snap_out
     );
 };
 

@@ -1215,12 +1215,12 @@ enum blk_crypt_error blk_crypt_decrypt_block(
     return ok ? BLK_CRYPT_OK : BLK_CRYPT_ERR_AUTH;
 }
 
-void micros_mcrypt_zeroize(void *ptr, size_t len)
+void mcrypt_zeroize(void *ptr, size_t len)
 {
     blk_crypt_zeroize(ptr, len);
 }
 
-int micros_mcrypt_format_block(
+int mcrypt_format_block(
     uint64_t backing_blocks,
     uint32_t iterations,
     const uint8_t uuid[16],
@@ -1245,7 +1245,7 @@ int micros_mcrypt_format_block(
     return (int)err;
 }
 
-int micros_mcrypt_inspect_block(
+int mcrypt_inspect_block(
     const uint8_t header_block[4096],
     uint32_t *version_out,
     uint32_t *sector_size_out,
@@ -1277,7 +1277,7 @@ int micros_mcrypt_inspect_block(
     return 0;
 }
 
-int micros_mcrypt_add_keyslot_block(
+int mcrypt_add_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,
@@ -1295,7 +1295,7 @@ int micros_mcrypt_add_keyslot_block(
     );
 }
 
-int micros_mcrypt_kill_keyslot_block(
+int mcrypt_kill_keyslot_block(
     uint8_t header_block[4096],
     const uint8_t *existing_pass,
     size_t existing_len,

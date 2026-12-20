@@ -27,7 +27,7 @@ enum {
 
 _Static_assert(
     ELF_PROGRAM_HEADER_OFFSET
-        + MICROS_APPLICATION_ELF_SEGMENT_COUNT * ELF_PROGRAM_HEADER_SIZE
+        + SPAWN_APP_ELF_SEGMENT_COUNT * ELF_PROGRAM_HEADER_SIZE
         == VM_ELF_HEADER_BYTES,
     "ELF header+phdr span must match MICROS_VM_ELF_HEADER_BYTES"
 );
@@ -58,7 +58,7 @@ static bool elf_header_is_valid(
         && vm_image_read_u32_le(&header_bytes[20])
             == ELF_VERSION_CURRENT
         && vm_image_read_u64_le(&header_bytes[24])
-            == MICROS_APPLICATION_ENTRY
+            == SPAWN_APP_ENTRY
         && vm_image_read_u64_le(&header_bytes[32])
             == ELF_PROGRAM_HEADER_OFFSET
         && (
@@ -70,7 +70,7 @@ static bool elf_header_is_valid(
         && vm_image_read_u16_le(&header_bytes[54])
             == ELF_PROGRAM_HEADER_SIZE
         && vm_image_read_u16_le(&header_bytes[56])
-            == MICROS_APPLICATION_ELF_SEGMENT_COUNT
+            == SPAWN_APP_ELF_SEGMENT_COUNT
     );
 }
 
@@ -86,14 +86,14 @@ static bool decode_segment(
 )
 {
     static const uint32_t expected_flags[
-        MICROS_APPLICATION_ELF_SEGMENT_COUNT
+        SPAWN_APP_ELF_SEGMENT_COUNT
     ] = {
         ELF_PROGRAM_FLAG_READ | ELF_PROGRAM_FLAG_EXECUTE,
         ELF_PROGRAM_FLAG_READ,
         ELF_PROGRAM_FLAG_READ | ELF_PROGRAM_FLAG_WRITE,
     };
     static const uint32_t permissions[
-        MICROS_APPLICATION_ELF_SEGMENT_COUNT
+        SPAWN_APP_ELF_SEGMENT_COUNT
     ] = {
         SV39_PERMISSION_USER
             | SV39_PERMISSION_READ
@@ -125,22 +125,22 @@ static bool decode_segment(
         vm_image_read_u32_le(&file_bytes[offset])
             == ELF_PROGRAM_TYPE_LOAD
         && flags == expected_flags[index]
-        && alignment == MICROS_APPLICATION_STACK_PAGE_SIZE
+        && alignment == SPAWN_APP_STACK_PAGE_SIZE
         && segment->file_offset
-            % MICROS_APPLICATION_STACK_PAGE_SIZE == 0
+            % SPAWN_APP_STACK_PAGE_SIZE == 0
         && segment->virtual_address
-            % MICROS_APPLICATION_STACK_PAGE_SIZE == 0
+            % SPAWN_APP_STACK_PAGE_SIZE == 0
         && physical_address
-            % MICROS_APPLICATION_STACK_PAGE_SIZE == 0
+            % SPAWN_APP_STACK_PAGE_SIZE == 0
         && segment->memory_size
-            % MICROS_APPLICATION_STACK_PAGE_SIZE == 0
+            % SPAWN_APP_STACK_PAGE_SIZE == 0
         && physical_address == segment->virtual_address
         && segment->memory_size != 0
         && segment->file_size <= segment->memory_size
         && segment->file_offset
-            % MICROS_APPLICATION_STACK_PAGE_SIZE
+            % SPAWN_APP_STACK_PAGE_SIZE
             == segment->virtual_address
-                % MICROS_APPLICATION_STACK_PAGE_SIZE
+                % SPAWN_APP_STACK_PAGE_SIZE
         && vm_image_add_u64(
             segment->file_offset,
             segment->file_size,
@@ -156,7 +156,7 @@ static bool decode_segment(
         && *virtual_end <= USER_STACK_TOP
         && (
             index != 0
-            || segment->virtual_address == MICROS_APPLICATION_ENTRY
+            || segment->virtual_address == SPAWN_APP_ENTRY
         )
         && (
             index == 0
@@ -168,13 +168,13 @@ static bool decode_segment(
             *virtual_end,
             VM_SCRATCH_VIRTUAL_ADDRESS,
             VM_SCRATCH_VIRTUAL_ADDRESS
-                + MICROS_APPLICATION_STACK_PAGE_SIZE
+                + SPAWN_APP_STACK_PAGE_SIZE
         )
         && !vm_image_address_ranges_overlap(
             segment->virtual_address,
             *virtual_end,
-            MICROS_APPLICATION_STACK_BASE,
-            MICROS_APPLICATION_STACK_TOP
+            SPAWN_APP_STACK_BASE,
+            SPAWN_APP_STACK_TOP
         )
     );
 }
@@ -185,7 +185,7 @@ static struct vm_image_page make_image_page(
 )
 {
     struct vm_image_page page = {0};
-    uint64_t page_offset = segment_page * MICROS_APPLICATION_STACK_PAGE_SIZE;
+    uint64_t page_offset = segment_page * SPAWN_APP_STACK_PAGE_SIZE;
 
     page.virtual_address = segment->virtual_address + page_offset;
     page.permissions = segment->permissions;
@@ -194,9 +194,9 @@ static struct vm_image_page make_image_page(
 
         page.file_offset = segment->file_offset + page_offset;
         page.file_size = (uint32_t)(
-            remaining < MICROS_APPLICATION_STACK_PAGE_SIZE
+            remaining < SPAWN_APP_STACK_PAGE_SIZE
                 ? remaining
-                : MICROS_APPLICATION_STACK_PAGE_SIZE
+                : SPAWN_APP_STACK_PAGE_SIZE
         );
     }
     return page;
@@ -206,7 +206,7 @@ static enum vm_elf_error decode_elf_segments(
     const uint8_t *header_bytes,
     size_t header_size,
     size_t file_size,
-    struct vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT],
+    struct vm_elf_segment segments[SPAWN_APP_ELF_SEGMENT_COUNT],
     uint32_t *page_count_out
 )
 {
@@ -215,13 +215,13 @@ static enum vm_elf_error decode_elf_segments(
     uint64_t total_pages = 0;
     size_t index;
 
-    if (file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
+    if (file_size > SPAWN_APP_EXECUTABLE_SIZE_MAX) {
         return VM_ELF_ERROR_TOO_BIG;
     }
     if (!elf_header_is_valid(header_bytes, header_size, file_size)) {
         return VM_ELF_ERROR_EXECUTABLE;
     }
-    for (index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_ELF_SEGMENT_COUNT; ++index) {
         uint64_t virtual_end;
         uint64_t file_end;
 
@@ -240,17 +240,17 @@ static enum vm_elf_error decode_elf_segments(
         previous_virtual_end = virtual_end;
         previous_file_end = file_end;
         total_pages += segments[index].memory_size
-            / MICROS_APPLICATION_STACK_PAGE_SIZE;
+            / SPAWN_APP_STACK_PAGE_SIZE;
     }
     if (
-        MICROS_APPLICATION_ENTRY
+        SPAWN_APP_ENTRY
             >= segments[0].virtual_address + segments[0].memory_size
     ) {
         return VM_ELF_ERROR_EXECUTABLE;
     }
     if (
-        total_pages < MICROS_APPLICATION_IMAGE_PAGE_MIN
-        || total_pages > MICROS_APPLICATION_IMAGE_PAGE_MAX
+        total_pages < SPAWN_APP_IMAGE_PAGE_MIN
+        || total_pages > SPAWN_APP_IMAGE_PAGE_MAX
     ) {
         return VM_ELF_ERROR_TOO_BIG;
     }
@@ -279,9 +279,9 @@ enum vm_elf_error vm_elf_plan_header(
     struct vm_elf_plan *plan
 )
 {
-    VM01_WORK_HIT("vm01-elf-plan", MICROS_WORK_OWNER_VM_SERVICE,
-                        MICROS_WORK_KIND_RANGE_VISIT, 1);
-    struct vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
+    VM01_WORK_HIT("vm01-elf-plan", WORK_OWNER_VM_SERVICE,
+                        WORK_KIND_RANGE_VISIT, 1);
+    struct vm_elf_segment segments[SPAWN_APP_ELF_SEGMENT_COUNT];
     enum vm_elf_error error;
     uint32_t page_count = 0;
     size_t page_index = 0;
@@ -299,12 +299,12 @@ enum vm_elf_error vm_elf_plan_header(
     }
 
     vm_image_zero_bytes((uint8_t *)plan, sizeof(*plan));
-    plan->entry = MICROS_APPLICATION_ENTRY;
-    plan->segment_count = MICROS_APPLICATION_ELF_SEGMENT_COUNT;
+    plan->entry = SPAWN_APP_ENTRY;
+    plan->segment_count = SPAWN_APP_ELF_SEGMENT_COUNT;
     plan->page_count = page_count;
-    for (index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_ELF_SEGMENT_COUNT; ++index) {
         uint64_t segment_page_count =
-            segments[index].memory_size / MICROS_APPLICATION_STACK_PAGE_SIZE;
+            segments[index].memory_size / SPAWN_APP_STACK_PAGE_SIZE;
         uint64_t segment_page;
 
         vm_image_copy_bytes(
@@ -336,7 +336,7 @@ bool vm_elf_plan_matches_header(
     const struct vm_elf_plan *expected
 )
 {
-    struct vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
+    struct vm_elf_segment segments[SPAWN_APP_ELF_SEGMENT_COUNT];
     uint32_t page_count = 0;
     size_t page_index = 0;
     size_t index;
@@ -353,16 +353,16 @@ bool vm_elf_plan_matches_header(
         decode_elf_segments(
             header_bytes, header_size, file_size, segments, &page_count
         ) != VM_ELF_OK
-        || expected->entry != MICROS_APPLICATION_ENTRY
-        || expected->segment_count != MICROS_APPLICATION_ELF_SEGMENT_COUNT
+        || expected->entry != SPAWN_APP_ENTRY
+        || expected->segment_count != SPAWN_APP_ELF_SEGMENT_COUNT
         || expected->page_count != page_count
         || !bytes_equal(expected->segments, segments, sizeof(segments))
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_ELF_SEGMENT_COUNT; ++index) {
         uint64_t segment_page_count =
-            segments[index].memory_size / MICROS_APPLICATION_STACK_PAGE_SIZE;
+            segments[index].memory_size / SPAWN_APP_STACK_PAGE_SIZE;
         uint64_t segment_page;
 
         for (segment_page = 0; segment_page < segment_page_count; ++segment_page) {

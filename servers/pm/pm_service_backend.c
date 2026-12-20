@@ -152,7 +152,7 @@ static micros_runtime_result_t service_backend_rusage_read(
 }
 
 static micros_runtime_result_t service_backend_trace_regs(
-    void *context, endpoint_t endpoint, bool write, struct micros_user_context *regs
+    void *context, endpoint_t endpoint, bool write, struct user_context *regs
 )
 {
     (void)context;

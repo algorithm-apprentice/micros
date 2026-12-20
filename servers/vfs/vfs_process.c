@@ -838,7 +838,7 @@ enum vfs_core_error vfs_process_pop_bg_ttin(
                     if (vfs_endpoint_has_tty_pending(state, req.source)) {
                         vfs_prepare_result(&req, VFS_RESULT_BUSY, &reply);
                     } else {
-                        enum micros_vfs_result immediate = VFS_RESULT_OK;
+                        enum vfs_result immediate = VFS_RESULT_OK;
 
                         error = vfs_console_handle_write(state, process_slot, open_slot, &req, io, true, &immediate);
                         if (error == VFS_CORE_OK && immediate != VFS_RESULT_OK) {
@@ -858,7 +858,7 @@ enum vfs_core_error vfs_process_pop_bg_ttin(
                 return VFS_CORE_ERROR_INVARIANT;
             }
         } else {
-            enum micros_vfs_result app_result =
+            enum vfs_result app_result =
                 request->lifecycle_token == VFS_BG_TTIN_REPLY_IO
                     ? VFS_RESULT_IO : VFS_RESULT_INTERRUPTED;
 

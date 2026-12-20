@@ -221,7 +221,7 @@ bool user_execution_test_initialize_prepare_state(
 
 static bool preparation_is_rejected(
     struct user_execution_test_context *context,
-    const struct micros_user_context *candidate,
+    const struct user_context *candidate,
     enum user_execution_error expected_error
 )
 {
@@ -239,7 +239,7 @@ bool user_execution_test_reject_invalid_preparations(
     struct user_execution_test_context *context
 )
 {
-    struct micros_user_context invalid_context;
+    struct user_context invalid_context;
 
     if (context == NULL) {
         return false;
@@ -340,7 +340,7 @@ static bool prepare_first_thread(
     struct user_execution_test_context *context
 )
 {
-    struct micros_user_context observed;
+    struct user_context observed;
 
     if (
         user_execution_prepare(

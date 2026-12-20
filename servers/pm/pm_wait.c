@@ -178,7 +178,7 @@ static bool find_first_matching_status_child(
             }
             *slot = index;
             *kind = PM_EXIT_CONTINUED;
-            *code = MICROS_SIGCONT;
+            *code = KSIGCONT;
             return true;
         }
     }

@@ -3,7 +3,7 @@
 #include "servers/pm/pm_internal.h"
 
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
-static enum micros_pm_result process_list_protocol_result(
+static enum pm_result process_list_protocol_result(
     const struct pm_service_context *context,
     const struct ipc_message *message,
     struct pm_request *request
@@ -73,7 +73,7 @@ pm_service_serve_process_list(
 )
 {
     struct pm_request decoded;
-    enum micros_pm_result result;
+    enum pm_result result;
     enum pm_model_error error;
     micros_runtime_result_t status;
     uint32_t record_count = 0;
@@ -238,7 +238,7 @@ pm_service_serve_load_info(
 {
     struct pm_request decoded;
     struct micros_load_info info;
-    enum micros_pm_result result;
+    enum pm_result result;
     micros_runtime_result_t status;
 
     if (
@@ -302,7 +302,7 @@ pm_service_serve_load_info(
     return PM_COORDINATOR_RESPONSE_REPLY;
 }
 
-static enum micros_pm_result protocol_result(
+static enum pm_result protocol_result(
     const struct pm_service_context *context,
     const struct ipc_message *message
 )
@@ -479,7 +479,7 @@ enum pm_coordinator_response_kind pm_service_serve_request(
 {
     const struct pm_coordinator_backend *backend =
         pm_service_backend_get();
-    enum micros_pm_result result;
+    enum pm_result result;
     enum pm_coordinator_response_kind kind = PM_COORDINATOR_RESPONSE_REPLY;
 
 #ifdef MICROS_PM_SERVICE_TEST

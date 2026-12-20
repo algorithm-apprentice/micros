@@ -50,7 +50,7 @@ bool ramfs_seed_test_exact_capacity_boundaries_validate(
         plan.allocated_block_count == RAMFS_BLOCK_CAPACITY
     );
     EXPECT_TRUE(plan.data_size == RAMFS_FILE_SIZE_MAX);
-    EXPECT_TRUE(plan.image_size == MICROS_RAMFS_SEED_IMAGE_MAX);
+    EXPECT_TRUE(plan.image_size == RAMFS_SEED_IMAGE_MAX);
     EXPECT_TRUE(plan.first_block[1] == 0);
     EXPECT_TRUE(plan.block_count[1] == RAMFS_BLOCK_CAPACITY);
 

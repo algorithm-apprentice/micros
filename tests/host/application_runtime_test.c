@@ -33,12 +33,12 @@ static bool test_argument_rejections_preserve_output(void)
 {
     struct application_runtime_fixture fixture;
     uint64_t pointers[] = {
-        0, MICROS_APPLICATION_STACK_BASE,
-        MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX - 16,
-        MICROS_APPLICATION_STACK_TOP, UINT64_MAX,
+        0, SPAWN_APP_STACK_BASE,
+        SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX - 16,
+        SPAWN_APP_STACK_TOP, UINT64_MAX,
     };
-    size_t sizes[] = {0, MICROS_APPLICATION_STACK_PAGE_SIZE - 1,
-                      MICROS_APPLICATION_STACK_PAGE_SIZE + 1};
+    size_t sizes[] = {0, SPAWN_APP_STACK_PAGE_SIZE - 1,
+                      SPAWN_APP_STACK_PAGE_SIZE + 1};
     size_t index;
 
     EXPECT_TRUE(application_test_prepare_stack(&fixture, 2, 1));
@@ -73,7 +73,7 @@ static bool test_argument_rejections_preserve_output(void)
 static bool test_vector_shapes(void)
 {
     struct application_runtime_fixture fixture;
-    uint8_t preserved[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t preserved[SPAWN_APP_STACK_PAGE_SIZE];
     uint64_t invalid_counts[] = {0, SPAWN_ARGUMENT_CAPACITY + 1, UINT64_MAX};
     size_t index;
 
@@ -101,7 +101,7 @@ static bool test_vector_shapes(void)
     spawn_abi_test_write_u64_le(
         &fixture.page[fixture.plan.environment_offset
             + SPAWN_ENVIRONMENT_CAPACITY * sizeof(uint64_t)],
-        MICROS_APPLICATION_STACK_BASE + fixture.plan.strings_offset
+        SPAWN_APP_STACK_BASE + fixture.plan.strings_offset
     );
     EXPECT_TRUE(application_test_expect_rejection(
         fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer,
@@ -113,7 +113,7 @@ static bool test_vector_shapes(void)
 static bool test_auxiliary_shape_and_values(void)
 {
     struct application_runtime_fixture fixture;
-    uint8_t preserved[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t preserved[SPAWN_APP_STACK_PAGE_SIZE];
     uint64_t bad_endpoints[] = {
         0, 1, ENDPOINT_NONE, ENDPOINT_ANY,
         UINT64_C(0x0000000100001002),
@@ -124,7 +124,7 @@ static bool test_auxiliary_shape_and_values(void)
 
     EXPECT_TRUE(application_test_prepare_stack(&fixture, 2, 1));
     memcpy(preserved, fixture.page, sizeof(preserved));
-    for (index = 0; index < MICROS_APPLICATION_AUXV_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_AUXV_COUNT; ++index) {
         memcpy(fixture.page, preserved, sizeof(preserved));
         spawn_abi_test_write_u64_le(
             &fixture.page[fixture.plan.auxiliary_offset + index * 16], 99
@@ -147,7 +147,7 @@ static bool test_auxiliary_shape_and_values(void)
             ));
         }
     }
-    for (role = 2; role < MICROS_APPLICATION_AUXV_COUNT; ++role) {
+    for (role = 2; role < SPAWN_APP_AUXV_COUNT; ++role) {
         memcpy(fixture.page, preserved, sizeof(preserved));
         spawn_abi_test_write_u64_le(
             &fixture.page[fixture.plan.auxiliary_offset + role * 16 + 8],
@@ -164,10 +164,10 @@ static bool test_auxiliary_shape_and_values(void)
 static bool test_string_pointer_authority_and_density(void)
 {
     struct application_runtime_fixture fixture;
-    uint8_t preserved[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t preserved[SPAWN_APP_STACK_PAGE_SIZE];
     uint64_t pointers[] = {
-        0, MICROS_APPLICATION_STACK_BASE - 1, MICROS_APPLICATION_STACK_TOP,
-        UINT64_MAX, MICROS_APPLICATION_STACK_BASE,
+        0, SPAWN_APP_STACK_BASE - 1, SPAWN_APP_STACK_TOP,
+        UINT64_MAX, SPAWN_APP_STACK_BASE,
     };
     size_t index;
 
@@ -187,7 +187,7 @@ static bool test_string_pointer_authority_and_density(void)
         size_t offset = index == 2
             ? fixture.plan.environment_offset
             : fixture.plan.arguments_offset + index * sizeof(uint64_t);
-        uint64_t value = MICROS_APPLICATION_STACK_BASE + fixture.plan.strings_offset;
+        uint64_t value = SPAWN_APP_STACK_BASE + fixture.plan.strings_offset;
 
         memcpy(fixture.page, preserved, sizeof(preserved));
         spawn_abi_test_write_u64_le(
@@ -216,7 +216,7 @@ static bool test_padding_and_runtime_reserve(void)
     ));
     EXPECT_TRUE(application_test_prepare_stack(&fixture, 2, 1));
     EXPECT_TRUE(fixture.plan.frame_size < fixture.plan.occupied_size);
-    fixture.page[MICROS_APPLICATION_STACK_PAGE_SIZE - 1] = 1;
+    fixture.page[SPAWN_APP_STACK_PAGE_SIZE - 1] = 1;
     EXPECT_TRUE(application_test_expect_rejection(
         fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer,
         MICROS_APPLICATION_STARTUP_ERROR_MALFORMED
@@ -258,7 +258,7 @@ static bool test_maximum_string_and_occupancy(void)
         ) == APPLICATION_STACK_OK
     );
     EXPECT_TRUE(application_test_decode_fixture(&fixture, 1, 0));
-    fixture.page[MICROS_APPLICATION_STACK_PAGE_SIZE - 1] = 'x';
+    fixture.page[SPAWN_APP_STACK_PAGE_SIZE - 1] = 'x';
     EXPECT_TRUE(application_test_expect_rejection(
         fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer,
         MICROS_APPLICATION_STARTUP_ERROR_MALFORMED
@@ -269,7 +269,7 @@ static bool test_maximum_string_and_occupancy(void)
             context->request_bytes, request_size, &fixture.values,
             fixture.page, sizeof(fixture.page), &fixture.plan
         ) == APPLICATION_STACK_OK
-        && fixture.plan.occupied_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
+        && fixture.plan.occupied_size == SPAWN_APP_STACK_OCCUPIED_MAX
         && micros_application_startup_decode(
             fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer, &startup
         ) == MICROS_APPLICATION_STARTUP_OK

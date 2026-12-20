@@ -16,7 +16,7 @@ struct ls_name {
     uint8_t bytes[VFS_NAME_MAX];
 };
 
-enum { LS_NAME_CAPACITY = MICROS_BOUNDED_SORT_COUNT_MAX };
+enum { LS_NAME_CAPACITY = BOUNDED_SORT_COUNT_MAX };
 
 _Static_assert(LS_NAME_CAPACITY >= RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory capacity");
 
@@ -40,7 +40,7 @@ static bool ls_startup_valid(
 
 static bool ls_write_error(void)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     return micros_application_write_all(
         &ls_client,
@@ -164,13 +164,13 @@ static bool ls_sort_and_check_unique(size_t count)
     size_t index;
 
     if (
-        micros_bounded_sort(
+        bounded_sort(
             ls_order,
             count,
             sizeof(ls_order[0]),
             ls_compare_order,
             NULL
-        ) != MICROS_BOUNDED_SORT_OK
+        ) != BOUNDED_SORT_OK
     ) {
         return false;
     }
@@ -307,7 +307,7 @@ static int ls_collect(
 
 static int ls_write_names(size_t count)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t index;
 
     for (index = 0; index < count; ++index) {

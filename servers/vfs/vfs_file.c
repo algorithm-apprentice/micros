@@ -23,7 +23,7 @@ static bool request_vm(
         && vm_file_decode_result(&message, state->vm_endpoint, request, result);
 }
 
-static enum micros_vfs_result vm_file_application_result(enum vm_file_result result)
+static enum vfs_result vm_file_application_result(enum vm_file_result result)
 {
     switch (result) {
     case VM_FILE_OK: return VFS_RESULT_OK;
@@ -36,7 +36,7 @@ static enum micros_vfs_result vm_file_application_result(enum vm_file_result res
 }
 
 static bool reply_file_application(
-    const struct vfs_request *request, enum micros_vfs_result result,
+    const struct vfs_request *request, enum vfs_result result,
     struct vfs_service_reply_action *action
 )
 {
@@ -51,7 +51,7 @@ static bool reply_file_application(
     return vfs_service_build_result(&response, &action->message) == VFS_SERVICE_OK;
 }
 
-static enum micros_vfs_result validate_file_application(
+static enum vfs_result validate_file_application(
     const struct ipc_message *message, struct vfs_request *request, uint64_t *file_offset
 )
 {
@@ -81,7 +81,7 @@ static bool start_file_mapping(
 {
     struct vfs_open_file *open_file;
     size_t open_slot;
-    enum micros_vfs_result result = vfs_resolve_descriptor(
+    enum vfs_result result = vfs_resolve_descriptor(
         state, process, request->descriptor, &open_slot, &open_file
     );
 
@@ -132,7 +132,7 @@ static bool dispatch_application_file(
     struct vfs_request request;
     struct vfs_result_action sb_action;
     uint64_t offset = 0;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t process;
 
     vfs_zero_bytes(&request, sizeof(request));

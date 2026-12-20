@@ -19,7 +19,7 @@
 static bool public_constants_are_exact(void) {
     EXPECT_TRUE(
         VFS_PROTOCOL_VERSION == 1 && VFS_SERVICE_ID == 6 &&
-        VFS_PROCESS_SLOT == 5 && MICROS_VFS_RESIDENT_PAGE_LIMIT == 512 &&
+        VFS_PROCESS_SLOT == 5 && VFS_RESIDENT_PAGE_LIMIT == 512 &&
         VFS_TRANSFER_MAX == 4096 && VFS_PATH_MAX == 4096 &&
         VFS_NAME_MAX == 255 && VFS_DIRECTORY_RECORD_SIZE == 272 &&
         VFS_MESSAGE_OPEN == UINT32_C(0x00040001) &&

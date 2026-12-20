@@ -32,7 +32,7 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
 
     memset(context->request_bytes, 0xa5, sizeof(context->request_bytes));
     EXPECT_TRUE(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             "/sbin/init",
@@ -62,7 +62,7 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
     );
 
     EXPECT_TRUE(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             "/bin/sh",
@@ -113,7 +113,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
     } while (false)
 
     EXPECT_REJECTED(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             "/x",
@@ -128,7 +128,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             unterminated,
@@ -143,7 +143,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             "/x",
@@ -158,7 +158,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             "/x",
@@ -173,7 +173,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             SPAWN_REQUEST_HEADER_SIZE,
             "/x",
@@ -192,7 +192,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         unterminated[index] = index + 1 == sizeof(unterminated) ? '\0' : 'x';
     }
     EXPECT_TRUE(
-        micros_spawn_request_build(
+        spawn_request_build(
             context->request_bytes,
             sizeof(context->request_bytes),
             unterminated,
@@ -219,7 +219,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
         memcpy(overlap_buffer + 64, "/bin/echo", sizeof("/bin/echo"));
         overlap_arguments[0] = (const char *)(overlap_buffer + 64);
         EXPECT_TRUE(
-            micros_spawn_request_build(
+            spawn_request_build(
                 overlap_buffer,
                 sizeof(overlap_buffer),
                 (const char *)(overlap_buffer + 64),

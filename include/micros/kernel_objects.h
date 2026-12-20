@@ -114,7 +114,7 @@ struct thread {
     bool context_attached;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
-    struct micros_user_context user_context;
+    struct user_context user_context;
     uint32_t runtime_flags;
     bool scheduler_assigned;
     bool scheduler_preemptible;
@@ -319,21 +319,21 @@ thread_attach_execution_context(
     struct thread_handle thread,
     uintptr_t kernel_stack_bottom,
     uintptr_t kernel_stack_top,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 enum kernel_object_error
 thread_capture_execution_context(
     struct kernel_objects *objects,
     struct thread_handle thread,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 enum kernel_object_error
 thread_inspect_execution_context(
     const struct kernel_objects *objects,
     struct thread_handle thread,
-    struct micros_user_context *context,
+    struct user_context *context,
     uintptr_t *kernel_stack_bottom,
     uintptr_t *kernel_stack_top
 );

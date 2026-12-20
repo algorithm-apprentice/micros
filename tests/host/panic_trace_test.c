@@ -158,7 +158,7 @@ static bool begin_work(void)
 {
     ++capture_label;
     REQUIRE(micros_test_work_begin(
-        UINT64_C(0x504c415430330000), capture_label, UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
+        UINT64_C(0x504c415430330000), capture_label, UINT32_C(1) << WORK_OWNER_KERNEL_DIAGNOSTIC
     ) == MICROS_TEST_WORK_OK);
     return true;
 }
@@ -169,14 +169,14 @@ static bool finish_work(uint64_t words, uint64_t advances)
     unsigned kind;
 
     REQUIRE(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             uint64_t expected = 0;
 
-            if (owner == MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC) {
-                if (kind == MICROS_WORK_KIND_RECORD_VISIT) {
+            if (owner == WORK_OWNER_KERNEL_DIAGNOSTIC) {
+                if (kind == WORK_KIND_RECORD_VISIT) {
                     expected = words;
-                } else if (kind == MICROS_WORK_KIND_LINK_TRAVERSE) {
+                } else if (kind == WORK_KIND_LINK_TRAVERSE) {
                     expected = advances;
                 }
             }
@@ -196,12 +196,12 @@ static bool read_record(struct panic_trace_cursor *cursor, uint64_t *pc)
         return false;
     }
     *pc = *(const volatile uint64_t *)pc_address;
-    MICROS_TEST_WORK_HIT(
-        "panic-trace-word-pc", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1
+    TEST_WORK_HIT(
+        "panic-trace-word-pc", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
     );
     previous = *(const volatile uint64_t *)link_address;
-    MICROS_TEST_WORK_HIT(
-        "panic-trace-word-link", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1
+    TEST_WORK_HIT(
+        "panic-trace-word-link", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
     );
     return panic_trace_cursor_consume(cursor, *pc, previous);
 }

@@ -46,7 +46,7 @@ bool grant_syscall_test_before_ecall(
     }
     grant_syscall_test_copy_bytes(
         &script->captured,
-        (const struct micros_user_context *)frame,
+        (const struct user_context *)frame,
         sizeof(script->captured)
     );
     script->armed = false;
@@ -104,7 +104,7 @@ bool grant_syscall_test_after_return(
 
     size_t actor = grant_syscall_test_current_actor(fixture, hart);
     struct grant_syscall_script *script;
-    struct micros_user_context expected;
+    struct user_context expected;
     enum grant_syscall_command completed;
 
     if (
@@ -182,7 +182,7 @@ static enum grant_syscall_test_control_result grant_syscall_test_switch_control(
     struct hart *hart,
     struct trap_frame *frame,
     size_t actor,
-    struct micros_user_context *expected
+    struct user_context *expected
 )
 {
     const struct thread *next =
@@ -240,7 +240,7 @@ static enum grant_syscall_test_control_result grant_syscall_test_reuse_control(
         || !grant_syscall_test_arm_command(
             fixture,
             actor,
-            (struct micros_user_context *)frame,
+            (struct user_context *)frame,
             fixture->control_next_command
         )
         || scheduler_select_user_return(hart, frame)
@@ -265,7 +265,7 @@ grant_syscall_test_handle_control_trap(
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor = grant_syscall_test_current_actor(fixture, hart);
-    struct micros_user_context expected;
+    struct user_context expected;
     const uint64_t control_mask =
         RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE

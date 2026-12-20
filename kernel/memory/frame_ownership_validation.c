@@ -398,8 +398,8 @@ enum frame_ownership_error frame_ownership_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-owner-complete", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-owner-complete", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     uint64_t observed_counts[FRAME_OWNER_KIND_COUNT];
     uint64_t observed_owned_count = 0;

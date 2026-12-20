@@ -75,7 +75,7 @@ enum grant_error grant_copy_plan_range(
             if (address_error != USER_ADDRESS_SPACE_OK) {
                 return GRANT_ERROR_INVARIANT;
             }
-            chunk_length = ((uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE + TTY_UART_MAPPED_LENGTH)
+            chunk_length = ((uintptr_t)TTY_UART_VIRTUAL_BASE + TTY_UART_MAPPED_LENGTH)
                 - current;
             if (chunk_length > remaining) {
                 chunk_length = remaining;

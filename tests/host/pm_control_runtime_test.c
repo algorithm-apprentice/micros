@@ -225,10 +225,10 @@ static bool append_runtime_pages(
             | SV39_PERMISSION_WRITE,
     };
     const uint64_t virtual_addresses[] = {
-        MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
-        MICROS_APPLICATION_STACK_BASE,
+        SPAWN_APP_ENTRY,
+        SPAWN_APP_ENTRY + SV39_PAGE_SIZE,
+        SPAWN_APP_ENTRY + 2 * SV39_PAGE_SIZE,
+        SPAWN_APP_STACK_BASE,
     };
     size_t index;
 
@@ -316,8 +316,8 @@ static bool freeze_runtime_mapping(
             scenario->table_frames[2],
             scenario->table_frames[3],
         },
-        .entry = MICROS_APPLICATION_ENTRY,
-        .stack_pointer = MICROS_APPLICATION_STACK_TOP - 16,
+        .entry = SPAWN_APP_ENTRY,
+        .stack_pointer = SPAWN_APP_STACK_TOP - 16,
         .image_page_count = 3,
         .data_page_count = 4,
     };

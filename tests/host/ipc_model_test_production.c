@@ -96,7 +96,7 @@ static enum ipc_error recreate_acceptance_thread_slots(
 
     for (index = 0; index < owned_count; ++index) {
         struct thread_handle thread;
-        struct micros_user_context context =
+        struct user_context context =
             ipc_model_context_pattern(
                 UINT64_C(0x5000)
                 + owned_threads[index].slot * UINT64_C(0x100)

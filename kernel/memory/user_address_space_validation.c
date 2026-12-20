@@ -910,8 +910,8 @@ enum user_address_space_error user_address_space_validate_locked(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-root-locked", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-root-locked", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     struct user_address_space_validation_context context;
     enum user_address_space_error error = load_validation_context(runtime, lease, process, &context);
@@ -1107,7 +1107,7 @@ static enum user_address_space_error validate_selected_controller_slots(
     for (slot = 0; slot < 2; ++slot) {
         struct process_handle owner = slot == 0 ? bindings->vm.process : bindings->tty.process;
         uint64_t root = slot == 0 ? bindings->vm.root_physical_address : bindings->tty.root_physical_address;
-        uint64_t virtual_address = slot == 0 ? bindings->vm.virtual_address : MICROS_TTY_UART_VIRTUAL_BASE;
+        uint64_t virtual_address = slot == 0 ? bindings->vm.virtual_address : TTY_UART_VIRTUAL_BASE;
         struct user_address_space_path path;
         enum user_address_space_error error;
 
@@ -1183,8 +1183,8 @@ enum user_address_space_error user_address_space_validate_all_process_roots_lock
     const struct user_address_space_scratch_lease *lease
 )
 {
-    VM01_WORK_HIT("vm01-root-enumeration", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                        MICROS_WORK_KIND_RECORD_VISIT, 1);
+    VM01_WORK_HIT("vm01-root-enumeration", WORK_OWNER_KERNEL_MEMORY,
+                        WORK_KIND_RECORD_VISIT, 1);
     struct process_handle process;
     size_t cursor = 0;
 
@@ -1205,8 +1205,8 @@ user_address_space_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-root", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     const struct frame_ownership *ledger;
     const struct kernel_objects *objects;
@@ -1272,7 +1272,7 @@ static bool vm_table_plan_matches_memory(
     if (
         plan == NULL
         || kernel_report == NULL
-        || plan->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        || plan->entry_count < SPAWN_APP_IMAGE_PAGE_MIN + 1
         || plan->entry_count
             > APPLICATION_RESIDENT_PAGE_MAX
         || plan->reserved != 0
@@ -1406,8 +1406,8 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
     const struct user_address_space_vm_table_plan *plan
 )
 {
-    VM01_WORK_HIT("vm01-memory-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-memory-root", WORK_OWNER_KERNEL_MEMORY,
+                        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct process *resolved;
     enum user_address_space_error error;
     enum frame_ownership_error ownership_error;
@@ -1415,7 +1415,7 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
     uint64_t expected_count;
 
     if (runtime == NULL || lease == NULL || plan == NULL
-        || plan->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        || plan->entry_count < SPAWN_APP_IMAGE_PAGE_MIN + 1
         || plan->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }

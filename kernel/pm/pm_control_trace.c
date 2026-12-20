@@ -297,7 +297,7 @@ enum pm_control_error pm_control_trace_regs_preflight(
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
-    const struct micros_user_context *in_context,
+    const struct user_context *in_context,
     struct pm_control_trace_regs_plan *plan
 )
 {
@@ -837,8 +837,8 @@ enum pm_control_error pm_control_set_priority_apply(
     enum kernel_object_error sched_err;
 
     if (
-        priority < MICROS_APPLICATION_PRIORITY_MIN
-        || priority > MICROS_APPLICATION_PRIORITY_MAX
+        priority < SPAWN_APP_PRIORITY_MIN
+        || priority > SPAWN_APP_PRIORITY_MAX
     ) {
         return PM_CONTROL_ERROR_ARGUMENT;
     }

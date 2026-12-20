@@ -215,8 +215,8 @@ void panic_trace_report(void)
 #endif
         pc = panic_trace_load_word(pc_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
-        MICROS_TEST_WORK_HIT(
-            "panic-trace-word-pc", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1
+        TEST_WORK_HIT(
+            "panic-trace-word-pc", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
         );
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
@@ -224,8 +224,8 @@ void panic_trace_report(void)
 #endif
         previous = panic_trace_load_word(link_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
-        MICROS_TEST_WORK_HIT(
-            "panic-trace-word-link", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1
+        TEST_WORK_HIT(
+            "panic-trace-word-link", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
         );
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST

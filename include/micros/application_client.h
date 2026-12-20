@@ -26,7 +26,7 @@ struct micros_application_client {
 };
 
 struct micros_application_pm_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     enum pm_exit_kind exit_kind;
     int32_t exit_code;
     uint64_t pid;
@@ -38,7 +38,7 @@ typedef void (*signal_handler_t)(
 );
 
 struct micros_application_sigaction_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t flags;
     uint32_t disposition;
     uint32_t reserved;
@@ -48,14 +48,14 @@ struct micros_application_sigaction_result {
 };
 
 struct micros_application_sigprocmask_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t reserved;
     uint64_t old_mask;
     uint64_t pending_mask;
 };
 
 struct micros_application_sigwait_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t signo;
     int32_t si_code;
     uint32_t si_pid;
@@ -79,7 +79,7 @@ struct micros_application_system_process_snapshot {
 };
 
 struct micros_application_vfs_result {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     /* PIPE returns read/write descriptors here and in mode. FCNTL returns its value here. */
     uint32_t descriptor;
     uint32_t mode;
@@ -91,7 +91,7 @@ struct micros_application_vfs_result {
 };
 
 struct micros_application_cred_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t ngroups;
     uint32_t ruid;
     uint32_t euid;
@@ -102,13 +102,13 @@ struct micros_application_cred_result {
 };
 
 struct micros_application_groups_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t ngroups;
-    uint32_t groups[MICROS_CRED_GROUPS_MAX];
+    uint32_t groups[PM_CRED_GROUPS_MAX];
 };
 
 struct micros_application_time_result {
-    enum micros_pm_result result;
+    enum pm_result result;
     uint32_t value_u32;
     uint64_t sec;
     uint64_t nsec;
@@ -165,19 +165,19 @@ enum micros_application_client_error micros_application_wait(
 enum micros_application_client_error micros_application_process_list(
     struct micros_application_client *client,
     struct micros_application_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 );
 
 enum micros_application_client_error micros_application_system_process_list(
     struct micros_application_client *client,
     struct micros_application_system_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 );
 
 enum micros_application_client_error micros_application_getppid(
     struct micros_application_client *client,
     uint64_t *ppid,
-    enum micros_pm_result *result
+    enum pm_result *result
 );
 
 enum micros_application_client_error micros_application_openat(
@@ -309,7 +309,7 @@ enum micros_application_client_error micros_application_swapoff(
 );
 enum micros_application_client_error micros_application_blkctl(
     struct micros_application_client *client,
-    struct micros_blkctl_wire *wire,
+    struct blkctl_wire *wire,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_fchdir(
@@ -416,7 +416,7 @@ enum micros_application_client_error micros_application_write_all(
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum micros_application_client_error micros_application_getdents(
@@ -929,7 +929,7 @@ enum micros_application_client_error micros_application_ptrace(
     uint64_t pid,
     uint64_t addr,
     uint64_t data,
-    struct micros_user_context *regs_io,
+    struct user_context *regs_io,
     uint64_t *word_out,
     struct micros_application_pm_result *result
 );

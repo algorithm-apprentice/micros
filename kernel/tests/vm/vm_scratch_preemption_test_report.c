@@ -175,7 +175,7 @@ _Noreturn void vm_scratch_test_report_success(
         "pte=absent ownership=transferable scratch=clear\n"
     );
     uart_flush();
-    MICROS_TEST_STACK_REPORT(); (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
+    TEST_STACK_REPORT(); (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
     for (;;) {
         __asm__ volatile("wfi");
     }

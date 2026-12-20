@@ -32,7 +32,7 @@ bool test_record_abi(
         && sizeof(context->state.mapping_records) == 64 * VM_MAPPING_RECORD_SIZE
         && sizeof(context->state.free_bitmap) == 32768
         && sizeof(struct vm_state)
-            <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE
+            <= 192 * SPAWN_APP_STACK_PAGE_SIZE
         && offsetof(struct vm_mapping_record, entries) == 32
         && VM_MAPPING_ENTRY_CAPACITY == 132
     );

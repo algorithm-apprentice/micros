@@ -111,11 +111,11 @@ enum vm_handoff_error vm_handoff_runtime_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-vm-runtime", MICROS_WORK_OWNER_KERNEL_VM,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-vm-runtime", WORK_OWNER_KERNEL_VM,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    VM01_WORK_HIT("vm01-kernel-runtime", MICROS_WORK_OWNER_KERNEL_VM,
-                        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-kernel-runtime", WORK_OWNER_KERNEL_VM,
+                        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
     const struct process *process;
@@ -212,8 +212,8 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct kernel_objects *objects
 )
 {
-    VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
-                        MICROS_WORK_KIND_INDEX_PROBE, 1);
+    VM01_WORK_HIT("vm01-command-selected", WORK_OWNER_KERNEL_VM,
+                        WORK_KIND_INDEX_PROBE, 1);
     const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct bootstrap_service_selection selected;
     struct frame_owner root;

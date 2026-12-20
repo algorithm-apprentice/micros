@@ -129,8 +129,8 @@ static bool init_run_boot_rc(
     }
     if (
         wait_result.exit_kind == PM_EXIT_SIGNALED
-        && (wait_result.exit_code == MICROS_SIGTERM
-            || wait_result.exit_code == MICROS_SIGKILL)
+        && (wait_result.exit_code == KSIGTERM
+            || wait_result.exit_code == KSIGKILL)
     ) {
         *shutdown_active = true;
         return init_reap_orphans_blocking();
@@ -203,8 +203,8 @@ bool micros_init_run_session(
     }
     if (
         wait_result.exit_kind == PM_EXIT_SIGNALED
-        && (wait_result.exit_code == MICROS_SIGTERM
-            || wait_result.exit_code == MICROS_SIGKILL)
+        && (wait_result.exit_code == KSIGTERM
+            || wait_result.exit_code == KSIGKILL)
     ) {
         /* Shell terminated during production shutdown (SOM-27): remain alive as PID 1,
          * reaping adopted orphans quietly until PM completes hardware poweroff/reboot. */

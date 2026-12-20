@@ -72,7 +72,7 @@ bool vfs_is_background_tty(
 bool vfs_park_bg_job(
     struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_request *request, bool is_ttou, const struct vfs_io *io,
-    enum micros_vfs_result *immediate_result
+    enum vfs_result *immediate_result
 )
 {
     struct vfs_process_record *proc = &state->processes[process_slot];
@@ -273,7 +273,7 @@ void vfs_pty_path_metadata(
     bool master = index == PTY_MASTER_PATH;
 
     if (alias && vfs_has_console(state, proc)) {
-        enum micros_vfs_result result = request->type == VFS_MESSAGE_ACCESS && (request->mode & VFS_X_OK) != 0
+        enum vfs_result result = request->type == VFS_MESSAGE_ACCESS && (request->mode & VFS_X_OK) != 0
             ? VFS_RESULT_ACCESS : VFS_RESULT_OK;
 
         vfs_prepare_result(request, result, action);
@@ -566,7 +566,7 @@ static enum vfs_core_error pty_set_attributes(
     return VFS_CORE_OK;
 }
 
-static enum micros_vfs_result pty_scalar_ioctl(
+static enum vfs_result pty_scalar_ioctl(
     struct vfs_pty *pair, const struct vfs_process_record *process,
     const struct vfs_open_file *file, const struct vfs_request *request
 )
@@ -652,11 +652,11 @@ enum vfs_core_error vfs_pty_ioctl(
         error = pty_ioctl_copy(request, io, VFS_CLIENT_TO_APPLICATION, &pair->line.winsize, returned, action);
         break;
     case VFS_TTY_IOCTL_TIOCSWINSZ: {
-        struct micros_winsize_wire window;
+        struct tty_winsize_wire window;
 
         error = pty_ioctl_copy(request, io, VFS_CLIENT_FROM_APPLICATION, &window, sizeof(window), action);
         if (error == VFS_CORE_OK && action->result == VFS_RESULT_OK) {
-            bool changed = micros_winsize_pack(&pair->line.winsize) != micros_winsize_pack(&window);
+            bool changed = tty_winsize_pack(&pair->line.winsize) != tty_winsize_pack(&window);
 
             pair->line.winsize = window;
             if (changed && !vfs_pty_post_signal(pair, (uint8_t)TTY_EVENT_SIGWINCH, io)) {

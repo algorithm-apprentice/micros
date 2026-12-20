@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VIRTIO_VIRTIO_NET_H
-#define MICROS_LIB_VIRTIO_VIRTIO_NET_H
+#ifndef VIRTIO_NET_H
+#define VIRTIO_NET_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -99,11 +99,11 @@ struct virtio_net_dma {
 
 _Static_assert(
     sizeof(struct virtio_net_dma) == 9U * 4096U,
-    "micros_virtio_net_dma must occupy exactly 9 DMA pages"
+    "virtio_net_dma must occupy exactly 9 DMA pages"
 );
 _Static_assert(
     offsetof(struct virtio_net_dma, tx_buf) == 8U * 4096U,
-    "micros_virtio_net_dma tx_buf and queues must reside on page 8"
+    "virtio_net_dma tx_buf and queues must reside on page 8"
 );
 
 enum virtio_net_rx_status {

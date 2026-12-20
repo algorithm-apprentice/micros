@@ -103,7 +103,7 @@ static bool kernel_object_test_model_threads_match(
                 || actual->kernel_stack_top != 0
                 || !kernel_object_test_contexts_equal(
                     &actual->user_context,
-                    &(struct micros_user_context){0}
+                    &(struct user_context){0}
                 )
             )
         ) {

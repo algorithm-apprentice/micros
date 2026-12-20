@@ -1,5 +1,5 @@
-#ifndef MICROS_CONSOLE_CONFIG_H
-#define MICROS_CONSOLE_CONFIG_H
+#ifndef CONSOLE_CONFIG_H
+#define CONSOLE_CONFIG_H
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -242,7 +242,7 @@ static void begin_current_guard(
     if (
         user_execution_store_context(
             context->current,
-            (const struct micros_user_context *)frame
+            (const struct user_context *)frame
         ) != USER_EXECUTION_OK
         || scheduler_begin_current_ipc(
             context->objects,

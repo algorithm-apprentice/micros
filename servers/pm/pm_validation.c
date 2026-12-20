@@ -122,10 +122,10 @@ static bool validation_reserved_fields_are_clear(
     const struct pm_process_record *record
 )
 {
-    if (record->ngroups > MICROS_CRED_GROUPS_MAX) {
+    if (record->ngroups > PM_CRED_GROUPS_MAX) {
         return false;
     }
-    for (size_t g = record->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
+    for (size_t g = record->ngroups; g < PM_CRED_GROUPS_MAX; ++g) {
         if (record->groups[g] != 0) {
             return false;
         }
@@ -410,11 +410,11 @@ static bool validation_sandbox_is_valid(
         return sb->flags == 0U && sb->promises == 0U && sb->exec_promises == 0U
             && sb->reserved == 0U;
     }
-    return (sb->flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) == 0U
-        && (sb->promises & ~MICROS_PLEDGE_DEFINED_MASK) == 0U
-        && (sb->exec_promises & ~MICROS_PLEDGE_DEFINED_MASK) == 0U
-        && ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U || sb->promises == 0U)
-        && ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U || sb->exec_promises == 0U)
+    return (sb->flags & ~SANDBOX_FLAG_DEFINED_MASK) == 0U
+        && (sb->promises & ~SANDBOX_PLEDGE_DEFINED_MASK) == 0U
+        && (sb->exec_promises & ~SANDBOX_PLEDGE_DEFINED_MASK) == 0U
+        && ((sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U || sb->promises == 0U)
+        && ((sb->flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U || sb->exec_promises == 0U)
         && sb->reserved == 0U;
 }
 

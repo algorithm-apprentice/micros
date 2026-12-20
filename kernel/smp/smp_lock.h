@@ -94,7 +94,7 @@ void smp_lock_note_steal_success(struct smp_lock_table *table);
 void smp_lockstat_capture(
     const struct smp_lock_table *table,
     uint32_t online_harts,
-    struct micros_lockstat_snapshot *out
+    struct lockstat_snapshot *out
 );
 
 struct smp_lock_table *smp_lock_table_global(void);

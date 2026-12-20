@@ -82,7 +82,7 @@ struct ipc_thread_script {
     bool awaiting;
     enum ipc_syscall_command command;
     uint64_t expected_result;
-    struct micros_user_context captured;
+    struct user_context captured;
 };
 
 struct ipc_negative_buffer_snapshot {
@@ -117,7 +117,7 @@ struct ipc_syscall_test_context {
     bool finish_ready;
     size_t scenario_phase;
     bool timer_completion_started;
-    struct micros_user_context timer_expected_context;
+    struct user_context timer_expected_context;
     bool negative_snapshot_active;
     enum ipc_syscall_command negative_snapshot_command;
     struct endpoint_registry negative_registry_snapshot;
@@ -154,7 +154,7 @@ bool ipc_syscall_test_bytes_equal(
     size_t size
 );
 void ipc_syscall_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 );
 uint64_t ipc_syscall_test_user_address_of(const unsigned char *symbol);
@@ -210,7 +210,7 @@ bool ipc_syscall_test_notification_matches(
 void ipc_syscall_test_arm_command(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     uint64_t operation,
     uint64_t a0,
@@ -221,7 +221,7 @@ void ipc_syscall_test_arm_command(
 void ipc_syscall_test_arm_send(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint32_t type,
@@ -230,14 +230,14 @@ void ipc_syscall_test_arm_send(
 void ipc_syscall_test_arm_receive(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t source
 );
 void ipc_syscall_test_arm_call(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint32_t type,
@@ -246,7 +246,7 @@ void ipc_syscall_test_arm_call(
 void ipc_syscall_test_arm_reply(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     uint64_t token,
     uint32_t type,
@@ -255,7 +255,7 @@ void ipc_syscall_test_arm_reply(
 void ipc_syscall_test_arm_reply_receive(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t token,
     uint32_t type,
     uint8_t seed
@@ -263,7 +263,7 @@ void ipc_syscall_test_arm_reply_receive(
 void ipc_syscall_test_arm_notify(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum ipc_syscall_command command,
     endpoint_t destination,
     uint64_t mask

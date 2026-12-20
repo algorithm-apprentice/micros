@@ -777,14 +777,14 @@ size_t vfs_proc_sys_format_file(
             const struct vfs_sandbox_state *sb = &state->sandbox[pslot];
 
             pos = vfs_virt_append_str(buf, cap, pos, "\nNoNewPrivs:\t");
-            pos = vfs_virt_append_u64(buf, cap, pos, (sb->flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1U : 0U);
+            pos = vfs_virt_append_u64(buf, cap, pos, (sb->flags & SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1U : 0U);
             pos = vfs_virt_append_str(buf, cap, pos, "\nSandbox:\tflags=");
             pos = vfs_virt_append_hex32(buf, cap, pos, sb->flags);
             pos = vfs_virt_append_str(buf, cap, pos, " pledge=");
             pos = vfs_virt_append_hex32(buf, cap, pos, sb->promises);
             pos = vfs_virt_append_str(buf, cap, pos, " unveil=");
             pos = vfs_virt_append_u64(buf, cap, pos, sb->unveil_count);
-            if ((sb->flags & MICROS_SANDBOX_FLAG_UNVEIL_LOCKED) != 0U) {
+            if ((sb->flags & SANDBOX_FLAG_UNVEIL_LOCKED) != 0U) {
                 pos = vfs_virt_append_str(buf, cap, pos, "/locked");
             }
             const struct vfs_container_proc *cp = &state->container[pslot];
@@ -878,7 +878,7 @@ size_t vfs_proc_sys_format_file(
         if (io != NULL && io->query_lockstat != NULL) {
             ok = io->query_lockstat(io->context, &vfs_net_snap_scratch.lockstat);
         }
-        const struct micros_lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
+        const struct lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
         uint32_t harts = (ok && ls->online_harts > 0U && ls->online_harts <= LOCK_DOMAIN_RQ_COUNT)
             ? ls->online_harts : 1U;
 
@@ -1221,7 +1221,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     if (
         state->processes[process_slot].euid != 0U
@@ -1337,7 +1337,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     char cmd_buf[256];
     uint64_t target_pid = 0U;
 
@@ -1400,7 +1400,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
         vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
         return VFS_CORE_OK;
     }
-    enum micros_vfs_result pr = io->perf_control(io->context, &vfs_net_snap_scratch.perf_ctl);
+    enum vfs_result pr = io->perf_control(io->context, &vfs_net_snap_scratch.perf_ctl);
 
     if (pr == VFS_RESULT_OK && vfs_net_snap_scratch.perf_ctl.op == PERF_CTL_RESET) {
         if (vfs_perf_owner_is_active(state)) {
@@ -1436,7 +1436,7 @@ enum vfs_core_error vfs_proc_sys_handle_aslr_write(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     char buf[64];
     size_t start = 0U;
     size_t end;
@@ -1510,7 +1510,7 @@ enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
 )
 {
     char buf[32];
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     size_t start = 0U;
     size_t end = 0U;
     uint64_t val = 0U;
@@ -1591,7 +1591,7 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_read(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     uint32_t need = 0U;
     uint8_t out[4];
 
@@ -1653,7 +1653,7 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_write(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     uint8_t entropy[PLATFORM_ENTROPY_MAX_BYTES];
 
     if (
@@ -1730,7 +1730,7 @@ enum vfs_core_error vfs_proc_sys_handle_service_ctl_write(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     uint8_t cmd[64];
     size_t len;
     uint32_t target = 0U;

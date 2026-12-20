@@ -29,7 +29,7 @@ enum vfs_core_error vfs_ns_readlink_backend(
     bool use_backend_page,
     const struct vfs_io *io,
     uint32_t *copied_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 enum vfs_core_error vfs_ns_ramfs_lookup_raw(
     struct vfs_state *state,
@@ -41,7 +41,7 @@ enum vfs_core_error vfs_ns_ramfs_lookup_raw(
     bool use_backend_page,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     bool *hit_symlink
 );
 bool vfs_ns_dir_is_sticky_world_writable(uint32_t mode);
@@ -52,7 +52,7 @@ enum vfs_core_error vfs_ns_lookup_path_resolved(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint32_t *resolved_path_length,
     struct vfs_lookup_parent *parent_out,
     uint8_t *mount_id_out
@@ -63,7 +63,7 @@ enum vfs_core_error vfs_ns_lookup_parent_path(
     const struct vfs_process_record *process,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     bool *used_dirfd_search_out,
     uint8_t *mount_id_out
 );
@@ -74,7 +74,7 @@ enum vfs_core_error vfs_ns_lookup_path_mount(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out
 );
 enum vfs_core_error vfs_ns_lookup_path(
@@ -84,7 +84,7 @@ enum vfs_core_error vfs_ns_lookup_path(
     bool lookup_final_symlink,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 /* Shared creation/component helpers owned by vfs_namespace.c. */
@@ -111,13 +111,13 @@ enum vfs_core_error vfs_ns_call_create(
     uint32_t gid,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 enum vfs_core_error vfs_ns_prepare_mkdir_request(
     struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 );
 enum vfs_core_error vfs_ns_require_missing_mkdir_target(
@@ -125,7 +125,7 @@ enum vfs_core_error vfs_ns_require_missing_mkdir_target(
     struct vfs_process_record *process,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 );
 

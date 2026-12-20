@@ -226,8 +226,8 @@ static enum vm_core_error reserve_cached_frame(struct vm_state *state, uint64_t 
     while (state->free_page_cache_count != 0) {
         uint32_t frame_index;
 
-        VM01_WORK_HIT("vm01-allocator-cache", MICROS_WORK_OWNER_VM_SERVICE,
-                            MICROS_WORK_KIND_RECORD_VISIT, 1);
+        VM01_WORK_HIT("vm01-allocator-cache", WORK_OWNER_VM_SERVICE,
+                            WORK_KIND_RECORD_VISIT, 1);
         frame_index = state->free_page_cache[state->free_page_cache_count - 1];
         --state->free_page_cache_count;
         if (!vm_core_initial_frame_is_free(state, frame_index)
@@ -251,8 +251,8 @@ static enum vm_core_error reserve_scanned_frame(
     for (;;) {
         uint64_t word;
 
-        VM01_WORK_HIT("vm01-allocator-search", MICROS_WORK_OWNER_VM_SERVICE,
-                            MICROS_WORK_KIND_BITMAP_WORD_LOAD, 1);
+        VM01_WORK_HIT("vm01-allocator-search", WORK_OWNER_VM_SERVICE,
+                            WORK_KIND_BITMAP_WORD_LOAD, 1);
         word = state->free_bitmap[word_index] & mask;
         if (word != 0) {
             unsigned bit = 63;

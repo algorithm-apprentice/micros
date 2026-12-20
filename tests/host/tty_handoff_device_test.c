@@ -18,7 +18,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             tty_process,
             tty_root,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_PHYSICAL_BASE,
             exact_permissions | SV39_PERMISSION_EXECUTE,
             &work->classification
@@ -28,7 +28,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             tty_process,
             tty_root,
-            MICROS_TTY_UART_VIRTUAL_BASE
+            TTY_UART_VIRTUAL_BASE
                 + TTY_UART_MAPPED_LENGTH,
             TTY_UART_PHYSICAL_BASE,
             exact_permissions,
@@ -39,7 +39,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             foreign_process,
             UINT64_C(0x80300000),
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work->classification
@@ -51,7 +51,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             tty_process,
             tty_root,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             UINT64_C(0x80400000),
             exact_permissions,
             &work->classification
@@ -61,7 +61,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             foreign_process,
             UINT64_C(0x80300000),
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             UINT64_C(0x80400000),
             exact_permissions,
             &work->classification
@@ -75,7 +75,7 @@ static bool tty_handoff_test_check_device_exclusions(
             &work->authority,
             tty_process,
             tty_root,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work->classification
@@ -117,7 +117,7 @@ bool tty_handoff_test_device_leaf_classification(void)
             &work.authority,
             tty_process,
             tty_root,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work.classification
@@ -126,33 +126,33 @@ bool tty_handoff_test_device_leaf_classification(void)
         && tty_device_range_intersects(
             &work.authority,
             tty_process,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_MAPPED_LENGTH
         )
         && tty_device_range_intersects(
             &work.authority,
             tty_process,
-            MICROS_TTY_UART_VIRTUAL_BASE - 1,
+            TTY_UART_VIRTUAL_BASE - 1,
             2
         )
         && !tty_device_range_intersects(
             &work.authority,
             tty_process,
-            MICROS_TTY_UART_VIRTUAL_BASE
+            TTY_UART_VIRTUAL_BASE
                 - TTY_UART_MAPPED_LENGTH,
             TTY_UART_MAPPED_LENGTH
         )
         && !tty_device_range_intersects(
             &work.authority,
             tty_process,
-            MICROS_TTY_UART_VIRTUAL_BASE
+            TTY_UART_VIRTUAL_BASE
                 + TTY_UART_MAPPED_LENGTH,
             1
         )
         && !tty_device_range_intersects(
             &work.authority,
             foreign_process,
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             TTY_UART_MAPPED_LENGTH
         )
     );

@@ -234,7 +234,7 @@ static void tcp_enter_time_wait(
     uint64_t now_ms
 )
 {
-    s->tcp_state = MICROS_TCP_TIME_WAIT;
+    s->tcp_state = NET_TCP_TIME_WAIT;
     s->retrans_deadline_ms = 0U;
     s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
     state->readiness_dirty = true;
@@ -250,10 +250,10 @@ static void tcp_flush_tx(
     size_t mss = tcp_mss_for(state, s);
 
     if (
-        s->tcp_state != MICROS_TCP_ESTABLISHED
-        && s->tcp_state != MICROS_TCP_CLOSE_WAIT
-        && s->tcp_state != MICROS_TCP_FIN_WAIT_1
-        && s->tcp_state != MICROS_TCP_LAST_ACK
+        s->tcp_state != NET_TCP_ESTABLISHED
+        && s->tcp_state != NET_TCP_CLOSE_WAIT
+        && s->tcp_state != NET_TCP_FIN_WAIT_1
+        && s->tcp_state != NET_TCP_LAST_ACK
     ) {
         return;
     }
@@ -318,7 +318,7 @@ static bool tcp_addr_matches_v4(
         return false;
     }
     if (listener) {
-        if (s->tcp_state != MICROS_TCP_LISTEN) {
+        if (s->tcp_state != NET_TCP_LISTEN) {
             return false;
         }
         if (s->domain == VFS_AF_INET) {
@@ -333,7 +333,7 @@ static bool tcp_addr_matches_v4(
         }
         return false;
     }
-    if (s->tcp_state == MICROS_TCP_LISTEN || s->tcp_state == MICROS_TCP_CLOSED) {
+    if (s->tcp_state == NET_TCP_LISTEN || s->tcp_state == NET_TCP_CLOSED) {
         return false;
     }
     if (s->peer.port != src_port) {
@@ -373,12 +373,12 @@ static bool tcp_addr_matches_v6(
         return false;
     }
     if (listener) {
-        if (s->tcp_state != MICROS_TCP_LISTEN) {
+        if (s->tcp_state != NET_TCP_LISTEN) {
             return false;
         }
         return net_ipv6_is_zero(s->local.ip) || net_eq(s->local.ip, dst, 16U);
     }
-    if (s->tcp_state == MICROS_TCP_LISTEN || s->tcp_state == MICROS_TCP_CLOSED) {
+    if (s->tcp_state == NET_TCP_LISTEN || s->tcp_state == NET_TCP_CLOSED) {
         return false;
     }
     return s->peer.port == src_port
@@ -455,7 +455,7 @@ static void tcp_handle_listener_syn(
         net_make_v4mapped(net_ipv4_from_bytes(src_ip), c->peer.ip);
     }
 
-    c->tcp_state = MICROS_TCP_SYN_RCVD;
+    c->tcp_state = NET_TCP_SYN_RCVD;
     c->irs = seq;
     c->rcv_nxt = seq + 1U;
     c->iss = tcp_next_isn(state, now_ms);
@@ -497,10 +497,10 @@ static void tcp_process_segment(
     bool has_fin = (flags & NET_TCP_FIN) != 0U;
     bool has_rst = (flags & NET_TCP_RST) != 0U;
 
-    if (s->tcp_state == MICROS_TCP_SYN_SENT) {
+    if (s->tcp_state == NET_TCP_SYN_SENT) {
         if (has_rst) {
             if (has_ack && ack == s->snd_nxt) {
-                s->tcp_state = MICROS_TCP_CLOSED;
+                s->tcp_state = NET_TCP_CLOSED;
                 s->connected = false;
                 s->so_error = VFS_RESULT_CONN_REFUSED;
                 s->retrans_deadline_ms = 0U;
@@ -517,7 +517,7 @@ static void tcp_process_segment(
             s->snd_una = ack;
             s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, s);
             s->syn_acked = true;
-            s->tcp_state = MICROS_TCP_ESTABLISHED;
+            s->tcp_state = NET_TCP_ESTABLISHED;
             s->connected = true;
             s->so_error = 0;
             s->retrans_deadline_ms = 0U;
@@ -539,11 +539,11 @@ static void tcp_process_segment(
         if (!seq_in_wnd) {
             return;
         }
-        if (s->tcp_state == MICROS_TCP_SYN_RCVD && !s->accepted_ready) {
+        if (s->tcp_state == NET_TCP_SYN_RCVD && !s->accepted_ready) {
             net_release_socket_slot(state, slot);
             return;
         }
-        s->tcp_state = MICROS_TCP_CLOSED;
+        s->tcp_state = NET_TCP_CLOSED;
         s->peer_reset = true;
         s->rx_eof = true;
         s->so_error = VFS_RESULT_CONN_RESET;
@@ -556,7 +556,7 @@ static void tcp_process_segment(
         return;
     }
 
-    if (s->tcp_state == MICROS_TCP_SYN_RCVD) {
+    if (s->tcp_state == NET_TCP_SYN_RCVD) {
         if (has_syn && seq == s->irs) {
             /* Duplicate SYN -> re-send SYN+ACK */
             tcp_send_segment(
@@ -578,7 +578,7 @@ static void tcp_process_segment(
         s->snd_una = ack;
         s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, s);
         s->syn_acked = true;
-        s->tcp_state = MICROS_TCP_ESTABLISHED;
+        s->tcp_state = NET_TCP_ESTABLISHED;
         s->retrans_deadline_ms = 0U;
         s->retrans_count = 0U;
         s->rto_ms = NET_TCP_RTO_INITIAL_MS;
@@ -587,7 +587,7 @@ static void tcp_process_segment(
             s->parent_slot >= 0
             && (uint16_t)s->parent_slot < NET_SOCKET_CAPACITY
             && state->sockets[s->parent_slot].in_use
-            && state->sockets[s->parent_slot].tcp_state == MICROS_TCP_LISTEN
+            && state->sockets[s->parent_slot].tcp_state == NET_TCP_LISTEN
             && state->sockets[s->parent_slot].accept_count < NET_ACCEPT_BACKLOG_MAX
         ) {
             struct net_socket *ls = &state->sockets[s->parent_slot];
@@ -606,7 +606,7 @@ static void tcp_process_segment(
         /* Fall through to process any piggybacked payload/FIN on the 3rd handshake ACK! */
     }
 
-    if (s->tcp_state == MICROS_TCP_TIME_WAIT) {
+    if (s->tcp_state == NET_TCP_TIME_WAIT) {
         if (has_fin || payload_len > 0U) {
             tcp_send_segment(state, io, s, s->snd_nxt, s->rcv_nxt, NET_TCP_ACK, 0U, NULL, 0U);
             s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
@@ -637,16 +637,16 @@ static void tcp_process_segment(
             }
 
             if (s->fin_queued && net_seq_gt(ack, s->fin_seq)) {
-                if (s->tcp_state == MICROS_TCP_FIN_WAIT_1) {
-                    s->tcp_state = MICROS_TCP_FIN_WAIT_2;
+                if (s->tcp_state == NET_TCP_FIN_WAIT_1) {
+                    s->tcp_state = NET_TCP_FIN_WAIT_2;
                     if (s->owner_closed) {
                         s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
                     }
-                } else if (s->tcp_state == MICROS_TCP_CLOSING) {
+                } else if (s->tcp_state == NET_TCP_CLOSING) {
                     tcp_enter_time_wait(state, s, now_ms);
                     return;
-                } else if (s->tcp_state == MICROS_TCP_LAST_ACK) {
-                    s->tcp_state = MICROS_TCP_CLOSED;
+                } else if (s->tcp_state == NET_TCP_LAST_ACK) {
+                    s->tcp_state = NET_TCP_CLOSED;
                     s->retrans_deadline_ms = 0U;
                     state->readiness_dirty = true;
                     if (s->owner_closed) {
@@ -717,20 +717,20 @@ static void tcp_process_segment(
         s->rx_eof = true;
         need_ack = true;
         state->readiness_dirty = true;
-        if (s->tcp_state == MICROS_TCP_ESTABLISHED) {
-            s->tcp_state = MICROS_TCP_CLOSE_WAIT;
-        } else if (s->tcp_state == MICROS_TCP_FIN_WAIT_1) {
-            s->tcp_state = MICROS_TCP_CLOSING;
-        } else if (s->tcp_state == MICROS_TCP_FIN_WAIT_2) {
+        if (s->tcp_state == NET_TCP_ESTABLISHED) {
+            s->tcp_state = NET_TCP_CLOSE_WAIT;
+        } else if (s->tcp_state == NET_TCP_FIN_WAIT_1) {
+            s->tcp_state = NET_TCP_CLOSING;
+        } else if (s->tcp_state == NET_TCP_FIN_WAIT_2) {
             tcp_enter_time_wait(state, s, now_ms);
         }
     } else if (
         has_fin
         && payload_len == 0U
         && net_seq_lt(seq, s->rcv_nxt)
-        && (s->tcp_state == MICROS_TCP_CLOSE_WAIT
-            || s->tcp_state == MICROS_TCP_CLOSING
-            || s->tcp_state == MICROS_TCP_LAST_ACK)
+        && (s->tcp_state == NET_TCP_CLOSE_WAIT
+            || s->tcp_state == NET_TCP_CLOSING
+            || s->tcp_state == NET_TCP_LAST_ACK)
     ) {
         /* Duplicate FIN retransmission: re-acknowledge current rcv_nxt. */
         need_ack = true;
@@ -739,7 +739,7 @@ static void tcp_process_segment(
     if (need_ack) {
         tcp_send_segment(state, io, s, s->snd_nxt, s->rcv_nxt, NET_TCP_ACK, 0U, NULL, 0U);
     }
-    if (s->owner_closed && s->tcp_state == MICROS_TCP_CLOSE_WAIT) {
+    if (s->owner_closed && s->tcp_state == NET_TCP_CLOSE_WAIT) {
         net_tcp_shutdown_wr(state, io, s);
     }
 }
@@ -894,7 +894,7 @@ void net_tcp_rx_v6(
     }
 }
 
-enum micros_vfs_result net_tcp_connect(
+enum vfs_result net_tcp_connect(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -904,13 +904,13 @@ enum micros_vfs_result net_tcp_connect(
 {
     uint64_t now_ms = tcp_now(io);
 
-    if (s->tcp_state == MICROS_TCP_ESTABLISHED) {
+    if (s->tcp_state == NET_TCP_ESTABLISHED) {
         return VFS_RESULT_IS_CONN;
     }
-    if (s->tcp_state == MICROS_TCP_SYN_SENT) {
+    if (s->tcp_state == NET_TCP_SYN_SENT) {
         return VFS_RESULT_ALREADY;
     }
-    if (s->tcp_state == MICROS_TCP_LISTEN) {
+    if (s->tcp_state == NET_TCP_LISTEN) {
         return VFS_RESULT_MALFORMED;
     }
     if (dest->port == 0U) {
@@ -1001,26 +1001,26 @@ enum micros_vfs_result net_tcp_connect(
     s->rto_ms = NET_TCP_RTO_INITIAL_MS;
     s->retrans_count = 0U;
     s->retrans_deadline_ms = 0U;
-    s->tcp_state = MICROS_TCP_SYN_SENT;
+    s->tcp_state = NET_TCP_SYN_SENT;
 
     tcp_send_segment(
         state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(state, s), NULL, 0U
     );
     /* For loopback connections, SYN -> SYN+ACK -> ACK already completed synchronously! */
-    if (s->tcp_state == MICROS_TCP_ESTABLISHED) {
+    if (s->tcp_state == NET_TCP_ESTABLISHED) {
         return VFS_RESULT_OK;
     }
-    if (s->tcp_state == MICROS_TCP_CLOSED) {
+    if (s->tcp_state == NET_TCP_CLOSED) {
         int32_t err = s->so_error;
 
         s->so_error = 0;
-        return err != 0 ? (enum micros_vfs_result)err : VFS_RESULT_CONN_REFUSED;
+        return err != 0 ? (enum vfs_result)err : VFS_RESULT_CONN_REFUSED;
     }
     tcp_arm_retrans(s, now_ms);
     return nonblock ? VFS_RESULT_IN_PROGRESS : VFS_RESULT_AGAIN;
 }
 
-enum micros_vfs_result net_tcp_send(
+enum vfs_result net_tcp_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -1035,8 +1035,8 @@ enum micros_vfs_result net_tcp_send(
     if (s->peer_reset) {
         return VFS_RESULT_CONN_RESET;
     }
-    if (s->tcp_state != MICROS_TCP_ESTABLISHED && s->tcp_state != MICROS_TCP_CLOSE_WAIT) {
-        return s->tcp_state == MICROS_TCP_SYN_SENT
+    if (s->tcp_state != NET_TCP_ESTABLISHED && s->tcp_state != NET_TCP_CLOSE_WAIT) {
+        return s->tcp_state == NET_TCP_SYN_SENT
             ? VFS_RESULT_AGAIN
             : VFS_RESULT_NOT_CONN;
     }
@@ -1067,15 +1067,15 @@ void net_tcp_shutdown_wr(
     s->shut_wr = true;
     if (
         s->fin_queued
-        || (s->tcp_state != MICROS_TCP_ESTABLISHED && s->tcp_state != MICROS_TCP_CLOSE_WAIT)
+        || (s->tcp_state != NET_TCP_ESTABLISHED && s->tcp_state != NET_TCP_CLOSE_WAIT)
     ) {
         return;
     }
     s->fin_queued = true;
     s->fin_seq = s->snd_una + s->tx_len;
-    s->tcp_state = (s->tcp_state == MICROS_TCP_CLOSE_WAIT)
-        ? MICROS_TCP_LAST_ACK
-        : MICROS_TCP_FIN_WAIT_1;
+    s->tcp_state = (s->tcp_state == NET_TCP_CLOSE_WAIT)
+        ? NET_TCP_LAST_ACK
+        : NET_TCP_FIN_WAIT_1;
     tcp_flush_tx(state, io, s);
 }
 
@@ -1087,7 +1087,7 @@ void net_tcp_close(
 {
     struct net_socket *s = &state->sockets[slot];
 
-    if (s->tcp_state == MICROS_TCP_LISTEN) {
+    if (s->tcp_state == NET_TCP_LISTEN) {
         /* Abort any unaccepted or half-open child sockets owned by this listener. */
         for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
             if (state->sockets[i].in_use && state->sockets[i].parent_slot == (int16_t)slot) {
@@ -1102,7 +1102,7 @@ void net_tcp_close(
         net_release_socket_slot(state, slot);
         return;
     }
-    if (s->tcp_state == MICROS_TCP_CLOSED || s->tcp_state == MICROS_TCP_SYN_SENT) {
+    if (s->tcp_state == NET_TCP_CLOSED || s->tcp_state == NET_TCP_SYN_SENT) {
         net_release_socket_slot(state, slot);
         return;
     }
@@ -1114,17 +1114,17 @@ void net_tcp_close(
     }
     s->owner_closed = true;
     s->shut_rd = true;
-    if (s->tcp_state == MICROS_TCP_ESTABLISHED || s->tcp_state == MICROS_TCP_CLOSE_WAIT) {
+    if (s->tcp_state == NET_TCP_ESTABLISHED || s->tcp_state == NET_TCP_CLOSE_WAIT) {
         net_tcp_shutdown_wr(state, io, s);
         /* Loopback FIN/ACK may have already released the slot during shutdown_wr. */
         if (!state->sockets[slot].in_use) {
             return;
         }
     }
-    if (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->timewait_deadline_ms == 0U) {
+    if (s->tcp_state == NET_TCP_FIN_WAIT_2 && s->timewait_deadline_ms == 0U) {
         s->timewait_deadline_ms = tcp_now(io) + NET_TCP_TIMEWAIT_MS;
     }
-    if (s->tcp_state == MICROS_TCP_CLOSED) {
+    if (s->tcp_state == NET_TCP_CLOSED) {
         net_release_socket_slot(state, slot);
     }
 }
@@ -1136,9 +1136,9 @@ void net_tcp_on_recv_consumed(
 )
 {
     if (
-        s->tcp_state == MICROS_TCP_ESTABLISHED
-        || s->tcp_state == MICROS_TCP_FIN_WAIT_1
-        || s->tcp_state == MICROS_TCP_FIN_WAIT_2
+        s->tcp_state == NET_TCP_ESTABLISHED
+        || s->tcp_state == NET_TCP_FIN_WAIT_1
+        || s->tcp_state == NET_TCP_FIN_WAIT_2
     ) {
         tcp_send_segment(state, io, s, s->snd_nxt, s->rcv_nxt, NET_TCP_ACK, 0U, NULL, 0U);
     }
@@ -1157,12 +1157,12 @@ void net_tcp_tick(
         if (!s->in_use || s->sock_type != VFS_SOCK_STREAM) {
             continue;
         }
-        if (s->tcp_state == MICROS_TCP_TIME_WAIT) {
+        if (s->tcp_state == NET_TCP_TIME_WAIT) {
             if (now_ms >= s->timewait_deadline_ms) {
                 if (s->owner_closed) {
                     net_release_socket_slot(state, i);
                 } else {
-                    s->tcp_state = MICROS_TCP_CLOSED;
+                    s->tcp_state = NET_TCP_CLOSED;
                     s->timewait_deadline_ms = 0U;
                     state->readiness_dirty = true;
                 }
@@ -1170,7 +1170,7 @@ void net_tcp_tick(
             continue;
         }
         if (
-            s->tcp_state == MICROS_TCP_FIN_WAIT_2
+            s->tcp_state == NET_TCP_FIN_WAIT_2
             && s->owner_closed
             && s->timewait_deadline_ms != 0U
             && now_ms >= s->timewait_deadline_ms
@@ -1182,7 +1182,7 @@ void net_tcp_tick(
             continue;
         }
         if (s->retrans_count >= NET_TCP_MAX_RETRIES) {
-            s->tcp_state = MICROS_TCP_CLOSED;
+            s->tcp_state = NET_TCP_CLOSED;
             s->retrans_deadline_ms = 0U;
             s->peer_reset = true;
             s->rx_eof = true;
@@ -1200,11 +1200,11 @@ void net_tcp_tick(
         }
         s->retrans_deadline_ms = now_ms + s->rto_ms;
 
-        if (s->tcp_state == MICROS_TCP_SYN_SENT) {
+        if (s->tcp_state == NET_TCP_SYN_SENT) {
             tcp_send_segment(
                 state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(state, s), NULL, 0U
             );
-        } else if (s->tcp_state == MICROS_TCP_SYN_RCVD) {
+        } else if (s->tcp_state == NET_TCP_SYN_RCVD) {
             tcp_send_segment(
                 state, io, s, s->iss, s->rcv_nxt, NET_TCP_SYN | NET_TCP_ACK,
                 (uint16_t)tcp_mss_for(state, s), NULL, 0U

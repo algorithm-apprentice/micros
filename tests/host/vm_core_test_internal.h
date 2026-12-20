@@ -20,9 +20,9 @@ struct vm_core_test_context {
     _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info boot_info;
     struct vm_state state;
-    uint8_t executable[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX];
+    uint8_t executable[SPAWN_APP_EXECUTABLE_SIZE_MAX];
     uint8_t request[SPAWN_REQUEST_SIZE_MAX];
-    uint8_t scratch_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t scratch_page[SPAWN_APP_STACK_PAGE_SIZE];
     uint64_t backend_registers[8];
     int64_t backend_result;
     size_t backend_calls;

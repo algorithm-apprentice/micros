@@ -74,7 +74,7 @@ void tty_termios_init_default(struct termios_wire *t)
     t->c_cc[TERMIOS_VTIME] = 0U;
 }
 
-void tty_winsize_init_default(struct micros_winsize_wire *ws)
+void tty_winsize_init_default(struct tty_winsize_wire *ws)
 {
     if (ws == NULL) {
         return;

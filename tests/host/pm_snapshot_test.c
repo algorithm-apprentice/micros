@@ -25,7 +25,7 @@ static bool test_command_name(void)
         path[5 + index] = component[index];
     }
     EXPECT_TRUE(
-        micros_spawn_request_build(
+        spawn_request_build(
             request,
             sizeof(request),
             path,

@@ -168,7 +168,7 @@ struct thread_handle ipc_model_thread_handle(
     const struct model_state *model,
     size_t slot
 );
-struct micros_user_context ipc_model_context_pattern(uint64_t base);
+struct user_context ipc_model_context_pattern(uint64_t base);
 struct ipc_message *ipc_model_message_for_step(
     struct ipc_model_test_context *fixture,
     size_t step,

@@ -12,7 +12,7 @@ static struct micros_application_client client;
 static bool write_line(const char *text)
 {
     size_t len = 0;
-    enum micros_vfs_result ignored;
+    enum vfs_result ignored;
 
     while (text[len] != '\0') {
         ++len;
@@ -169,7 +169,7 @@ static bool check_umask_chmod_chown_access(void)
         || vr.result != VFS_RESULT_OK
         || micros_application_mkdir(&client, "/csgid", 0777, &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != VFS_RESULT_OK
-        || micros_application_chown(&client, "/csgid", MICROS_CRED_NO_CHANGE, 3000, &vr)
+        || micros_application_chown(&client, "/csgid", PM_CRED_NO_CHANGE, 3000, &vr)
             != MICROS_APPLICATION_CLIENT_OK
         || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/csgid", 02775, &vr) != MICROS_APPLICATION_CLIENT_OK
@@ -210,7 +210,7 @@ static bool check_umask_chmod_chown_access(void)
     }
     if (pm.pid == 0) {
         if (
-            micros_application_setreuid(1000, MICROS_CRED_NO_CHANGE, &pm)
+            micros_application_setreuid(1000, PM_CRED_NO_CHANGE, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_access(&client, "/csecret/pub", VFS_R_OK, &vr)
@@ -233,13 +233,13 @@ static bool check_umask_chmod_chown_access(void)
             || vr.result != VFS_RESULT_ACCESS
             || micros_application_chdir(&client, "/csecret", &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_ACCESS
-            || micros_application_chown(&client, "/cfile", 1001, MICROS_CRED_NO_CHANGE, &vr)
+            || micros_application_chown(&client, "/cfile", 1001, PM_CRED_NO_CHANGE, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_ACCESS
-            || micros_application_chown(&client, "/cfile", MICROS_CRED_NO_CHANGE, 5000, &vr)
+            || micros_application_chown(&client, "/cfile", PM_CRED_NO_CHANGE, 5000, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_ACCESS
-            || micros_application_chown(&client, "/cfile", MICROS_CRED_NO_CHANGE, 3000, &vr)
+            || micros_application_chown(&client, "/cfile", PM_CRED_NO_CHANGE, 3000, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != VFS_RESULT_OK
             || micros_application_open(
@@ -564,10 +564,10 @@ static bool check_setuid_exec_and_kill_auth(void)
             || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
-            || micros_application_kill(victim_pid, MICROS_SIGTERM, &pm)
+            || micros_application_kill(victim_pid, KSIGTERM, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_ACCESS
-            || micros_application_kill_group(victim_pid, MICROS_SIGTERM, &pm)
+            || micros_application_kill_group(victim_pid, KSIGTERM, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_ACCESS
         ) {
@@ -581,12 +581,12 @@ static bool check_setuid_exec_and_kill_auth(void)
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
-        || micros_application_kill(victim_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill(victim_pid, KSIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait(victim_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.exit_kind != PM_EXIT_SIGNALED
-        || pm.exit_code != MICROS_SIGKILL
+        || pm.exit_code != KSIGKILL
         || micros_application_close(hold_w, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_setgroups(0, NULL, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK

@@ -135,8 +135,8 @@ static enum application_stack_error vm_image_plan_decoded_stack(
         return APPLICATION_STACK_ERROR_TOO_BIG;
     }
 
-    frame_offset = MICROS_APPLICATION_STACK_PAGE_SIZE - layout.occupied_size;
-    candidate.stack_pointer = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    frame_offset = SPAWN_APP_STACK_PAGE_SIZE - layout.occupied_size;
+    candidate.stack_pointer = SPAWN_APP_STACK_TOP - layout.occupied_size;
     candidate.frame_size = layout.frame_size;
     candidate.occupied_size = layout.occupied_size;
     candidate.argc_offset = (uint32_t)frame_offset;
@@ -197,17 +197,17 @@ enum application_stack_error application_stack_build(
     struct application_stack_plan *plan
 )
 {
-    static const uint64_t auxiliary_types[MICROS_APPLICATION_AUXV_COUNT] = {
-        MICROS_AT_PM_ENDPOINT,
-        MICROS_AT_VFS_ENDPOINT,
-        MICROS_AT_PID,
-        MICROS_AT_PAGE_SIZE,
-        MICROS_AT_VM_ENDPOINT,
-        MICROS_AT_NULL,
+    static const uint64_t auxiliary_types[SPAWN_APP_AUXV_COUNT] = {
+        SPAWN_AT_PM_ENDPOINT,
+        SPAWN_AT_VFS_ENDPOINT,
+        SPAWN_AT_PID,
+        SPAWN_AT_PAGE_SIZE,
+        SPAWN_AT_VM_ENDPOINT,
+        SPAWN_AT_NULL,
     };
     struct spawn_request request;
     struct application_stack_plan candidate;
-    uint64_t auxiliary_values[MICROS_APPLICATION_AUXV_COUNT];
+    uint64_t auxiliary_values[SPAWN_APP_AUXV_COUNT];
     enum application_stack_error error;
     size_t string_offset;
     size_t index;
@@ -217,7 +217,7 @@ enum application_stack_error application_stack_build(
         || values == NULL
         || stack_page == NULL
         || plan == NULL
-        || stack_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || stack_page_size != SPAWN_APP_STACK_PAGE_SIZE
         || values->pm_endpoint == ENDPOINT_NONE
         || values->pm_endpoint == ENDPOINT_ANY
         || values->vfs_endpoint == ENDPOINT_NONE
@@ -237,7 +237,7 @@ enum application_stack_error application_stack_build(
     auxiliary_values[0] = values->pm_endpoint;
     auxiliary_values[1] = values->vfs_endpoint;
     auxiliary_values[2] = values->pid;
-    auxiliary_values[3] = MICROS_APPLICATION_STACK_PAGE_SIZE;
+    auxiliary_values[3] = SPAWN_APP_STACK_PAGE_SIZE;
     auxiliary_values[4] = values->vm_endpoint;
     auxiliary_values[5] = 0;
 
@@ -249,7 +249,7 @@ enum application_stack_error application_stack_build(
 
         vm_image_write_u64_le(
             &stack_page[candidate.arguments_offset + index * sizeof(uint64_t)],
-            MICROS_APPLICATION_STACK_BASE + string_offset
+            SPAWN_APP_STACK_BASE + string_offset
         );
         vm_image_copy_bytes(
             &stack_page[string_offset], &request_bytes[reference->offset], reference->size
@@ -261,14 +261,14 @@ enum application_stack_error application_stack_build(
 
         vm_image_write_u64_le(
             &stack_page[candidate.environment_offset + index * sizeof(uint64_t)],
-            MICROS_APPLICATION_STACK_BASE + string_offset
+            SPAWN_APP_STACK_BASE + string_offset
         );
         vm_image_copy_bytes(
             &stack_page[string_offset], &request_bytes[reference->offset], reference->size
         );
         string_offset += reference->size;
     }
-    for (index = 0; index < MICROS_APPLICATION_AUXV_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_AUXV_COUNT; ++index) {
         size_t offset = candidate.auxiliary_offset + index * 2 * sizeof(uint64_t);
 
         vm_image_write_u64_le(&stack_page[offset], auxiliary_types[index]);

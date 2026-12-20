@@ -51,11 +51,11 @@ bool ipc_queue_test_run(void);
         } \
     } while (false)
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -103,7 +103,7 @@ static bool setup_queue_fixture(void)
         return false;
     }
     for (index = 0; index < QUEUE_PROCESS_COUNT; ++index) {
-        struct micros_user_context context =
+        struct user_context context =
             context_pattern(UINT64_C(0x1000) + index * UINT64_C(0x100));
         uintptr_t stack_bottom =
             UINT64_C(0x10000000)

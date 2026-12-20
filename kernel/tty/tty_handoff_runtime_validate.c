@@ -321,8 +321,8 @@ enum tty_handoff_error tty_handoff_runtime_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-tty-runtime", MICROS_WORK_OWNER_KERNEL_TTY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-tty-runtime", WORK_OWNER_KERNEL_TTY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     enum tty_handoff_error error =
         tty_handoff_runtime_validate_bootstrap_binding(bootstrap, registry, objects);

@@ -322,46 +322,46 @@ static bool test_exit_decodes(void)
     arguments = (struct syscall_arguments){
         .a0 = PM_CONTROL_SIGNAL_STAGE,
         .a1 = UINT32_C(0x00123004),
-        .a2 = (uint64_t)MICROS_SIGUSR1 | ((uint64_t)MICROS_SA_NODEFER << 32),
+        .a2 = (uint64_t)KSIGUSR1 | ((uint64_t)KSA_NODEFER << 32),
         .a3 = USER_VIRTUAL_BASE + 0x100,
         .a4 = USER_VIRTUAL_BASE + 0x200,
-        .a5 = SIGNAL_BIT(MICROS_SIGUSR2),
+        .a5 = SIGNAL_BIT(KSIGUSR2),
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
         pm_control_decode(&arguments, &request) == SYSCALL_ABI_OK
         && request.command == PM_CONTROL_SIGNAL_STAGE
         && request.endpoint == UINT32_C(0x00123004)
-        && request.signal_signo == MICROS_SIGUSR1
-        && request.signal_flags == MICROS_SA_NODEFER
+        && request.signal_signo == KSIGUSR1
+        && request.signal_flags == KSA_NODEFER
         && request.signal_handler_pc == USER_VIRTUAL_BASE + 0x100
         && request.signal_restorer_pc == USER_VIRTUAL_BASE + 0x200
-        && request.signal_saved_mask == SIGNAL_BIT(MICROS_SIGUSR2)
+        && request.signal_saved_mask == SIGNAL_BIT(KSIGUSR2)
     );
     arguments.a2 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a2 = SIGNAL_MAX + 1U;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     /* Valid realtime signal with si_code, si_pid, si_uid, si_value */
-    arguments.a2 = (uint64_t)MICROS_SIGRTMIN
-        | ((uint64_t)(uint8_t)(int8_t)MICROS_SI_QUEUE << 8)
+    arguments.a2 = (uint64_t)KSIGRTMIN
+        | ((uint64_t)(uint8_t)(int8_t)KSI_QUEUE << 8)
         | ((uint64_t)7U << 16)
-        | ((uint64_t)MICROS_SA_NODEFER << 32)
+        | ((uint64_t)KSA_NODEFER << 32)
         | ((uint64_t)1000U << 40);
     arguments.a6 = UINT64_C(0x1122334455667788);
     EXPECT_TRUE(
         pm_control_decode(&arguments, &request) == SYSCALL_ABI_OK
-        && request.signal_signo == MICROS_SIGRTMIN
-        && request.signal_si_code == MICROS_SI_QUEUE
+        && request.signal_signo == KSIGRTMIN
+        && request.signal_si_code == KSI_QUEUE
         && request.signal_si_pid == 7U
         && request.signal_si_uid == 1000U
         && request.signal_si_value == UINT64_C(0x1122334455667788)
     );
     /* Invalid si_code rejected */
-    arguments.a2 = (uint64_t)MICROS_SIGRTMIN | ((uint64_t)(uint8_t)(int8_t)(-9) << 8);
+    arguments.a2 = (uint64_t)KSIGRTMIN | ((uint64_t)(uint8_t)(int8_t)(-9) << 8);
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a6 = 0;
-    arguments.a2 = MICROS_SIGUSR1;
+    arguments.a2 = KSIGUSR1;
     arguments.a3 += 1;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a3 -= 1;
@@ -613,7 +613,7 @@ static bool test_trace_decodes(void)
         .a1 = 0x101U,
         .a2 = 1,
         .a3 = UINT64_C(0x40008000),
-        .a4 = sizeof(struct micros_user_context),
+        .a4 = sizeof(struct user_context),
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(

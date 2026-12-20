@@ -43,7 +43,7 @@ bool ramfs_seed_test_load_seed(
     if (
         fseek(stream, 0, SEEK_END) != 0
         || (length = ftell(stream)) < 0
-        || (uint64_t)length > MICROS_RAMFS_SEED_IMAGE_MAX
+        || (uint64_t)length > RAMFS_SEED_IMAGE_MAX
         || fseek(stream, 0, SEEK_SET) != 0
         || fread(fixture->seed_image, 1, (size_t)length, stream) != (size_t)length
         || fclose(stream) != 0
@@ -69,7 +69,7 @@ static void initialize_header(
     uint32_t image_size
 )
 {
-    memset(image, 0, MICROS_RAMFS_SEED_IMAGE_MAX);
+    memset(image, 0, RAMFS_SEED_IMAGE_MAX);
     ramfs_seed_test_write_u32_le(&image[0], RAMFS_SEED_MAGIC);
     ramfs_seed_test_write_u16_le(&image[4], RAMFS_SEED_VERSION);
     ramfs_seed_test_write_u16_le(&image[6], RAMFS_SEED_HEADER_SIZE);
@@ -110,7 +110,7 @@ size_t ramfs_seed_test_build_maximum_data_seed(uint8_t *image)
         image,
         2,
         RAMFS_FILE_SIZE_MAX,
-        MICROS_RAMFS_SEED_IMAGE_MAX
+        RAMFS_SEED_IMAGE_MAX
     );
     initialize_entry(
         image,
@@ -130,8 +130,8 @@ size_t ramfs_seed_test_build_maximum_data_seed(uint8_t *image)
         0,
         RAMFS_FILE_SIZE_MAX
     );
-    ramfs_seed_test_refresh_digest(image, MICROS_RAMFS_SEED_IMAGE_MAX);
-    return MICROS_RAMFS_SEED_IMAGE_MAX;
+    ramfs_seed_test_refresh_digest(image, RAMFS_SEED_IMAGE_MAX);
+    return RAMFS_SEED_IMAGE_MAX;
 }
 
 size_t ramfs_seed_test_build_maximum_entry_seed(uint8_t *image)

@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VIRTIO_VIRTIO_BLK_H
-#define MICROS_LIB_VIRTIO_VIRTIO_BLK_H
+#ifndef VIRTIO_BLK_H
+#define VIRTIO_BLK_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -54,7 +54,7 @@ struct virtio_blk_req_header {
 /*
  * Two independent 4 KiB DMA pages so user-space pinned pages never need
  * physical contiguity across page boundaries (ADR-0265). Callers must place
- * the struct at a 4 KiB-aligned virtual address (e.g. via micros_virtio_align_page):
+ * the struct at a 4 KiB-aligned virtual address (e.g. via virtio_align_page):
  *   page 0: bounce[4096]
  *   page 1: desc + avail + used + req header + status byte
  */
@@ -78,11 +78,11 @@ struct virtio_blk_dma {
 
 _Static_assert(
     sizeof(struct virtio_blk_dma) == 2U * 4096U,
-    "micros_virtio_blk_dma must occupy exactly 2 DMA pages"
+    "virtio_blk_dma must occupy exactly 2 DMA pages"
 );
 _Static_assert(
     offsetof(struct virtio_blk_dma, desc) == 4096U,
-    "micros_virtio_blk_dma virtqueue metadata must start on page 1"
+    "virtio_blk_dma virtqueue metadata must start on page 1"
 );
 
 enum virtio_blk_async_status {

@@ -63,7 +63,7 @@ struct irq_source_info {
 
 _Static_assert(
     sizeof(struct irq_source_info) == 32,
-    "micros_irq_source_info must be exactly 32 bytes"
+    "irq_source_info must be exactly 32 bytes"
 );
 
 struct irq_affinity_info {
@@ -77,7 +77,7 @@ struct irq_affinity_info {
 
 _Static_assert(
     sizeof(struct irq_affinity_info) == 32,
-    "micros_irq_affinity_info must be exactly 32 bytes"
+    "irq_affinity_info must be exactly 32 bytes"
 );
 
 #endif

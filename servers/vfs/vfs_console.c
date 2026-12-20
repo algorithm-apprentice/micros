@@ -158,7 +158,7 @@ enum vfs_core_error vfs_console_handle_read(
     size_t open_file_slot,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *immediate_result,
+    enum vfs_result *immediate_result,
     struct vfs_result_action *action
 )
 {
@@ -173,7 +173,7 @@ enum vfs_core_error vfs_console_handle_read(
         .interval = request->read_interval,
     };
     struct vfs_tty_response response = {0};
-    enum micros_vfs_result result;
+    enum vfs_result result;
     grant_t grant = GRANT_NONE;
 
     if (tty_request.deadline != 0) {
@@ -309,7 +309,7 @@ static enum vfs_core_error prepare_console_write_transfer(
     const struct vfs_io *io,
     struct vfs_tty_request *tty_request,
     grant_t *grant,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     enum vfs_client_result copy_result;
@@ -388,7 +388,7 @@ static enum vfs_core_error publish_console_write(
     const struct vfs_tty_request *tty_request,
     const struct vfs_tty_response *response,
     grant_t grant,
-    enum micros_vfs_result *immediate_result
+    enum vfs_result *immediate_result
 )
 {
     if (response->result != TTY_RESULT_OK) {
@@ -421,7 +421,7 @@ enum vfs_core_error vfs_console_handle_write(
     const struct vfs_request *request,
     const struct vfs_io *io,
     bool allow_bg,
-    enum micros_vfs_result *immediate_result
+    enum vfs_result *immediate_result
 )
 {
     struct vfs_tty_request tty_request = {
@@ -431,7 +431,7 @@ enum vfs_core_error vfs_console_handle_write(
     };
     struct vfs_tty_response response = {0};
     enum vfs_core_error error;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     grant_t grant = GRANT_NONE;
     size_t active_slot;
     size_t free_slot;
@@ -560,7 +560,7 @@ enum vfs_core_error vfs_console_pump_queued(
         struct vfs_pending_operation q;
         struct vfs_request req;
         struct vfs_result_action immediate_action;
-        enum micros_vfs_result immediate_result = VFS_RESULT_OK;
+        enum vfs_result immediate_result = VFS_RESULT_OK;
         enum vfs_core_error error;
 
         if (slot >= VFS_PENDING_OPERATION_CAPACITY) {
@@ -982,7 +982,7 @@ enum vfs_core_error vfs_console_handle_notification(
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 static void prepare_test_drain_action(
     uint64_t reply_token,
-    enum micros_vfs_result result,
+    enum vfs_result result,
     struct vfs_result_action *action
 )
 {
@@ -1113,7 +1113,7 @@ enum vfs_core_error vfs_copy_tty_control_buffer(
     return result == VFS_CLIENT_INVARIANT ? VFS_CORE_ERROR_INVARIANT : VFS_CORE_OK;
 }
 
-static enum micros_vfs_result tty_control_result(enum micros_tty_result result)
+static enum vfs_result tty_control_result(enum tty_result result)
 {
     switch (result) {
     case TTY_RESULT_OK:
@@ -1159,7 +1159,7 @@ static enum vfs_core_error control_attributes(
 {
     bool get = tty_request->operation == VFS_TTY_GET_TERMIOS;
     struct vfs_tty_response response;
-    enum micros_vfs_result grant_result;
+    enum vfs_result grant_result;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&response, sizeof(response));
@@ -1229,7 +1229,7 @@ static enum vfs_core_error control_window(
 )
 {
     bool get = tty_request->operation == VFS_TTY_GET_WINSIZE;
-    struct micros_winsize_wire window;
+    struct tty_winsize_wire window;
     struct vfs_tty_response response;
     enum vfs_core_error error;
 
@@ -1240,7 +1240,7 @@ static enum vfs_core_error control_window(
         if (error != VFS_CORE_OK || action->result != VFS_RESULT_OK) {
             return error;
         }
-        tty_request->count = micros_winsize_pack(&window);
+        tty_request->count = tty_winsize_pack(&window);
     }
     error = exchange_control(io, tty_request, &response, action);
     if (!get && error == VFS_CORE_OK && action->result == VFS_RESULT_OK) {
@@ -1253,7 +1253,7 @@ static enum vfs_core_error control_window(
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (get && error == VFS_CORE_OK && action->result == VFS_RESULT_OK) {
-        window = micros_winsize_unpack(response.transferred_count);
+        window = tty_winsize_unpack(response.transferred_count);
         error = vfs_copy_tty_control_buffer(request, io, VFS_CLIENT_TO_APPLICATION, &window,
                                             sizeof(window), action);
         if (error == VFS_CORE_OK && action->result == VFS_RESULT_OK) {
@@ -1271,7 +1271,7 @@ enum vfs_core_error vfs_tty_handle_ioctl(
     static const uint8_t name[] = "/dev/console";
     struct vfs_open_file *file;
     size_t open_slot;
-    enum micros_vfs_result result = vfs_resolve_descriptor(state, process_slot, request->descriptor,
+    enum vfs_result result = vfs_resolve_descriptor(state, process_slot, request->descriptor,
                                                            &open_slot, &file);
     /* Controls complete synchronously and never occupy the data request slots. */
     struct vfs_tty_request tty_request;
@@ -1335,7 +1335,7 @@ enum vfs_core_error vfs_tty_handle_ioctl(
     case VFS_TTY_IOCTL_TIOCSWINSZ:
         tty_request.operation = request->command == VFS_TTY_IOCTL_TIOCGWINSZ
             ? VFS_TTY_GET_WINSIZE : VFS_TTY_SET_WINSIZE;
-        size = sizeof(struct micros_winsize_wire);
+        size = sizeof(struct tty_winsize_wire);
         mutating = request->command == VFS_TTY_IOCTL_TIOCSWINSZ;
         break;
     case VFS_TTY_IOCTL_TTYNAME:
@@ -1362,7 +1362,7 @@ enum vfs_core_error vfs_tty_handle_ioctl(
         return VFS_CORE_OK;
     }
     if (mutating && !allow_bg && vfs_is_background_tty(state, process_slot, file)) {
-        enum micros_vfs_result park_result = VFS_RESULT_OK;
+        enum vfs_result park_result = VFS_RESULT_OK;
 
         if (size != 0) {
             enum vfs_core_error grant_error = vfs_validate_application_range(

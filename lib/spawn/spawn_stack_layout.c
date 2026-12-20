@@ -37,7 +37,7 @@ spawn_stack_layout_plan(
 {
     enum {
         APPLICATION_AUXILIARY_BYTES =
-            MICROS_APPLICATION_AUXV_COUNT
+            SPAWN_APP_AUXV_COUNT
                 * 2
                 * sizeof(uint64_t),
     };
@@ -136,8 +136,8 @@ spawn_stack_layout_plan(
             relative_offset,
             &occupied_size
         )
-        || occupied_size > MICROS_APPLICATION_STACK_OCCUPIED_MAX
-        || occupied_size > MICROS_APPLICATION_STACK_PAGE_SIZE
+        || occupied_size > SPAWN_APP_STACK_OCCUPIED_MAX
+        || occupied_size > SPAWN_APP_STACK_PAGE_SIZE
     ) {
         return SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
     }

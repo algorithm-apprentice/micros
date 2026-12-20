@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_VIRTIO_VIRTIO_9P_H
-#define MICROS_LIB_VIRTIO_VIRTIO_9P_H
+#ifndef VIRTIO_9P_H
+#define VIRTIO_9P_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -52,11 +52,11 @@ struct virtio_9p_queue_pool {
 
 _Static_assert(
     sizeof(struct virtio_9p_queue_pool) == 4096U,
-    "micros_virtio_9p_queue_pool must occupy exactly 1 DMA page"
+    "virtio_9p_queue_pool must occupy exactly 1 DMA page"
 );
 
 /*
- * Six independent 4 KiB DMA pages (3 for TX, 3 for RX). micros_virtio_9p_transact
+ * Six independent 4 KiB DMA pages (3 for TX, 3 for RX). virtio_9p_transact
  * chains up to 3 TX + 3 RX descriptors (<= 6 <= QUEUE_SIZE=8) across 4 KiB page
  * boundaries using VIRTIO_DESC_F_NEXT so user-space pinned pages never require
  * physical contiguity (ADR-0265). Callers must place at a 4 KiB-aligned VA.
@@ -70,11 +70,11 @@ struct virtio_9p_bounce {
 
 _Static_assert(
     sizeof(struct virtio_9p_bounce) == 6U * 4096U,
-    "micros_virtio_9p_bounce must occupy exactly 6 DMA pages"
+    "virtio_9p_bounce must occupy exactly 6 DMA pages"
 );
 _Static_assert(
     offsetof(struct virtio_9p_bounce, rx) == 3U * 4096U,
-    "micros_virtio_9p_bounce rx must start on page 3"
+    "virtio_9p_bounce rx must start on page 3"
 );
 
 struct virtio_9p_device {

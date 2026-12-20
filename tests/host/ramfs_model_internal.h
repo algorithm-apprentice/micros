@@ -95,7 +95,7 @@ struct ramfs_model {
 };
 
 struct ramfs_model_seed {
-    uint8_t seed_image[MICROS_RAMFS_SEED_IMAGE_MAX];
+    uint8_t seed_image[RAMFS_SEED_IMAGE_MAX];
     size_t seed_image_size;
 };
 

@@ -224,7 +224,7 @@ static enum bootstrap_error validate_image_bound(
         (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER)
         != 0
     ) {
-        maximum_image_end = MICROS_TTY_UART_VIRTUAL_BASE;
+        maximum_image_end = TTY_UART_VIRTUAL_BASE;
     } else {
         maximum_image_end = stack_bottom;
     }

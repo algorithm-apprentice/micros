@@ -10,7 +10,7 @@ struct work_collector {
     uint64_t capture_label;
     uint64_t last_capture_label;
     uint32_t owner_mask;
-    _Atomic uint64_t counts[MICROS_WORK_OWNER_COUNT][MICROS_WORK_KIND_COUNT];
+    _Atomic uint64_t counts[WORK_OWNER_COUNT][WORK_KIND_COUNT];
 };
 
 static struct work_collector collector;
@@ -38,8 +38,8 @@ static void clear_counts(void)
     unsigned owner;
     unsigned kind;
 
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             atomic_store_explicit(
                 &collector.counts[owner][kind],
                 0,
@@ -78,9 +78,9 @@ enum micros_test_work_status micros_test_work_begin(
     return MICROS_TEST_WORK_OK;
 }
 
-void micros_test_work_record(
-    enum micros_work_owner owner,
-    enum micros_work_kind kind,
+void test_work_record(
+    enum work_owner owner,
+    enum work_kind kind,
     uint64_t units
 )
 {
@@ -90,13 +90,13 @@ void micros_test_work_record(
         return;
     }
     if (
-        (unsigned)owner >= MICROS_WORK_OWNER_COUNT
+        (unsigned)owner >= WORK_OWNER_COUNT
         || (collector.owner_mask & (UINT32_C(1) << (unsigned)owner)) == 0
     ) {
         latch_fault(MICROS_TEST_WORK_OWNER);
         return;
     }
-    if ((unsigned)kind >= MICROS_WORK_KIND_COUNT) {
+    if ((unsigned)kind >= WORK_KIND_COUNT) {
         latch_fault(MICROS_TEST_WORK_KIND);
         return;
     }
@@ -141,8 +141,8 @@ static void publish_snapshot(struct micros_test_work_snapshot *output)
     output->capture_label = collector.capture_label;
     output->owner_mask = collector.owner_mask;
     output->reserved1 = 0;
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             output->counts[owner][kind] = atomic_load_explicit(
                 &collector.counts[owner][kind],
                 memory_order_relaxed

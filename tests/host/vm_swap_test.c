@@ -744,14 +744,14 @@ static bool test_io_rollback_fork_swapoff_and_oom(void)
     CHECK(vm_dynamic_release_process_exit(&g_store, &g_backend, &g_env, SWAP_TEST_CHILD_SLOT, 1, 1, 2));
     CHECK(vm_region_store_validate(&g_store));
 
-    /* 3. OOM killer: exhaust physical frames with swap OFF -> fault_kill(MICROS_FAULT_CAUSE_OOM)! */
+    /* 3. OOM killer: exhaust physical frames with swap OFF -> fault_kill(SIG_FAULT_CAUSE_OOM)! */
     env_init(4); /* 1 L0 table + 3 data frames */
     CHECK(do_mmap(SWAP_TEST_APP_EP, 6, &base));
     for (uint32_t i = 0; i < 3U; ++i) {
         CHECK(do_fault(SWAP_TEST_APP_EP, base + (uint64_t)i * VM_DYNAMIC_PAGE_SIZE, true));
     }
     CHECK(!do_fault(SWAP_TEST_APP_EP, base + 3U * VM_DYNAMIC_PAGE_SIZE, true));
-    CHECK(g_env.kill_calls == 1U && g_env.last_kill_cause == MICROS_FAULT_CAUSE_OOM);
+    CHECK(g_env.kill_calls == 1U && g_env.last_kill_cause == SIG_FAULT_CAUSE_OOM);
     CHECK(g_store.stat_oom_kills == 1U);
 
     /* 4. Duplicate disk blocks rejected on SWAPON & QUERY_STATS snapshot matches. */

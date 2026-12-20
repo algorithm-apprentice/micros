@@ -166,8 +166,8 @@ enum pm_control_error pm_control_runtime_validate(
     const struct kernel_objects *objects
 )
 {
-    VM01_WORK_HIT("vm01-pm-runtime", MICROS_WORK_OWNER_KERNEL_PM,
-                        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-pm-runtime", WORK_OWNER_KERNEL_PM,
+                        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
     const struct privilege_profile *profile;
@@ -268,8 +268,8 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct kernel_objects *objects
 )
 {
-    VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
-                        MICROS_WORK_KIND_INDEX_PROBE, 1);
+    VM01_WORK_HIT("vm01-pm-selected", WORK_OWNER_KERNEL_PM,
+                        WORK_KIND_INDEX_PROBE, 1);
     const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct privilege_profile *profile;

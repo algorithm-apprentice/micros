@@ -100,7 +100,7 @@ struct pm_request {
     uint32_t cred_b;
     uint32_t cred_c;
     uint32_t cred_count;
-    uint32_t cred_groups[MICROS_CRED_GROUPS_MAX];
+    uint32_t cred_groups[PM_CRED_GROUPS_MAX];
     uint32_t time_arg0;
     uint32_t time_arg1;
     uint64_t time_val0;
@@ -154,7 +154,7 @@ struct pm_wait_state {
 
 struct pm_wait_outcome {
     enum pm_wait_action action;
-    enum micros_pm_result result;
+    enum pm_result result;
     uint64_t reply_token;
     uint64_t child_pid;
     enum pm_exit_kind exit_kind;
@@ -310,7 +310,7 @@ struct pm_process_record {
     uint32_t rgid;
     uint32_t egid;
     uint32_t sgid;
-    uint32_t groups[MICROS_CRED_GROUPS_MAX];
+    uint32_t groups[PM_CRED_GROUPS_MAX];
     struct pm_signal_state signals;
 };
 
@@ -405,7 +405,7 @@ struct pm_cgroup {
     uint32_t reserved1;
     uint64_t memory_max_bytes;
     uint64_t cpu_usage_ns;
-    char name[MICROS_CGROUP_NAME_MAX];
+    char name[PM_CGROUP_NAME_MAX];
 };
 
 struct pm_container_proc {
@@ -535,7 +535,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
 
 enum pm_model_error pm_build_result(
     uint32_t request_type,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t child_pid,
     enum pm_exit_kind exit_kind,
     int32_t exit_code,
@@ -545,13 +545,13 @@ enum pm_model_error pm_build_result(
 uint8_t pm_nice_to_kernel_priority(int8_t nice_value);
 
 enum pm_model_error pm_build_process_list_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t record_count,
     struct ipc_message *message
 );
 
 enum pm_model_error pm_build_service_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t pid,
     uint8_t rs_state,
     uint8_t restart_count,
@@ -563,7 +563,7 @@ enum pm_model_error pm_build_service_result(
 );
 
 enum pm_model_error pm_build_sigaction_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t old_flags,
     uint32_t old_disposition,
     uint64_t old_handler_pc,
@@ -573,7 +573,7 @@ enum pm_model_error pm_build_sigaction_result(
 );
 
 enum pm_model_error pm_build_cred_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t ngroups,
     uint32_t ruid,
     uint32_t euid,
@@ -585,21 +585,21 @@ enum pm_model_error pm_build_cred_result(
 );
 
 enum pm_model_error pm_build_groups_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t ngroups,
-    const uint32_t groups[MICROS_CRED_GROUPS_MAX],
+    const uint32_t groups[PM_CRED_GROUPS_MAX],
     struct ipc_message *message
 );
 
 enum pm_model_error pm_build_sigprocmask_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t old_mask,
     uint64_t pending_mask,
     struct ipc_message *message
 );
 
 enum pm_model_error pm_build_sigwait_result(
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t signo,
     int32_t si_code,
     uint32_t si_pid,

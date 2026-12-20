@@ -557,8 +557,8 @@ frame_ownership_runtime_validate_metadata(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-owner-runtime", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_INDEX_PROBE, 1);
+    TEST_WORK_HIT("boot02-owner-runtime", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_INDEX_PROBE, 1);
 #endif
     const struct kernel_objects *authoritative_objects;
     enum frame_ownership_error error;

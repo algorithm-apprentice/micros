@@ -280,13 +280,13 @@ enum pm_model_error pm_process_snapshot_build_for_caller(
         struct pm_snapshot_sort_ctx sctx = {table, viewer_slot};
 
         if (
-            micros_bounded_sort(
+            bounded_sort(
                 entries,
                 count,
                 sizeof(entries[0]),
                 pm_snapshot_compare_entries,
                 &sctx
-            ) != MICROS_BOUNDED_SORT_OK
+            ) != BOUNDED_SORT_OK
         ) {
             return PM_MODEL_ERROR_INVARIANT;
         }
@@ -448,9 +448,9 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
         struct pm_snapshot_sort_ctx sctx = {table, viewer_slot};
 
         if (
-            micros_bounded_sort(
+            bounded_sort(
                 entries, pm_count, sizeof(entries[0]), pm_snapshot_compare_entries, &sctx
-            ) != MICROS_BOUNDED_SORT_OK
+            ) != BOUNDED_SORT_OK
         ) {
             return PM_MODEL_ERROR_INVARIANT;
         }

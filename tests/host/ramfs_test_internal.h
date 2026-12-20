@@ -35,7 +35,7 @@ struct test_bus {
 };
 
 struct ramfs_test_fixture {
-    uint8_t seed_image[MICROS_RAMFS_SEED_IMAGE_MAX];
+    uint8_t seed_image[RAMFS_SEED_IMAGE_MAX];
     size_t seed_image_size;
     struct ramfs_state state;
     struct ramfs_state state_snapshot;

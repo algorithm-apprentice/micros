@@ -71,7 +71,7 @@ struct privilege_profile endpoint_test_profile(
     uint64_t kernel_operations
 );
 
-struct micros_user_context endpoint_test_context_pattern(uint64_t base);
+struct user_context endpoint_test_context_pattern(uint64_t base);
 
 void endpoint_test_write_u32_le(uint8_t *bytes, uint32_t value);
 

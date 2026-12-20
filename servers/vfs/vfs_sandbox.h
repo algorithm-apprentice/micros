@@ -26,7 +26,7 @@ bool vfs_sandbox_blocks_setid(const struct vfs_state *state, size_t process_slot
 bool vfs_sandbox_unveil_is_active(const struct vfs_state *state, size_t process_slot);
 bool vfs_sandbox_validate_state(const struct vfs_state *state);
 
-enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
+enum vfs_result vfs_sandbox_trigger_pledge_violation(
     struct vfs_state *state,
     size_t process_slot,
     const struct vfs_io *io
@@ -48,7 +48,7 @@ bool vfs_sandbox_check_virtual_path(
     uint32_t path_length,
     uint8_t required_perms,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 );
 
 bool vfs_sandbox_check_sendto(
@@ -58,7 +58,7 @@ bool vfs_sandbox_check_sendto(
     uint8_t sock_type,
     uint16_t dest_family,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 );
 
 bool vfs_sandbox_lookup_dir_entry(
@@ -108,7 +108,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
     uint8_t required_perms,
     bool use_backend_page,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 );
 
 #endif

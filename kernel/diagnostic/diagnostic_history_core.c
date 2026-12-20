@@ -31,11 +31,11 @@ bool diagnostic_append(struct diagnostic_history *history, uint8_t byte)
         return false;
     }
     history->ring[history->next] = byte;
-    MICROS_TEST_WORK_HIT("diagnostic-ring-unit", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPY_UNIT, 1);
-    MICROS_TEST_WORK_HIT("diagnostic-ring-byte", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPIED_BYTE, 1);
+    TEST_WORK_HIT("diagnostic-ring-unit", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPY_UNIT, 1);
+    TEST_WORK_HIT("diagnostic-ring-byte", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPIED_BYTE, 1);
     history->tail[history->tail_position] = byte;
-    MICROS_TEST_WORK_HIT("diagnostic-tail-unit", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPY_UNIT, 1);
-    MICROS_TEST_WORK_HIT("diagnostic-tail-byte", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPIED_BYTE, 1);
+    TEST_WORK_HIT("diagnostic-tail-unit", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPY_UNIT, 1);
+    TEST_WORK_HIT("diagnostic-tail-byte", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPIED_BYTE, 1);
     if (history->size < DIAGNOSTIC_RING_CAPACITY) {
         ++history->size;
     }
@@ -46,8 +46,8 @@ bool diagnostic_append(struct diagnostic_history *history, uint8_t byte)
     if (history->tail_position == DIAGNOSTIC_TAIL_PAYLOAD) {
         for (index = 0; index < DIAGNOSTIC_TAIL_CAPACITY - 1; ++index) {
             history->tail[index] = history->tail[index + 1];
-            MICROS_TEST_WORK_HIT("diagnostic-shift-unit", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPY_UNIT, 1);
-            MICROS_TEST_WORK_HIT("diagnostic-shift-byte", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_COPIED_BYTE, 1);
+            TEST_WORK_HIT("diagnostic-shift-unit", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPY_UNIT, 1);
+            TEST_WORK_HIT("diagnostic-shift-byte", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_COPIED_BYTE, 1);
         }
     } else {
         ++history->tail_position;

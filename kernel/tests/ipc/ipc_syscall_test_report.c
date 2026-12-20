@@ -152,7 +152,7 @@ _Noreturn void ipc_syscall_test_finish(void)
         "errors=stable completion=deferred "
         "registers=preserved cleanup=complete\n"
     );
-    uart_flush(); MICROS_TEST_STACK_REPORT();
+    uart_flush(); TEST_STACK_REPORT();
     (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE

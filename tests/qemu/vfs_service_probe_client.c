@@ -95,7 +95,7 @@ static bool probe_vfs_result_matches(const struct ipc_message *message,
     if (result_code < VFS_RESULT_RANGE || result_code > VFS_RESULT_OK) {
         return false;
     }
-    result->result = (enum micros_vfs_result)result_code;
+    result->result = (enum vfs_result)result_code;
     result->descriptor = probe_read_u32_le(&message->payload[16]);
     result->mode = probe_read_u32_le(&message->payload[20]);
     result->transferred_count = probe_read_u64_le(&message->payload[24]);

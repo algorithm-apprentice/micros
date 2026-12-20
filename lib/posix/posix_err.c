@@ -108,12 +108,12 @@ static inline int lookup_neg_map(int result, const uint8_t *map, size_t len)
     return (result <= 0 && idx < len) ? map[idx] : MICROS_POSIX_EINVAL;
 }
 
-int micros_posix_errno_from_pm(enum micros_pm_result result)
+int micros_posix_errno_from_pm(enum pm_result result)
 {
     return lookup_neg_map((int)result, pm_errno_map, sizeof(pm_errno_map));
 }
 
-int micros_posix_errno_from_vfs(enum micros_vfs_result result)
+int micros_posix_errno_from_vfs(enum vfs_result result)
 {
     return lookup_neg_map((int)result, vfs_errno_map, sizeof(vfs_errno_map));
 }

@@ -239,7 +239,7 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
         new_envp[new_envc++] = env;
     }
 
-    enum spawn_request_build_error build_err = micros_spawn_request_build(
+    enum spawn_request_build_error build_err = spawn_request_build(
         out_bytes,
         out_cap,
         interp_path,
@@ -264,6 +264,6 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
         return VFS_CONTROL_RESULT_TOO_BIG;
     }
     *out_size = (uint32_t)built_size;
-    *expected_stack_out = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    *expected_stack_out = SPAWN_APP_STACK_TOP - layout.occupied_size;
     return VFS_CONTROL_RESULT_OK;
 }

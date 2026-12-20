@@ -17,7 +17,7 @@ static bool seed_header_size_layout_rejections(
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
-            MICROS_RAMFS_SEED_IMAGE_MAX + 1,
+            RAMFS_SEED_IMAGE_MAX + 1,
             RAMFS_SEED_ERROR_SIZE
         )
     );
@@ -135,7 +135,7 @@ static bool seed_header_data_extent_rejections(
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
-            MICROS_RAMFS_SEED_IMAGE_MAX,
+            RAMFS_SEED_IMAGE_MAX,
             RAMFS_SEED_ERROR_CAPACITY
         )
     );

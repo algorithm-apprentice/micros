@@ -464,7 +464,7 @@ enum micros_application_client_error micros_application_swapoff(
 
 enum micros_application_client_error micros_application_blkctl(
     struct micros_application_client *client,
-    struct micros_blkctl_wire *wire,
+    struct blkctl_wire *wire,
     struct micros_application_vfs_result *result
 )
 {

@@ -14,7 +14,7 @@ enum {
     BLK_MAX_TRANSFER_BYTES = 4096,
     BLK_CACHE_BLOCK_CAPACITY = 64,
     BLK_CACHE_HASH_CAPACITY = 128,
-    MICROS_BLK_RESIDENT_PAGE_LIMIT = 96,
+    BLK_RESIDENT_PAGE_LIMIT = 96,
 };
 
 /* Kernel BLK_CONTROL syscall (operation 17) commands */
@@ -46,7 +46,7 @@ struct blk_device_info {
 
 _Static_assert(
     sizeof(struct blk_device_info) == 32,
-    "micros_blk_device_info must be exactly 32 bytes"
+    "blk_device_info must be exactly 32 bytes"
 );
 
 /* User-space BLK IPC protocol (0x00090001..0x00090006) */

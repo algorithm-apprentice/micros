@@ -159,7 +159,7 @@ static bool spawn_request_ranges_overlap(
     return (size_t)(a_start - b_start) < right_size;
 }
 
-enum spawn_request_build_error micros_spawn_request_build(
+enum spawn_request_build_error spawn_request_build(
     uint8_t *bytes,
     size_t capacity,
     const char *path,

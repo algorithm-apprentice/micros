@@ -1,5 +1,5 @@
-#ifndef MICROS_LIB_NVME_NVME_H
-#define MICROS_LIB_NVME_NVME_H
+#ifndef NVME_NVME_H
+#define NVME_NVME_H
 
 #include <stdbool.h>
 #include <stddef.h>

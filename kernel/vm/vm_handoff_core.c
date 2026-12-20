@@ -146,9 +146,9 @@ bool vm_handoff_stack_pointer_is_valid(uint64_t stack_pointer)
 {
     return (
         stack_pointer
-            >= MICROS_APPLICATION_STACK_TOP
-                - MICROS_APPLICATION_STACK_OCCUPIED_MAX
-        && stack_pointer < MICROS_APPLICATION_STACK_TOP
+            >= SPAWN_APP_STACK_TOP
+                - SPAWN_APP_STACK_OCCUPIED_MAX
+        && stack_pointer < SPAWN_APP_STACK_TOP
         && stack_pointer % 16 == 0
     );
 }
@@ -241,11 +241,11 @@ static bool record_entries_have_loading_layout(
         if (!vm_handoff_mapping_entry_is_valid(entry)) {
             return false;
         }
-        if (entry->virtual_address == MICROS_APPLICATION_STACK_BASE) {
+        if (entry->virtual_address == SPAWN_APP_STACK_BASE) {
             if (
                 index + 1 != record->entry_count
-                || index < MICROS_APPLICATION_IMAGE_PAGE_MIN
-                || index > MICROS_APPLICATION_IMAGE_PAGE_MAX
+                || index < SPAWN_APP_IMAGE_PAGE_MIN
+                || index > SPAWN_APP_IMAGE_PAGE_MAX
                 || permission_group(entry->permissions) != 2
                 || group != 2
             ) {
@@ -254,9 +254,9 @@ static bool record_entries_have_loading_layout(
             continue;
         }
         if (
-            index >= MICROS_APPLICATION_IMAGE_PAGE_MAX
+            index >= SPAWN_APP_IMAGE_PAGE_MAX
             || entry->virtual_address
-                != MICROS_APPLICATION_ENTRY + index * FRAME_SIZE
+                != SPAWN_APP_ENTRY + index * FRAME_SIZE
         ) {
             return false;
         }
@@ -316,11 +316,11 @@ static bool loading_record_has_valid_selected_prefix(
         return false;
     }
     group = permission_group(previous->permissions);
-    if (previous->virtual_address == MICROS_APPLICATION_STACK_BASE) {
-        return index >= MICROS_APPLICATION_IMAGE_PAGE_MIN && group == 2;
+    if (previous->virtual_address == SPAWN_APP_STACK_BASE) {
+        return index >= SPAWN_APP_IMAGE_PAGE_MIN && group == 2;
     }
-    return index < MICROS_APPLICATION_IMAGE_PAGE_MAX
-        && previous->virtual_address == MICROS_APPLICATION_ENTRY + index * FRAME_SIZE
+    return index < SPAWN_APP_IMAGE_PAGE_MAX
+        && previous->virtual_address == SPAWN_APP_ENTRY + index * FRAME_SIZE
         && group >= 0 && (size_t)group <= index;
 }
 
@@ -342,15 +342,15 @@ bool vm_handoff_loading_record_can_append(
     if (
         record->entry_count != 0
         && record->entries[record->entry_count - 1].virtual_address
-            == MICROS_APPLICATION_STACK_BASE
+            == SPAWN_APP_STACK_BASE
     ) {
         return false;
     }
     next_group = permission_group(entry->permissions);
-    if (entry->virtual_address == MICROS_APPLICATION_STACK_BASE) {
+    if (entry->virtual_address == SPAWN_APP_STACK_BASE) {
         return (
-            record->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MIN
-            && record->entry_count <= MICROS_APPLICATION_IMAGE_PAGE_MAX
+            record->entry_count >= SPAWN_APP_IMAGE_PAGE_MIN
+            && record->entry_count <= SPAWN_APP_IMAGE_PAGE_MAX
             && next_group == 2
             && permission_group(
                 record->entries[record->entry_count - 1].permissions
@@ -358,9 +358,9 @@ bool vm_handoff_loading_record_can_append(
         );
     }
     if (
-        record->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MAX
+        record->entry_count >= SPAWN_APP_IMAGE_PAGE_MAX
         || entry->virtual_address
-            != MICROS_APPLICATION_ENTRY
+            != SPAWN_APP_ENTRY
                 + record->entry_count * FRAME_SIZE
         || next_group < 0
     ) {
@@ -388,7 +388,7 @@ static bool record_entries_have_frozen_layout(
     size_t index;
 
     if (
-        record->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        record->entry_count < SPAWN_APP_IMAGE_PAGE_MIN + 1
         || record->entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || !record_entries_have_loading_layout(record)
     ) {
@@ -396,10 +396,10 @@ static bool record_entries_have_frozen_layout(
     }
     image_page_count = record->entry_count - 1;
     if (
-        image_page_count < MICROS_APPLICATION_IMAGE_PAGE_MIN
-        || image_page_count > MICROS_APPLICATION_IMAGE_PAGE_MAX
+        image_page_count < SPAWN_APP_IMAGE_PAGE_MIN
+        || image_page_count > SPAWN_APP_IMAGE_PAGE_MAX
         || record->entries[image_page_count].virtual_address
-            != MICROS_APPLICATION_STACK_BASE
+            != SPAWN_APP_STACK_BASE
         || permission_group(record->entries[image_page_count - 1].permissions)
             != 2
     ) {
@@ -431,7 +431,7 @@ static bool frozen_record_has_valid_shape(
         record->mapping_generation == 0
         || !vm_handoff_address_is_page_aligned(record->root_physical_address)
         || record->root_physical_address != record->table_frames[0]
-        || record->entry != MICROS_APPLICATION_ENTRY
+        || record->entry != SPAWN_APP_ENTRY
         || !vm_handoff_stack_pointer_is_valid(record->stack_pointer)
         || !record_entries_have_frozen_layout(record)
     ) {
@@ -880,8 +880,8 @@ enum vm_handoff_error vm_handoff_validate_selected(
     const struct vm_handoff_state *state
 )
 {
-    VM01_WORK_HIT("vm01-kernel-selected", MICROS_WORK_OWNER_KERNEL_VM,
-                        MICROS_WORK_KIND_INDEX_PROBE, 1);
+    VM01_WORK_HIT("vm01-kernel-selected", WORK_OWNER_KERNEL_VM,
+                        WORK_KIND_INDEX_PROBE, 1);
     const struct vm_kernel_mapping_record *record;
 
     if (state == NULL
@@ -1028,11 +1028,11 @@ enum vm_handoff_error vm_handoff_state_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-vm-state", MICROS_WORK_OWNER_KERNEL_VM,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-vm-state", WORK_OWNER_KERNEL_VM,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    VM01_WORK_HIT("vm01-kernel-state", MICROS_WORK_OWNER_KERNEL_VM,
-                        MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-kernel-state", WORK_OWNER_KERNEL_VM,
+                        WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     size_t loading_slot;
     size_t frozen_slot;
 
@@ -1211,8 +1211,8 @@ uint64_t vm_load_page_plan_digest(
             entries,
             _Alignof(struct vm_kernel_mapping_entry)
         )
-        || image_page_count < MICROS_APPLICATION_IMAGE_PAGE_MIN
-        || image_page_count > MICROS_APPLICATION_IMAGE_PAGE_MAX
+        || image_page_count < SPAWN_APP_IMAGE_PAGE_MIN
+        || image_page_count > SPAWN_APP_IMAGE_PAGE_MAX
         || data_page_count != image_page_count + 1
         || data_page_count > APPLICATION_RESIDENT_PAGE_MAX
     ) {
