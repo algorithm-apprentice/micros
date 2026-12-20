@@ -1194,6 +1194,11 @@
       "targets": ["test-qemu-sifive-u-ext2-root"]
     },
     {
+      "name": "test-qemu-sysroot-pie",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-sysroot-pie"]
+    },
+    {
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
       "targets": ["test-qemu-vm-fault"]
@@ -2192,6 +2197,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-sifive-u-ext2-root" }
+      ]
+    },
+    {
+      "name": "test-qemu-sysroot-pie",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-sysroot-pie" }
       ]
     },
     {

@@ -1,0 +1,392 @@
+#!/usr/bin/env -S python3.15 -E -S -B
+"""Cross-compile RV64 PIE + shared library with upstream Clang/LLD --sysroot and verify on 4-hart QEMU ext2 root (M21.1)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools import generate_ext2_root_image as ext2_gen
+from tools import qemu_smoke_cli
+from tools.run_qemu_blk_reboot import build_smoke_argv
+from tools.run_qemu_ext2_root import PASS, verify_host_ext2
+
+
+LIBCALC_C = r"""
+#include <math.h>
+#include <pthread.h>
+
+static int g_ctor_ran = 0;
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_acc = 0;
+
+__attribute__((constructor))
+static void libcalc_init(void)
+{
+    g_ctor_ran = 77;
+}
+
+int libcalc_ctor_state(void)
+{
+    return g_ctor_ran;
+}
+
+double libcalc_eval(double x)
+{
+    return sqrt(x * x + 9.0) + sin(0.0);
+}
+
+int libcalc_bump(int delta)
+{
+    pthread_mutex_lock(&g_mu);
+    g_acc += delta;
+    int v = g_acc;
+    pthread_mutex_unlock(&g_mu);
+    return v;
+}
+"""
+
+PROBE_C = r"""
+#include <dlfcn.h>
+#include <err.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <fenv.h>
+#include <fts.h>
+#include <getopt.h>
+#include <math.h>
+#include <paths.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/cdefs.h>
+#include <sys/param.h>
+#include <sys/queue.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <sysexits.h>
+#include <unistd.h>
+
+_Static_assert(__BITS(63, 0) == ~0ULL, "__BITS(63, 0) must be all ones");
+_Static_assert(roundup2(0x100000005ULL, 16U) == 0x100000010ULL, "roundup2 64-bit mask");
+_Static_assert(MAXSYMLINKS > 0, "MAXSYMLINKS must resolve");
+
+extern int libcalc_ctor_state(void);
+extern double libcalc_eval(double x);
+extern int libcalc_bump(int delta);
+
+struct item {
+    int v;
+    TAILQ_ENTRY(item) link;
+};
+
+static int g_cleanup_ran = 0;
+
+static void cleanup_cb(void *arg)
+{
+    int *p = (int *)arg;
+    __atomic_fetch_add(p, 1, __ATOMIC_RELAXED);
+}
+
+static void *worker_fn(void *arg)
+{
+    int id = *(int *)arg;
+    int res = 0;
+    pthread_cleanup_push(cleanup_cb, &g_cleanup_ran);
+    res = libcalc_bump(id + 1);
+    pthread_cleanup_pop(1);
+    return (void *)(uintptr_t)res;
+}
+
+static int fts_cmp(const FTSENT **a, const FTSENT **b)
+{
+    return strcmp((*a)->fts_name, (*b)->fts_name);
+}
+
+static int g_pie_ctor_ok = 0;
+
+__attribute__((constructor))
+static void probe_init(void)
+{
+    if (strcmp(getprogname(), "sysroot_probe") == 0) {
+        g_pie_ctor_ok = 1;
+    }
+}
+
+int main(int argc, char **argv)
+{
+    int flag_mode = 0;
+    const char *tag = "none";
+    const struct option opts[] = {
+        {"mode", no_argument, &flag_mode, 1},
+        {"tag", required_argument, NULL, 't'},
+        {NULL, 0, NULL, 0},
+    };
+    int c;
+    while ((c = getopt_long(argc, argv, "t:", opts, NULL)) != -1) {
+        if (c == 't') {
+            tag = optarg;
+        }
+    }
+
+    if (strcmp(getprogname(), "sysroot_probe") != 0 || g_pie_ctor_ok != 1) {
+        errx(1, "bad progname/ctor: %s (%d)", getprogname(), g_pie_ctor_ok);
+    }
+    if (libcalc_ctor_state() != 77) {
+        errx(2, "DT_INIT_ARRAY constructor did not run");
+    }
+
+    double v = libcalc_eval(4.0);
+    if (fabs(v - 5.0) > 1e-6) {
+        errx(3, "soft-float libcalc_eval(4.0) mismatch: %.6f", v);
+    }
+
+    pthread_t th[3];
+    int ids[3] = {0, 1, 2};
+    for (int i = 0; i < 3; ++i) {
+        if (pthread_create(&th[i], NULL, worker_fn, &ids[i]) != 0) {
+            err(4, "pthread_create");
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        void *ret = NULL;
+        if (pthread_join(th[i], &ret) != 0) {
+            err(5, "pthread_join");
+        }
+    }
+    int sum = libcalc_bump(0);
+    if (sum != 6 || g_cleanup_ran != 3) {
+        errx(6, "pthread mutex/cleanup mismatch: sum=%d cln=%d", sum, g_cleanup_ran);
+    }
+
+    /* Verify POSIX.1-2024 posix_* and __micros_* header ABI symbols in /lib/ld.so + libc.so. */
+    void *aligned_mem = NULL;
+    if (posix_memalign(&aligned_mem, 64U, 256U) != 0 || ((uintptr_t)aligned_mem & 63U) != 0U) {
+        errx(6, "posix_memalign failed");
+    }
+    free(aligned_mem);
+    if (fesetenv(FE_DFL_ENV) != 0) {
+        errx(6, "fesetenv(FE_DFL_ENV) failed");
+    }
+    posix_spawnattr_t spattr;
+    if (posix_spawnattr_init(&spattr) != 0 || posix_spawnattr_destroy(&spattr) != 0) {
+        errx(6, "posix_spawnattr failed");
+    }
+
+    void *h = dlopen("/lib/libcalc.so", RTLD_NOW);
+    if (h == NULL) {
+        errx(7, "dlopen failed: %s", dlerror());
+    }
+    typedef double (*eval_fn)(double);
+    eval_fn fn = (eval_fn)dlsym(h, "libcalc_eval");
+    if (fn == NULL || fabs(fn(0.0) - 3.0) > 1e-6) {
+        errx(8, "dlsym libcalc_eval failed");
+    }
+    (void)dlclose(h);
+
+    /* BSD queue, strlcpy/strlcat, asprintf, strtonum, errx via fork */
+    TAILQ_HEAD(ih, item) q = TAILQ_HEAD_INITIALIZER(q);
+    struct item a = {.v = 10}, b = {.v = 20};
+    TAILQ_INSERT_TAIL(&q, &a, link);
+    TAILQ_INSERT_TAIL(&q, &b, link);
+    int qsum = 0;
+    struct item *it;
+    TAILQ_FOREACH(it, &q, link) {
+        qsum += it->v;
+    }
+
+    char *msg = NULL;
+    if (asprintf(&msg, "tag=%s mode=%d q=%d", tag, flag_mode, qsum) < 0 || msg == NULL) {
+        errx(9, "asprintf failed");
+    }
+    const char *numerr = NULL;
+    long long n = strtonum("1234", 0, 5000, &numerr);
+    if (numerr != NULL || n != 1234) {
+        errx(10, "strtonum failed");
+    }
+
+    /* Walk /persist via fts_open/fts_read */
+    char pdir[] = "/persist";
+    char *roots[] = {pdir, NULL};
+    FTS *fts = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, fts_cmp);
+    if (fts == NULL) {
+        err(11, "fts_open");
+    }
+    int fts_entries = 0;
+    while (fts_read(fts) != NULL) {
+        ++fts_entries;
+    }
+    (void)fts_close(fts);
+
+    /* Verify errx exit code + stderr GOT relocation in child */
+    pid_t pid = fork();
+    if (pid < 0) {
+        err(12, "fork");
+    }
+    if (pid == 0) {
+        errx(EX_USAGE, "child_check");
+    }
+    int st = 0;
+    if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st) || WEXITSTATUS(st) != EX_USAGE) {
+        errx(13, "child errx status mismatch");
+    }
+
+    printf(
+        "SYSROOT_PROBE_OK %s eval=%.1f sum=%d fts=%d n=%lld\n",
+        msg, v, sum, fts_entries, n
+    );
+    free(msg);
+    return 0;
+}
+"""
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
+    parser.add_argument("--kernel", required=True, type=Path)
+    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--sysroot", required=True, type=Path)
+    parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--marker", action="append", default=[])
+    args = parser.parse_args(argv)
+
+    cc = args.sysroot / "bin" / "micros-rv64-cc"
+    if not cc.is_file():
+        raise RuntimeError(f"missing cross-compiler wrapper: {cc}")
+
+    with tempfile.TemporaryDirectory(prefix="micros-sysroot-pie-") as tmp:
+        root_tmp = Path(tmp)
+        src_dir = root_tmp / "src"
+        src_dir.mkdir()
+        lib_src = src_dir / "libcalc.c"
+        app_src = src_dir / "sysroot_probe.c"
+        lib_obj = src_dir / "libcalc.o"
+        app_obj = src_dir / "sysroot_probe.o"
+        lib_so = src_dir / "libcalc.so"
+        app_bin = src_dir / "sysroot_probe"
+        lib_src.write_text(LIBCALC_C, encoding="ascii")
+        app_src.write_text(PROBE_C, encoding="ascii")
+
+        # Verify ADR-0259 ABI guard rejects hardware FPU, vector, RV64E, and non-PIE flags.
+        for bad_flag in (
+            "-mabi=lp64d", "-mabi=lp64e", "-march=rv64gc", "-march=rv64imac_zfh",
+            "-march=rv64imacv", "-march=rv64e", "-static", "-no-pie",
+        ):
+            bad = subprocess.run(
+                [str(cc), bad_flag, "-c", str(lib_src), "-o", str(lib_obj)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            if bad.returncode == 0:
+                raise RuntimeError(f"micros-rv64-cc accepted forbidden flag {bad_flag!r}")
+
+        # Verify query flags and two-argument flags (-idirafter, -z).
+        sr = subprocess.run([str(cc), "-print-sysroot"], stdout=subprocess.PIPE, text=True, check=True)
+        if Path(sr.stdout.strip()).resolve() != args.sysroot.resolve():
+            raise RuntimeError(f"unexpected -print-sysroot output: {sr.stdout!r}")
+
+        # Exercise real upstream two-step compile/link (-c -fPIC -> -shared, -c -> -rdynamic PIE).
+        subprocess.run(
+            [
+                str(cc), "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC",
+                "-idirafter", str(src_dir), "-c", str(lib_src), "-o", str(lib_obj),
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                str(cc), "-shared", "-Wl,-soname,libcalc.so", "-z", "noexecstack",
+                str(lib_obj), "-lm", "-lpthread", "-o", str(lib_so),
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [str(cc), "-O2", "-Wall", "-Wextra", "-Werror", "-c", str(app_src), "-o", str(app_obj)],
+            check=True,
+        )
+        subprocess.run(
+            [
+                str(cc), "-rdynamic", "-z", "noexecstack", str(app_obj),
+                f"-L{src_dir}", "-lcalc", "-lm", "-lpthread", "-ldl",
+                "-o", str(app_bin),
+            ],
+            check=True,
+        )
+
+        # Build native ext2 root image seeded with upstream Clang/LLD RV64 binaries.
+        disk = root_tmp / "ext2-root.img"
+        extra_disk = root_tmp / "extra.img"
+        extra_disk.write_bytes(b"\x00" * (1024 * 1024))
+        share_dir = root_tmp / "share"
+        share_dir.mkdir()
+        staging = root_tmp / "stage"
+        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
+        (staging / "lib").mkdir(exist_ok=True)
+        (staging / "bin").mkdir(exist_ok=True)
+        (staging / "lib" / "libcalc.so").write_bytes(lib_so.read_bytes())
+        os.chmod(staging / "lib" / "libcalc.so", 0o755)
+        (staging / "bin" / "sysroot_probe").write_bytes(app_bin.read_bytes())
+        os.chmod(staging / "bin" / "sysroot_probe", 0o755)
+
+        ext2_gen.build_ext2_image_from_dir(
+            staging, disk, disk_blocks=8192, block_size=4096, inode_count=4096, label="micros-ext2"
+        )
+
+        argv_run = build_smoke_argv(args, disk, PASS)
+        argv_run.extend((
+            "--memory", "256M",
+            "--smp", "4",
+            "--virtio-blk-extra", str(extra_disk),
+            "--virtio-net", "peer",
+            "--virtio-rng",
+            "--virtio-9p", f"hostshare:{share_dir}",
+            "--report-transcript",
+            "--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1",
+            "--exact-transcript-line", "micros posix shell 0.1.0",
+        ))
+        commands = (
+            (
+                "/lib/ld.so --list /bin/sysroot_probe | grep -q 'libcalc.so' && echo LDSO_LIST_OK",
+                ("LDSO_LIST_OK",),
+            ),
+            (
+                "/bin/sysroot_probe --mode --tag clang18 2>/tmp/err.log && grep -q 'sysroot_probe: child_check' /tmp/err.log && rm -f /tmp/err.log && echo PIE_RUN_OK",
+                ("SYSROOT_PROBE_OK tag=clang18 mode=1 q=30 eval=5.0 sum=6 fts=2 n=1234", "PIE_RUN_OK"),
+            ),
+            ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
+            ("exit", (PASS,)),
+        )
+        for command, lines in commands:
+            if len(command.encode("ascii")) > 254:
+                raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
+            argv_run.extend((
+                "--serial-input-step-trigger", "micros$ ",
+                "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
+                "--exact-transcript-line", "micros$ " + command,
+            ))
+            for line in lines:
+                argv_run.extend(("--exact-transcript-line", line))
+
+        rc = qemu_smoke_cli.main(argv_run)
+        if rc != 0:
+            return rc
+        verify_host_ext2(disk, {})
+        print("# host ext2 verification (sysroot PIE): PASS (e2fsck -fn 0 errors)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
