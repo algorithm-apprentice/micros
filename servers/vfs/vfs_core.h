@@ -38,7 +38,8 @@ enum {
     VFS_VNODE_CAPACITY = 512,
     VFS_VNODE_HASH_BUCKETS = 1024,
     VFS_BACKEND_REFERENCE_THRESHOLD = 256,
-    VFS_PENDING_OPERATION_CAPACITY = 1,
+    VFS_PENDING_OPERATION_CAPACITY = 32,
+    VFS_ASYNC_MFS_SLOTS = 8,
     VFS_PIPE_CAPACITY = 16,
     VFS_LOCK_CAPACITY = 128,
     VFS_PTY_OUTPUT_CAPACITY = 512,
@@ -198,6 +199,13 @@ enum vfs_pending_state {
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE = 6,
 #endif
+    VFS_PENDING_TTY_READ_QUEUED = 7,
+    VFS_PENDING_TTY_WRITE_QUEUED = 8,
+    VFS_PENDING_MFS_READ_ASYNC = 9,
+    VFS_PENDING_MFS_WRITE_ASYNC = 10,
+    VFS_PENDING_MFS_READ_QUEUED = 11,
+    VFS_PENDING_MFS_WRITE_QUEUED = 12,
+    VFS_PENDING_MFS_CANCELLED = 13,
 };
 
 enum vfs_page_owner {
@@ -556,15 +564,26 @@ struct vfs_pending_operation {
     uint16_t process_slot;
     uint16_t descriptor;
     uint16_t open_file;
-    uint16_t reserved;
+    uint16_t vnode;
     endpoint_t endpoint;
-    uint64_t reply_token;
+    uint32_t flags;
     grant_t application_grant;
     grant_t tty_grant;
+    uint8_t read_interval;
+    uint8_t async_buf_slot;
+    uint16_t reserved;
+    uint64_t reply_token;
     uint64_t application_offset;
     uint64_t count;
     uint64_t request_id;
+    uint64_t enqueue_seq;
+    uint64_t file_offset;
 };
+
+_Static_assert(
+    sizeof(struct vfs_pending_operation) == 80,
+    "vfs_pending_operation must remain tightly packed without unnamed padding"
+);
 
 struct vfs_spawn_transaction {
     enum vfs_spawn_phase phase;
@@ -1024,8 +1043,11 @@ struct vfs_state {
     uint8_t dynamic_mount_count;
     uint8_t reserved;
     uint64_t next_tty_request_id;
+    uint64_t next_pending_seq;
     uint64_t last_image_token;
     uint64_t last_descriptor_token;
+    uint32_t next_mfs_async_id;
+    uint32_t mfs_async_reserved;
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
     int64_t realtime_offset_ns;
@@ -1055,7 +1077,11 @@ struct vfs_state {
     char swap_path[64];
     enum vfs_page_owner client_page_owner;
     enum vfs_page_owner backend_page_owner;
-    struct vfs_pending_operation pending;
+    enum vfs_page_owner tty_page_owner;
+    uint8_t async_buf_in_use_mask;
+    uint8_t async_mfs_inflight;
+    uint16_t async_reserved;
+    struct vfs_pending_operation pending_ops[VFS_PENDING_OPERATION_CAPACITY];
     struct vfs_spawn_transaction spawn;
     struct vfs_process_record
         processes[VFS_PROCESS_CAPACITY];
@@ -1094,6 +1120,8 @@ struct vfs_state {
     struct vfs_ext2_vol ext2_vols[VFS_EXT2_CAPACITY];
     _Alignas(4096) uint8_t client_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[VFS_TRANSFER_MAX];
+    _Alignas(4096) uint8_t tty_page[VFS_TRANSFER_MAX];
+    _Alignas(4096) uint8_t async_pages[VFS_ASYNC_MFS_SLOTS][VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
         spawn_request_bytes[SPAWN_REQUEST_SIZE_MAX];
     _Alignas(4096) uint8_t
@@ -1418,6 +1446,14 @@ struct vfs_io {
     enum micros_vfs_result (*service_ctl)(
         void *context, uint32_t target
     );
+    enum vfs_backend_status (*mfs_send_async)(
+        void *context,
+        const struct vfs_ramfs_request *request,
+        uint32_t async_id
+    );
+    enum vfs_backend_status (*mfs_drain_async)(
+        void *context
+    );
     void *context;
 };
 
@@ -1484,6 +1520,34 @@ enum vfs_core_error vfs_handle_tty_notification(
     uint64_t events,
     const struct vfs_io *io,
     struct vfs_result_action *action
+);
+
+enum vfs_core_error vfs_handle_mfs_async_result(
+    struct vfs_state *state,
+    uint32_t async_id,
+    uint32_t request_type,
+    const struct vfs_ramfs_response *response,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+);
+
+enum vfs_core_error vfs_abort_all_mfs_async(
+    struct vfs_state *state,
+    const struct vfs_io *io
+);
+
+size_t vfs_find_active_tty_pending(
+    const struct vfs_state *state
+);
+
+bool vfs_endpoint_has_any_pending(
+    const struct vfs_state *state,
+    endpoint_t endpoint
+);
+
+enum vfs_core_error vfs_console_pump_queued(
+    struct vfs_state *state,
+    const struct vfs_io *io
 );
 
 enum vfs_core_error vfs_handle_net_notification(

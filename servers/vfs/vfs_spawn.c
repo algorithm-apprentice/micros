@@ -1873,7 +1873,7 @@ enum vfs_core_error vfs_spawn_exec_commit(
         || request->semantic_pid != state->spawn.semantic_pid
         || request->child_endpoint != state->spawn.parent_endpoint
         || !vfs_find_process(state, request->child_endpoint, &process_slot)
-        || state->pending.endpoint == request->child_endpoint
+        || vfs_endpoint_has_tty_pending(state, request->child_endpoint)
         || state->processes[process_slot].waiter_kind != VFS_WAITER_NONE
     ) {
         vfs_prepare_control_result(
@@ -1909,6 +1909,9 @@ enum vfs_core_error vfs_spawn_exec_commit(
         vfs_zero_bytes(&state->spawn, sizeof(state->spawn));
 
         if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        if (vfs_io_cleanup_mfs_pending(state, request->child_endpoint, io, false) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
         if (vfs_release_process_map_pins(state, process_slot, io) != VFS_CORE_OK) {
@@ -1980,7 +1983,7 @@ enum vfs_core_error vfs_spawn_fork_process(
         || state->phase != VFS_PHASE_MOUNTED
         || state->spawn.phase != VFS_SPAWN_IDLE
         || !vfs_find_process(state, request->parent_endpoint, &parent_slot)
-        || state->pending.endpoint == request->parent_endpoint
+        || vfs_endpoint_has_tty_pending(state, request->parent_endpoint)
         || state->processes[parent_slot].waiter_kind != VFS_WAITER_NONE
     ) {
         vfs_prepare_control_result(

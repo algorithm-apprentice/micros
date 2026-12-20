@@ -220,7 +220,7 @@ bool vfs_core_test_state_names_endpoint(
         }
     }
     return (
-        state->pending.endpoint == endpoint
+        vfs_endpoint_has_any_pending(state, endpoint)
         || state->spawn.parent_endpoint == endpoint
         || state->spawn.child_endpoint == endpoint
     );

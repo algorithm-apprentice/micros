@@ -618,6 +618,98 @@ static bool transfer(const struct vfs_mfs *mount,
     return true;
 }
 
+bool vfs_mfs_build_async_io(
+    const struct vfs_ramfs_request *request,
+    uint32_t async_id,
+    struct ipc_message *message_out
+)
+{
+    bool write;
+    struct ipc_message message;
+
+    if (
+        request == NULL
+        || message_out == NULL
+        || async_id == 0U
+        || (request->operation != VFS_RAMFS_READ && request->operation != VFS_RAMFS_WRITE)
+        || !node_is_valid(request->node)
+        || request->grant_offset != 0
+        || request->count == 0
+        || request->grant == GRANT_NONE
+        || request->count > MFS_TRANSFER_MAX
+        || request->file_offset > MICROS_MFS_FILE_SIZE_MAX
+    ) {
+        return false;
+    }
+    write = request->operation == VFS_RAMFS_WRITE;
+    message = make_request(write ? MFS_MESSAGE_WRITE : MFS_MESSAGE_READ, request->node);
+    store64(message.payload + 16, request->file_offset);
+    store32(message.payload + 24, request->count);
+    store32(message.payload + 28, request->grant);
+    store32(message.payload + 40, async_id);
+    mfs_copy(message_out, &message, sizeof(message));
+    return true;
+}
+
+bool vfs_mfs_decode_async_result(
+    endpoint_t mfs_endpoint,
+    const struct ipc_message *message,
+    uint32_t *async_id_out,
+    uint32_t *request_type_out,
+    struct vfs_ramfs_response *response_out
+)
+{
+    uint32_t req_type;
+    uint32_t async_id;
+    enum mfs_result wire_result;
+    uint32_t wire_count;
+
+    if (
+        message == NULL
+        || async_id_out == NULL
+        || request_type_out == NULL
+        || response_out == NULL
+        || message->source != mfs_endpoint
+        || message->reply_token != 0U
+        || message->type != MFS_MESSAGE_ASYNC_RESULT
+        || load32(message->payload) != MFS_PROTOCOL_VERSION
+    ) {
+        return false;
+    }
+    req_type = load32(message->payload + 4);
+    if (req_type != MFS_MESSAGE_READ && req_type != MFS_MESSAGE_WRITE) {
+        return false;
+    }
+    async_id = load32(message->payload + 40);
+    if (async_id == 0U || load32(message->payload + 44) != 0U) {
+        return false;
+    }
+    wire_result = (enum mfs_result)(int32_t)load32(message->payload + 8);
+    wire_count = load32(message->payload + 12);
+    if (wire_result < MFS_RESULT_CALLER || wire_result > MFS_RESULT_OK) {
+        return false;
+    }
+    if (wire_result != MFS_RESULT_OK && !zero_bytes(message->payload + 12, 28)) {
+        return false;
+    }
+    if (!map_result(wire_result, response_out)) {
+        return false;
+    }
+    if (wire_result != MFS_RESULT_OK) {
+        if (req_type == MFS_MESSAGE_READ && wire_result == MFS_RESULT_NO_SPACE) {
+            response_out->failure = VFS_RESULT_NO_SPACE;
+        }
+    } else {
+        if (!zero_bytes(message->payload + 16, 24) || wire_count > MFS_TRANSFER_MAX) {
+            return false;
+        }
+        response_out->count = wire_count;
+    }
+    *async_id_out = async_id;
+    *request_type_out = req_type;
+    return true;
+}
+
 static bool getdents(const struct vfs_mfs *mount,
                      const struct vfs_ramfs_request *request,
                      struct vfs_ramfs_response *reply)

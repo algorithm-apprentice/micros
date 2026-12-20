@@ -32,7 +32,7 @@ bool vfs_core_state_constants_and_initialization_run(
         && VFS_NAME_MAX == 60
         && VFS_DIRECTORY_RECORD_SIZE == 80
         && VFS_BACKEND_REFERENCE_THRESHOLD == 256
-        && VFS_PENDING_OPERATION_CAPACITY == 1
+        && VFS_PENDING_OPERATION_CAPACITY == 32
         && MICROS_VFS_RESIDENT_PAGE_LIMIT == 512
     );
     EXPECT_TRUE(
@@ -173,15 +173,15 @@ bool vfs_core_state_corruption_run(
             &context->fixture.io,
             &action
         ) == VFS_CORE_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_READ_WAIT_COMPLETION
     );
     context->snapshot = context->state;
     context->state.open_files[
-        context->state.pending.open_file
+        context->state.pending_ops[0].open_file
     ].access = VFS_ACCESS_WRITE;
     context->state.open_files[
-        context->state.pending.open_file
+        context->state.pending_ops[0].open_file
     ].open_flags = VFS_OPEN_WRITE;
     EXPECT_TRUE(
         vfs_state_validate(&context->state)

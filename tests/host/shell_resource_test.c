@@ -114,11 +114,45 @@ static bool test_live_tty_state_is_not_hidden(void)
     return true;
 }
 
+static bool test_vfs_async_monotonic_counters(void)
+{
+    reset_resources();
+    baseline.vfs.next_tty_request_id = 1;
+    baseline.vfs.next_pending_seq = 1;
+    baseline.vfs.next_mfs_async_id = 1;
+    current.vfs.next_tty_request_id = 5;
+    current.vfs.next_pending_seq = 12;
+    current.vfs.next_mfs_async_id = 1024;
+    EXPECT_TRUE(shell_same_service_resources(&baseline, &current));
+    EXPECT_TRUE(elf_spawn_same_service_resources(&baseline, &current));
+
+    current.vfs.next_mfs_async_id = 0;
+    EXPECT_TRUE(!shell_same_service_resources(&baseline, &current));
+    current.vfs.next_mfs_async_id = 1024;
+
+    current.vfs.next_pending_seq = 0;
+    EXPECT_TRUE(!shell_same_service_resources(&baseline, &current));
+    current.vfs.next_pending_seq = 12;
+
+    current.vfs.async_mfs_inflight = 1;
+    EXPECT_TRUE(!shell_same_service_resources(&baseline, &current));
+    current.vfs.async_mfs_inflight = 0;
+
+    current.vfs.async_buf_in_use_mask = 1;
+    EXPECT_TRUE(!shell_same_service_resources(&baseline, &current));
+    current.vfs.async_buf_in_use_mask = 0;
+
+    current.vfs.pending_ops[0].state = VFS_PENDING_MFS_READ_ASYNC;
+    EXPECT_TRUE(!shell_same_service_resources(&baseline, &current));
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_empty_head_normalization()
         || !test_live_tty_state_is_not_hidden()
+        || !test_vfs_async_monotonic_counters()
     ) {
         return 1;
     }

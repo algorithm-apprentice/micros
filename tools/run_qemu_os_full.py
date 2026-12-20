@@ -17,6 +17,7 @@ from tools.run_qemu_blk_reboot import build_smoke_argv
 
 
 PASS = "MICROS_FULL_OS_TEST_PASS init=production shell=foreground resources=baseline"
+M20_BENCH_PASS = "MICROS_M20_BENCH_PASS async_vfs=senda speedup=4h_lt_1h bkl=0 order_violations=0"
 BOOT1_PASS = "MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns"
 BOOT2_PASS = "MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok"
 SUITE_NAMES = ("all", "core", "net", "toolchain")
@@ -159,7 +160,7 @@ def _all_boot_steps(boot_number):
     if is_boot1:
         commands = (
             ("uname -s", ("micros",)),
-            (probe_cmd, (probe_pass,)),
+            (probe_cmd, (M20_BENCH_PASS, probe_pass)),
             (
                 'echo "alpha foo" > /persist/src.in; '
                 '{ echo "out.txt: src.in"; '

@@ -554,19 +554,39 @@ enum vfs_core_error vfs_create_backend_grant(
 )
 {
     enum vfs_backend_grant_result grant_result;
-    /* Short controls and NET delegation use client_page while console I/O retains backend_page. */
-    enum vfs_page_owner owner =
+    bool owner_valid = false;
+
+    if (local == state->tty_page && endpoint == state->tty_endpoint) {
+        owner_valid = (state->tty_page_owner == VFS_PAGE_SYNCHRONOUS);
+    } else if (
         local == state->client_page
-            && (endpoint == state->tty_endpoint
-                || (state->net_endpoint != 0U && endpoint == state->net_endpoint))
-        ? state->client_page_owner : state->backend_page_owner;
+        && (endpoint == state->tty_endpoint
+            || (state->net_endpoint != 0U && endpoint == state->net_endpoint))
+    ) {
+        owner_valid = (state->client_page_owner == VFS_PAGE_SYNCHRONOUS);
+    } else {
+        bool is_async_page = false;
+
+        if (endpoint == state->ramfs_endpoint && state->mfs_root) {
+            for (uint8_t s = 0U; s < VFS_ASYNC_MFS_SLOTS; ++s) {
+                if (local == state->async_pages[s]) {
+                    is_async_page = true;
+                    owner_valid = (state->async_buf_in_use_mask & (uint8_t)(1U << s)) != 0U;
+                    break;
+                }
+            }
+        }
+        if (!is_async_page) {
+            owner_valid = (state->backend_page_owner == VFS_PAGE_SYNCHRONOUS);
+        }
+    }
 
     if (
         io == NULL
         || io->backend_grant_create == NULL
         || grant == NULL
         || result == NULL
-        || owner != VFS_PAGE_SYNCHRONOUS
+        || !owner_valid
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }

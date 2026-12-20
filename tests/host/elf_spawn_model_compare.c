@@ -298,9 +298,10 @@ static bool compare_idle_resources(const struct elf_spawn_model_context *context
         || !vm_core_test_bytes_are_zero(context->vfs.spawn_request_bytes, sizeof(context->vfs.spawn_request_bytes))
         || !vm_core_test_bytes_are_zero(context->vfs.spawn_executable_bytes, sizeof(context->vfs.spawn_executable_bytes))
         || memcmp(&context->vfs.spawn, &context->idle_vfs_spawn, sizeof(context->vfs.spawn)) != 0
-        || memcmp(&context->vfs.pending, &context->idle_vfs_pending, sizeof(context->vfs.pending)) != 0
+        || memcmp(context->vfs.pending_ops, context->idle_vfs_pending, sizeof(context->vfs.pending_ops)) != 0
         || context->vfs.client_page_owner != VFS_PAGE_FREE
         || context->vfs.backend_page_owner != VFS_PAGE_FREE
+        || context->vfs.tty_page_owner != VFS_PAGE_FREE
         || context->filesystem.backend_grant_count != 0 || context->filesystem.tty_output_length != 0
         || context->filesystem.pending_read.active || context->filesystem.read_completion.active
         || context->filesystem.write_completion.active || context->filesystem.tty_output_busy) {

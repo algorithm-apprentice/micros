@@ -786,6 +786,229 @@ static int run_rv64imac_abi_checks(int check_persisted_elfs)
     return 0;
 }
 
+static uint64_t osfull_monotonic_ns(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0U;
+    }
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static uint64_t osfull_bench_unit(uint32_t id)
+{
+    uint64_t x = UINT64_C(0x517cc1b727220a95) ^ ((uint64_t)id + 1U);
+
+    for (uint32_t k = 0U; k < 20000000U; ++k) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x += k + 1U;
+    }
+    return x | 1U;
+}
+
+struct m20_io_arg {
+    pthread_barrier_t *barrier;
+    uint32_t id;
+    uint64_t bench_out;
+};
+
+static uint8_t m20_wbuf[2][4096];
+static uint8_t m20_rbuf[2][4096];
+static uint8_t m20_pipe_tx[512];
+static uint8_t m20_pipe_rx[512];
+static char m20_lsbuf[2048];
+
+static void *worker_m20_async_mfs(void *raw)
+{
+    struct m20_io_arg *arg = (struct m20_io_arg *)raw;
+    char path[32];
+    uint8_t *wbuf = m20_wbuf[arg->id & 1U];
+    uint8_t *rbuf = m20_rbuf[arg->id & 1U];
+    int fd;
+
+    snprintf(path, sizeof(path), "/persist/m20_w%u.dat", arg->id);
+    (void)pthread_barrier_wait(arg->barrier);
+    fd = open(path, O_CREAT | O_RDWR | O_TRUNC, 0644);
+    if (fd < 0) {
+        return (void *)(intptr_t)210;
+    }
+    for (uint32_t blk = 0U; blk < 4U; ++blk) {
+        uint8_t fill = (uint8_t)(0x20U + arg->id * 16U + blk);
+
+        memset(wbuf, fill, 4096U);
+        if (write(fd, wbuf, 4096U) != 4096) {
+            (void)close(fd);
+            return (void *)(intptr_t)211;
+        }
+    }
+    if (lseek(fd, 0, SEEK_SET) != 0) {
+        (void)close(fd);
+        return (void *)(intptr_t)212;
+    }
+    for (uint32_t blk = 0U; blk < 4U; ++blk) {
+        uint8_t fill = (uint8_t)(0x20U + arg->id * 16U + blk);
+
+        memset(rbuf, 0, 4096U);
+        if (read(fd, rbuf, 4096U) != 4096) {
+            (void)close(fd);
+            return (void *)(intptr_t)213;
+        }
+        for (size_t i = 0U; i < 4096U; i += 64U) {
+            if (rbuf[i] != fill) {
+                (void)close(fd);
+                return (void *)(intptr_t)214;
+            }
+        }
+    }
+    if (close(fd) != 0 || unlink(path) != 0) {
+        return (void *)(intptr_t)215;
+    }
+    return (void *)(intptr_t)0;
+}
+
+static void *worker_m20_pipe_stream(void *raw)
+{
+    struct m20_io_arg *arg = (struct m20_io_arg *)raw;
+    int pfd[2];
+
+    (void)pthread_barrier_wait(arg->barrier);
+    if (pipe(pfd) != 0) {
+        return (void *)(intptr_t)216;
+    }
+    for (uint32_t i = 0U; i < 64U; ++i) {
+        uint8_t tag = (uint8_t)(0x80U + (i & 0x3fU));
+
+        memset(m20_pipe_tx, tag, sizeof(m20_pipe_tx));
+        memset(m20_pipe_rx, 0, sizeof(m20_pipe_rx));
+        if (write(pfd[1], m20_pipe_tx, sizeof(m20_pipe_tx)) != (ssize_t)sizeof(m20_pipe_tx)
+            || read(pfd[0], m20_pipe_rx, sizeof(m20_pipe_rx)) != (ssize_t)sizeof(m20_pipe_rx)
+            || m20_pipe_rx[0] != tag || m20_pipe_rx[sizeof(m20_pipe_rx) - 1U] != tag) {
+            (void)close(pfd[0]);
+            (void)close(pfd[1]);
+            return (void *)(intptr_t)217;
+        }
+    }
+    (void)close(pfd[0]);
+    (void)close(pfd[1]);
+    return (void *)(intptr_t)0;
+}
+
+static void *worker_m20_bench(void *raw)
+{
+    struct m20_io_arg *arg = (struct m20_io_arg *)raw;
+
+    (void)pthread_barrier_wait(arg->barrier);
+    arg->bench_out = osfull_bench_unit(arg->id);
+    (void)pthread_barrier_wait(arg->barrier);
+    return (void *)(intptr_t)(arg->bench_out == 0U ? 218 : 0);
+}
+
+static int run_m20_async_vfs_and_lockstat_bench(bool print_metrics)
+{
+    pthread_barrier_t bar;
+    pthread_t tids[3];
+    struct m20_io_arg args[4];
+    void *ret = NULL;
+    uint64_t t0;
+    uint64_t t1_ns;
+    uint64_t t4_ns;
+    uint64_t seq_sum = 0U;
+    uint64_t par_sum = 0U;
+
+    /* 1. 4-hart concurrent async SENDA MFS disk I/O (2 files) + pipe stream + /proc/lockstat reads. */
+    CHECK(pthread_barrier_init(&bar, NULL, 4U) == 0, 220);
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        args[i].barrier = &bar;
+        args[i].id = i;
+        args[i].bench_out = 0U;
+    }
+    CHECK(pthread_create(&tids[0], NULL, worker_m20_async_mfs, &args[0]) == 0, 221);
+    CHECK(pthread_create(&tids[1], NULL, worker_m20_async_mfs, &args[1]) == 0, 222);
+    CHECK(pthread_create(&tids[2], NULL, worker_m20_pipe_stream, &args[2]) == 0, 223);
+    (void)pthread_barrier_wait(&bar);
+    for (int sample = 0; sample < 4; ++sample) {
+        int fd = open("/proc/lockstat", O_RDONLY);
+        ssize_t n;
+
+        CHECK(fd >= 0, 224);
+        n = read(fd, m20_lsbuf, sizeof(m20_lsbuf) - 1U);
+        CHECK(n > 0, 225);
+        CHECK(close(fd) == 0, 226);
+    }
+    for (size_t i = 0U; i < 3U; ++i) {
+        CHECK(pthread_join(tids[i], &ret) == 0 && (intptr_t)ret == 0, 227 + (int)i);
+    }
+    CHECK(pthread_barrier_destroy(&bar) == 0, 230);
+
+    /* 2. Deterministic 1-hart vs 4-hart speedup benchmark. */
+    t0 = osfull_monotonic_ns();
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        uint64_t r = osfull_bench_unit(i);
+
+        CHECK(r != 0U, 231);
+        seq_sum ^= r;
+    }
+    t1_ns = osfull_monotonic_ns() - t0;
+
+    CHECK(pthread_barrier_init(&bar, NULL, 4U) == 0, 232);
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        args[i].barrier = &bar;
+        args[i].id = i;
+        args[i].bench_out = 0U;
+    }
+    for (uint32_t i = 1U; i < 4U; ++i) {
+        CHECK(pthread_create(&tids[i - 1U], NULL, worker_m20_bench, &args[i]) == 0, 233);
+    }
+    (void)pthread_barrier_wait(&bar);
+    t0 = osfull_monotonic_ns();
+    args[0].bench_out = osfull_bench_unit(0U);
+    (void)pthread_barrier_wait(&bar);
+    t4_ns = osfull_monotonic_ns() - t0;
+    for (uint32_t i = 1U; i < 4U; ++i) {
+        CHECK(pthread_join(tids[i - 1U], &ret) == 0 && (intptr_t)ret == 0, 234);
+    }
+    CHECK(pthread_barrier_destroy(&bar) == 0, 235);
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        CHECK(args[i].bench_out != 0U, 236);
+        par_sum ^= args[i].bench_out;
+    }
+    CHECK(par_sum == seq_sum && t1_ns > 0U && t4_ns > 0U && t4_ns < t1_ns, 237);
+
+    /* 3. Strict /proc/lockstat v3 zero-BKL and zero-order-violation audit under 4-hart load. */
+    {
+        int fd = open("/proc/lockstat", O_RDONLY);
+        size_t total = 0U;
+
+        CHECK(fd >= 0, 238);
+        while (total + 1U < sizeof(m20_lsbuf)) {
+            ssize_t n = read(fd, m20_lsbuf + total, sizeof(m20_lsbuf) - 1U - total);
+
+            if (n <= 0) {
+                break;
+            }
+            total += (size_t)n;
+        }
+        m20_lsbuf[total] = '\0';
+        CHECK(close(fd) == 0, 239);
+        CHECK(strstr(m20_lsbuf, "kernel\t0\t0\t") != NULL, 240);
+        CHECK(strstr(m20_lsbuf, "order_violations 0\n") != NULL, 241);
+        CHECK(strstr(m20_lsbuf, "objects\t1\t") != NULL && strstr(m20_lsbuf, "ipc\t4\t") != NULL, 242);
+    }
+    if (print_metrics) {
+        printf(
+            "MICROS_M20_BENCH 1h_ms=%lu 4h_ms=%lu speedup_x100=%lu bkl=0 order_violations=0\n",
+            (unsigned long)(t1_ns / UINT64_C(1000000)),
+            (unsigned long)(t4_ns / UINT64_C(1000000)),
+            (unsigned long)((t1_ns * UINT64_C(100)) / t4_ns)
+        );
+    }
+    printf("MICROS_M20_BENCH_PASS async_vfs=senda speedup=4h_lt_1h bkl=0 order_violations=0\n");
+    return 0;
+}
+
 static int run_boot1(void)
 {
     pthread_t threads[3];
@@ -818,6 +1041,7 @@ static int run_boot1(void)
     CHECK(pthread_barrier_destroy(&smp_barrier) == 0, 115);
     CHECK(atomic_load_explicit(&smp_ready_count, memory_order_acquire) == 4U, 116);
     CHECK(smp_accum == UINT64_C(400020000), 117);
+    CHECK(run_m20_async_vfs_and_lockstat_bench(false) == 0, 243);
 
     /* XSI _XOPEN_UNIX, crypt(), ffsl/ffsll, and persistent MFS <ndbm.h> database write (Boot 1). */
     CHECK(sysconf(_SC_XOPEN_UNIX) == 1L && sysconf(_SC_XOPEN_VERSION) == 800L && sysconf(_SC_XOPEN_CRYPT) == 1L, 118);
@@ -902,6 +1126,9 @@ int main(int argc, char **argv)
     }
     if (argc >= 2 && strcmp(argv[1], "boot1") == 0) {
         return run_boot1();
+    }
+    if (argc >= 2 && strcmp(argv[1], "bench") == 0) {
+        return run_m20_async_vfs_and_lockstat_bench(true);
     }
     if (argc >= 2 && strcmp(argv[1], "boot2") == 0) {
         return run_boot2();

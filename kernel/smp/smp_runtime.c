@@ -609,7 +609,12 @@ void smp_notify_runnable_thread(
     self_slot = current_hart != NULL ? slot_for_hart(current_hart) : current_hart_slot();
     if (owner_slot < HART_CAPACITY && owner_slot != self_slot) {
         const struct hart *owner_hart = &objects->harts[owner_slot];
+        uint32_t owner_ready = __atomic_load_n(&owner_hart->ready_count, __ATOMIC_RELAXED);
 
+        if (owner_ready > 1U && thread->cpu_affinity_mask == 0U) {
+            smp_dispatch_pending_work(objects, current_hart);
+            return;
+        }
         if (
             owner_hart->current_thread.generation == 0U
             || owner_hart->accounting_owner == SCHEDULER_ACCOUNTING_IDLE
@@ -629,7 +634,15 @@ void smp_notify_runnable_thread(
         }
         return;
     }
-    /* Runnable thread landed on current hart; if an allowed peer hart is idle, wake it to steal! */
+    /* Runnable thread landed on current hart; wake all needed idle peer harts to steal! */
+    if (
+        thread->cpu_affinity_mask == 0U
+        && self_slot < HART_CAPACITY
+        && __atomic_load_n(&objects->harts[self_slot].ready_count, __ATOMIC_RELAXED) > 1U
+    ) {
+        smp_dispatch_pending_work(objects, current_hart);
+        return;
+    }
     {
         size_t idle_slot = 0U;
         if (smp_select_idle_hart_for_mask(
@@ -1368,27 +1381,53 @@ struct hart_handle smp_select_target_hart_for_mask(
     }
     online_slots = smp_online_slot_mask();
     eff_mask = smp_affinity_effective_mask(affinity_mask, online_slots);
-    if (smp_select_idle_hart_for_mask(objects, online_slots, eff_mask, current_slot, &idle_slot)
-        && idle_slot < HART_CAPACITY
-        && objects->harts[idle_slot].slot_state == KERNEL_OBJECT_SLOT_LIVE) {
-        return (struct hart_handle){
-            .slot = (uint16_t)idle_slot,
-            .generation = objects->harts[idle_slot].generation,
-        };
-    }
-    for (size_t offset = 1U; offset <= HART_CAPACITY; ++offset) {
-        size_t slot = (rr_cursor + offset) % HART_CAPACITY;
+    /* Spread new/migrating threads round-robin across idle harts instead of piling onto slot 1. */
+    {
+        size_t cursor = __atomic_load_n(&rr_cursor, __ATOMIC_RELAXED);
 
-        if (
-            (eff_mask & (UINT64_C(1) << slot)) != 0U
-            && objects->harts[slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
-            && slot != current_slot
-        ) {
-            rr_cursor = slot;
+        for (size_t offset = 1U; offset <= HART_CAPACITY; ++offset) {
+            size_t slot = (cursor + offset) % HART_CAPACITY;
+            const struct hart *cand = &objects->harts[slot];
+
+            if (slot == current_slot || (eff_mask & (UINT64_C(1) << slot)) == 0U) {
+                continue;
+            }
+            if (
+                cand->slot_state == KERNEL_OBJECT_SLOT_LIVE
+                && cand->trap_installed
+                && cand->current_thread.generation == 0U
+                && __atomic_load_n(&cand->ready_count, __ATOMIC_RELAXED) == 0U
+            ) {
+                __atomic_store_n(&rr_cursor, slot, __ATOMIC_RELAXED);
+                return (struct hart_handle){
+                    .slot = (uint16_t)slot,
+                    .generation = cand->generation,
+                };
+            }
+        }
+        if (smp_select_idle_hart_for_mask(objects, online_slots, eff_mask, current_slot, &idle_slot)
+            && idle_slot < HART_CAPACITY
+            && objects->harts[idle_slot].slot_state == KERNEL_OBJECT_SLOT_LIVE) {
+            __atomic_store_n(&rr_cursor, idle_slot, __ATOMIC_RELAXED);
             return (struct hart_handle){
-                .slot = (uint16_t)slot,
-                .generation = objects->harts[slot].generation,
+                .slot = (uint16_t)idle_slot,
+                .generation = objects->harts[idle_slot].generation,
             };
+        }
+        for (size_t offset = 1U; offset <= HART_CAPACITY; ++offset) {
+            size_t slot = (cursor + offset) % HART_CAPACITY;
+
+            if (
+                (eff_mask & (UINT64_C(1) << slot)) != 0U
+                && objects->harts[slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
+                && slot != current_slot
+            ) {
+                __atomic_store_n(&rr_cursor, slot, __ATOMIC_RELAXED);
+                return (struct hart_handle){
+                    .slot = (uint16_t)slot,
+                    .generation = objects->harts[slot].generation,
+                };
+            }
         }
     }
     for (size_t slot = 0U; slot < HART_CAPACITY; ++slot) {

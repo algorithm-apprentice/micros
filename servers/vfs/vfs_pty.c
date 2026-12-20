@@ -77,7 +77,7 @@ bool vfs_park_bg_job(
 {
     struct vfs_process_record *proc = &state->processes[process_slot];
 
-    if (proc->waiter_kind != VFS_WAITER_NONE || state->pending.endpoint == proc->endpoint) {
+    if (proc->waiter_kind != VFS_WAITER_NONE || vfs_endpoint_has_tty_pending(state, proc->endpoint)) {
         *immediate_result = VFS_RESULT_BUSY;
         return false;
     }

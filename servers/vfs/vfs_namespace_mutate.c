@@ -463,7 +463,7 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -596,7 +596,7 @@ enum vfs_core_error vfs_namespace_handle_rename(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -829,7 +829,7 @@ enum vfs_core_error vfs_namespace_handle_link(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1024,7 +1024,7 @@ enum vfs_core_error vfs_namespace_handle_truncate(
         vfs_prepare_result(request, VFS_RESULT_RANGE, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1115,7 +1115,7 @@ enum vfs_core_error vfs_namespace_handle_symlink(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1276,7 +1276,7 @@ enum vfs_core_error vfs_namespace_handle_readlink(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1413,7 +1413,7 @@ enum vfs_core_error vfs_namespace_create_socket_node(
             return VFS_CORE_OK;
         }
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, process->endpoint)) {
         *result = VFS_RESULT_BUSY;
         return VFS_CORE_OK;
     }
@@ -1547,7 +1547,7 @@ enum vfs_core_error vfs_namespace_lookup_socket_node(
             return VFS_CORE_OK;
         }
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, process->endpoint)) {
         *result = VFS_RESULT_BUSY;
         return VFS_CORE_OK;
     }
@@ -2049,7 +2049,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }

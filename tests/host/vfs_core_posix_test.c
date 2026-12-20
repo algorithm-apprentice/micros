@@ -1224,14 +1224,14 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         /* Console read IS cancelled by CONSOLE_ONLY interrupt, freeing state->pending! */
         req = transfer(context, p1, 0, 264, NULL, 4);
         CHECK(dispatch(context, &req, &act) && !act.active
-              && context->state.pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION);
+              && context->state.pending_ops[0].state == VFS_PENDING_TTY_READ_WAIT_COMPLETION);
         context->fixture.async_reply_count = 0;
         jctrl.lifecycle_token = VFS_INTERRUPT_CONSOLE_ONLY;
         jctrl.reply_token = 920;
         CHECK(vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
                   == VFS_CORE_OK
               && ctrl_act.result == VFS_CONTROL_RESULT_OK
-              && context->state.pending.state == VFS_PENDING_NONE
+              && context->state.pending_ops[0].state == VFS_PENDING_NONE
               && context->fixture.async_reply_count == 1
               && context->fixture.async_replies[0].reply_token == 264
               && context->fixture.async_replies[0].result == VFS_RESULT_INTERRUPTED);
@@ -2499,7 +2499,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     bg.child_endpoint = owner;
     CHECK(vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
           == VFS_CORE_OK && response.result == VFS_CONTROL_RESULT_OK
-          && context->state.pending.state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION);
+          && context->state.pending_ops[0].state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION);
     CHECK(vfs_handle_tty_notification(&context->state, TTY_EVENT_COMPLETION, &context->fixture.io, &action)
           == VFS_CORE_OK && action.active && action.reply_token == 821
           && action.result == VFS_RESULT_OK && action.transferred_count == 2);
@@ -2570,7 +2570,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
               == VFS_CORE_OK && response.result == VFS_CONTROL_RESULT_OK);
         req = transfer(context, owner, 0, 823, NULL, 4);
         CHECK(dispatch(context, &req, &action) && !action.active
-              && context->state.pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION);
+              && context->state.pending_ops[0].state == VFS_PENDING_TTY_READ_WAIT_COMPLETION);
         ctrl.semantic_pid = 9;
         CHECK(vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
               == VFS_CORE_OK && response.result == VFS_CONTROL_RESULT_OK);
@@ -2588,7 +2588,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
         context->fixture.async_reply_count = 0;
         CHECK(vfs_handle_control(&context->state, &intr, &context->fixture.io, &response)
               == VFS_CORE_OK && response.result == VFS_CONTROL_RESULT_OK
-              && context->state.pending.state == VFS_PENDING_NONE);
+              && context->state.pending_ops[0].state == VFS_PENDING_NONE);
 
         /* (d) Park console WRITE, mutate descriptor to closed slot -> validate_state must reject. */
         req = transfer(context, owner, 1, 825, (const uint8_t *)"ok", 2);

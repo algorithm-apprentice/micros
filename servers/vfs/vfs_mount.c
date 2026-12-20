@@ -968,7 +968,7 @@ enum vfs_core_error vfs_mount_handle_mount(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1545,7 +1545,7 @@ enum vfs_core_error vfs_mount_handle_umount(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -1825,7 +1825,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
     if ((request->argument & UINT32_C(0x8000)) != 0U) {
         priority = (int32_t)(request->argument & UINT32_C(0x7fff));
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -2069,7 +2069,7 @@ enum vfs_core_error vfs_mount_handle_swapoff(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }

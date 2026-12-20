@@ -1033,7 +1033,7 @@ static enum vfs_core_error handle_accept(
         vfs_prepare_result(request, VFS_RESULT_AGAIN, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.endpoint == request->source) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }

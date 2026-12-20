@@ -104,8 +104,10 @@ static const struct privilege_profile profiles[] = {
         .operations = PRIVILEGE_OPERATION_RECEIVE
             | PRIVILEGE_OPERATION_CALL
             | PRIVILEGE_OPERATION_REPLY
-            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | PRIVILEGE_OPERATION_SENDA,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK) | MFS_RECOVERY_TARGETS,
+        .send_targets = TARGET(VFS),
     },
 #else
     {
@@ -125,11 +127,18 @@ static const struct privilege_profile profiles[] = {
             | PRIVILEGE_OPERATION_CALL
             | PRIVILEGE_OPERATION_REPLY
             | PRIVILEGE_OPERATION_REPLY_RECEIVE
-            | PRIVILEGE_OPERATION_NOTIFY,
+            | PRIVILEGE_OPERATION_NOTIFY
+#ifdef MICROS_BUILD_MFS_ROOT
+            | PRIVILEGE_OPERATION_SENDA
+#endif
+            ,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
             | TARGET(TTY)
             | ROOT_FS_TARGETS
             | VFS_NET_TARGET,
+#ifdef MICROS_BUILD_MFS_ROOT
+        .send_targets = TARGET(MFS),
+#endif
         .notify_targets = TARGET(PM),
         .kernel_operations =
             KERNEL_OPERATION_PLATFORM_CONTROL

@@ -346,65 +346,91 @@ bool init_shell_test_process_report(
         );
     }
     if (frame->a0 == INIT_SHELL_REPORT_BASELINE) {
-        bool baseline_ok = false;
-
-        for (unsigned attempt = 0U; attempt < 32U; ++attempt) {
-            init_shell_wait_other_harts_idle(hart);
-            if (
-                init_shell_baseline(context, process, endpoint)
-                && init_shell_other_harts_are_idle(hart)
-            ) {
-                baseline_ok = true;
-                break;
-            }
-            context->phase = INIT_SHELL_TEST_BASELINE;
-            {
-                uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
-
-                while (riscv_read_time() < until) {
-                }
-            }
+        init_shell_wait_other_harts_idle(hart);
+        if (
+            init_shell_baseline(context, process, endpoint)
+            && init_shell_other_harts_are_idle(hart)
+        ) {
+            context->report_attempts = 0U;
+            frame->sepc += 4;
+            return true;
         }
-        if (!baseline_ok) {
-            init_shell_report_failure(
-                hart,
-                frame,
-                "shell-test-baseline"
-            );
+        context->phase = INIT_SHELL_TEST_BASELINE;
+        if (context->report_attempts < 128U) {
+            uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
+
+            ++context->report_attempts;
+            while (riscv_read_time() < until) {
+            }
+            /* Return via sret without advancing sepc so pending PLIC IRQs routed
+             * to this hart (e.g. UART TX-empty IRQ for TTY) can be serviced. */
+            return true;
         }
-        frame->sepc += 4;
-        return true;
+        init_shell_report_failure(
+            hart,
+            frame,
+            "shell-test-baseline"
+        );
     }
     if (frame->a0 == INIT_SHELL_REPORT_FINAL) {
-        bool final_ok = false;
-
-        for (unsigned attempt = 0U; attempt < 32U; ++attempt) {
-            init_shell_wait_other_harts_idle(hart);
-            if (
-                init_shell_final(context, process)
-                && init_shell_other_harts_are_idle(hart)
+        init_shell_wait_other_harts_idle(hart);
+        if (
+            init_shell_final(context, process)
+            && init_shell_other_harts_are_idle(hart)
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
-                && context->file_leaves_checked
+            && context->file_leaves_checked
 #endif
-            ) {
-                final_ok = true;
-                break;
-            }
-            {
-                uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
+        ) {
+            init_shell_finish(hart, frame);
+        }
+        if (context->report_attempts < 128U) {
+            uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
 
-                while (riscv_read_time() < until) {
+            ++context->report_attempts;
+            while (riscv_read_time() < until) {
+            }
+            /* Yield back to U-mode at the same ebreak so any PLIC IRQ routed to
+             * this hart (UART IRQ 10 / VirtIO-Net IRQ) fires and drains cleanly. */
+            return true;
+        }
+        {
+            uint64_t fail_mask = 0U;
+
+            if (!init_shell_capture(&context->current)) {
+                fail_mask |= UINT64_C(1) << 0;
+            } else {
+                if (!init_shell_runtime_idle(&context->current)) {
+                    fail_mask |= UINT64_C(1) << 1;
+                }
+                if (!init_shell_test_services_idle(
+                    &context->current.services, context->init_endpoint
+                )) {
+                    fail_mask |= UINT64_C(1) << 2;
+                }
+                if (!elf_spawn_same_kernel_resources(
+                    &context->baseline.kernel, &context->current.kernel
+                )) {
+                    fail_mask |= UINT64_C(1) << 3;
+                }
+                if (!shell_same_service_resources(
+                    &context->baseline.services, &context->current.services
+                )) {
+                    fail_mask |= UINT64_C(1) << 4;
                 }
             }
+            if (!init_shell_uart_empty()) {
+                fail_mask |= UINT64_C(1) << 5;
+            }
+            if (!init_shell_other_harts_are_idle(hart)) {
+                fail_mask |= UINT64_C(1) << 6;
+            }
+            frame->a1 = fail_mask;
         }
-        if (!final_ok) {
-            init_shell_report_failure(
-                hart,
-                frame,
-                "shell-test-final-resources"
-            );
-        }
-        init_shell_finish(hart, frame);
+        init_shell_report_failure(
+            hart,
+            frame,
+            "shell-test-final-resources"
+        );
     }
     init_shell_report_failure(
         hart,

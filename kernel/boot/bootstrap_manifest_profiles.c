@@ -214,6 +214,8 @@ static bool io_service_profiles_match(
         );
     const bool vfs_notifies_pm =
         vfs != NULL && (vfs->operations & PRIVILEGE_OPERATION_NOTIFY) != 0;
+    const bool vfs_uses_senda =
+        mfs_root && vfs != NULL && (vfs->operations & PRIVILEGE_OPERATION_SENDA) != 0;
     const uint64_t vfs_allowed_ops =
         KERNEL_OPERATION_PLATFORM_CONTROL
         | KERNEL_OPERATION_DEVICE_CONTROL;
@@ -221,6 +223,17 @@ static bool io_service_profiles_match(
         (vfs != NULL && (vfs->kernel_operations & ~vfs_allowed_ops) == 0)
             ? vfs->kernel_operations
             : 0;
+    const uint32_t vfs_base_call = launcher_target
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_TTY)
+        | root_target
+        | (mfs_root ? (UINT32_C(1) << PRIVILEGE_PROFILE_VM) : 0);
+    const uint32_t vfs_expected_ops = bootstrap_service_operations
+        | PRIVILEGE_OPERATION_REPLY
+        | PRIVILEGE_OPERATION_REPLY_RECEIVE
+        | (vfs_notifies_pm ? PRIVILEGE_OPERATION_NOTIFY : 0)
+        | (vfs_uses_senda ? PRIVILEGE_OPERATION_SENDA : 0);
+    const uint32_t vfs_expected_send = vfs_uses_senda
+        ? (UINT32_C(1) << PRIVILEGE_PROFILE_MFS) : 0;
 
     return profile_matches_optional_targets(
         bootstrap_manifest_find_profile(
@@ -250,22 +263,17 @@ static bool io_service_profiles_match(
             0,
             0
         ))
-        && profile_matches_optional_targets(
-            vfs,
-            PRIVILEGE_PROFILE_VFS,
-            "VFS",
-            bootstrap_service_operations
-                | PRIVILEGE_OPERATION_REPLY
-                | PRIVILEGE_OPERATION_REPLY_RECEIVE
-                | (vfs_notifies_pm ? PRIVILEGE_OPERATION_NOTIFY : 0),
-            launcher_target
-                | (
-                    UINT32_C(1)
-                    << PRIVILEGE_PROFILE_TTY
-                 ) | root_target | (mfs_root ? (UINT32_C(1) << PRIVILEGE_PROFILE_VM) : 0),
-            optional_vfs,
-            vfs_notifies_pm ? (UINT32_C(1) << PRIVILEGE_PROFILE_PM) : 0,
-            vfs_kernel_ops
+        && (
+            vfs != NULL
+            && vfs->id == PRIVILEGE_PROFILE_VFS
+            && bootstrap_manifest_fixed_name_matches_literal(vfs->name, "VFS")
+            && vfs->operations == vfs_expected_ops
+            && (vfs->call_targets & vfs_base_call) == vfs_base_call
+            && (vfs->call_targets & ~(vfs_base_call | optional_vfs)) == 0
+            && vfs->send_targets == vfs_expected_send
+            && vfs->notify_targets == (vfs_notifies_pm ? (UINT32_C(1) << PRIVILEGE_PROFILE_PM) : 0)
+            && vfs->irq_mask == 0
+            && vfs->kernel_operations == vfs_kernel_ops
         );
 }
 
@@ -477,22 +485,30 @@ static bool mfs_profile_matches(
         (ds_present ? (UINT32_C(1) << PRIVILEGE_PROFILE_DS) : 0)
         | (rs_present ? (UINT32_C(1) << PRIVILEGE_PROFILE_RS) : 0);
 
+    const bool mfs_uses_senda =
+        mfs != NULL && (mfs->operations & PRIVILEGE_OPERATION_SENDA) != 0;
+    const uint32_t mfs_expected_ops =
+        PRIVILEGE_OPERATION_RECEIVE
+        | PRIVILEGE_OPERATION_CALL
+        | PRIVILEGE_OPERATION_REPLY
+        | PRIVILEGE_OPERATION_REPLY_RECEIVE
+        | (mfs_uses_senda ? PRIVILEGE_OPERATION_SENDA : 0);
+    const uint32_t mfs_expected_send = mfs_uses_senda
+        ? (UINT32_C(1) << PRIVILEGE_PROFILE_VFS) : 0;
+
     if (mfs == NULL) {
         return true;
     }
-    return blk_present && profile_matches_optional_targets(
-        mfs,
-        PRIVILEGE_PROFILE_MFS,
-        "MFS",
-        PRIVILEGE_OPERATION_RECEIVE
-            | PRIVILEGE_OPERATION_CALL
-            | PRIVILEGE_OPERATION_REPLY
-            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
-        launcher_target | blk_target,
-        optional_calls,
-        0,
-        0
-    );
+    return blk_present
+        && mfs->id == PRIVILEGE_PROFILE_MFS
+        && bootstrap_manifest_fixed_name_matches_literal(mfs->name, "MFS")
+        && mfs->operations == mfs_expected_ops
+        && (mfs->call_targets & (launcher_target | blk_target)) == (launcher_target | blk_target)
+        && (mfs->call_targets & ~(launcher_target | blk_target | optional_calls)) == 0
+        && mfs->send_targets == mfs_expected_send
+        && mfs->notify_targets == 0
+        && mfs->irq_mask == 0
+        && mfs->kernel_operations == 0;
 }
 
 static bool net_profile_matches(
@@ -529,6 +545,21 @@ static bool net_profile_matches(
             == (KERNEL_OPERATION_DEVICE_CONTROL | KERNEL_OPERATION_IRQ_CONTROL)
         && net->irq_mask != 0
         && (net->irq_mask & ~platform_virtio_irq_mask()) == 0;
+}
+
+static bool vfs_mfs_senda_is_symmetric(
+    const struct privilege_profile *profiles,
+    size_t profile_count
+)
+{
+    const struct privilege_profile *vfs =
+        bootstrap_manifest_find_profile(profiles, profile_count, PRIVILEGE_PROFILE_VFS);
+    const struct privilege_profile *mfs =
+        bootstrap_manifest_find_profile(profiles, profile_count, PRIVILEGE_PROFILE_MFS);
+    bool vfs_senda = vfs != NULL && (vfs->operations & PRIVILEGE_OPERATION_SENDA) != 0;
+    bool mfs_senda = mfs != NULL && (mfs->operations & PRIVILEGE_OPERATION_SENDA) != 0;
+
+    return vfs_senda == mfs_senda;
 }
 
 static bool stable_service_profiles_match(
@@ -615,7 +646,8 @@ static bool stable_service_profiles_match(
             profile_count,
             ds_present,
             rs_present
-        );
+        )
+        && vfs_mfs_senda_is_symmetric(profiles, profile_count);
 }
 
 enum bootstrap_error bootstrap_manifest_validate_profile_table(
@@ -657,7 +689,7 @@ enum bootstrap_error bootstrap_manifest_validate_profile_table(
                 profile->send_targets != 0
                 && (
                     profile->operations
-                    & PRIVILEGE_OPERATION_SEND
+                    & PRIVILEGE_OPERATION_SEND_FAMILY_MASK
                 ) == 0
             )
             || (
@@ -1039,6 +1071,14 @@ static enum bootstrap_error validate_service_profile_operations(
                         PRIVILEGE_OPERATION_REPLY
                         | PRIVILEGE_OPERATION_REPLY_RECEIVE
                         | (vfs_notifies_pm ? PRIVILEGE_OPERATION_NOTIFY : 0)
+                        | (
+                            (
+                                (installed_profile_targets & (UINT32_C(1) << PRIVILEGE_PROFILE_MFS)) != 0
+                                && (profile->operations & PRIVILEGE_OPERATION_SENDA) != 0
+                            )
+                                ? PRIVILEGE_OPERATION_SENDA
+                                : 0
+                        )
                     )
                     : 0
                 )
@@ -1086,6 +1126,11 @@ static enum bootstrap_error validate_service_profile_operations(
                     ? (
                         PRIVILEGE_OPERATION_REPLY
                         | PRIVILEGE_OPERATION_REPLY_RECEIVE
+                        | (
+                            (profile->operations & PRIVILEGE_OPERATION_SENDA) != 0
+                                ? PRIVILEGE_OPERATION_SENDA
+                                : 0
+                        )
                     )
                     : 0
                 )
@@ -1198,7 +1243,16 @@ static enum bootstrap_error validate_service_profile_operations(
                 )
             ) != 0
         )
-        || profile->send_targets != 0
+        || profile->send_targets != (
+            (entry->profile_id == PRIVILEGE_PROFILE_VFS
+                && (installed_profile_targets & (UINT32_C(1) << PRIVILEGE_PROFILE_MFS)) != 0
+                && (profile->operations & PRIVILEGE_OPERATION_SENDA) != 0)
+                ? (UINT32_C(1) << PRIVILEGE_PROFILE_MFS)
+            : (entry->profile_id == PRIVILEGE_PROFILE_MFS
+                && (profile->operations & PRIVILEGE_OPERATION_SENDA) != 0)
+                ? (UINT32_C(1) << PRIVILEGE_PROFILE_VFS)
+            : 0
+        )
         || (
             (
                 entry->profile_id == PRIVILEGE_PROFILE_DS
@@ -1302,6 +1356,9 @@ static enum bootstrap_error validate_entry_profile_relationships(
         if (error != BOOTSTRAP_OK) {
             return error;
         }
+    }
+    if (!vfs_mfs_senda_is_symmetric(profiles, profile_count)) {
+        return BOOTSTRAP_ERROR_PROFILE;
     }
     return BOOTSTRAP_OK;
 }

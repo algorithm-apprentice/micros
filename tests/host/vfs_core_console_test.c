@@ -56,9 +56,9 @@ static bool delayed_read_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_READ_WAIT_COMPLETION
-        && context->state.backend_page_owner
+        && context->state.tty_page_owner
             == VFS_PAGE_TTY_READ
         && context->fixture.backend_grant_count == 1
         && context->state.next_tty_request_id == 2
@@ -125,7 +125,7 @@ static bool delayed_read_completion_is_exact(
             input,
             sizeof(input) - 1
         ) == 0
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
     );
     return true;
@@ -169,7 +169,7 @@ static bool prequeued_read_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_READ_WAIT_COMPLETION
         && !context->fixture.pending_read.active
         && context->fixture.read_completion.active
@@ -189,7 +189,7 @@ static bool prequeued_read_completion_is_exact(
             input,
             sizeof(input) - 1
         ) == 0
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
     );
     return true;
@@ -226,11 +226,11 @@ static bool direct_write_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
-        && context->state.pending.tty_grant != GRANT_NONE
-        && context->state.backend_page_owner != VFS_PAGE_FREE
+        && context->state.pending_ops[0].tty_grant != GRANT_NONE
+        && context->state.tty_page_owner != VFS_PAGE_FREE
         && context->state.next_tty_request_id == 3
         && context->fixture.tty_output_length
             == sizeof(output) - 1
@@ -273,7 +273,7 @@ static bool direct_write_completion_is_exact(
         && action.request_type == VFS_MESSAGE_WRITE
         && action.result == VFS_RESULT_OK
         && action.transferred_count == sizeof(output) - 1
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
     );
     return true;
@@ -296,7 +296,7 @@ static bool deferred_write_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
         && context->state.next_tty_request_id == 4
@@ -327,7 +327,7 @@ static bool deferred_write_completion_is_exact(
         ) == VFS_CORE_OK
         && action.active
         && action.transferred_count == sizeof(output) - 1
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
         && context->state.next_tty_request_id == 4
     );
@@ -372,7 +372,7 @@ static bool detach_before_read_completion_is_exact(
             &trusted_result
         ) == VFS_CORE_OK
         && trusted_result == VFS_TRUSTED_OK
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
         && context->state.vnodes[0].local_reference_count == 1
     );
@@ -422,7 +422,7 @@ static bool detach_after_read_completion_is_exact(
             &trusted_result
         ) == VFS_CORE_OK
         && trusted_result == VFS_TRUSTED_PENDING
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
         && context->fixture.backend_grant_count == 0
         && vfs_handle_tty_notification(
@@ -432,7 +432,7 @@ static bool detach_after_read_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && vfs_state_validate(&context->state)
             == VFS_CORE_OK
     );
@@ -470,7 +470,7 @@ static bool detach_during_write_completion_is_exact(
             &context->fixture.io,
             &action
         ) == VFS_CORE_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && vfs_detach(
             &context->state,
@@ -479,7 +479,7 @@ static bool detach_during_write_completion_is_exact(
             &trusted_result
         ) == VFS_CORE_OK
         && trusted_result == VFS_TRUSTED_PENDING
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
         && context->fixture.backend_grant_count == 0
         && context->state.vnodes[0].local_reference_count == 1
@@ -490,7 +490,7 @@ static bool detach_during_write_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
     );
     return true;
 }
@@ -528,7 +528,7 @@ static bool detach_during_pending_write_is_exact(
             &context->fixture.io,
             &action
         ) == VFS_CORE_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.pending_write.active
         && vfs_detach(
@@ -538,7 +538,7 @@ static bool detach_during_pending_write_is_exact(
             &trusted_result
         ) == VFS_CORE_OK
         && trusted_result == VFS_TRUSTED_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
         && context->state.next_tty_request_id == 2
@@ -597,7 +597,7 @@ static bool exit_before_read_completion_is_exact(
             &exit,
             VFS_CONTROL_RESULT_OK
         )
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
         && !vfs_core_test_state_names_endpoint(
@@ -661,9 +661,9 @@ static bool exit_after_read_completion_is_exact(
             &exit,
             VFS_CONTROL_RESULT_OK
         )
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-        && context->state.pending.endpoint == 0
+        && context->state.pending_ops[0].endpoint == 0
         && context->fixture.backend_grant_count == 0
         && !vfs_core_test_state_names_endpoint(
             &context->state,
@@ -676,7 +676,7 @@ static bool exit_after_read_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_NONE
     );
     return true;
@@ -719,7 +719,7 @@ static bool exit_during_write_completion_is_exact(
             &context->fixture.io,
             &action
         ) == VFS_CORE_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && vfs_handle_control(
             &context->state,
@@ -732,9 +732,9 @@ static bool exit_during_write_completion_is_exact(
             &exit,
             VFS_CONTROL_RESULT_OK
         )
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-        && context->state.pending.endpoint == 0
+        && context->state.pending_ops[0].endpoint == 0
         && !vfs_core_test_state_names_endpoint(
             &context->state,
             context->application_endpoint
@@ -746,7 +746,7 @@ static bool exit_during_write_completion_is_exact(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_NONE
     );
     return true;
@@ -791,7 +791,7 @@ static bool exit_during_pending_write_is_exact(
             &context->fixture.io,
             &action
         ) == VFS_CORE_OK
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
         && vfs_handle_control(
@@ -805,9 +805,9 @@ static bool exit_during_pending_write_is_exact(
             &exit,
             VFS_CONTROL_RESULT_OK
         )
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_NONE
-        && context->state.pending.endpoint == 0
+        && context->state.pending_ops[0].endpoint == 0
         && context->fixture.backend_grant_count == 0
         && !context->fixture.pending_write.active
         && context->fixture.tty_output_busy
@@ -952,9 +952,244 @@ static bool nonblocking_console_read_releases_grant(struct vfs_core_test_context
     EXPECT_TRUE(vfs_handle_request(&context->state, &request, &context->fixture.io, &action)
                 == VFS_CORE_OK);
     EXPECT_TRUE(action.active && action.reply_token == request.reply_token && action.result == VFS_RESULT_AGAIN
-                && context->state.pending.state == VFS_PENDING_NONE
+                && context->state.pending_ops[0].state == VFS_PENDING_NONE
                 && context->state.backend_page_owner == VFS_PAGE_FREE
                 && !context->fixture.pending_read.active && context->fixture.backend_grant_count == 0);
+    return true;
+}
+
+static bool multi_pending_tty_and_cross_process_io_is_exact(
+    struct vfs_core_test_context *context
+)
+{
+    endpoint_t peers[VFS_PENDING_OPERATION_CAPACITY + 1];
+    grant_t grants[VFS_PENDING_OPERATION_CAPACITY + 1];
+    struct vfs_request req;
+    struct vfs_result_action action;
+    enum vfs_trusted_result attached;
+    size_t active_slot;
+
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    /* Attach 33 distinct processes (ep[0] is context->application_endpoint). */
+    peers[0] = context->application_endpoint;
+    for (size_t i = 1; i <= VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        peers[i] = UINT32_C(0x00001010) + (uint32_t)i;
+        EXPECT_TRUE(
+            vfs_attach_console(&context->state, peers[i], 0, &attached) == VFS_CORE_OK
+            && attached == VFS_TRUSTED_OK
+        );
+    }
+
+    /* 1. peers[0] blocks on /dev/console read (owns tty_page; backend_page stays FREE). */
+    grants[0] = vfs_test_fixture_add_application_grant(
+        &context->fixture, peers[0], GRANT_PERMISSION_WRITE, NULL, 8
+    );
+    req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+    req.source = peers[0];
+    req.reply_token = UINT64_C(0x5000);
+    req.descriptor = 0;
+    req.grant = grants[0];
+    req.count = 8;
+    EXPECT_TRUE(
+        vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+        && !action.active
+        && context->state.tty_page_owner == VFS_PAGE_TTY_READ
+        && context->state.backend_page_owner == VFS_PAGE_FREE
+    );
+
+    /* 2. Cross-process concurrency: while peers[0] is blocked on TTY, peers[1] opens,
+     *    writes, reads, and closes a regular file with ZERO VFS_RESULT_BUSY! */
+    {
+        static const uint8_t path[] = "/concurrent";
+        static const uint8_t payload[] = "hello32";
+        grant_t pg = vfs_test_fixture_add_application_grant(
+            &context->fixture, peers[1], GRANT_PERMISSION_READ, path, sizeof(path)
+        );
+        grant_t wg = vfs_test_fixture_add_application_grant(
+            &context->fixture, peers[1], GRANT_PERMISSION_READ, payload, sizeof(payload) - 1
+        );
+        grant_t rg = vfs_test_fixture_add_application_grant(
+            &context->fixture, peers[1], GRANT_PERMISSION_WRITE, NULL, 8
+        );
+        uint32_t fd;
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = peers[1];
+        req.reply_token = UINT64_C(0x5050);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE;
+        req.mode = 0644;
+        req.grant = pg;
+        req.path_length = sizeof(path);
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && action.active && action.result == VFS_RESULT_OK
+        );
+        fd = action.descriptor;
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = peers[1];
+        req.reply_token = UINT64_C(0x5051);
+        req.descriptor = fd;
+        req.grant = wg;
+        req.count = sizeof(payload) - 1;
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && action.active && action.result == VFS_RESULT_OK
+            && action.transferred_count == sizeof(payload) - 1
+        );
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_LSEEK);
+        req.source = peers[1];
+        req.reply_token = UINT64_C(0x5052);
+        req.descriptor = fd;
+        req.command = VFS_SEEK_SET;
+        req.seek_offset = 0;
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && action.active && action.result == VFS_RESULT_OK
+        );
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = peers[1];
+        req.reply_token = UINT64_C(0x5053);
+        req.descriptor = fd;
+        req.grant = rg;
+        req.count = sizeof(payload) - 1;
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && action.active && action.result == VFS_RESULT_OK
+            && action.transferred_count == sizeof(payload) - 1
+            && memcmp(vfs_test_fixture_application_bytes(&context->fixture, rg), payload, sizeof(payload) - 1) == 0
+        );
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+        req.source = peers[1];
+        req.reply_token = UINT64_C(0x5054);
+        req.descriptor = fd;
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && action.active && action.result == VFS_RESULT_OK
+            && context->state.tty_page_owner == VFS_PAGE_TTY_READ
+            && context->state.backend_page_owner == VFS_PAGE_FREE
+        );
+        EXPECT_TRUE(
+            vfs_test_fixture_revoke_application_grant(&context->fixture, pg)
+            && vfs_test_fixture_revoke_application_grant(&context->fixture, wg)
+            && vfs_test_fixture_revoke_application_grant(&context->fixture, rg)
+        );
+    }
+
+    /* 3. Fill all remaining 31 pending TTY slots (total 32 concurrent pending ops),
+     *    and verify the 33rd returns VFS_RESULT_BUSY cleanly. */
+    for (size_t i = 1; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        grants[i] = vfs_test_fixture_add_application_grant(
+            &context->fixture, peers[i], GRANT_PERMISSION_WRITE, NULL, 8
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = peers[i];
+        req.reply_token = UINT64_C(0x5000) + (uint64_t)i;
+        req.descriptor = 0;
+        req.grant = grants[i];
+        req.count = 8;
+        EXPECT_TRUE(
+            vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+            && !action.active
+        );
+    }
+    EXPECT_TRUE(vfs_state_validate(&context->state) == VFS_CORE_OK);
+
+    grants[VFS_PENDING_OPERATION_CAPACITY] = vfs_test_fixture_add_application_grant(
+        &context->fixture, peers[VFS_PENDING_OPERATION_CAPACITY], GRANT_PERMISSION_WRITE, NULL, 8
+    );
+    req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+    req.source = peers[VFS_PENDING_OPERATION_CAPACITY];
+    req.reply_token = UINT64_C(0x5000) + VFS_PENDING_OPERATION_CAPACITY;
+    req.descriptor = 0;
+    req.grant = grants[VFS_PENDING_OPERATION_CAPACITY];
+    req.count = 8;
+    EXPECT_TRUE(
+        vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+        && action.active && action.result == VFS_RESULT_BUSY
+    );
+
+    /* 4. Mid-queue detach of peers[15] removes its queued slot cleanly without disturbing others. */
+    EXPECT_TRUE(
+        vfs_detach(&context->state, peers[15], &context->fixture.io, &attached) == VFS_CORE_OK
+        && attached == VFS_TRUSTED_OK
+        && vfs_state_validate(&context->state) == VFS_CORE_OK
+    );
+
+    /* 5. Complete peers[0] -> auto-promotes peers[1] in strict FIFO order. */
+    {
+        uint8_t b0[2] = {'P', '0'};
+        EXPECT_TRUE(
+            vfs_test_fixture_complete_read(&context->fixture, b0, 2)
+            && vfs_handle_tty_notification(&context->state, TTY_EVENT_COMPLETION, &context->fixture.io, &action)
+                == VFS_CORE_OK
+            && action.active && action.reply_token == UINT64_C(0x5000)
+            && action.result == VFS_RESULT_OK && action.transferred_count == 2
+            && memcmp(vfs_test_fixture_application_bytes(&context->fixture, grants[0]), b0, 2) == 0
+        );
+        active_slot = vfs_find_active_tty_pending(&context->state);
+        EXPECT_TRUE(
+            active_slot < VFS_PENDING_OPERATION_CAPACITY
+            && context->state.pending_ops[active_slot].state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+            && context->state.pending_ops[active_slot].endpoint == peers[1]
+            && vfs_state_validate(&context->state) == VFS_CORE_OK
+        );
+    }
+
+    /* 6. Detach peers[1] AFTER TTY completion is ready -> debt holds active slot while peers[2..31]
+     *    stay queued; late TTY_EVENT_COMPLETION clears debt and auto-promotes peers[2]! */
+    {
+        uint8_t b1[2] = {'X', '1'};
+        EXPECT_TRUE(
+            vfs_test_fixture_complete_read(&context->fixture, b1, 2)
+            && vfs_detach(&context->state, peers[1], &context->fixture.io, &attached) == VFS_CORE_OK
+            && attached == VFS_TRUSTED_PENDING
+        );
+        active_slot = vfs_find_active_tty_pending(&context->state);
+        EXPECT_TRUE(
+            active_slot < VFS_PENDING_OPERATION_CAPACITY
+            && context->state.pending_ops[active_slot].state == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
+            && vfs_state_validate(&context->state) == VFS_CORE_OK
+        );
+        EXPECT_TRUE(
+            vfs_handle_tty_notification(&context->state, TTY_EVENT_COMPLETION, &context->fixture.io, &action)
+                == VFS_CORE_OK
+            && !action.active
+        );
+        active_slot = vfs_find_active_tty_pending(&context->state);
+        EXPECT_TRUE(
+            active_slot < VFS_PENDING_OPERATION_CAPACITY
+            && context->state.pending_ops[active_slot].state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+            && context->state.pending_ops[active_slot].endpoint == peers[2]
+            && vfs_state_validate(&context->state) == VFS_CORE_OK
+        );
+    }
+
+    /* 7. Drain remaining queued peers[2..31] (skipping detached peers[15]) in strict FIFO order. */
+    for (size_t i = 2; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        if (i == 15) {
+            continue;
+        }
+        uint8_t tag[2] = {'Q', (uint8_t)('A' + (i % 26))};
+        EXPECT_TRUE(
+            vfs_test_fixture_complete_read(&context->fixture, tag, 2)
+            && vfs_handle_tty_notification(&context->state, TTY_EVENT_COMPLETION, &context->fixture.io, &action)
+                == VFS_CORE_OK
+            && action.active && action.reply_token == UINT64_C(0x5000) + (uint64_t)i
+            && action.result == VFS_RESULT_OK && action.transferred_count == 2
+            && memcmp(vfs_test_fixture_application_bytes(&context->fixture, grants[i]), tag, 2) == 0
+        );
+    }
+    EXPECT_TRUE(
+        vfs_find_active_tty_pending(&context->state) == VFS_PENDING_OPERATION_CAPACITY
+        && context->state.tty_page_owner == VFS_PAGE_FREE
+        && context->state.backend_page_owner == VFS_PAGE_FREE
+        && context->fixture.backend_grant_count == 0
+        && vfs_state_validate(&context->state) == VFS_CORE_OK
+    );
     return true;
 }
 
@@ -981,6 +1216,7 @@ bool vfs_core_console_async_cleanup_run(
         && detach_during_write_completion_is_exact(context)
         && detach_during_pending_write_is_exact(context)
         && grant_and_request_id_failures_are_exact(context)
+        && multi_pending_tty_and_cross_process_io_is_exact(context)
     );
 }
 
@@ -1002,11 +1238,11 @@ bool vfs_core_console_test_drain_run(
             &action
         ) == VFS_CORE_OK
         && !action.active
-        && context->state.pending.state
+        && context->state.pending_ops[0].state
             == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
-        && context->state.pending.reply_token == 99
-        && context->state.pending.request_id == 1
-        && context->state.pending.tty_grant == GRANT_NONE
+        && context->state.pending_ops[0].reply_token == 99
+        && context->state.pending_ops[0].request_id == 1
+        && context->state.pending_ops[0].tty_grant == GRANT_NONE
         && context->fixture.backend_grant_count == 0
         && context->fixture.tty_output_length == 0
     );
@@ -1024,7 +1260,7 @@ bool vfs_core_console_test_drain_run(
         && action.request_type == VFS_TEST_MESSAGE_DRAIN
         && action.result == VFS_RESULT_OK
         && action.transferred_count == 0
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->state.next_tty_request_id == 2
         && context->fixture.backend_grant_count == 0
         && context->fixture.tty_output_length == 0
@@ -1040,7 +1276,7 @@ bool vfs_core_console_test_drain_run(
         && action.active
         && action.reply_token == 100
         && action.result == VFS_RESULT_OK
-        && context->state.pending.state == VFS_PENDING_NONE
+        && context->state.pending_ops[0].state == VFS_PENDING_NONE
         && context->state.next_tty_request_id == 3
     );
     return true;
