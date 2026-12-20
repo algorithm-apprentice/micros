@@ -1,0 +1,200 @@
+#!/usr/bin/env -S python3.15 -E -S -B
+
+"""Drive the two-boot 4-hart native Linux ext2 root filesystem gate (Milestone 19.1b)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools import generate_ext2_root_image as ext2_gen
+from tools import qemu_smoke_cli
+from tools.run_qemu_blk_reboot import build_smoke_argv
+
+
+PASS = "MICROS_FULL_OS_TEST_PASS init=production shell=foreground resources=baseline"
+LONG_NAME_255 = "E" + ("x" * 253) + "Z"
+LONG_PAYLOAD = b"EXT2_ROOT_255_PERSIST\n"
+SLOW_TARGET = "/" + ("s" * 139)
+
+
+def verify_host_ext2(disk: Path, expected_files: dict[str, bytes]) -> None:
+    e2fsck = shutil.which("e2fsck") or "/usr/sbin/e2fsck"
+    debugfs = shutil.which("debugfs") or "/usr/sbin/debugfs"
+    if not os.access(e2fsck, os.X_OK):
+        raise RuntimeError(f"required host tool e2fsck unavailable: {e2fsck}")
+    if not os.access(debugfs, os.X_OK):
+        raise RuntimeError(f"required host tool debugfs unavailable: {debugfs}")
+    res = subprocess.run(
+        [e2fsck, "-fn", str(disk)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"e2fsck -fn failed (rc={res.returncode}):\n{res.stdout}")
+    for fpath, expected in expected_files.items():
+        cat = subprocess.run(
+            [debugfs, "-R", f"cat {fpath}", str(disk)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        if cat.returncode != 0 or cat.stdout != expected:
+            raise RuntimeError(
+                f"debugfs cat {fpath!r} mismatch (rc={cat.returncode}, got={cat.stdout!r}, exp={expected!r})"
+            )
+
+
+def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    if boot_number == 1:
+        return (
+            # 1. Verify /proc/mounts reports native ext2 root + /etc/fstab /run tmpfs
+            (
+                "head -n 1 /proc/mounts && grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo E2_MNT_OK",
+                ("ext2 / ext2 rw 0 0", "E2_MNT_OK"),
+            ),
+            # 2. 255-byte filename create/write/read/ls on ext2 root + 256-byte rejection
+            (
+                "N=$(awk 'BEGIN{s=\"E\";for(i=1;i<254;i++)s=s \"x\";print s \"Z\"}'); cd /persist && printf 'EXT2_ROOT_255_PERSIST\\n' > \"$N\" && cat \"$N\" && ls | awk 'length==255&&/^E.*Z$/{ok=1}END{exit !ok}' && echo E2_255_OK",
+                ("EXT2_ROOT_255_PERSIST", "E2_255_OK"),
+            ),
+            (
+                "N=$(awk 'BEGIN{s=\"E\";for(i=1;i<254;i++)s=s \"x\";print s \"Z\"}'); cd /persist && { touch \"${N}X\" 2>/dev/null || echo E2_256_REJ; }",
+                ("E2_256_REJ",),
+            ),
+            # 3. >1024 inodes simultaneously allocated on ext2 root (1050 files -> impossible on MFS v2!)
+            (
+                "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<1050;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f1049 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
+                ("1049", "1050", "E2_INO_OK"),
+            ),
+            # 4. Hardlinks, fast + slow symlinks, cross-dir directory mv, chmod, truncate
+            (
+                "printf 'HL_DATA\\n' > /persist/hl_a && ln /persist/hl_a /persist/hl_b && rm /persist/hl_a && cat /persist/hl_b && echo E2_HL_OK",
+                ("HL_DATA", "E2_HL_OK"),
+            ),
+            (
+                "ST=$(awk 'BEGIN{s=\"/\";for(i=0;i<139;i++)s=s \"s\";print s}'); ln -s fast_t /persist/sfast && ln -s \"$ST\" /persist/sslow && readlink /persist/sfast && [ \"$(readlink /persist/sslow)\" = \"$ST\" ] && echo E2_SYM_OK",
+                ("fast_t", "E2_SYM_OK"),
+            ),
+            (
+                "mkdir -p /persist/mv_a/sub /persist/mv_b && mv /persist/mv_a/sub /persist/mv_b/sub2 && [ -d /persist/mv_b/sub2 ] && rmdir /persist/mv_b/sub2 /persist/mv_b /persist/mv_a && echo E2_MV_OK",
+                ("E2_MV_OK",),
+            ),
+            # 5. VM swap on 4 KiB ext2 root + RS live MFS crash recovery with active swap + clean swapoff
+            (
+                "dd if=/dev/zero of=/persist/e2swp bs=4096 count=16 2>/dev/null && chmod 600 /persist/e2swp && mkswap /persist/e2swp >/dev/null && swapon /persist/e2swp && echo E2_SWP_OK",
+                ("E2_SWP_OK",),
+            ),
+            (
+                "echo 'PRE_CRASH' > /persist/rec.txt && echo 'crash mfs' > /proc/service_ctl && /sbin/service status mfs | grep -q restarts=1/4 && echo E2_CRASH_OK",
+                ("E2_CRASH_OK",),
+            ),
+            (
+                "grep -q PRE_CRASH /persist/rec.txt && echo 'POST_CRASH' >> /persist/rec.txt && swapoff /persist/e2swp && rm -f /persist/e2swp && echo E2_REC_OK",
+                ("E2_REC_OK",),
+            ),
+            # 6. Clean unmount /run + exit (verifies resources=baseline)
+            ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
+            ("exit", (PASS,)),
+        )
+    return (
+        (
+            "head -n 1 /proc/mounts && grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo E2_B2_MNT_OK",
+            ("ext2 / ext2 rw 0 0", "E2_B2_MNT_OK"),
+        ),
+        (
+            "N=$(awk 'BEGIN{s=\"E\";for(i=1;i<254;i++)s=s \"x\";print s \"Z\"}'); cd /persist && cat \"$N\" && cat /persist/hl_b && readlink /persist/sfast && echo E2_B2_PERSIST_OK",
+            ("EXT2_ROOT_255_PERSIST", "HL_DATA", "fast_t", "E2_B2_PERSIST_OK"),
+        ),
+        (
+            "ST=$(awk 'BEGIN{s=\"/\";for(i=0;i<139;i++)s=s \"s\";print s}'); [ \"$(readlink /persist/sslow)\" = \"$ST\" ] && grep -q POST_CRASH /persist/rec.txt && echo E2_B2_REC_OK",
+            ("E2_B2_REC_OK",),
+        ),
+        ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
+        ("exit", (PASS,)),
+    )
+
+
+def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number: int) -> int:
+    argv = build_smoke_argv(args, disk, PASS)
+    argv.extend((
+        "--memory", "256M",
+        "--smp", "4",
+        "--virtio-blk-extra", str(extra_disk),
+        "--virtio-net", "peer",
+        "--virtio-rng",
+        "--virtio-9p", f"hostshare:{share_dir}",
+        "--report-transcript",
+    ))
+    for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
+        argv.extend(("--exact-transcript-line", line))
+    for command, lines in _boot_commands(boot_number):
+        if len(command.encode("ascii")) > 254:
+            raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
+        argv.extend((
+            "--serial-input-step-trigger", "micros$ ",
+            "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
+            "--exact-transcript-line", "micros$ " + command,
+        ))
+        for line in lines:
+            argv.extend(("--exact-transcript-line", line))
+    return qemu_smoke_cli.main(argv)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
+    parser.add_argument("--kernel", required=True, type=Path)
+    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--marker", action="append", default=[])
+    args = parser.parse_args(argv)
+
+    with tempfile.TemporaryDirectory(prefix="micros-ext2-root-") as tmp:
+        root_tmp = Path(tmp)
+        disk = root_tmp / "ext2-root.img"
+        staging = root_tmp / "stage"
+        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
+        ext2_gen.build_ext2_image_from_dir(
+            staging, disk, disk_blocks=8192, block_size=4096, inode_count=4096, label="micros-ext2"
+        )
+
+        extra_disk = root_tmp / "secondary.img"
+        extra_raw = bytearray(512 * 1024)
+        extra_raw[446 + 4] = 0x83
+        extra_raw[446 + 8 : 446 + 12] = (64).to_bytes(4, "little")
+        extra_raw[446 + 12 : 446 + 16] = (512).to_bytes(4, "little")
+        extra_raw[510:512] = b"\x55\xaa"
+        extra_disk.write_bytes(extra_raw)
+
+        share_dir = root_tmp / "share9p"
+        share_dir.mkdir(parents=True, exist_ok=True)
+        (share_dir / "host_seed.txt").write_text("ext2-root-9p\n", encoding="utf-8")
+
+        expected = {
+            f"/persist/{LONG_NAME_255}": LONG_PAYLOAD,
+            "/persist/hl_b": b"HL_DATA\n",
+            "/persist/rec.txt": b"PRE_CRASH\nPOST_CRASH\n",
+        }
+
+        status = run_boot(args, disk, extra_disk, share_dir, boot_number=1)
+        if status != 0:
+            return status
+        verify_host_ext2(disk, expected)
+        print("# host ext2 verification (after Boot 1): PASS (e2fsck -fn 0 errors, debugfs 255-byte name verified)")
+
+        status = run_boot(args, disk, extra_disk, share_dir, boot_number=2)
+        if status != 0:
+            return status
+        verify_host_ext2(disk, expected)
+        print("# host ext2 verification (after Boot 2): PASS (e2fsck -fn 0 errors, debugfs verified)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

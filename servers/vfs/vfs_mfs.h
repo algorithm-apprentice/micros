@@ -11,15 +11,19 @@ struct vfs_mfs {
         struct ipc_message *message
     );
     endpoint_t endpoint;
+    bool ext2_root;
+    uint32_t inode_count;
+    uint32_t block_size;
 };
 
 enum vfs_backend_status vfs_mfs_call(
-    const struct vfs_mfs *mount,
+    struct vfs_mfs *mount,
     const struct vfs_ramfs_request *request,
     struct vfs_ramfs_response *response
 );
 
 bool vfs_mfs_build_async_io(
+    const struct vfs_mfs *mount,
     const struct vfs_ramfs_request *request,
     uint32_t async_id,
     struct ipc_message *message_out

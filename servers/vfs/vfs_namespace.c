@@ -24,14 +24,34 @@ enum vfs_core_error vfs_namespace_mount(
             &response
         ) != VFS_BACKEND_OK
         || response.result != RAMFS_RESULT_OK
-        || !vfs_filesystem_node_is_valid(state, response.node)
-        || (state->mfs_root ? (uint32_t)response.node != 0 : response.node != VFS_RAMFS_ROOT_NODE)
         || !vfs_mode_is_directory(response.mode)
         || !vfs_mode_is_canonical(response.mode)
-        || response.file_size != 0
-        || response.count != 0
     ) {
         return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (state->mfs_root && response.count == 1U) {
+        if (response.file_size < EXT2_ROOT_INO || response.file_size > UINT32_MAX) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        state->ext2_root = true;
+        state->ext2_inode_count = (uint32_t)response.file_size;
+        if (
+            !vfs_filesystem_node_is_valid(state, response.node)
+            || (uint32_t)response.node != (EXT2_ROOT_INO - 1U)
+        ) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    } else {
+        state->ext2_root = false;
+        state->ext2_inode_count = 0U;
+        if (
+            !vfs_filesystem_node_is_valid(state, response.node)
+            || (state->mfs_root ? (uint32_t)response.node != 0 : response.node != VFS_RAMFS_ROOT_NODE)
+            || response.file_size != 0
+            || response.count != 0
+        ) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
     }
     root = &state->vnodes[0];
     root->state = VFS_VNODE_ACTIVE;

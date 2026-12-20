@@ -114,13 +114,36 @@ static bool replace_lock(struct mfs_state *state, const struct mfs_lock *wanted)
     return true;
 }
 
+enum mfs_result mfs_lock_apply(
+    struct mfs_request *request, uint32_t op, const struct mfs_lock *wanted
+)
+{
+    const struct mfs_lock *conflict = NULL;
+
+    if (wanted->type != MFS_LOCK_UNLCK) {
+        conflict = find_conflict(request->state, wanted);
+    }
+    if (op == MFS_LOCK_OP_GETLK) {
+        if (conflict != NULL) {
+            request->reply.aux[0] = conflict->type;
+            request->reply.aux[1] = conflict->owner_id;
+            request->reply.value[0] = conflict->start;
+            request->reply.value[1] = conflict->unbounded ? 0 : conflict->end - conflict->start;
+        }
+        return MFS_RESULT_OK;
+    }
+    if (conflict != NULL) {
+        return MFS_RESULT_LOCKED;
+    }
+    return replace_lock(request->state, wanted) ? MFS_RESULT_OK : MFS_RESULT_NO_SPACE;
+}
+
 enum mfs_result mfs_lock(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
     const uint32_t op = mfs_read_u32_le(payload + 4);
     const uint32_t type = mfs_read_u32_le(payload + 20);
     const uint64_t length = mfs_read_u64_le(payload + 32);
-    const struct mfs_lock *conflict = NULL;
     struct mfs_lock wanted = {
         .owner_id = mfs_read_u32_le(payload + 16), .type = (uint8_t)type,
         .start = mfs_read_u64_le(payload + 24), .unbounded = length == 0,
@@ -144,22 +167,7 @@ enum mfs_result mfs_lock(struct mfs_request *request)
     if (mfs_dirent_type(mfs_inode(request, wanted.ino)->mode) != MICROS_MFS_DTYPE_REG) {
         return MFS_RESULT_INVALID_OP;
     }
-    if (type != MFS_LOCK_UNLCK) {
-        conflict = find_conflict(request->state, &wanted);
-    }
-    if (op == MFS_LOCK_OP_GETLK) {
-        if (conflict != NULL) {
-            request->reply.aux[0] = conflict->type;
-            request->reply.aux[1] = conflict->owner_id;
-            request->reply.value[0] = conflict->start;
-            request->reply.value[1] = conflict->unbounded ? 0 : conflict->end - conflict->start;
-        }
-        return MFS_RESULT_OK;
-    }
-    if (conflict != NULL) {
-        return MFS_RESULT_LOCKED;
-    }
-    return replace_lock(request->state, &wanted) ? MFS_RESULT_OK : MFS_RESULT_NO_SPACE;
+    return mfs_lock_apply(request, op, &wanted);
 }
 
 void mfs_purge_locks(struct mfs_state *state, uint32_t ino)

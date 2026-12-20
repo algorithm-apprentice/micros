@@ -174,7 +174,7 @@ void vfs_mount_init_root(struct vfs_state *state, uint64_t root_node)
     state->mounts[0].ns_mask = UINT8_C(0xff);
     mount_copy_str(
         state->mounts[0].source, sizeof(state->mounts[0].source),
-        state->mfs_root ? "mfs" : "ramfs"
+        state->ext2_root ? "ext2" : (state->mfs_root ? "mfs" : "ramfs")
     );
     mount_copy_str(state->mounts[0].target, sizeof(state->mounts[0].target), "/");
     mount_copy_str(state->uts_hostnames[0], sizeof(state->uts_hostnames[0]), "micros");
@@ -726,7 +726,7 @@ size_t vfs_mount_format_proc_mounts(
 )
 {
     size_t pos = 0U;
-    const char *root_fs = state->mfs_root ? "mfs" : "ramfs";
+    const char *root_fs = state->ext2_root ? "ext2" : (state->mfs_root ? "mfs" : "ramfs");
     uint8_t ns_bit = mnt_ns < MNT_NS_CAPACITY ? (uint8_t)(UINT8_C(1) << mnt_ns) : UINT8_C(1);
 
     pos = mount_append_str(buf, cap, pos, root_fs);
@@ -772,7 +772,7 @@ size_t vfs_mount_format_proc_mounts(
                 fstype = "tmpfs";
             }
         } else {
-            fstype = state->mfs_root ? "mfs" : "ramfs";
+            fstype = state->ext2_root ? "ext2" : (state->mfs_root ? "mfs" : "ramfs");
         }
 
         pos = mount_append_str(buf, cap, pos, m->source[0] != '\0' ? m->source : fstype);

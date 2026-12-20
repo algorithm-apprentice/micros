@@ -22,6 +22,7 @@ static bool superblock_valid(const struct mfs_state *state)
 
     return sb->magic == MFS_MAGIC && sb->version == MFS_ONDISK_VERSION
         && sb->block_size == MFS_BLOCK_SIZE && sb->total_blocks >= MFS_MIN_TOTAL_BLOCKS
+        && sb->total_blocks <= MFS_MAX_TOTAL_BLOCKS
         && sb->total_blocks <= state->device_blocks && sb->inode_count == MFS_INODE_CAPACITY
         && sb->imap_block == MFS_IMAP_BLOCK && sb->zmap_block == MFS_ZMAP_BLOCK
         && sb->inode_table_block == MFS_INODE_TABLE_BLOCK
@@ -48,6 +49,10 @@ enum mfs_result mfs_mkfs(struct mfs_request *request)
     if (state->mounted) {
         return MFS_RESULT_BUSY;
     }
+    if (state->device_blocks > MFS_MAX_TOTAL_BLOCKS) {
+        return MFS_RESULT_RANGE;
+    }
+    state->is_ext2 = false;
     if (!backend->read_block(backend->context, MFS_SUPERBLOCK_BLOCK, state->scratch.bytes)) {
         return MFS_RESULT_IO;
     }
@@ -142,12 +147,23 @@ enum mfs_result mfs_mount(struct mfs_request *request)
     if (state->mounted) {
         return MFS_RESULT_BUSY;
     }
-    if (!backend->read_block(backend->context, MFS_SUPERBLOCK_BLOCK, (uint8_t *)&state->sb)) {
+    if (!backend->read_block(backend->context, MFS_SUPERBLOCK_BLOCK, state->scratch.bytes)) {
         return MFS_RESULT_IO;
     }
-    if (mfs_bytes_are_zero(&state->sb, sizeof(state->sb))) {
+    if (mfs_bytes_are_zero(state->scratch.bytes, MFS_BLOCK_SIZE)) {
         return MFS_RESULT_NOT_FOUND;
     }
+    if (mfs_read_u32_le(state->scratch.bytes) != MFS_MAGIC) {
+        uint16_t ext2_magic = (uint16_t)state->scratch.bytes[EXT2_SUPER_OFFSET + 56]
+            | ((uint16_t)state->scratch.bytes[EXT2_SUPER_OFFSET + 57] << 8);
+
+        if (ext2_magic == EXT2_MAGIC) {
+            return ext2_root_mount(request, state->scratch.bytes);
+        }
+        return MFS_RESULT_CORRUPT;
+    }
+    state->is_ext2 = false;
+    micros_runtime_memcpy(&state->sb, state->scratch.bytes, sizeof(state->sb));
     if (!superblock_valid(state)) {
         return MFS_RESULT_CORRUPT;
     }

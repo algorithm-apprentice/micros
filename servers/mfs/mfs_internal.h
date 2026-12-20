@@ -99,10 +99,28 @@ enum mfs_result mfs_stat(struct mfs_request *request);
 enum mfs_result mfs_statvfs(struct mfs_request *request);
 enum mfs_result mfs_setattr(struct mfs_request *request);
 enum mfs_result mfs_lock(struct mfs_request *request);
+enum mfs_result mfs_lock_apply(
+    struct mfs_request *request, uint32_t op, const struct mfs_lock *wanted
+);
 enum mfs_result mfs_swap_map(struct mfs_request *request);
 enum mfs_result mfs_swap_unpin(struct mfs_request *request);
 enum mfs_result mfs_reopen(struct mfs_request *request);
 enum mfs_result mfs_repin_swap(struct mfs_request *request);
 void mfs_purge_locks(struct mfs_state *state, uint32_t ino);
+
+bool mfs_cache_read_page(
+    struct mfs_request *request, uint32_t page, uint8_t out[MFS_BLOCK_SIZE]
+);
+bool mfs_cache_write_page(
+    struct mfs_request *request, uint32_t page, const uint8_t in[MFS_BLOCK_SIZE], bool fua
+);
+
+enum mfs_result ext2_root_mount(
+    struct mfs_request *request, const uint8_t block0[MFS_BLOCK_SIZE]
+);
+enum mfs_result ext2_root_dispatch(struct mfs_request *request);
+bool ext2_root_putnode_needs_io(
+    const struct mfs_state *state, const struct ipc_message *request
+);
 
 #endif

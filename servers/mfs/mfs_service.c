@@ -413,7 +413,7 @@ static uint32_t blk_capacity(struct mfs_block_transport *transport)
             return 0;
         }
         blocks = mfs_read_u64_le(message.payload + 16) / BLK_SECTORS_PER_BLOCK;
-        return blocks > MFS_MAX_TOTAL_BLOCKS ? MFS_MAX_TOTAL_BLOCKS : (uint32_t)blocks;
+        return blocks > MFS_EXT2_MAX_TOTAL_BLOCKS ? MFS_EXT2_MAX_TOTAL_BLOCKS : (uint32_t)blocks;
     }
     return 0;
 }
@@ -535,11 +535,17 @@ static enum block_grants_needed request_block_grants(const struct ipc_message *r
     case MFS_MESSAGE_SWAP_MAP:
         return BLOCK_GRANTS_READ;
     case MFS_MESSAGE_LOCK:
-    case MFS_MESSAGE_SWAP_UNPIN:
     case MFS_MESSAGE_REOPEN:
     case MFS_MESSAGE_REPIN_SWAP:
+        return service_state.is_ext2 ? BLOCK_GRANTS_READ : BLOCK_GRANTS_NONE;
+    case MFS_MESSAGE_SWAP_UNPIN:
         return BLOCK_GRANTS_NONE;
     case MFS_MESSAGE_PUTNODE: {
+        if (service_state.is_ext2) {
+            return ext2_root_putnode_needs_io(&service_state, request)
+                ? BLOCK_GRANTS_READ_WRITE
+                : BLOCK_GRANTS_NONE;
+        }
         struct mfs_request call;
         uint32_t inode;
 

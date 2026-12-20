@@ -992,6 +992,8 @@ set(
 
 set(
     MICROS_MFS_CORE_SOURCES
+    lib/fs/ext2.c
+    servers/mfs/ext2_root.c
     servers/mfs/mfs_core.c
     servers/mfs/mfs_inode.c
     servers/mfs/mfs_io.c

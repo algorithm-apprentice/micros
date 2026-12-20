@@ -1430,6 +1430,9 @@ static size_t backend_directory_record_size(
     if (!state->mfs_root) {
         return RAMFS_DIRECTORY_RECORD_SIZE;
     }
+    if (state->ext2_root) {
+        return MFS_DIRENT_EXT256_SIZE;
+    }
     return posix_mode ? MFS_DIRENT_EXT_SIZE : MFS_DIRENT_SIZE;
 }
 
@@ -1479,7 +1482,22 @@ static bool parse_backend_directory_record(
         uint32_t inode = vfs_read_u32_le(source);
         uint32_t fields;
 
-        if (posix_mode) {
+        if (state->ext2_root) {
+            uint32_t generation = vfs_read_u32_le(source + 4);
+            uint32_t reserved = vfs_read_u32_le(source + 12);
+
+            fields = vfs_read_u32_le(source + 8);
+            mode = mfs_directory_mode(fields >> 16);
+            name_length = fields & UINT16_MAX;
+            name = source + 16;
+            if (inode == 0 || inode > state->ext2_inode_count || generation == 0
+                || (generation & UINT32_C(0x80000000)) != 0U
+                || reserved != 0 || mode == 0 || name_length > MFS_EXT2_NAME_MAX
+                || !vfs_bytes_are_zero(name + name_length, 256U - name_length)) {
+                return false;
+            }
+            ino = posix_mode ? (((uint64_t)generation << 32) | (uint64_t)(inode - 1U)) : 0;
+        } else if (posix_mode) {
             uint32_t generation = vfs_read_u32_le(source + 4);
             uint32_t reserved = vfs_read_u32_le(source + 12);
 
@@ -1668,7 +1686,8 @@ static enum vfs_core_error prepare_getdents_transfer(
         const size_t legacy_max_dent =
             (VFS_POSIX_DENT_HEADER_SIZE + RAMFS_NAME_MAX + 1U + (VFS_POSIX_DENT_ALIGN - 1U))
             & ~(size_t)(VFS_POSIX_DENT_ALIGN - 1U);
-        size_t max_dent = is_tmpfs ? VFS_POSIX_DENT_MAX_SIZE : legacy_max_dent;
+        size_t max_dent = (is_tmpfs || state->ext2_root)
+            ? VFS_POSIX_DENT_MAX_SIZE : legacy_max_dent;
 
         record_capacity = request->count >= max_dent
             ? (request->count / max_dent)
@@ -1864,7 +1883,9 @@ enum vfs_core_error vfs_io_handle_getdents(
     ramfs_request.operation = VFS_RAMFS_GETDENTS;
     ramfs_request.node = vnode->node;
     ramfs_request.cursor = open_file->position;
-    ramfs_request.attr_mask = (state->mfs_root && posix_mode) ? MFS_GETDENTS_FLAG_EXT : 0U;
+    ramfs_request.attr_mask = (!vfs_node_is_tmpfs(vnode->node) && state->ext2_root)
+        ? MFS_GETDENTS_FLAG_EXT256
+        : ((state->mfs_root && posix_mode) ? MFS_GETDENTS_FLAG_EXT : 0U);
     vfs_zero_bytes(&response, sizeof(response));
 
     if (open_file->position == vfs_node_directory_end(state, vnode->node)) {
