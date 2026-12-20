@@ -10,6 +10,7 @@
 
 #include "micros/application_client.h"
 #include "micros/device_control.h"
+#include "micros/irq.h"
 #include "micros/rs.h"
 
 static const char *rs_state_str(uint8_t st)
@@ -187,11 +188,16 @@ static int cmd_up(int argc, char **argv)
             char *end = NULL;
             long v = strtol(argv[i + 1], &end, 10);
 
-            if (end == argv[i + 1] || *end != '\0' || v < 1 || v > 31) {
-                (void)fprintf(stderr, "service: invalid -I irq (1..31)\n");
+            if (end == argv[i + 1] || *end != '\0' || v < 1 || v > (long)IRQ_SOURCE_MAX) {
+                (void)fprintf(stderr, "service: invalid -I irq (1..%u)\n",
+                              (unsigned)IRQ_SOURCE_MAX);
                 return 2;
             }
-            hw.irq_mask |= UINT32_C(1) << (uint32_t)v;
+            if (v < 32) {
+                hw.irq_mask |= UINT32_C(1) << (uint32_t)v;
+            } else {
+                hw.irq_mask_hi |= UINT32_C(1) << (uint32_t)(v - 32);
+            }
             has_hw = true;
             i += 2;
         } else {

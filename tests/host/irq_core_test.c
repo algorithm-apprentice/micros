@@ -817,8 +817,8 @@ struct irq_smp_env {
     struct endpoint_registry registry;
     struct irq_router router;
     struct plic_controller plic;
-    uint32_t plic_priorities[32];
-    uint32_t plic_enable[4][1];
+    uint32_t plic_priorities[64];
+    uint32_t plic_enable[4][2];
     uint32_t plic_threshold[4];
     uint32_t plic_claim_complete[4];
     uint32_t rr_cursor;
@@ -1164,12 +1164,142 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     return true;
 }
 
+static bool test_high_irq_sources_32_to_63(void)
+{
+    struct irq_smp_env env;
+    struct privilege_profile profiles[3];
+    struct process_handle procs[3];
+    endpoint_t eps[3];
+    struct hart_handle hart;
+    struct plic_context_registers ctxs[2];
+    struct plic_registers regs;
+    irq_hook_t h32 = IRQ_HOOK_NONE;
+    irq_hook_t h53 = IRQ_HOOK_NONE;
+    irq_hook_t h63 = IRQ_HOOK_NONE;
+    uint32_t claimed = 0U;
+
+    memset(&env, 0, sizeof(env));
+    memset(profiles, 0, sizeof(profiles));
+    env.online_mask = 0x03U;
+    CHECK(kernel_objects_initialize(&env.objects, 1, 2) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env.objects, 0U, &hart) == KERNEL_OBJECT_OK);
+    profiles[0].id = 1;
+    strcpy(profiles[0].name, "RS");
+    profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    profiles[0].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
+    profiles[1].id = 2;
+    strcpy(profiles[1].name, "DRV");
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    profiles[1].irq_mask = (UINT64_C(1) << 32) | (UINT64_C(1) << 53);
+    profiles[1].kernel_operations = KERNEL_OPERATION_IRQ_CONTROL;
+    profiles[2].id = 3;
+    strcpy(profiles[2].name, "DYN");
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    CHECK(endpoint_registry_initialize(&env.registry, profiles, 3) == ENDPOINT_OK);
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(process_create(&env.objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(endpoint_reserve(&env.registry, &env.objects, procs[i], &eps[i]) == ENDPOINT_OK);
+        CHECK(endpoint_install_profile(&env.registry, &env.objects, procs[i], profiles[i].id)
+              == ENDPOINT_OK);
+        CHECK(endpoint_activate(&env.registry, &env.objects, eps[i]) == ENDPOINT_OK);
+    }
+    ctxs[0] = (struct plic_context_registers){
+        .hart_id = 0U, .context_id = 1U,
+        .enable = env.plic_enable[0], .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+    };
+    ctxs[1] = (struct plic_context_registers){
+        .hart_id = 1U, .context_id = 3U,
+        .enable = env.plic_enable[1], .threshold = &env.plic_threshold[1],
+        .claim_complete = &env.plic_claim_complete[1],
+    };
+    regs = (struct plic_registers){
+        .priority = &env.plic_priorities[TTY_UART_IRQ_SOURCE],
+        .priority_base = env.plic_priorities,
+        .enable = env.plic_enable[0],
+        .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+        .tty_source = TTY_UART_IRQ_SOURCE,
+        .source_count = 63U,
+        .context_count = 2U,
+        .boot_hart_id = 0U,
+        .boot_context_id = 1U,
+        .contexts = ctxs,
+    };
+    CHECK(plic_controller_initialize(&env.plic, &regs) == PLIC_OK);
+    irq_router_initialize(&env.router);
+    env.ops = (struct irq_ops){
+        .context = &env,
+        .plic_configure = smp_plic_configure,
+        .plic_unconfigure = smp_plic_unconfigure,
+        .plic_mask = smp_plic_mask,
+        .plic_unmask = smp_plic_unmask,
+        .plic_complete = smp_plic_complete,
+        .sync_external_enable = smp_sync_external_enable,
+        .notify_endpoint = smp_notify_endpoint,
+        .source_reserved_by_tty = smp_source_reserved_by_tty,
+        .plic_set_affinity = smp_plic_set_affinity,
+        .plic_get_affinity = smp_plic_get_affinity,
+        .select_default_hart = smp_select_default_hart,
+    };
+
+    /* Source 64 (> IRQ_SOURCE_MAX = 63) must be rejected cleanly. */
+    CHECK(irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              64U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 16, &env.ops, &h32)
+          == SYSCALL_ABI_ARGUMENT);
+
+    /* Static driver registers PCIe INTA (32) and Cadence GEM (53) in enable word 1. */
+    CHECK(irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              32U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 16, &env.ops, &h32)
+          == SYSCALL_ABI_OK);
+    CHECK(irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              53U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 17, &env.ops, &h53)
+          == SYSCALL_ABI_OK);
+    CHECK((env.plic_enable[1][1] & ((UINT32_C(1) << 0) | (UINT32_C(1) << 21)))
+          == ((UINT32_C(1) << 0) | (UINT32_C(1) << 21)));
+
+    /* Dispatch and re-enable IRQ 53 via hart 1 PLIC context. */
+    env.plic_claim_complete[1] = 53U;
+    CHECK(plic_controller_claim_on_context(&env.plic, 1U, &claimed) == PLIC_OK && claimed == 53U);
+    CHECK(irq_router_dispatch_claimed_on_hart(
+              &env.router, &env.registry, &env.objects, 53U, 1U, &env.ops)
+          == IRQ_DISPATCH_HANDLED);
+    CHECK(env.notified_mask[procs[1].slot] == (UINT64_C(1) << 17));
+    CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h53, &env.ops) == SYSCALL_ABI_OK);
+    CHECK((env.plic_enable[1][1] & (UINT32_C(1) << 21)) != 0U);
+
+    /* RS delegates source 63 via 64-bit IRQ_CONTROL_SET_POLICY, then revokes it cleanly. */
+    CHECK(irq_router_set_policy(
+              &env.router, &env.registry, &env.objects, procs[0], eps[2],
+              UINT64_C(1) << 63, &env.ops)
+          == SYSCALL_ABI_OK);
+    CHECK(irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[2], eps[2],
+              63U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 18, &env.ops, &h63)
+          == SYSCALL_ABI_OK);
+    CHECK((env.plic_enable[1][1] & (UINT32_C(1) << 31)) != 0U);
+    CHECK(irq_router_set_policy(
+              &env.router, &env.registry, &env.objects, procs[0], eps[2],
+              0U, &env.ops)
+          == SYSCALL_ABI_OK);
+    CHECK((env.plic_enable[1][1] & (UINT32_C(1) << 31)) == 0U);
+
+    CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h32, &env.ops) == SYSCALL_ABI_OK);
+    CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h53, &env.ops) == SYSCALL_ABI_OK);
+    CHECK(env.router.active_hook_count == 0U && env.plic_enable[1][1] == 0U);
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_shared_and_exclusive_lifecycle()
         || !test_randomized_irq_model()
         || !test_per_hart_affinity_and_in_service_migration()
+        || !test_high_irq_sources_32_to_63()
     ) {
         return 1;
     }

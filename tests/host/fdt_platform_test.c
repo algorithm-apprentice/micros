@@ -223,17 +223,38 @@ bool test_platform_parses_qemu_virt_topology(void)
     b_prop_str(&b, "compatible", "simple-bus");
     b_prop_raw(&b, "ranges", NULL, 0);
 
-    /* Non-identity PCI bus must be ignored without error. */
-    b_begin(&b, "pci@30000000");
-    b_prop_u32(&b, "#address-cells", 3);
-    b_prop_u32(&b, "#size-cells", 2);
-    b_prop_u32(&b, "ranges", 1);
-    b_begin(&b, "serial@99990000");
-    b_prop_str(&b, "compatible", "ns16550a");
-    b_prop_reg64(&b, UINT64_C(0x99990000), UINT64_C(0x100));
-    b_prop_u32(&b, "interrupts", 99);
-    b_end(&b);
-    b_end(&b);
+    /* Real QEMU virt PCIe ECAM host bridge (non-identity child serial must still be ignored). */
+    {
+        static const uint32_t pci_ranges[21] = {
+            0x01000000U, 0U, 0U, 0U, 0x03000000U, 0U, 0x00010000U,
+            0x02000000U, 0U, 0x40000000U, 0U, 0x40000000U, 0U, 0x40000000U,
+            0x03000000U, 4U, 0U, 4U, 0U, 4U, 0U,
+        };
+        static const uint32_t pci_imap_mask[4] = {0x1800U, 0U, 0U, 0x7U};
+        static const uint32_t pci_imap[24] = {
+            0x0000U, 0U, 0U, 1U, 9U, 32U,
+            0x0000U, 0U, 0U, 2U, 9U, 33U,
+            0x0000U, 0U, 0U, 3U, 9U, 34U,
+            0x0000U, 0U, 0U, 4U, 9U, 35U,
+        };
+        static const uint32_t pci_bus_range[2] = {0U, 0xffU};
+
+        b_begin(&b, "pci@30000000");
+        b_prop_cells(&b, "interrupt-map-mask", pci_imap_mask, 4);
+        b_prop_cells(&b, "interrupt-map", pci_imap, 24);
+        b_prop_cells(&b, "ranges", pci_ranges, 21);
+        b_prop_reg64(&b, UINT64_C(0x30000000), UINT64_C(0x10000000));
+        b_prop_cells(&b, "bus-range", pci_bus_range, 2);
+        b_prop_str(&b, "compatible", "pci-host-ecam-generic");
+        b_prop_u32(&b, "#address-cells", 3);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_begin(&b, "serial@99990000");
+        b_prop_str(&b, "compatible", "ns16550a");
+        b_prop_reg64(&b, UINT64_C(0x99990000), UINT64_C(0x100));
+        b_prop_u32(&b, "interrupts", 99);
+        b_end(&b);
+        b_end(&b);
+    }
 
     b_begin(&b, "rtc@101000");
     b_prop_str(&b, "compatible", "google,goldfish-rtc");
@@ -290,6 +311,15 @@ bool test_platform_parses_qemu_virt_topology(void)
     EXPECT_TRUE(plat.plic.hart_s_contexts[2] == 5);
     EXPECT_TRUE(plat.plic.hart_s_contexts[3] == 7);
 
+    EXPECT_TRUE(plat.pcie.present);
+    EXPECT_TRUE(plat.pcie.ecam_base == UINT64_C(0x30000000));
+    EXPECT_TRUE(plat.pcie.ecam_size == UINT64_C(0x10000000));
+    EXPECT_TRUE(plat.pcie.mmio32_base == UINT64_C(0x40000000));
+    EXPECT_TRUE(plat.pcie.mmio32_size == UINT64_C(0x40000000));
+    EXPECT_TRUE(plat.pcie.bus_start == 0U && plat.pcie.bus_end == 0xffU);
+    EXPECT_TRUE(plat.pcie.intx_irqs[0] == 32U && plat.pcie.intx_irqs[1] == 33U);
+    EXPECT_TRUE(plat.pcie.intx_irqs[2] == 34U && plat.pcie.intx_irqs[3] == 35U);
+
     /* Apply for boot hart 2 -> context 5! */
     EXPECT_TRUE(platform_info_apply_fdt(&plat, 2U));
     info = platform_info();
@@ -300,7 +330,8 @@ bool test_platform_parses_qemu_virt_topology(void)
     EXPECT_TRUE(info->plic.context_page_base == UINT64_C(0x0c205000));
     EXPECT_TRUE(info->plic.source_count == 95U);
     EXPECT_TRUE(info->plic.target_hart_id == 2U);
-    EXPECT_TRUE(info->virtio_irq_mask == UINT32_C(0x000001fe));
+    EXPECT_TRUE(info->device_irq_mask == (UINT64_C(0x000001fe) | (UINT64_C(0xf) << 32)));
+    EXPECT_TRUE(platform_pcie_info()->present);
     EXPECT_TRUE(info->sv39_cpu_count == 4U);
 
     platform_info_reset_defaults();
@@ -374,6 +405,53 @@ bool test_platform_parses_sifive_u_topology(void)
     b_prop_str(&b, "compatible", "sifive,uart0");
     b_end(&b);
 
+    /* NOR flash spi@10040000 (IRQ 51) must NOT be selected as SD/MMC SPI;
+     * SD/MMC spi@10050000 (IRQ 6, child mmc-spi-slot CS 0) MUST be selected! */
+    b_begin(&b, "spi@10040000");
+    b_prop_str(&b, "compatible", "sifive,spi0");
+    b_prop_reg64(&b, UINT64_C(0x10040000), UINT64_C(0x1000));
+    b_prop_u32(&b, "interrupts", 51);
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "#size-cells", 0);
+    b_begin(&b, "flash@0");
+    b_prop_str(&b, "compatible", "jedec,spi-nor");
+    b_prop_u32(&b, "reg", 0);
+    b_end(&b);
+    b_end(&b);
+
+    b_begin(&b, "spi@10050000");
+    b_prop_str(&b, "compatible", "sifive,spi0");
+    b_prop_reg64(&b, UINT64_C(0x10050000), UINT64_C(0x1000));
+    b_prop_u32(&b, "interrupts", 6);
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "#size-cells", 0);
+    b_begin(&b, "mmc@0");
+    b_prop_str(&b, "compatible", "mmc-spi-slot");
+    b_prop_u32(&b, "reg", 0);
+    b_end(&b);
+    b_end(&b);
+
+    /* Cadence GEM ethernet@10090000 (two reg tuples, IRQ 53, local-mac-address before compatible). */
+    {
+        static const uint8_t gem_mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
+        static const uint32_t gem_reg[8] = {
+            0U, 0x10090000U, 0U, 0x2000U,
+            0U, 0x100a0000U, 0U, 0x1000U,
+        };
+
+        b_begin(&b, "ethernet@10090000");
+        b_prop_u32(&b, "#size-cells", 0);
+        b_prop_u32(&b, "#address-cells", 1);
+        b_prop_raw(&b, "local-mac-address", gem_mac, 6);
+        b_prop_u32(&b, "interrupts", 53);
+        b_prop_cells(&b, "reg", gem_reg, 8);
+        b_prop_str(&b, "compatible", "sifive,fu540-c000-gem");
+        b_begin(&b, "ethernet-phy@0");
+        b_prop_u32(&b, "reg", 0);
+        b_end(&b);
+        b_end(&b);
+    }
+
     b_begin(&b, "interrupt-controller@c000000");
     b_prop_u32(&b, "riscv,ndev", 53);
     b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x4000000));
@@ -414,7 +492,16 @@ bool test_platform_parses_sifive_u_topology(void)
     EXPECT_TRUE(info->plic.source_count == 53U);
     EXPECT_TRUE(info->plic.target_hart_id == 1U);
     EXPECT_TRUE(info->virtio_slot_count == 0U);
-    EXPECT_TRUE(info->virtio_irq_mask == 0U);
+    EXPECT_TRUE(info->spi.present);
+    EXPECT_TRUE(info->spi.base == UINT64_C(0x10050000));
+    EXPECT_TRUE(info->spi.size == UINT64_C(0x1000));
+    EXPECT_TRUE(info->spi.irq_source == 6U && info->spi.chip_select == 0U);
+    EXPECT_TRUE(info->gem.present);
+    EXPECT_TRUE(info->gem.base == UINT64_C(0x10090000));
+    EXPECT_TRUE(info->gem.size == UINT64_C(0x2000));
+    EXPECT_TRUE(info->gem.irq_source == 53U && info->gem.has_mac);
+    EXPECT_TRUE(info->gem.mac[0] == 0x52U && info->gem.mac[5] == 0x56U);
+    EXPECT_TRUE(info->device_irq_mask == ((UINT64_C(1) << 6) | (UINT64_C(1) << 53)));
     EXPECT_TRUE(info->sv39_cpu_count == 3U);
     EXPECT_TRUE(info->sv39_hart_ids[0] == 1U);
     EXPECT_TRUE(info->sv39_hart_ids[1] == 2U);
@@ -734,5 +821,204 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     platform_info_reset_defaults();
     EXPECT_TRUE(platform_plic_hart_count() == 1U);
     EXPECT_TRUE(platform_plic_hart_context(0U)->hart_id == 0U);
+    return true;
+}
+
+bool test_platform_bus_hardening_and_edge_cases(void)
+{
+    static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
+    struct dtb_builder b;
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
+    size_t sz;
+    static const uint32_t plic_irq_ext[4] = {8, 11, 8, 9};
+
+    /* 1. PCIe host bridge under a #size-cells=<1> parent bus (node has #size-cells=<2>)
+     *    with a child root-port node carrying its own ranges/bus-range/interrupt-map,
+     *    plus out-of-range (257) and UART-conflicting (10) IRQs sanitized to 0! */
+    {
+        static const uint32_t pci_ranges[7] = {
+            0x02000000U, 0U, 0x40000000U, 0U, 0x40000000U, 0U, 0x10000000U,
+        };
+        static const uint32_t child_ranges[7] = {
+            0x02000000U, 0U, 0x50000000U, 0U, 0x50000000U, 0U, 0x01000000U,
+        };
+        static const uint32_t pci_imap_mask[4] = {0x1800U, 0U, 0U, 0x7U};
+        static const uint32_t pci_imap[24] = {
+            0x0000U, 0U, 0U, 1U, 9U, 32U,
+            0x0000U, 0U, 0U, 2U, 9U, 257U, /* out of range -> sanitized to 0 */
+            0x0000U, 0U, 0U, 3U, 9U, 10U,  /* UART conflict -> sanitized to 0 */
+            0x0000U, 0U, 0U, 4U, 9U, 35U,
+        };
+        static const uint32_t child_imap[24] = {
+            0x0000U, 0U, 0U, 1U, 9U, 40U,
+            0x0000U, 0U, 0U, 2U, 9U, 41U,
+            0x0000U, 0U, 0U, 3U, 9U, 42U,
+            0x0000U, 0U, 0U, 4U, 9U, 43U,
+        };
+        static const uint32_t pci_bus_range[2] = {0U, 0x1fU};
+        static const uint32_t child_bus_range[2] = {1U, 2U};
+        static const uint32_t pci_reg3[3] = {0U, 0x30000000U, 0x10000000U};
+        static const uint32_t uart_reg3[3] = {0U, 0x10000000U, 0x1000U};
+        static const uint32_t plic_reg3[3] = {0U, 0x0c000000U, 0x00600000U};
+
+        b_init(&b);
+        b_begin(&b, "");
+        b_prop_u32(&b, "#address-cells", 2);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_begin(&b, "memory@80000000");
+        b_prop_str(&b, "device_type", "memory");
+        b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x10000000));
+        b_end(&b);
+        b_begin(&b, "cpus");
+        b_prop_u32(&b, "#address-cells", 1);
+        b_prop_u32(&b, "timebase-frequency", 10000000U);
+        add_cpu(&b, "cpu@0", 0, "riscv,sv39", 8);
+        b_end(&b);
+        b_begin(&b, "soc");
+        b_prop_u32(&b, "#address-cells", 2);
+        b_prop_u32(&b, "#size-cells", 1); /* parent #size-cells=1 != PCIe #size-cells=2! */
+        b_prop_raw(&b, "ranges", NULL, 0);
+
+        b_begin(&b, "pci@30000000");
+        b_prop_u32(&b, "#address-cells", 3);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_prop_cells(&b, "interrupt-map-mask", pci_imap_mask, 4);
+        b_prop_cells(&b, "interrupt-map", pci_imap, 24);
+        b_prop_cells(&b, "ranges", pci_ranges, 7);
+        b_prop_cells(&b, "reg", pci_reg3, 3);
+        b_prop_cells(&b, "bus-range", pci_bus_range, 2);
+        b_prop_str(&b, "compatible", "pci-host-ecam-generic");
+        /* Child root-port node must NOT clobber parent's ranges/bus-range/interrupt-map! */
+        b_begin(&b, "pcie@0,0");
+        b_prop_cells(&b, "ranges", child_ranges, 7);
+        b_prop_cells(&b, "bus-range", child_bus_range, 2);
+        b_prop_cells(&b, "interrupt-map", child_imap, 24);
+        b_end(&b);
+        b_end(&b);
+
+        b_begin(&b, "serial@10000000");
+        b_prop_str(&b, "compatible", "ns16550a");
+        b_prop_cells(&b, "reg", uart_reg3, 3);
+        b_prop_u32(&b, "interrupts", 10);
+        b_end(&b);
+
+        b_begin(&b, "plic@c000000");
+        b_prop_str(&b, "compatible", "sifive,plic-1.0.0");
+        b_prop_cells(&b, "reg", plic_reg3, 3);
+        b_prop_u32(&b, "riscv,ndev", 95);
+        b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 4);
+        b_end(&b);
+
+        b_end(&b); /* soc */
+        b_end(&b); /* / */
+
+        sz = b_finish(&b, blob, sizeof(blob));
+        EXPECT_TRUE(sz > 0);
+        EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+        EXPECT_TRUE(plat.pcie.present);
+        EXPECT_TRUE(plat.pcie.mmio32_base == UINT64_C(0x40000000));
+        EXPECT_TRUE(plat.pcie.mmio32_size == UINT64_C(0x10000000));
+        EXPECT_TRUE(plat.pcie.bus_start == 0U && plat.pcie.bus_end == 0x1fU);
+
+        EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+        EXPECT_TRUE(platform_pcie_info()->present);
+        EXPECT_TRUE(platform_pcie_info()->intx_irqs[0] == 32U);
+        EXPECT_TRUE(platform_pcie_info()->intx_irqs[1] == 0U); /* 257 sanitized! */
+        EXPECT_TRUE(platform_pcie_info()->intx_irqs[2] == 0U); /* UART 10 sanitized! */
+        EXPECT_TRUE(platform_pcie_info()->intx_irqs[3] == 35U);
+        EXPECT_TRUE(platform_device_irq_mask() == ((UINT64_C(1) << 32) | (UINT64_C(1) << 35)));
+
+        /* Runtime exclusion against kernel/RAM drops overlapping PCIe bus and clears its IRQs. */
+        platform_info_exclude_bus_range(UINT64_C(0x40000000), UINT64_C(0x1000));
+        EXPECT_TRUE(!platform_pcie_info()->present);
+        EXPECT_TRUE(platform_device_irq_mask() == 0U);
+    }
+
+    /* 2. PCIe/SPI/GEM overlapping FDT memory or reserved-memory MUST be dropped in fdt_parse_platform! */
+    {
+        static const uint32_t bad_pci_ranges[7] = {
+            0x02000000U, 0U, 0x80000000U, 0U, 0x80000000U, 0U, 0x10000000U, /* overlaps RAM! */
+        };
+
+        b_init(&b);
+        b_begin(&b, "");
+        b_prop_u32(&b, "#address-cells", 2);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_begin(&b, "memory@80000000");
+        b_prop_str(&b, "device_type", "memory");
+        b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x10000000));
+        b_end(&b);
+        b_begin(&b, "reserved-memory");
+        b_prop_u32(&b, "#address-cells", 2);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_prop_raw(&b, "ranges", NULL, 0);
+        b_begin(&b, "fw@10050000");
+        b_prop_reg64(&b, UINT64_C(0x10050000), UINT64_C(0x1000));
+        b_end(&b);
+        b_end(&b);
+        b_begin(&b, "cpus");
+        b_prop_u32(&b, "#address-cells", 1);
+        b_prop_u32(&b, "timebase-frequency", 10000000U);
+        add_cpu(&b, "cpu@0", 0, "riscv,sv39", 8);
+        b_end(&b);
+        b_begin(&b, "soc");
+        b_prop_u32(&b, "#address-cells", 2);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_prop_raw(&b, "ranges", NULL, 0);
+
+        b_begin(&b, "pci@30000000");
+        b_prop_u32(&b, "#address-cells", 3);
+        b_prop_u32(&b, "#size-cells", 2);
+        b_prop_cells(&b, "ranges", bad_pci_ranges, 7);
+        b_prop_reg64(&b, UINT64_C(0x30000000), UINT64_C(0x10000000));
+        b_prop_str(&b, "compatible", "pci-host-ecam-generic");
+        b_end(&b);
+
+        /* SPI overlapping reserved-memory fw@10050000 must be dropped! */
+        b_begin(&b, "spi@10050000");
+        b_prop_str(&b, "compatible", "sifive,spi0");
+        b_prop_reg64(&b, UINT64_C(0x10050000), UINT64_C(0x1000));
+        b_prop_u32(&b, "interrupts", 6);
+        b_prop_u32(&b, "#address-cells", 1);
+        b_prop_u32(&b, "#size-cells", 0);
+        b_begin(&b, "mmc@0");
+        b_prop_str(&b, "compatible", "mmc-spi-slot");
+        b_prop_u32(&b, "reg", 0);
+        b_end(&b);
+        b_end(&b);
+
+        /* GEM overlapping RAM 0x80010000 must be dropped! */
+        b_begin(&b, "ethernet@80010000");
+        b_prop_str(&b, "compatible", "cdns,macb");
+        b_prop_reg64(&b, UINT64_C(0x80010000), UINT64_C(0x2000));
+        b_prop_u32(&b, "interrupts", 53);
+        b_end(&b);
+
+        b_begin(&b, "serial@10000000");
+        b_prop_str(&b, "compatible", "ns16550a");
+        b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x1000));
+        b_prop_u32(&b, "interrupts", 10);
+        b_end(&b);
+
+        b_begin(&b, "plic@c000000");
+        b_prop_str(&b, "compatible", "sifive,plic-1.0.0");
+        b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x00600000));
+        b_prop_u32(&b, "riscv,ndev", 95);
+        b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 4);
+        b_end(&b);
+
+        b_end(&b); /* soc */
+        b_end(&b); /* / */
+
+        sz = b_finish(&b, blob, sizeof(blob));
+        EXPECT_TRUE(sz > 0);
+        EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+        EXPECT_TRUE(!plat.pcie.present);
+        EXPECT_TRUE(!plat.spi.present);
+        EXPECT_TRUE(!plat.gem.present);
+    }
+
+    platform_info_reset_defaults();
     return true;
 }

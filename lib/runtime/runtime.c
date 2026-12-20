@@ -302,13 +302,13 @@ micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook)
 
 micros_runtime_result_t micros_runtime_irq_set_policy(
     endpoint_t target_endpoint,
-    uint32_t allowed_irq_mask
+    uint64_t allowed_irq_mask
 )
 {
     return runtime_syscall(
         IRQ_CONTROL_SET_POLICY,
         (uint64_t)target_endpoint,
-        (uint64_t)allowed_irq_mask,
+        allowed_irq_mask,
         0,
         0,
         0,

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "micros/bootstrap.h"
+#include "micros/irq.h"
 #include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/tty.h"
@@ -71,7 +72,7 @@ static struct platform_info active_platform = {
         {VIRT_DEFAULT_VIRTIO_BASE + 6U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 7U, 0U},
         {VIRT_DEFAULT_VIRTIO_BASE + 7U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 8U, 0U},
     },
-    .virtio_irq_mask = IRQ_VIRTIO_MASK,
+    .device_irq_mask = IRQ_VIRTIO_MASK,
     .timebase_hz = PLATFORM_DEFAULT_TIMEBASE_HZ,
     .sv39_cpu_count = 1U,
     .sv39_hart_ids = {0U},
@@ -166,7 +167,7 @@ void platform_info_reset_defaults(void)
             {VIRT_DEFAULT_VIRTIO_BASE + 6U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 7U, 0U},
             {VIRT_DEFAULT_VIRTIO_BASE + 7U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 8U, 0U},
         },
-        .virtio_irq_mask = IRQ_VIRTIO_MASK,
+        .device_irq_mask = IRQ_VIRTIO_MASK,
         .timebase_hz = PLATFORM_DEFAULT_TIMEBASE_HZ,
         .sv39_cpu_count = 1U,
         .sv39_hart_ids = {0U},
@@ -199,6 +200,88 @@ static bool sv39_identity_range_valid(uint64_t base, uint64_t size)
 static bool ranges_overlap(uint64_t a_base, uint64_t a_size, uint64_t b_base, uint64_t b_size)
 {
     return a_base < b_base + b_size && b_base < a_base + a_size;
+}
+
+static void recompute_active_device_irq_mask(void)
+{
+    uint32_t source_count = active_platform.plic.source_count;
+    uint32_t uart_irq = active_platform.uart.irq_source;
+    uint64_t mask = 0U;
+
+    for (size_t i = 0U; i < active_platform.virtio_slot_count; ++i) {
+        uint32_t irq = active_platform.virtio_slots[i].irq_source;
+
+        if (irq >= 1U && irq <= IRQ_SOURCE_MAX && irq <= source_count && irq != uart_irq) {
+            mask |= UINT64_C(1) << irq;
+        }
+    }
+    if (active_platform.pcie.present) {
+        for (size_t i = 0U; i < 4U; ++i) {
+            uint32_t irq = active_platform.pcie.intx_irqs[i];
+
+            if (irq >= 1U && irq <= IRQ_SOURCE_MAX && irq <= source_count && irq != uart_irq) {
+                mask |= UINT64_C(1) << irq;
+            }
+        }
+    }
+    if (active_platform.spi.present) {
+        uint32_t irq = active_platform.spi.irq_source;
+
+        if (irq >= 1U && irq <= IRQ_SOURCE_MAX && irq <= source_count && irq != uart_irq) {
+            mask |= UINT64_C(1) << irq;
+        }
+    }
+    if (active_platform.gem.present) {
+        uint32_t irq = active_platform.gem.irq_source;
+
+        if (irq >= 1U && irq <= IRQ_SOURCE_MAX && irq <= source_count && irq != uart_irq) {
+            mask |= UINT64_C(1) << irq;
+        }
+    }
+    active_platform.device_irq_mask = mask;
+}
+
+void platform_info_exclude_bus_range(
+    uint64_t physical_base,
+    uint64_t size
+)
+{
+    bool changed = false;
+
+    if (size == 0U || size > UINT64_MAX - physical_base) {
+        return;
+    }
+    if (
+        active_platform.pcie.present
+        && (ranges_overlap(
+                active_platform.pcie.ecam_base, active_platform.pcie.ecam_size,
+                physical_base, size
+            )
+            || ranges_overlap(
+                active_platform.pcie.mmio32_base, active_platform.pcie.mmio32_size,
+                physical_base, size
+            ))
+    ) {
+        zero_bytes(&active_platform.pcie, sizeof(active_platform.pcie));
+        changed = true;
+    }
+    if (
+        active_platform.spi.present
+        && ranges_overlap(active_platform.spi.base, active_platform.spi.size, physical_base, size)
+    ) {
+        zero_bytes(&active_platform.spi, sizeof(active_platform.spi));
+        changed = true;
+    }
+    if (
+        active_platform.gem.present
+        && ranges_overlap(active_platform.gem.base, active_platform.gem.size, physical_base, size)
+    ) {
+        zero_bytes(&active_platform.gem, sizeof(active_platform.gem));
+        changed = true;
+    }
+    if (changed) {
+        recompute_active_device_irq_mask();
+    }
 }
 
 bool platform_info_apply_fdt(
@@ -387,7 +470,7 @@ bool platform_info_apply_fdt(
     }
 
     candidate.virtio_slot_count = 0U;
-    candidate.virtio_irq_mask = 0U;
+    candidate.device_irq_mask = 0U;
     for (size_t i = 0; i < fdt->virtio_slot_count; ++i) {
         const struct fdt_virtio_slot *s = &fdt->virtio_slots[i];
 
@@ -420,11 +503,137 @@ bool platform_info_apply_fdt(
         ++candidate.virtio_slot_count;
         if (
             s->irq_source >= 1U
-            && s->irq_source <= 31U
+            && s->irq_source <= IRQ_SOURCE_MAX
             && s->irq_source <= source_count
             && s->irq_source != candidate.uart.irq_source
         ) {
-            candidate.virtio_irq_mask |= UINT32_C(1) << s->irq_source;
+            candidate.device_irq_mask |= UINT64_C(1) << s->irq_source;
+        }
+    }
+
+    /* Validate optional physical-board buses (PCIe ECAM/MMIO32, SiFive SPI SD, Cadence GEM). */
+    if (fdt->pcie.present) {
+        const struct fdt_pcie_info *p = &fdt->pcie;
+        bool ok = (p->ecam_base % SV39_PAGE_SIZE) == 0U
+            && (p->ecam_size % SV39_PAGE_SIZE) == 0U
+            && p->ecam_size != 0U
+            && p->ecam_size <= (UINT64_C(1) << 30)
+            && sv39_identity_range_valid(p->ecam_base, p->ecam_size)
+            && (p->mmio32_base % SV39_PAGE_SIZE) == 0U
+            && (p->mmio32_size % SV39_PAGE_SIZE) == 0U
+            && p->mmio32_size != 0U
+            && p->mmio32_size <= (UINT64_C(1) << 30)
+            && sv39_identity_range_valid(p->mmio32_base, p->mmio32_size)
+            && !ranges_overlap(p->ecam_base, p->ecam_size, p->mmio32_base, p->mmio32_size)
+            && !ranges_overlap(p->ecam_base, p->ecam_size, uart_page_base, uart_span)
+            && !ranges_overlap(p->ecam_base, p->ecam_size, fdt->plic.base, fdt->plic.size)
+            && !ranges_overlap(p->mmio32_base, p->mmio32_size, uart_page_base, uart_span)
+            && !ranges_overlap(p->mmio32_base, p->mmio32_size, fdt->plic.base, fdt->plic.size);
+
+        for (size_t i = 0U; ok && i < candidate.virtio_slot_count; ++i) {
+            if (
+                ranges_overlap(
+                    p->ecam_base, p->ecam_size,
+                    candidate.virtio_slots[i].base, candidate.virtio_slots[i].size
+                )
+                || ranges_overlap(
+                    p->mmio32_base, p->mmio32_size,
+                    candidate.virtio_slots[i].base, candidate.virtio_slots[i].size
+                )
+            ) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            candidate.pcie = *p;
+            for (size_t i = 0U; i < 4U; ++i) {
+                uint32_t irq = p->intx_irqs[i];
+
+                if (
+                    irq >= 1U
+                    && irq <= IRQ_SOURCE_MAX
+                    && irq <= source_count
+                    && irq != candidate.uart.irq_source
+                ) {
+                    candidate.device_irq_mask |= UINT64_C(1) << irq;
+                } else {
+                    candidate.pcie.intx_irqs[i] = 0U;
+                }
+            }
+        }
+    }
+
+    if (fdt->spi.present) {
+        const struct fdt_spi_info *s = &fdt->spi;
+        uint64_t span = s->size >= SV39_PAGE_SIZE
+            ? ((s->size + SV39_PAGE_SIZE - 1U) & ~(uint64_t)(SV39_PAGE_SIZE - 1U))
+            : SV39_PAGE_SIZE;
+        bool ok = (s->base % SV39_PAGE_SIZE) == 0U
+            && s->size != 0U
+            && span <= 16U * SV39_PAGE_SIZE
+            && sv39_identity_range_valid(s->base, span)
+            && !ranges_overlap(s->base, span, uart_page_base, uart_span)
+            && !ranges_overlap(s->base, span, fdt->plic.base, fdt->plic.size)
+            && (!candidate.pcie.present
+                || (!ranges_overlap(s->base, span, candidate.pcie.ecam_base, candidate.pcie.ecam_size)
+                    && !ranges_overlap(s->base, span, candidate.pcie.mmio32_base, candidate.pcie.mmio32_size)));
+
+        for (size_t i = 0U; ok && i < candidate.virtio_slot_count; ++i) {
+            if (ranges_overlap(s->base, span, candidate.virtio_slots[i].base, candidate.virtio_slots[i].size)) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            candidate.spi = *s;
+            candidate.spi.size = span;
+            if (
+                s->irq_source >= 1U
+                && s->irq_source <= IRQ_SOURCE_MAX
+                && s->irq_source <= source_count
+                && s->irq_source != candidate.uart.irq_source
+            ) {
+                candidate.device_irq_mask |= UINT64_C(1) << s->irq_source;
+            } else {
+                candidate.spi.irq_source = 0U;
+            }
+        }
+    }
+
+    if (fdt->gem.present) {
+        const struct fdt_gem_info *g = &fdt->gem;
+        uint64_t span = g->size >= SV39_PAGE_SIZE
+            ? ((g->size + SV39_PAGE_SIZE - 1U) & ~(uint64_t)(SV39_PAGE_SIZE - 1U))
+            : SV39_PAGE_SIZE;
+        bool ok = (g->base % SV39_PAGE_SIZE) == 0U
+            && g->size != 0U
+            && span <= 16U * SV39_PAGE_SIZE
+            && sv39_identity_range_valid(g->base, span)
+            && !ranges_overlap(g->base, span, uart_page_base, uart_span)
+            && !ranges_overlap(g->base, span, fdt->plic.base, fdt->plic.size)
+            && (!candidate.pcie.present
+                || (!ranges_overlap(g->base, span, candidate.pcie.ecam_base, candidate.pcie.ecam_size)
+                    && !ranges_overlap(g->base, span, candidate.pcie.mmio32_base, candidate.pcie.mmio32_size)))
+            && (!candidate.spi.present
+                || !ranges_overlap(g->base, span, candidate.spi.base, candidate.spi.size));
+
+        for (size_t i = 0U; ok && i < candidate.virtio_slot_count; ++i) {
+            if (ranges_overlap(g->base, span, candidate.virtio_slots[i].base, candidate.virtio_slots[i].size)) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            candidate.gem = *g;
+            candidate.gem.size = span;
+            if (
+                g->irq_source >= 1U
+                && g->irq_source <= IRQ_SOURCE_MAX
+                && g->irq_source <= source_count
+                && g->irq_source != candidate.uart.irq_source
+            ) {
+                candidate.device_irq_mask |= UINT64_C(1) << g->irq_source;
+            } else {
+                candidate.gem.irq_source = 0U;
+            }
         }
     }
 
@@ -562,9 +771,29 @@ const struct fdt_virtio_slot *platform_virtio_slot(size_t index)
     return &active_platform.virtio_slots[index];
 }
 
-uint32_t platform_virtio_irq_mask(void)
+uint64_t platform_virtio_irq_mask(void)
 {
-    return active_platform.virtio_irq_mask;
+    return active_platform.device_irq_mask;
+}
+
+uint64_t platform_device_irq_mask(void)
+{
+    return active_platform.device_irq_mask;
+}
+
+const struct fdt_pcie_info *platform_pcie_info(void)
+{
+    return &active_platform.pcie;
+}
+
+const struct fdt_spi_info *platform_spi_info(void)
+{
+    return &active_platform.spi;
+}
+
+const struct fdt_gem_info *platform_gem_info(void)
+{
+    return &active_platform.gem;
 }
 
 uint64_t platform_timebase_hz(void)

@@ -55,7 +55,8 @@ struct irq_source_state {
 
 struct irq_policy_slot {
     endpoint_t endpoint;
-    uint32_t allowed_mask;
+    uint32_t reserved;
+    uint64_t allowed_mask;
 };
 
 struct irq_router {
@@ -157,7 +158,7 @@ enum syscall_abi_result irq_router_set_policy(
     const struct kernel_objects *objects,
     struct process_handle caller_process,
     endpoint_t target_endpoint,
-    uint32_t allowed_irq_mask,
+    uint64_t allowed_irq_mask,
     const struct irq_ops *ops
 );
 

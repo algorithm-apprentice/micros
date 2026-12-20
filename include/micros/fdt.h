@@ -59,6 +59,34 @@ struct fdt_rtc_info {
     uint32_t irq_source;
 };
 
+struct fdt_pcie_info {
+    bool present;
+    uint64_t ecam_base;
+    uint64_t ecam_size;
+    uint64_t mmio32_base;
+    uint64_t mmio32_size;
+    uint8_t bus_start;
+    uint8_t bus_end;
+    uint32_t intx_irqs[4];
+};
+
+struct fdt_spi_info {
+    bool present;
+    uint64_t base;
+    uint64_t size;
+    uint32_t irq_source;
+    uint32_t chip_select;
+};
+
+struct fdt_gem_info {
+    bool present;
+    uint64_t base;
+    uint64_t size;
+    uint32_t irq_source;
+    bool has_mac;
+    uint8_t mac[6];
+};
+
 struct fdt_platform_info {
     char model[FDT_MAX_MODEL_LEN];
     char compatible[FDT_MAX_MODEL_LEN];
@@ -74,6 +102,9 @@ struct fdt_platform_info {
     size_t virtio_slot_count;
     struct fdt_virtio_slot virtio_slots[FDT_MAX_VIRTIO_SLOTS];
     struct fdt_rtc_info rtc;
+    struct fdt_pcie_info pcie;
+    struct fdt_spi_info spi;
+    struct fdt_gem_info gem;
 };
 
 struct fdt_memory_map {

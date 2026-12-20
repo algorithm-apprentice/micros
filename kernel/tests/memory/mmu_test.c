@@ -332,6 +332,36 @@ static bool mapping_leaf_domain(
             return true;
         }
     }
+    if (platform_pcie_info()->present) {
+        const struct fdt_pcie_info *pcie = platform_pcie_info();
+
+        if (mapping_domain_match(KERNEL_PHYSMAP_BASE + pcie->mmio32_base,
+                                 KERNEL_PHYSMAP_BASE + pcie->mmio32_base + pcie->mmio32_size,
+                                 pcie->mmio32_base, rw, address, entry.physical_address,
+                                 size, entry.permissions, &observation->largest)) {
+            return true;
+        }
+    }
+    if (platform_spi_info()->present) {
+        const struct fdt_spi_info *spi = platform_spi_info();
+
+        if (mapping_domain_match(KERNEL_PHYSMAP_BASE + spi->base,
+                                 KERNEL_PHYSMAP_BASE + spi->base + spi->size,
+                                 spi->base, rw, address, entry.physical_address,
+                                 size, entry.permissions, &observation->largest)) {
+            return true;
+        }
+    }
+    if (platform_gem_info()->present) {
+        const struct fdt_gem_info *gem = platform_gem_info();
+
+        if (mapping_domain_match(KERNEL_PHYSMAP_BASE + gem->base,
+                                 KERNEL_PHYSMAP_BASE + gem->base + gem->size,
+                                 gem->base, rw, address, entry.physical_address,
+                                 size, entry.permissions, &observation->largest)) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -444,7 +474,9 @@ static bool mapping_inspect_root(uint64_t physical, struct mapping_test_observat
     return observation->tables == kernel_address_space_report()->table_count;
 }
 
-static bool mapping_lookup_page(uint64_t root, uint64_t va, uint64_t expected_pa, uint32_t permissions)
+static bool mapping_lookup_page_size(
+    uint64_t root, uint64_t va, uint64_t expected_pa, uint32_t permissions, uint64_t *leaf_size_out
+)
 {
     uint64_t physical = root;
     int level;
@@ -460,9 +492,17 @@ static bool mapping_lookup_page(uint64_t root, uint64_t va, uint64_t expected_pa
         if (entry.kind == SV39_PTE_LEAF) {
             uint64_t size = SV39_PAGE_SIZE << (9 * level);
 
-            return entry.physical_address % size == 0
+            if (
+                entry.physical_address % size == 0
                 && entry.physical_address + (va % size) == expected_pa
-                && entry.permissions == permissions;
+                && entry.permissions == permissions
+            ) {
+                if (leaf_size_out != NULL) {
+                    *leaf_size_out = size;
+                }
+                return true;
+            }
+            return false;
         }
         if (entry.kind != SV39_PTE_TABLE || level == 0) {
             return false;
@@ -472,6 +512,11 @@ static bool mapping_lookup_page(uint64_t root, uint64_t va, uint64_t expected_pa
     return false;
 }
 
+static bool mapping_lookup_page(uint64_t root, uint64_t va, uint64_t expected_pa, uint32_t permissions)
+{
+    return mapping_lookup_page_size(root, va, expected_pa, permissions, NULL);
+}
+
 static bool mapping_range_covered(
     uint64_t root, uint64_t va_start, uint64_t va_end, uint64_t pa_start, uint32_t permissions
 )
@@ -479,10 +524,19 @@ static bool mapping_range_covered(
     uint64_t va;
     uint64_t pa;
 
-    for (va = va_start, pa = pa_start; va < va_end; va += SV39_PAGE_SIZE, pa += SV39_PAGE_SIZE) {
-        if (!mapping_lookup_page(root, va, pa, permissions)) {
+    for (va = va_start, pa = pa_start; va < va_end;) {
+        uint64_t leaf_size = SV39_PAGE_SIZE;
+        uint64_t step;
+
+        if (!mapping_lookup_page_size(root, va, pa, permissions, &leaf_size)) {
             return false;
         }
+        step = leaf_size - (va % leaf_size);
+        if (step > va_end - va) {
+            step = va_end - va;
+        }
+        va += step;
+        pa += step;
     }
     return true;
 }
@@ -544,6 +598,33 @@ static bool mapping_complete_cover(uint64_t root)
         if (!mapping_range_covered(root, KERNEL_PHYSMAP_BASE + slot->base,
                                    KERNEL_PHYSMAP_BASE + slot->base + slot->size,
                                    slot->base, rw)) {
+            return false;
+        }
+    }
+    if (platform_pcie_info()->present) {
+        const struct fdt_pcie_info *pcie = platform_pcie_info();
+
+        if (!mapping_range_covered(root, KERNEL_PHYSMAP_BASE + pcie->mmio32_base,
+                                   KERNEL_PHYSMAP_BASE + pcie->mmio32_base + pcie->mmio32_size,
+                                   pcie->mmio32_base, rw)) {
+            return false;
+        }
+    }
+    if (platform_spi_info()->present) {
+        const struct fdt_spi_info *spi = platform_spi_info();
+
+        if (!mapping_range_covered(root, KERNEL_PHYSMAP_BASE + spi->base,
+                                   KERNEL_PHYSMAP_BASE + spi->base + spi->size,
+                                   spi->base, rw)) {
+            return false;
+        }
+    }
+    if (platform_gem_info()->present) {
+        const struct fdt_gem_info *gem = platform_gem_info();
+
+        if (!mapping_range_covered(root, KERNEL_PHYSMAP_BASE + gem->base,
+                                   KERNEL_PHYSMAP_BASE + gem->base + gem->size,
+                                   gem->base, rw)) {
             return false;
         }
     }

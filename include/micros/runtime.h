@@ -134,7 +134,7 @@ micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook);
 
 micros_runtime_result_t micros_runtime_irq_set_policy(
     endpoint_t target_endpoint,
-    uint32_t allowed_irq_mask
+    uint64_t allowed_irq_mask
 );
 
 micros_runtime_result_t micros_runtime_irq_query(

@@ -195,8 +195,7 @@ enum syscall_return irq_handle_captured_user_ecall(
         smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_SET_POLICY:
-        if (arguments->a1 > UINT32_MAX || arguments->a2 > UINT32_MAX
-            || arguments->a3 != 0 || arguments->a4 != 0) {
+        if (arguments->a1 > UINT32_MAX || arguments->a3 != 0 || arguments->a4 != 0) {
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
@@ -207,7 +206,7 @@ enum syscall_return irq_handle_captured_user_ecall(
             objects,
             context->process,
             (endpoint_t)arguments->a1,
-            (uint32_t)arguments->a2,
+            arguments->a2,
             ops
         );
         smp_domain_lock_release(LOCK_DOMAIN_IRQ);

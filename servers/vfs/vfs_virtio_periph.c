@@ -140,14 +140,16 @@ static void vp_ensure_probed(void)
     if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return;
     }
-    vfs_slot_count = snap.slot_count <= FDT_MAX_VIRTIO_SLOTS
-        ? snap.slot_count
-        : FDT_MAX_VIRTIO_SLOTS;
-    for (uint32_t i = 0U; i < vfs_slot_count; ++i) {
-        vp_clear(&vfs_slot_snaps[i], sizeof(vfs_slot_snaps[i]));
-        vfs_slot_snaps[i].base = snap.slots[i].physical_base;
-        vfs_slot_snaps[i].size = snap.slots[i].length;
-        vfs_slot_snaps[i].irq_source = snap.slots[i].irq_source;
+    vfs_slot_count = 0U;
+    for (uint32_t i = 0U; i < snap.slot_count && vfs_slot_count < FDT_MAX_VIRTIO_SLOTS; ++i) {
+        if (snap.slots[i].bus_kind != DEVICE_BUS_VIRTIO_MMIO) {
+            continue;
+        }
+        vp_clear(&vfs_slot_snaps[vfs_slot_count], sizeof(vfs_slot_snaps[vfs_slot_count]));
+        vfs_slot_snaps[vfs_slot_count].base = snap.slots[i].physical_base;
+        vfs_slot_snaps[vfs_slot_count].size = snap.slots[i].length;
+        vfs_slot_snaps[vfs_slot_count].irq_source = snap.slots[i].irq_source;
+        ++vfs_slot_count;
     }
 
     /*
@@ -156,7 +158,7 @@ static void vp_ensure_probed(void)
      */
     for (uint32_t rev = vfs_slot_count; rev > 0U; --rev) {
         uint32_t slot = rev - 1U;
-        const struct device_slot_entry *entry = &snap.slots[slot];
+        const struct device_slot_entry *entry = NULL;
         struct platform_virtio_slot_snapshot *ss = &vfs_slot_snaps[slot];
         struct device_mmio_map_request req;
         uint64_t va = 0U;
@@ -165,8 +167,15 @@ static void vp_ensure_probed(void)
         uint32_t dev_id;
         uint32_t vendor_id;
 
+        for (uint32_t k = 0U; k < snap.slot_count; ++k) {
+            if (snap.slots[k].bus_kind == DEVICE_BUS_VIRTIO_MMIO
+                && snap.slots[k].physical_base == ss->base) {
+                entry = &snap.slots[k];
+                break;
+            }
+        }
         if (
-            entry->bus_kind != DEVICE_BUS_VIRTIO_MMIO
+            entry == NULL
             || entry->physical_base == 0U
             || entry->length < 4096U
         ) {
@@ -334,9 +343,14 @@ void vfs_periph_overlay_platform_snapshot(struct platform_snapshot *snap)
     snap->blk_device_count = vfs_blk_count;
     for (uint32_t i = 0U; i < vfs_slot_count && i < snap->virtio_slot_count; ++i) {
         vp_copy(&snap->virtio_slots[i], &vfs_slot_snaps[i], sizeof(snap->virtio_slots[i]));
-        if (have_live && i < live_slots.slot_count) {
-            if ((live_slots.slots[i].flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
-                snap->virtio_slots[i].flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+        if (have_live) {
+            for (uint32_t k = 0U; k < live_slots.slot_count; ++k) {
+                if (live_slots.slots[k].bus_kind == DEVICE_BUS_VIRTIO_MMIO
+                    && live_slots.slots[k].physical_base == snap->virtio_slots[i].base
+                    && (live_slots.slots[k].flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
+                    snap->virtio_slots[i].flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+                    break;
+                }
             }
         }
     }

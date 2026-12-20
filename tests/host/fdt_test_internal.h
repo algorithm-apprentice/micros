@@ -119,5 +119,6 @@ bool test_requires_at_least_one_memory_range(void);
 bool test_platform_parses_qemu_virt_topology(void);
 bool test_platform_parses_sifive_u_topology(void);
 bool test_platform_parses_dw_apb_uart_and_console_config_pack(void);
+bool test_platform_bus_hardening_and_edge_cases(void);
 
 #endif

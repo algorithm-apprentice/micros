@@ -264,7 +264,7 @@ static const struct bootstrap_runtime_config *bind_launch_config(
     uint64_t uart_base;
     uint64_t uart_len;
     uint32_t uart_irq;
-    uint32_t virtio_mask;
+    uint64_t virtio_mask;
 
     if (
         config == NULL

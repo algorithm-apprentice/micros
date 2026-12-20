@@ -56,11 +56,14 @@ struct platform_info {
     struct platform_plic plic;
     size_t virtio_slot_count;
     struct fdt_virtio_slot virtio_slots[FDT_MAX_VIRTIO_SLOTS];
-    uint32_t virtio_irq_mask;
+    uint64_t device_irq_mask;
     uint64_t timebase_hz;
     size_t sv39_cpu_count;
     uint64_t sv39_hart_ids[FDT_MAX_CPUS];
     struct fdt_rtc_info rtc;
+    struct fdt_pcie_info pcie;
+    struct fdt_spi_info spi;
+    struct fdt_gem_info gem;
     uint64_t fdt_ram_bytes;
     uint64_t managed_ram_bytes;
     uint64_t clamped_ram_bytes;
@@ -74,6 +77,11 @@ void platform_info_set_memory_summary(
     uint64_t fdt_ram_bytes,
     uint64_t managed_ram_bytes,
     uint64_t clamped_ram_bytes
+);
+
+void platform_info_exclude_bus_range(
+    uint64_t physical_base,
+    uint64_t size
 );
 
 bool platform_info_apply_fdt(
@@ -103,7 +111,11 @@ size_t platform_plic_hart_index_for_hart_id(uint64_t hart_id);
 
 size_t platform_virtio_slot_count(void);
 const struct fdt_virtio_slot *platform_virtio_slot(size_t index);
-uint32_t platform_virtio_irq_mask(void);
+uint64_t platform_virtio_irq_mask(void);
+uint64_t platform_device_irq_mask(void);
+const struct fdt_pcie_info *platform_pcie_info(void);
+const struct fdt_spi_info *platform_spi_info(void);
+const struct fdt_gem_info *platform_gem_info(void);
 
 uint64_t platform_timebase_hz(void);
 uint64_t platform_ticks_to_ns(uint64_t ticks);

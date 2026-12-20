@@ -46,6 +46,8 @@ enum {
     FDT_NODE_HAS_REG_IO_WIDTH = 1U << 23,
     FDT_NODE_HAS_NDEV = 1U << 24,
     FDT_NODE_HAS_PHANDLE = 1U << 25,
+    FDT_NODE_IS_SPI_CONTROLLER = 1U << 26,
+    FDT_NODE_HAS_MMC_SLOT = 1U << 27,
 };
 
 struct fdt_view {
@@ -102,6 +104,21 @@ struct fdt_parser {
     uint32_t stdout_path_length;
     const uint8_t *plic_irq_ext;
     uint32_t plic_irq_ext_length;
+    const uint8_t *ranges_value;
+    uint32_t ranges_length;
+    size_t ranges_depth;
+    const uint8_t *imap_value;
+    uint32_t imap_length;
+    size_t imap_depth;
+    const uint8_t *imap_mask_value;
+    uint32_t imap_mask_length;
+    size_t imap_mask_depth;
+    const uint8_t *bus_range_value;
+    uint32_t bus_range_length;
+    size_t bus_range_depth;
+    const uint8_t *mac_value;
+    uint32_t mac_length;
+    size_t mac_depth;
     size_t alias_count;
     struct fdt_alias_entry aliases[FDT_MAX_ALIASES];
     size_t uart_candidate_count;
@@ -848,6 +865,9 @@ static enum fdt_error handle_property(
         node->flags |= FDT_NODE_HAS_COMPAT;
         node->compat_value = value;
         node->compat_length = (uint32_t)length;
+        if (stringlist_contains(value, length, "sifive,spi0")) {
+            node->flags |= FDT_NODE_IS_SPI_CONTROLLER;
+        }
     } else if (property_name_equal(name, "status")) {
         if ((node->flags & FDT_NODE_HAS_STATUS) == 0U && length > 0 && value[length - 1] == 0) {
             node->flags |= FDT_NODE_HAS_STATUS;
@@ -880,11 +900,66 @@ static enum fdt_error handle_property(
         if (c == 1U || c == 2U) {
             node->bus_size_cells = (uint8_t)c;
         } else {
+            node->bus_size_cells = 0U;
             node->flags |= FDT_NODE_NON_IDENTITY_BUS;
         }
     } else if (property_name_equal(name, "ranges")) {
         if (length != 0) {
+            const struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
             node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+            if (
+                (parent->flags & FDT_NODE_NON_IDENTITY_BUS) == 0U
+                && (parser->ranges_depth == 0U || parser->ranges_depth == parser->depth)
+            ) {
+                parser->ranges_value = value;
+                parser->ranges_length = (uint32_t)length;
+                parser->ranges_depth = parser->depth;
+            }
+        }
+    } else if (property_name_equal(name, "interrupt-map") && length >= 24U) {
+        const struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
+        if (
+            (parent->flags & FDT_NODE_NON_IDENTITY_BUS) == 0U
+            && (parser->imap_depth == 0U || parser->imap_depth == parser->depth)
+        ) {
+            parser->imap_value = value;
+            parser->imap_length = (uint32_t)length;
+            parser->imap_depth = parser->depth;
+        }
+    } else if (property_name_equal(name, "interrupt-map-mask") && length == 16U) {
+        const struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
+        if (
+            (parent->flags & FDT_NODE_NON_IDENTITY_BUS) == 0U
+            && (parser->imap_mask_depth == 0U || parser->imap_mask_depth == parser->depth)
+        ) {
+            parser->imap_mask_value = value;
+            parser->imap_mask_length = (uint32_t)length;
+            parser->imap_mask_depth = parser->depth;
+        }
+    } else if (property_name_equal(name, "bus-range") && length == 8U) {
+        const struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
+        if (
+            (parent->flags & FDT_NODE_NON_IDENTITY_BUS) == 0U
+            && (parser->bus_range_depth == 0U || parser->bus_range_depth == parser->depth)
+        ) {
+            parser->bus_range_value = value;
+            parser->bus_range_length = (uint32_t)length;
+            parser->bus_range_depth = parser->depth;
+        }
+    } else if (property_name_equal(name, "local-mac-address") && length == 6U) {
+        const struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
+        if (
+            (parent->flags & FDT_NODE_NON_IDENTITY_BUS) == 0U
+            && (parser->mac_depth == 0U || parser->mac_depth == parser->depth)
+        ) {
+            parser->mac_value = value;
+            parser->mac_length = 6U;
+            parser->mac_depth = parser->depth;
         }
     } else if (property_name_equal(name, "interrupts") && length >= sizeof(uint32_t)) {
         node->flags |= FDT_NODE_HAS_IRQ;
@@ -1177,6 +1252,157 @@ static void record_platform_device(
         parser->platform->rtc.base = reg_base;
         parser->platform->rtc.size = reg_size;
         parser->platform->rtc.irq_source = read_device_irq(node);
+        return;
+    }
+
+    /* Generic PCIe ECAM host bridge (e.g., QEMU virt pci-host-ecam-generic) */
+    if (
+        !parser->platform->pcie.present
+        && stringlist_contains(node->compat_value, node->compat_length, "pci-host-ecam-generic")
+    ) {
+        struct fdt_pcie_info pcie;
+        bool have_nonpref_mmio32 = false;
+
+        zero_bytes(&pcie, sizeof(pcie));
+        pcie.ecam_base = reg_base;
+        pcie.ecam_size = reg_size;
+        pcie.bus_start = 0U;
+        pcie.bus_end = 0xffU;
+        if (
+            parser->bus_range_depth == parser->depth
+            && parser->bus_range_value != NULL
+            && parser->bus_range_length == 8U
+        ) {
+            uint32_t bs = read_be32(parser->bus_range_value);
+            uint32_t be = read_be32(parser->bus_range_value + 4U);
+
+            if (bs <= be && be <= 0xffU) {
+                pcie.bus_start = (uint8_t)bs;
+                pcie.bus_end = (uint8_t)be;
+            }
+        }
+        if (
+            parser->ranges_depth == parser->depth
+            && parser->ranges_value != NULL
+            && parser->ranges_length != 0U
+        ) {
+            uint32_t p_ac = parent->bus_address_cells;
+            uint32_t c_sc = node->bus_size_cells;
+            size_t entry_bytes = (size_t)(3U + p_ac + c_sc) * sizeof(uint32_t);
+
+            if (
+                (p_ac == 1U || p_ac == 2U)
+                && (c_sc == 1U || c_sc == 2U)
+                && (parser->ranges_length % entry_bytes) == 0U
+            ) {
+                for (size_t off = 0U; off < parser->ranges_length; off += entry_bytes) {
+                    const uint8_t *e = parser->ranges_value + off;
+                    uint32_t pci_hi = read_be32(e);
+                    uint32_t space = (pci_hi >> 24) & 3U;
+                    bool pref = (pci_hi & UINT32_C(0x40000000)) != 0U;
+                    uint64_t pci_addr = read_be64(e + 4U);
+                    uint64_t cpu_addr = 0U;
+                    uint64_t win_size = 0U;
+
+                    if (space != 2U) {
+                        continue;
+                    }
+                    if (
+                        read_cells(e + 12U, p_ac, &cpu_addr) != FDT_OK
+                        || read_cells(e + 12U + (size_t)p_ac * 4U, c_sc, &win_size) != FDT_OK
+                    ) {
+                        continue;
+                    }
+                    if (
+                        win_size == 0U
+                        || cpu_addr != pci_addr
+                        || win_size > UINT64_MAX - cpu_addr
+                    ) {
+                        continue;
+                    }
+                    if (!have_nonpref_mmio32 && (!pref || pcie.mmio32_size == 0U)) {
+                        pcie.mmio32_base = cpu_addr;
+                        pcie.mmio32_size = win_size;
+                        if (!pref) {
+                            have_nonpref_mmio32 = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (
+            parser->imap_depth == parser->depth
+            && parser->imap_value != NULL
+            && parser->imap_length >= 24U
+            && (parser->imap_length % 24U) == 0U
+        ) {
+            uint32_t mask_addr0 = UINT32_C(0x1800);
+            uint32_t mask_pin = UINT32_C(0x7);
+
+            if (
+                parser->imap_mask_depth == parser->depth
+                && parser->imap_mask_value != NULL
+                && parser->imap_mask_length == 16U
+            ) {
+                mask_addr0 = read_be32(parser->imap_mask_value);
+                mask_pin = read_be32(parser->imap_mask_value + 12U);
+            }
+            for (size_t off = 0U; off < parser->imap_length; off += 24U) {
+                const uint8_t *e = parser->imap_value + off;
+                uint32_t c_addr0 = read_be32(e);
+                uint32_t c_pin = read_be32(e + 12U);
+                uint32_t p_irq = read_be32(e + 20U);
+
+                if ((c_addr0 & mask_addr0) == 0U) {
+                    uint32_t pin = c_pin & mask_pin;
+
+                    if (pin >= 1U && pin <= 4U && p_irq != 0U) {
+                        pcie.intx_irqs[pin - 1U] = p_irq;
+                    }
+                }
+            }
+        }
+        if (pcie.ecam_size != 0U && pcie.mmio32_size != 0U) {
+            pcie.present = true;
+            parser->platform->pcie = pcie;
+        }
+        return;
+    }
+
+    /* SiFive SPI0 controller hosting an enabled mmc-spi-slot SD/MMC child */
+    if (
+        !parser->platform->spi.present
+        && (node->flags & FDT_NODE_IS_SPI_CONTROLLER) != 0U
+        && (node->flags & FDT_NODE_HAS_MMC_SLOT) != 0U
+    ) {
+        parser->platform->spi.present = true;
+        parser->platform->spi.base = reg_base;
+        parser->platform->spi.size = reg_size;
+        parser->platform->spi.irq_source = read_device_irq(node);
+        parser->platform->spi.chip_select = node->aux0;
+        return;
+    }
+
+    /* Cadence GEM / SiFive FU540 Gigabit Ethernet controller */
+    if (
+        !parser->platform->gem.present
+        && (stringlist_contains(node->compat_value, node->compat_length, "sifive,fu540-c000-gem")
+            || stringlist_contains(node->compat_value, node->compat_length, "cdns,macb"))
+    ) {
+        parser->platform->gem.present = true;
+        parser->platform->gem.base = reg_base;
+        parser->platform->gem.size = reg_size;
+        parser->platform->gem.irq_source = read_device_irq(node);
+        if (
+            parser->mac_depth == parser->depth
+            && parser->mac_value != NULL
+            && parser->mac_length == 6U
+        ) {
+            for (size_t i = 0U; i < 6U; ++i) {
+                parser->platform->gem.mac[i] = parser->mac_value[i];
+            }
+            parser->platform->gem.has_mac = true;
+        }
     }
 }
 
@@ -1313,11 +1539,100 @@ static enum fdt_error finish_node(struct fdt_parser *parser)
             }
         }
     } else if (parser->depth >= 2 && parser->platform != NULL) {
-        record_platform_device(parser, node, &parser->nodes[parser->depth - 2]);
+        struct fdt_node *parent = &parser->nodes[parser->depth - 2];
+
+        if (
+            (parent->flags & FDT_NODE_IS_SPI_CONTROLLER) != 0U
+            && (node->flags & FDT_NODE_STATUS_OK) != 0U
+            && (node->flags & FDT_NODE_HAS_COMPAT) != 0U
+            && stringlist_contains(node->compat_value, node->compat_length, "mmc-spi-slot")
+        ) {
+            parent->flags |= FDT_NODE_HAS_MMC_SLOT;
+            parent->aux0 =
+                ((node->flags & FDT_NODE_HAS_REG) != 0U && node->reg_length >= sizeof(uint32_t))
+                    ? read_be32(node->reg_value)
+                    : 0U;
+        } else {
+            record_platform_device(parser, node, parent);
+        }
+    }
+
+    if (parser->ranges_depth == parser->depth) {
+        parser->ranges_value = NULL;
+        parser->ranges_length = 0U;
+        parser->ranges_depth = 0U;
+    }
+    if (parser->imap_depth == parser->depth) {
+        parser->imap_value = NULL;
+        parser->imap_length = 0U;
+        parser->imap_depth = 0U;
+    }
+    if (parser->imap_mask_depth == parser->depth) {
+        parser->imap_mask_value = NULL;
+        parser->imap_mask_length = 0U;
+        parser->imap_mask_depth = 0U;
+    }
+    if (parser->bus_range_depth == parser->depth) {
+        parser->bus_range_value = NULL;
+        parser->bus_range_length = 0U;
+        parser->bus_range_depth = 0U;
+    }
+    if (parser->mac_depth == parser->depth) {
+        parser->mac_value = NULL;
+        parser->mac_length = 0U;
+        parser->mac_depth = 0U;
     }
 
     --parser->depth;
     return FDT_OK;
+}
+
+static bool fdt_ranges_overlap_any(
+    uint64_t base,
+    uint64_t size,
+    const struct fdt_range *ranges,
+    size_t count
+)
+{
+    uint64_t page_base = base & ~UINT64_C(4095);
+    uint64_t end;
+
+    if (size == 0U || size > UINT64_MAX - base) {
+        return true;
+    }
+    end = base + size;
+    if (end > UINT64_MAX - UINT64_C(4095)) {
+        return true;
+    }
+    end = (end + UINT64_C(4095)) & ~UINT64_C(4095);
+    for (size_t i = 0U; i < count; ++i) {
+        uint64_t rb = ranges[i].base;
+        uint64_t rs = ranges[i].size;
+
+        if (rs == 0U) {
+            continue;
+        }
+        if (rs > UINT64_MAX - rb) {
+            return true;
+        }
+        if (page_base < rb + rs && rb < end) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool bus_range_overlaps_memory_map(
+    const struct fdt_memory_map *mm,
+    uint64_t base,
+    uint64_t size
+)
+{
+    return fdt_ranges_overlap_any(base, size, mm->memory_ranges, mm->memory_range_count)
+        || fdt_ranges_overlap_any(base, size, mm->reservation_ranges, mm->reservation_range_count)
+        || fdt_ranges_overlap_any(
+            base, size, mm->reserved_memory_ranges, mm->reserved_memory_range_count
+        );
 }
 
 static void finalize_platform_info(struct fdt_parser *parser)
@@ -1326,6 +1641,35 @@ static void finalize_platform_info(struct fdt_parser *parser)
 
     if (platform == NULL) {
         return;
+    }
+
+    /* Drop any optional physical-board bus overlapping FDT RAM or reserved firmware ranges. */
+    if (
+        platform->pcie.present
+        && (bus_range_overlaps_memory_map(
+                parser->memory_map, platform->pcie.ecam_base, platform->pcie.ecam_size
+            )
+            || bus_range_overlaps_memory_map(
+                parser->memory_map, platform->pcie.mmio32_base, platform->pcie.mmio32_size
+            ))
+    ) {
+        zero_bytes(&platform->pcie, sizeof(platform->pcie));
+    }
+    if (
+        platform->spi.present
+        && bus_range_overlaps_memory_map(
+            parser->memory_map, platform->spi.base, platform->spi.size
+        )
+    ) {
+        zero_bytes(&platform->spi, sizeof(platform->spi));
+    }
+    if (
+        platform->gem.present
+        && bus_range_overlaps_memory_map(
+            parser->memory_map, platform->gem.base, platform->gem.size
+        )
+    ) {
+        zero_bytes(&platform->gem, sizeof(platform->gem));
     }
 
     /* 1. Select console UART using /chosen/stdout-path (with /aliases resolution). */
