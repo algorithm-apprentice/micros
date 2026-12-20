@@ -108,10 +108,21 @@ def _add_execution_arguments(
         help="Optional raw disk image path attached as a QEMU PCIe nvme device",
     )
     parser.add_argument(
+        "--sd-drive",
+        type=Path,
+        help="Optional raw disk image path attached as a QEMU SD/SPI card (-drive if=sd)",
+    )
+    parser.add_argument(
         "--virtio-net",
         choices=("peer", "user"),
         default=None,
         help="Optional QEMU virtio-net-device backend: deterministic L2 peer or SLIRP user",
+    )
+    parser.add_argument(
+        "--gem-net",
+        choices=("peer", "user"),
+        default=None,
+        help="Optional QEMU cadence_gem backend (sifive_u): deterministic L2 peer or SLIRP user",
     )
     parser.add_argument(
         "--virtio-blk-extra",

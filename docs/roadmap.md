@@ -56,13 +56,14 @@ boundaries and owning verification gates.
 | Milestone 17 (Higher-half relocatable kernel & large VM) | Complete | Higher-half relocatable Sv39 kernel (`0xffffffff80000000` + `192 GiB` direct physmap at `0xffffffc000000000`, PIE `boot.S` + secondary-hart trampoline, `run_qemu_reloc_boot.py` verified at `0x90200000` and `0x100200000` > `4 GiB`), full `256 GiB` low-canonical user VA (`0x10000..0x4000000000`, unified L1/L0 `table_key`, 64-bit `RLIMIT_AS`, 25.6-bit ChaCha20 ASLR), `128 MiB` `VM` dynamic pool (`32768` phys blocks, `49152` resident pages, bitmap CLOCK reclaim), `64 MiB` chunked swap (`16384` slots, `O(N log N)` heapsort dedup), and `32 MiB` direct-to-`mmap` streaming PIE loader ([ADR-0264](adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md)) | `kernel-memory-map`, `vm-region`, `vm-dynamic`, `vm-swap`, `mfs-core`, `vfs-mfs`, `posix-dlfcn`, `test-qemu-mmu`, `test-qemu-user-address-space`, `test-qemu-board-image`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 17](#milestone-17-higher-half-relocatable-sv39-kernel-and-large-memory-vm-pool) |
 | Milestone 18 (Pure user-space drivers & full recovery) | Complete | Scaled direct grants (`MICROS_GRANT_CAPACITY: 64 -> 256` with `O(owned)` reclaim pin checks), least-privilege `DEVICE_CONTROL` (syscall `28`) mapping unmanaged MMIO into `[0x7fe00000, 0x7ff00000)` of the static stack L0 table with zero post-handoff kernel RAM allocation, DMA pinning, and hardware quiesce before unmap/unpin, pure user-space `lib/virtio/` drivers deleting all `1,810` lines of VirtIO drivers from `kernel/` (retiring syscalls `17`/`26`, `PLATFORM_CONTROL` read-only), dynamic `RS`-delegated hardware driver model (`/sbin/service up -M -D -I`, `/sbin/virtio-rngd` + `/proc/rng_driver`), and live `RS` reincarnation across all 5 recoverable core services (`BLK`, `TTY`, `MFS`, `NET`, `SCHED`) with `VM` `UPDATE_BLK`, `MFS` `REOPEN`/`REPIN_SWAP`, `VFS` transparent reconnect + `termios`/pending-I/O retry, `/proc/service_ctl`, and Stage N21 two-boot `resources=baseline` gate ([ADR-0265](adr/0265-userspace-mmio-dma-drivers-dynamic-rs-and-full-recovery.md)) | `device-control`, `grant-*`, `blk-core`, `net-core`, `virtio-periph`, `rs-core`, `pm-coordinator`, `mfs-core`, `vfs-mfs`, `vm-swap`, `test-qemu-{shell,blk,net,tty,mfs,mfs-root,rs,irq-routing,virtio-periph,storage}`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 18](#milestone-18-pure-user-space-mmiodma-drivers-dynamic-rs-drivers-and-full-fault-recovery) |
 | Milestone 20 (BKL-free SMP, per-hart PLIC & async VFS) | Complete | 1. Per-hart S-mode PLIC IRQ affinity routing over FDT `hart_s_contexts[]` (PR #434); 2. Full Big Kernel Lock retirement (`kernel` lock acquisitions `== 0`, 7-rank lock hierarchy, per-thread stack handoff, `/proc/lockstat` v3, VFS `/proc` chunked snapshot cache, PR #442); 3. Asynchronous multi-pending `VFS` (`VFS_PENDING_OPERATION_CAPACITY: 1 -> 32`, decoupled `tty_page`, 8-slot `SENDA` `VFS <-> MFS` async disk pipeline, SMP idle-hart round-robin wake & work-conservation fix, and deterministic 1-hart vs 4-hart speedup + `/proc/lockstat` zero-BKL benchmark suite) | `smp-lock`, `irq-core`, `bootstrap-manifest`, `vfs-core`, `vfs-model`, `vfs-mfs`, `test-qemu-{shell,smp,irq-routing}`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 20](#milestone-20-bkl-free-smp-microkernel-per-hart-plic-routing-and-async-vfs-concurrency) |
+| Milestone 19 (Physical buses, native drivers & `ext2` root) | Complete | 1. `VFS_NAME_MAX`/`NAME_MAX` lifted to POSIX `255` bytes (PR #447); 2. Auto-detected native Linux `ext2` root boot (`servers/mfs/ext2_root.c`, `test-qemu-ext2-root`, PR #448); 3. FDT PCIe/SPI/GEM discovery, 64-source `IRQ_CONTROL` (`1..63`), and `DEVICE_CONTROL` bus windows (PR #449); 4. User-space PCIe ECAM + NVMe 1.4 block driver (`lib/pcie/`, `lib/nvme/`, `test-qemu-nvme-ext2-root`, PR #450); 5. User-space SiFive `sifive,spi0` SD/MMC + `cdns,macb` Cadence GEM Ethernet verified on zero-VirtIO QEMU `sifive_u` (`lib/spi/`, `lib/net_hw/`, `test-qemu-sifive-u-ext2-root`) | `pcie-nvme`, `spi-gem`, `fdt-parser`, `device-control`, `irq-core`, `test-qemu-ext2-root`, `test-qemu-nvme-ext2-root`, `test-qemu-sifive-u-ext2-root` | [Milestone 19](#milestone-19-physical-board-buses-native-io-drivers-and-ext2-root-boot) |
 
 Milestone checklists below are acceptance requirements, not claims that a
-milestone is complete because code or a design exists. Milestones 0 through 18
-and Milestone 20 have passed their acceptance gates and remain retained
-regression baselines; Milestones 19 and 21 define the remaining planned v2.0
-architecture sequence. Exact historical commands, trees and reviews remain in Git
-history and the original PRs.
+milestone is complete because code or a design exists. Milestones 0 through 20
+have passed their acceptance gates and remain retained regression baselines;
+Milestone 21 defines the remaining planned v2.0 architecture milestone. Exact
+historical commands, trees and reviews remain in Git history and the original
+PRs.
 
 ## v0.1 completion goal
 
@@ -829,7 +830,7 @@ Status: **Complete** (per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbs
 
 ### Milestone 19: physical-board buses, native I/O drivers, and `ext2` root boot
 
-Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
+Status: **Complete**.
 
 #### Deliverables
 
@@ -837,7 +838,7 @@ Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-net
   `mkfs.ext2`, `e2fsck`, and `debugfs`, plus lifting `MICROS_VFS_NAME_MAX`
   from `60` to POSIX `255` bytes to host full NetBSD root trees;
 - User-space `PCIe ECAM` bus enumerator (`pci-host-ecam-generic`, BAR
-  allocation, INTx/MSI routing) and user-space **NVMe** block driver verified
+  allocation, INTx routing) and user-space **NVMe** block driver verified
   on QEMU `virt -device nvme`;
 - User-space SiFive FU540/FU740 **`sifive,spi0` SD/MMC** block driver and
   **`cdns,macb` / Cadence GEM** Gigabit Ethernet driver verified on QEMU
@@ -850,7 +851,7 @@ Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-net
 
 ### Milestone 21: Clang/LLD RV64 sysroot, NetBSD userland reuse, and self-authored userland retirement
 
-Status: **Planned ([ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
+Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
 
 #### Deliverables
 

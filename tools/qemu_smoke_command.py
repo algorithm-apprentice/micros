@@ -43,7 +43,9 @@ def build_qemu_command(
     virtio_blk_drive=None,
     virtio_blk_extra=(),
     nvme_drive=None,
+    sd_drive=None,
     virtio_net=None,
+    gem_net=None,
     virtio_rng=False,
     virtio_9p=(),
     loader_files=(),
@@ -71,7 +73,7 @@ def build_qemu_command(
             "stdio",
         ]
     )
-    if virtio_net is None:
+    if virtio_net is None and gem_net is None:
         command.extend(["-nic", "none"])
     command.extend(
         [
@@ -120,6 +122,13 @@ def build_qemu_command(
                 "nvme,drive=nvme0,serial=micros0",
             ]
         )
+    if sd_drive is not None:
+        command.extend(
+            [
+                "-drive",
+                f"if=sd,format=raw,file={sd_drive}",
+            ]
+        )
     if virtio_net is not None:
         if virtio_net == "user":
             netdev = "user,id=net0"
@@ -134,6 +143,22 @@ def build_qemu_command(
                 netdev,
                 "-device",
                 "virtio-net-device,netdev=net0,mac=52:54:00:12:34:56",
+            ]
+        )
+    if gem_net is not None:
+        if gem_net == "user":
+            netdev = "user,id=net0"
+        elif gem_net.startswith("fd:"):
+            fd_str = gem_net[3:]
+            netdev = f"dgram,id=net0,local.type=fd,local.str={fd_str}"
+        else:
+            raise ValueError(f"unsupported gem_net spec: {gem_net!r}")
+        command.extend(
+            [
+                "-netdev",
+                netdev,
+                "-net",
+                "nic,model=cadence_gem,macaddr=52:54:00:12:34:56,netdev=net0",
             ]
         )
     if virtio_rng:

@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/net_hw/cadence_gem.h"
 #include "lib/virtio/virtio_mmio_user.h"
 #include "lib/virtio/virtio_net.h"
 #include "micros/bootstrap.h"
@@ -40,13 +41,34 @@ _Static_assert(
         && sizeof(net_xfer_buf) >= sizeof(struct net_config_req),
     "net_xfer_buf must hold all NET info snapshots and config requests"
 );
+enum net_hw_kind {
+    NET_HW_NONE = 0,
+    NET_HW_VIRTIO = 1,
+    NET_HW_GEM = 2,
+};
+
+union net_dma_pool {
+    struct virtio_net_dma virtio;
+    struct cadence_gem_dma gem;
+};
+
+_Static_assert(
+    CADENCE_GEM_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
+        && CADENCE_GEM_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
+    "Cadence GEM DMA page count must fit net_dma_region and pin batch"
+);
+
 static uint8_t net_rx_frame_buf[NET_ETH_FRAME_MAX];
 static struct net_poll_snapshot net_poll_snap;
-static uint8_t net_virtio_dma_raw[sizeof(struct virtio_net_dma) + VIRTIO_DMA_PAGE_SIZE];
+static uint8_t net_dma_raw[sizeof(union net_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
+static enum net_hw_kind net_hw_kind;
 static struct virtio_net_dma *net_virtio_dma;
+static struct cadence_gem_dma *net_gem_dma;
 static struct virtio_dma_region net_dma_region;
 static struct virtio_mmio_ops net_mmio_ops;
+static struct cadence_gem_ops net_gem_ops;
 static struct virtio_net_device net_virtio_dev;
+static struct cadence_gem_device net_gem_dev;
 
 static uint16_t net_bswap16(uint16_t v)
 {
@@ -79,10 +101,81 @@ static bool net_svc_bytes_zero(const uint8_t *b, size_t len)
     return true;
 }
 
+static bool net_hw_probe_gem(
+    const struct device_slot_snapshot *snap,
+    struct net_device_info *info_out
+)
+{
+    for (uint32_t slot = 0U; slot < snap->slot_count; ++slot) {
+        const struct device_slot_entry *entry = &snap->slots[slot];
+        struct device_mmio_map_request req;
+        uint64_t va = 0U;
+
+        if (
+            entry->bus_kind != DEVICE_BUS_GEM
+            || (entry->flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U
+            || entry->physical_base == 0U
+            || entry->length < 4096U
+        ) {
+            continue;
+        }
+        net_zero(&req, sizeof(req));
+        req.version = DEVICE_CONTROL_VERSION;
+        req.physical_base = entry->physical_base;
+        req.length = entry->length;
+        /* Crash quiesce clears NWCTRL (RXEN=0, TXEN=0) to halt GEM DMA immediately. */
+        req.quiesce_offset = GEM_REG_NWCTRL;
+        req.quiesce_value = 0U;
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+            continue;
+        }
+        net_gem_dma = (struct cadence_gem_dma *)virtio_align_page(net_dma_raw);
+        net_zero(&net_dma_region, sizeof(net_dma_region));
+        net_dma_region.va_base = (uintptr_t)net_gem_dma;
+        net_dma_region.page_count = sizeof(*net_gem_dma) / VIRTIO_DMA_PAGE_SIZE;
+        if (
+            micros_runtime_device_dma_pin(
+                net_dma_region.va_base,
+                net_dma_region.page_count,
+                net_dma_region.pas
+            ) != SYSCALL_ABI_OK
+        ) {
+            (void)micros_runtime_device_mmio_unmap(va);
+            return false;
+        }
+        net_gem_ops = (struct cadence_gem_ops){
+            .context = &net_dma_region,
+            .read32 = virtio_user_mmio_read32,
+            .write32 = virtio_user_mmio_write32,
+            .fence = virtio_user_fence,
+            .virt_to_phys = virtio_user_virt_to_phys,
+        };
+        if (
+            cadence_gem_init(
+                &net_gem_dev,
+                net_gem_dma,
+                &net_gem_ops,
+                (uintptr_t)va,
+                entry->irq_source,
+                snap->gem_mac,
+                snap->gem_mac_valid != 0U
+            )
+        ) {
+            net_hw_kind = NET_HW_GEM;
+            *info_out = net_gem_dev.info;
+            return true;
+        }
+        (void)micros_runtime_device_mmio_unmap(va);
+        (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
+    }
+    return false;
+}
+
 static bool net_hw_probe_and_init(struct net_device_info *info_out)
 {
     struct device_slot_snapshot snap;
 
+    net_hw_kind = NET_HW_NONE;
     net_zero(&snap, sizeof(snap));
     if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return false;
@@ -130,7 +223,7 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
-        net_virtio_dma = (struct virtio_net_dma *)virtio_align_page(net_virtio_dma_raw);
+        net_virtio_dma = (struct virtio_net_dma *)virtio_align_page(net_dma_raw);
         net_zero(&net_dma_region, sizeof(net_dma_region));
         net_dma_region.va_base = (uintptr_t)net_virtio_dma;
         net_dma_region.page_count = sizeof(*net_virtio_dma) / VIRTIO_DMA_PAGE_SIZE;
@@ -155,19 +248,24 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
                 entry->irq_source
             )
         ) {
+            net_hw_kind = NET_HW_VIRTIO;
             *info_out = net_virtio_dev.info;
             return true;
         }
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
     }
-    return false;
+    return net_hw_probe_gem(&snap, info_out);
 }
 
 static bool net_hw_tx_frame(void *ctx, const uint8_t *frame, size_t len)
 {
     (void)ctx;
-    return virtio_net_transmit(&net_virtio_dev, &net_mmio_ops, frame, len);
+    if (net_hw_kind == NET_HW_GEM) {
+        return cadence_gem_transmit(&net_gem_dev, &net_gem_ops, frame, len);
+    }
+    return net_hw_kind == NET_HW_VIRTIO
+        && virtio_net_transmit(&net_virtio_dev, &net_mmio_ops, frame, len);
 }
 
 static uint64_t net_hw_now_ms(void *ctx)
@@ -293,19 +391,35 @@ static bool net_svc_drain_rx(void)
     size_t rx_len = 0U;
 
     for (uint32_t budget = 0U; budget < 64U; ++budget) {
-        enum virtio_net_rx_status st = virtio_net_receive(
-            &net_virtio_dev, &net_mmio_ops, net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
-        );
+        if (net_hw_kind == NET_HW_GEM) {
+            enum cadence_gem_rx_status st = cadence_gem_receive(
+                &net_gem_dev, &net_gem_ops, net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
+            );
 
-        if (st == VIRTIO_NET_RX_EMPTY) {
-            return false;
-        }
-        if (st == VIRTIO_NET_RX_TOO_LARGE) {
-            /* Single oversized/malformed RX frame was dropped and re-posted; keep draining. */
-            continue;
-        }
-        if (st != VIRTIO_NET_RX_OK) {
-            return false;
+            if (st == CADENCE_GEM_RX_EMPTY) {
+                return false;
+            }
+            if (st == CADENCE_GEM_RX_TOO_LARGE) {
+                continue;
+            }
+            if (st != CADENCE_GEM_RX_OK) {
+                return false;
+            }
+        } else {
+            enum virtio_net_rx_status st = virtio_net_receive(
+                &net_virtio_dev, &net_mmio_ops, net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
+            );
+
+            if (st == VIRTIO_NET_RX_EMPTY) {
+                return false;
+            }
+            if (st == VIRTIO_NET_RX_TOO_LARGE) {
+                /* Single oversized/malformed RX frame was dropped and re-posted; keep draining. */
+                continue;
+            }
+            if (st != VIRTIO_NET_RX_OK) {
+                return false;
+            }
         }
         net_rx_frame(&net_state, &k_net_hw_io, net_rx_frame_buf, rx_len);
     }
@@ -699,7 +813,13 @@ void micros_service_main(void)
                     | ((uint64_t)net_svc_rd32_le(&msg.payload[4]) << 32);
 
                 if ((events & KERNEL_EVENT_IRQ_MASK) != 0U) {
+                    if (net_hw_kind == NET_HW_GEM) {
+                        cadence_gem_ack_irq(&net_gem_dev, &net_gem_ops);
+                    }
                     net_svc_drain_rx();
+                    if (net_hw_kind == NET_HW_GEM) {
+                        cadence_gem_ack_irq(&net_gem_dev, &net_gem_ops);
+                    }
                     if (irq_hook != IRQ_HOOK_NONE) {
                         (void)micros_runtime_irq_reenable(irq_hook);
                     }

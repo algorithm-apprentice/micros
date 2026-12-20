@@ -50,7 +50,9 @@ def verify_host_ext2(disk: Path, expected_files: dict[str, bytes]) -> None:
             )
 
 
-def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def _boot_commands(
+    boot_number: int, *, nvme: bool = False, sifive_u: bool = False
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
     if boot_number == 1:
         cmds: list[tuple[str, tuple[str, ...]]] = [
             # 1. Verify /proc/mounts reports native ext2 root + /etc/fstab /run tmpfs
@@ -67,10 +69,17 @@ def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, 
                 "N=$(awk 'BEGIN{s=\"E\";for(i=1;i<254;i++)s=s \"x\";print s \"Z\"}'); cd /persist && { touch \"${N}X\" 2>/dev/null || echo E2_256_REJ; }",
                 ("E2_256_REJ",),
             ),
-            # 3. >1024 inodes simultaneously allocated on ext2 root (1050 files -> impossible on MFS v2!)
+            # 3. Simultaneous multi-file inode burst on ext2 root (1050 files on DMA VirtIO/NVMe; 64 files on PIO SPI-SD)
             (
-                "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<1050;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f1049 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
-                ("1049", "1050", "E2_INO_OK"),
+                (
+                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<64;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f0063 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
+                    ("63", "64", "E2_INO_OK"),
+                )
+                if sifive_u
+                else (
+                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<1050;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f1049 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
+                    ("1049", "1050", "E2_INO_OK"),
+                )
             ),
             # 4. Hardlinks, fast + slow symlinks, cross-dir directory mv, chmod, truncate
             (
@@ -101,6 +110,30 @@ def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, 
                 "echo 'crash blk' > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && echo E2_NVME_BLK_CRASH_OK",
                 ("E2_NVME_BLK_CRASH_OK",),
             ))
+        if sifive_u:
+            # Verify Cadence GEM (cdns,macb) Ethernet over PLIC IRQ 53 + live RS crash recovery of SPI-SD BLK and GEM NET.
+            cmds.extend((
+                (
+                    "ifconfig eth0 | grep -q '52:54:00:12:34:56' && ifconfig eth0 | grep -q '10\\.0\\.2\\.16' && echo GEM_IF_OK",
+                    ("GEM_IF_OK",),
+                ),
+                (
+                    "ping -q -c 2 10.0.2.2 >/dev/null && ping -q -6 -c 2 fd00::2 >/dev/null && echo GEM_PING_OK",
+                    ("GEM_PING_OK",),
+                ),
+                (
+                    'host peer.micros.test | grep -q "10\\.0\\.2\\.2" && echo "hello-gem" | nc 10.0.2.2 8080 && httpget http://10.0.2.2/hello',
+                    ("HELLO-GEM", "hello from micros"),
+                ),
+                (
+                    "echo 'crash blk' > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && echo SPI_BLK_CRASH_OK",
+                    ("SPI_BLK_CRASH_OK",),
+                ),
+                (
+                    'echo crash > /proc/net/ctl && /sbin/service status net | grep -q restarts=1/4 && ping -q -c 1 10.0.2.2 >/dev/null && echo "gem-rec" | nc 10.0.2.2 8080 && echo GEM_CRASH_OK',
+                    ("GEM-REC", "GEM_CRASH_OK"),
+                ),
+            ))
         cmds.extend((
             (
                 "grep -q PRE_CRASH /persist/rec.txt && echo 'POST_CRASH' >> /persist/rec.txt && swapoff /persist/e2swp && rm -f /persist/e2swp && echo E2_REC_OK",
@@ -111,7 +144,7 @@ def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, 
             ("exit", (PASS,)),
         ))
         return tuple(cmds)
-    return (
+    cmds2: list[tuple[str, tuple[str, ...]]] = [
         (
             "head -n 1 /proc/mounts && grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo E2_B2_MNT_OK",
             ("ext2 / ext2 rw 0 0", "E2_B2_MNT_OK"),
@@ -124,9 +157,17 @@ def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, 
             "ST=$(awk 'BEGIN{s=\"/\";for(i=0;i<139;i++)s=s \"s\";print s}'); [ \"$(readlink /persist/sslow)\" = \"$ST\" ] && grep -q POST_CRASH /persist/rec.txt && echo E2_B2_REC_OK",
             ("E2_B2_REC_OK",),
         ),
+    ]
+    if sifive_u:
+        cmds2.append((
+            "ping -q -c 1 10.0.2.2 >/dev/null && echo GEM_B2_OK",
+            ("GEM_B2_OK",),
+        ))
+    cmds2.extend((
         ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
         ("exit", (PASS,)),
-    )
+    ))
+    return tuple(cmds2)
 
 
 def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number: int) -> int:
@@ -155,6 +196,30 @@ def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number
             "--virtio-9p", f"hostshare:{share_dir}",
             "--report-transcript",
         ))
+    elif args.sifive_u:
+        argv = [
+            "--qemu", args.qemu,
+            "--machine", "sifive_u",
+            "--kernel", str(args.kernel),
+            "--sd-drive", str(disk),
+            "--require-fdt-events",
+            "--require-fdt-reservations",
+            "--require-trap-ready",
+            "--require-frame-allocator-ready",
+            "--require-mmu-ready",
+            "--require-frame-ownership-ready",
+            "--require-objects-ready",
+            "--timeout", str(args.timeout),
+        ]
+        for marker in args.marker:
+            argv.extend(["--marker", marker])
+        argv.extend(["--marker", PASS])
+        argv.extend((
+            "--memory", "512M",
+            "--smp", "5",
+            "--gem-net", "peer",
+            "--report-transcript",
+        ))
     else:
         argv = build_smoke_argv(args, disk, PASS)
         argv.extend((
@@ -168,7 +233,7 @@ def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number
         ))
     for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
         argv.extend(("--exact-transcript-line", line))
-    for command, lines in _boot_commands(boot_number, nvme=args.nvme):
+    for command, lines in _boot_commands(boot_number, nvme=args.nvme, sifive_u=args.sifive_u):
         if len(command.encode("ascii")) > 254:
             raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
         argv.extend((
@@ -187,9 +252,12 @@ def main(argv=None) -> int:
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--mfs-seed-image", required=True, type=Path)
     parser.add_argument("--nvme", action="store_true", help="Attach root ext2 disk via PCIe NVMe instead of VirtIO-Blk")
+    parser.add_argument("--sifive-u", action="store_true", help="Boot zero-VirtIO full OS on QEMU sifive_u (SPI-SD + Cadence GEM)")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
+    if args.nvme and args.sifive_u:
+        parser.error("--nvme and --sifive-u are mutually exclusive")
 
     with tempfile.TemporaryDirectory(prefix="micros-ext2-root-") as tmp:
         root_tmp = Path(tmp)

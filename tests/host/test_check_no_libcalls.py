@@ -59,6 +59,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "virtio").mkdir(parents=True)
             (root / "lib" / "pcie").mkdir(parents=True)
             (root / "lib" / "nvme").mkdir(parents=True)
+            (root / "lib" / "spi").mkdir(parents=True)
+            (root / "lib" / "net_hw").mkdir(parents=True)
             (root / "user" / "drivers").mkdir(parents=True)
             (root / "kernel" / "trap" / "trap.c").write_text("", encoding="ascii")
             (root / "servers" / "vfs" / "vfs_core.c").write_text("", encoding="ascii")
@@ -67,6 +69,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "virtio" / "virtio_rng.c").write_text("", encoding="ascii")
             (root / "lib" / "pcie" / "pcie.c").write_text("", encoding="ascii")
             (root / "lib" / "nvme" / "nvme.c").write_text("", encoding="ascii")
+            (root / "lib" / "spi" / "sd_spi.c").write_text("", encoding="ascii")
+            (root / "lib" / "net_hw" / "cadence_gem.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "virtio_rngd.c").write_text("", encoding="ascii")
 
             k_obj = build / "CMakeFiles" / "micros.dir" / "kernel" / "trap" / "trap.c.obj"
@@ -75,6 +79,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
             v_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "virtio" / "virtio_blk.c.obj"
             pcie_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "pcie" / "pcie.c.obj"
             nvme_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "nvme" / "nvme.c.obj"
+            spi_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "spi" / "sd_spi.c.obj"
+            gem_obj = build / "CMakeFiles" / "micros_net_service.dir" / "lib" / "net_hw" / "cadence_gem.c.obj"
             rng_lib_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "lib" / "virtio" / "virtio_rng.c.obj"
             rng_hosted_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "user" / "drivers" / "virtio_rngd.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
@@ -86,6 +92,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
                 v_obj,
                 pcie_obj,
                 nvme_obj,
+                spi_obj,
+                gem_obj,
                 rng_lib_obj,
                 rng_hosted_obj,
                 stale_obj,
@@ -95,7 +103,10 @@ class CollectTargetObjectsTest(unittest.TestCase):
                 path.write_bytes(b"")
 
             found = check_no_libcalls.collect_target_objects(build, root)
-            self.assertEqual(found, [k_obj, v_obj, pcie_obj, nvme_obj, s_obj, vm_obj, rng_lib_obj])
+            self.assertEqual(
+                found,
+                [k_obj, v_obj, pcie_obj, nvme_obj, spi_obj, gem_obj, s_obj, vm_obj, rng_lib_obj],
+            )
 
 
 class MainFailClosedTest(unittest.TestCase):
