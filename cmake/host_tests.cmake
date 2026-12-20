@@ -2273,6 +2273,13 @@ add_executable(
     tests/host/pcie_nvme_test.c
 )
 add_executable(
+    spi_gem_test
+    lib/spi/sifive_spi.c
+    lib/spi/sd_spi.c
+    lib/net_hw/cadence_gem.c
+    tests/host/spi_gem_test.c
+)
+add_executable(
     net_control_test
     lib/virtio/virtio_net.c
     tests/host/net_control_test.c
@@ -2556,6 +2563,7 @@ foreach(
         grant_ext_test
         blk_control_test
         pcie_nvme_test
+        spi_gem_test
         net_control_test
         virtio_periph_test
         p9_wire_test
@@ -2658,6 +2666,7 @@ add_test(NAME ipc-filter COMMAND ipc_filter_test)
 add_test(NAME grant-ext COMMAND grant_ext_test)
 add_test(NAME blk-control COMMAND blk_control_test)
 add_test(NAME pcie-nvme COMMAND pcie_nvme_test)
+add_test(NAME spi-gem COMMAND spi_gem_test)
 add_test(NAME net-control COMMAND net_control_test)
 add_test(NAME virtio-periph COMMAND virtio_periph_test)
 add_test(NAME p9-wire COMMAND p9_wire_test)
@@ -2740,6 +2749,7 @@ add_dependencies(
     grant_ext_test
     blk_control_test
     pcie_nvme_test
+    spi_gem_test
     net_control_test
     virtio_periph_test
     p9_wire_test
@@ -2821,6 +2831,7 @@ add_dependencies(
     grant_ext_test
     blk_control_test
     pcie_nvme_test
+    spi_gem_test
     net_control_test
     virtio_periph_test
     p9_wire_test

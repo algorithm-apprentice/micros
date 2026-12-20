@@ -21,6 +21,8 @@ static void nvme_copy(void *dst, const void *src, size_t len)
 
 enum {
     NVME_POLL_LIMIT = 4000000U,
+    NVME_CLOCK_POLL_GUARD = 0x40000000U,
+    NVME_IO_TIMEOUT_MS = 10000U,
 };
 
 static bool nvme_ops_valid(const struct nvme_mmio_ops *ops)
@@ -96,7 +98,11 @@ static bool nvme_wait_ready(
     const struct nvme_mmio_ops *ops, uintptr_t base, bool want_ready
 )
 {
-    for (uint32_t i = 0U; i < NVME_POLL_LIMIT; ++i) {
+    uint32_t limit = ops->now_ms != NULL ? NVME_CLOCK_POLL_GUARD : NVME_POLL_LIMIT;
+    uint64_t start_ms = 0U;
+    bool have_start = false;
+
+    for (uint32_t i = 0U; i < limit; ++i) {
         uint32_t csts = nvme_r32(ops, base, NVME_REG_CSTS);
 
         if (want_ready && (csts & NVME_CSTS_CFS) != 0U) {
@@ -104,6 +110,16 @@ static bool nvme_wait_ready(
         }
         if (((csts & NVME_CSTS_RDY) != 0U) == want_ready) {
             return true;
+        }
+        if (ops->now_ms != NULL && (i & 0x3ffU) == 0x3ffU) {
+            uint64_t now = ops->now_ms(ops->context);
+
+            if (!have_start) {
+                start_ms = now;
+                have_start = true;
+            } else if (now >= start_ms && now - start_ms >= NVME_IO_TIMEOUT_MS) {
+                return false;
+            }
         }
     }
     return false;
@@ -153,39 +169,55 @@ static bool nvme_submit_and_poll(
     nvme_w32(ops, dev->mmio_base, sq_db, (uint32_t)*sq_tail);
     ops->fence(ops->context);
 
-    for (uint32_t i = 0U; i < NVME_POLL_LIMIT; ++i) {
-        uint16_t status;
-        uint16_t got_cid;
-        uint8_t phase;
+    {
+        uint32_t limit = ops->now_ms != NULL ? NVME_CLOCK_POLL_GUARD : NVME_POLL_LIMIT;
+        uint64_t start_ms = 0U;
+        bool have_start = false;
 
-        status = cq[*cq_head].status;
-        phase = (uint8_t)(status & 1U);
-        if (phase != *cq_phase) {
-            if (
-                (i & 0x3ffU) == 0x3ffU
-                && (nvme_r32(ops, dev->mmio_base, NVME_REG_CSTS) & NVME_CSTS_CFS) != 0U
-            ) {
+        for (uint32_t i = 0U; i < limit; ++i) {
+            uint16_t status;
+            uint16_t got_cid;
+            uint8_t phase;
+
+            status = cq[*cq_head].status;
+            phase = (uint8_t)(status & 1U);
+            if (phase != *cq_phase) {
+                if ((i & 0x3ffU) == 0x3ffU) {
+                    if ((nvme_r32(ops, dev->mmio_base, NVME_REG_CSTS) & NVME_CSTS_CFS) != 0U) {
+                        nvme_fail_closed(dev, ops);
+                        return false;
+                    }
+                    if (ops->now_ms != NULL) {
+                        uint64_t now = ops->now_ms(ops->context);
+
+                        if (!have_start) {
+                            start_ms = now;
+                            have_start = true;
+                        } else if (now >= start_ms && now - start_ms >= NVME_IO_TIMEOUT_MS) {
+                            nvme_fail_closed(dev, ops);
+                            return false;
+                        }
+                    }
+                }
+                continue;
+            }
+            /* Acquire barrier: order DMA completion/payload writes before reading CQE/bounce. */
+            ops->fence(ops->context);
+            got_cid = cq[*cq_head].cid;
+            /* Release barrier: order CQE reads before returning slot to hardware via CQ doorbell. */
+            ops->fence(ops->context);
+            *cq_head = (uint16_t)((*cq_head + 1U) % NVME_QUEUE_DEPTH);
+            if (*cq_head == 0U) {
+                *cq_phase = (uint8_t)(*cq_phase ^ 1U);
+            }
+            nvme_w32(ops, dev->mmio_base, cq_db, (uint32_t)*cq_head);
+            ops->fence(ops->context);
+            if (got_cid != cid) {
                 nvme_fail_closed(dev, ops);
                 return false;
             }
-            continue;
+            return ((status >> 1) & 0x7ffU) == 0U;
         }
-        /* Acquire barrier: order DMA completion/payload writes before reading CQE/bounce. */
-        ops->fence(ops->context);
-        got_cid = cq[*cq_head].cid;
-        /* Release barrier: order CQE reads before returning slot to hardware via CQ doorbell. */
-        ops->fence(ops->context);
-        *cq_head = (uint16_t)((*cq_head + 1U) % NVME_QUEUE_DEPTH);
-        if (*cq_head == 0U) {
-            *cq_phase = (uint8_t)(*cq_phase ^ 1U);
-        }
-        nvme_w32(ops, dev->mmio_base, cq_db, (uint32_t)*cq_head);
-        ops->fence(ops->context);
-        if (got_cid != cid) {
-            nvme_fail_closed(dev, ops);
-            return false;
-        }
-        return ((status >> 1) & 0x7ffU) == 0U;
     }
     nvme_fail_closed(dev, ops);
     return false;
