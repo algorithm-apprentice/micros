@@ -52,7 +52,7 @@ FORBIDDEN_EXACT = frozenset({
     "_dl_debug_state",
 })
 
-# Legacy /bin/c17 runtime helpers defined in user/posix_c17/c17_crt0.c
+# Legacy /bin/c17 runtime helpers defined in lib/ldso/ldso_main.c
 C17_HELPER_ALIASES = (
     ("__c17_errno", "c17_rt_errno"),
     ("__c17_stderr", "c17_rt_stderr"),
