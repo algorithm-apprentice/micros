@@ -139,6 +139,29 @@ void net_arp_update(
     }
 }
 
+void net_arp_refresh(
+    struct net_state *state,
+    const struct net_io *io,
+    uint32_t ip_be,
+    const uint8_t mac[6]
+)
+{
+    uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
+
+    if (ip_be == 0U || (mac[0] & 1U) != 0U) {
+        return;
+    }
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
+        struct net_arp_entry *e = &state->arp[i];
+
+        if (e->valid && !e->permanent && e->ipv4_be == ip_be && now_ms < e->expire_ms
+            && net_eq(e->mac, mac, 6U)) {
+            e->expire_ms = now_ms + NET_ARP_TTL_MS;
+            return;
+        }
+    }
+}
+
 void net_arp_rx(
     struct net_state *state,
     const struct net_io *io,

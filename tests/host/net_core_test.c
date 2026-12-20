@@ -702,6 +702,81 @@ static int test_review_regressions(struct virtual_lan *lan)
     CHECK(saw_tcp_listen && saw_udp_bound);
     CHECK(snap.arp_count > 0U && snap.arp[0].ipv4_be != 0U
           && snap.arp[0].flags == NET_ARP_FLAG_COMPLETE);
+    /* Active IPv4 RX from a known (ip, mac) refreshes ARP TTL so live peers do not expire
+     * immediately after replying, while a mismatched source MAC must not refresh it. */
+    {
+        uint32_t u0 = 0U, u1 = 0U;
+        struct net_addr a0 = make_v4(10, 0, 2, 42, 5354U);
+        struct net_addr a1 = make_v4(10, 0, 2, 2, 5355U);
+        uint8_t msg[4] = {'p', 'i', 'n', 'g'};
+
+        CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_DGRAM, 0U, true, &u0)
+              == VFS_RESULT_OK);
+        CHECK(net_socket_bind(&lan->nodes[0], u0, &a0) == VFS_RESULT_OK);
+        CHECK(net_socket_create(&lan->nodes[1], VFS_AF_INET, VFS_SOCK_DGRAM, 0U, true, &u1)
+              == VFS_RESULT_OK);
+        CHECK(net_socket_bind(&lan->nodes[1], u1, &a1) == VFS_RESULT_OK);
+
+        size_t sent = 0U;
+        /* Prime fresh ARP mappings on both nodes at the current timestamp. */
+        CHECK(net_socket_send(&lan->nodes[0], &lan->ios[0], u0, msg, sizeof(msg), 0U, &a1, &sent)
+              == VFS_RESULT_OK && sent == sizeof(msg));
+        lan_drain(lan);
+        CHECK(net_socket_send(&lan->nodes[1], &lan->ios[1], u1, msg, sizeof(msg), 0U, &a0, &sent)
+              == VFS_RESULT_OK && sent == sizeof(msg));
+        lan_drain(lan);
+        /* Expire and re-learn cleanly via ARP so both expire_ms == clock_ms + NET_ARP_TTL_MS. */
+        lan->clock_ms += NET_ARP_TTL_MS + 1000U;
+        net_tick(&lan->nodes[0], &lan->ios[0]);
+        net_tick(&lan->nodes[1], &lan->ios[1]);
+        CHECK(net_socket_send(&lan->nodes[0], &lan->ios[0], u0, msg, sizeof(msg), 0U, &a1, &sent)
+              == VFS_RESULT_OK && sent == sizeof(msg));
+        lan_drain(lan);
+
+        lan->clock_ms += NET_ARP_TTL_MS - 1000U;
+        /* Node 1 replies to Node 0 over pure IPv4 (its ARP cache for Node 0 is still valid). */
+        CHECK(net_socket_send(&lan->nodes[1], &lan->ios[1], u1, msg, sizeof(msg), 0U, &a0, &sent)
+              == VFS_RESULT_OK && sent == sizeof(msg));
+        lan_drain(lan);
+        /* Advance past original expiry (now +5s after reply): refreshed entry must survive. */
+        lan->clock_ms += 5000U;
+        net_tick(&lan->nodes[0], &lan->ios[0]);
+        net_fill_info_snapshot(&lan->nodes[0], &snap);
+        CHECK(snap.arp_count == 1U && snap.arp[0].ipv4_be == net_ipv4_make(10, 0, 2, 2));
+
+        /* Spoofed Ethernet src MAC carrying 10.0.2.2 must NOT refresh ARP TTL. */
+        lan->clock_ms += NET_ARP_TTL_MS - 6000U;
+        {
+            uint8_t spoof[14 + 20];
+            memset(spoof, 0, sizeof(spoof));
+            memcpy(&spoof[0], lan->nodes[0].cfg.mac, 6U);
+            spoof[6] = 0x02U; spoof[7] = 0xaaU; spoof[8] = 0xbbU;
+            spoof[9] = 0xccU; spoof[10] = 0xddU; spoof[11] = 0xeeU;
+            spoof[12] = 0x08U; spoof[13] = 0x00U;
+            spoof[14] = 0x45U; spoof[17] = 20U; spoof[22] = 64U; spoof[23] = 17U;
+            spoof[26] = 10U; spoof[27] = 0U; spoof[28] = 2U; spoof[29] = 2U;
+            spoof[30] = 10U; spoof[31] = 0U; spoof[32] = 2U; spoof[33] = 42U;
+            uint32_t sum = 0U;
+            for (size_t k = 0; k < 20U; k += 2U) {
+                sum += ((uint32_t)spoof[14U + k] << 8) | (uint32_t)spoof[14U + k + 1U];
+            }
+            while ((sum >> 16) != 0U) {
+                sum = (sum & 0xffffU) + (sum >> 16);
+            }
+            uint16_t ck = (uint16_t)(~sum);
+            spoof[24] = (uint8_t)(ck >> 8);
+            spoof[25] = (uint8_t)(ck & 0xffU);
+            net_rx_frame(&lan->nodes[0], &lan->ios[0], spoof, sizeof(spoof));
+        }
+        /* Advance 2s past the real reply's TTL: spoofed frame must not have extended it. */
+        lan->clock_ms += 2000U;
+        net_tick(&lan->nodes[0], &lan->ios[0]);
+        net_fill_info_snapshot(&lan->nodes[0], &snap);
+        CHECK(snap.arp_count == 0U);
+
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], u0) == VFS_RESULT_OK);
+        CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], u1) == VFS_RESULT_OK);
+    }
     /* Expired ARP entries must be swept by micros_net_tick() and omitted from snapshot! */
     lan->clock_ms += NET_ARP_TTL_MS + 1000U;
     net_tick(&lan->nodes[0], &lan->ios[0]);

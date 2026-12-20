@@ -832,6 +832,13 @@ void net_rx_frame(
     if (ethertype == NET_ETHERTYPE_ARP) {
         net_arp_rx(state, io, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV4) {
+        if (payload_len >= 20U && (payload[0] >> 4) == 4U) {
+            size_t ihl = (size_t)(payload[0] & 0x0fU) * 4U;
+
+            if (ihl >= 20U && ihl <= payload_len && net_ipv4_checksum(payload, ihl) == 0U) {
+                net_arp_refresh(state, io, net_ipv4_from_bytes(&payload[12]), &frame[6]);
+            }
+        }
         net_ipv4_rx(state, io, 0U, NET_IFACE_ETH0, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV6) {
         net_ipv6_rx(state, io, 0U, NET_IFACE_ETH0, payload, payload_len);

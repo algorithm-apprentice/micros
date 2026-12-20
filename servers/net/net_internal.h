@@ -228,6 +228,12 @@ void net_arp_update(
     uint32_t ip_be,
     const uint8_t mac[6]
 );
+void net_arp_refresh(
+    struct net_state *state,
+    const struct net_io *io,
+    uint32_t ip_be,
+    const uint8_t mac[6]
+);
 bool net_arp_send_or_queue(
     struct net_state *state,
     const struct net_io *io,
