@@ -2056,6 +2056,38 @@ static bool test_dwarf_and_mdb_source_debugging(void)
     CHECK(strstr(buf, "0x0000000040a12200 <main> at ") != NULL);
     CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
 
+    /* 4c. Malformed (SHN_ABS / odd) main symbol in .symtab must fall back to m->pie_entry. */
+    {
+        char bad_pie_path[256];
+        uint8_t bad_pie[4096];
+
+        memcpy(bad_pie, pie, sizeof(pie));
+        dbg_w16(bad_pie + 0x400 + 48 + 6, 0xfff1U); /* SHN_ABS */
+        dbg_w64(bad_pie + 0x400 + 48 + 8, 0x201U);  /* odd unaligned value */
+        snprintf(bad_pie_path, sizeof(bad_pie_path), "%s/bad_main_pie", dir);
+        FILE *bf = fopen(bad_pie_path, "wb");
+        CHECK(bf != NULL && fwrite(bad_pie, 1U, sizeof(bad_pie), bf) == sizeof(bad_pie));
+        fclose(bf);
+
+        memset(ctx.stack, 0, sizeof(ctx.stack));
+        memcpy(ctx.pie_text, bad_pie + 0x180U, 0x100U);
+        ctx.pie_entry = ctx.pie_bias + 0x1fcU;
+        of = fopen(out_path, "wb+");
+        CHECK(of != NULL);
+        {
+            char *av[] = {"mdb", "-b", "-ex", "start", "-ex", "c", bad_pie_path, NULL};
+            CHECK(dbg_mdb_run(&ops, 7, av, stdin, of) == 0);
+        }
+        rewind(of);
+        n = fread(buf, 1U, sizeof(buf) - 1U, of);
+        buf[n] = '\0';
+        fclose(of);
+        (void)unlink(bad_pie_path);
+        ctx.pie_entry = ctx.pie_bias + 0x200U;
+        CHECK(strstr(buf, "0x0000000040a121fc") != NULL);
+        CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
+    }
+
     /* 5. Review regressions:
      *    (a) finish from function prologue (b helper -> finish lands at main line 8, NOT exit/ld.so);
      *    (b) b 999 (decimal beyond EOF) rejected instead of setting raw BP at 0x3e7;

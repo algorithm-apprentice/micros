@@ -255,6 +255,7 @@ static void check_libintl_and_issue8_apis(void)
         if (pipe(pfd) != 0) err(6, "pipe");
         (void)fflush(stderr);
         int save_err = dup(STDERR_FILENO);
+        if (save_err < 0) err(6, "dup stderr");
         (void)dup2(pfd[1], STDERR_FILENO);
         (void)close(pfd[1]);
         psignal(SIGUSR1, "psig");

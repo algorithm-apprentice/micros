@@ -2799,15 +2799,15 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "lib/ldso/",
     "lib/bsd/",
     "include/bsd/",
+    "tools/build_sysroot.py",
+    "tools/gen_sysroot_exports.py",
+    "tools/micros-rv64-cc",
     "tools/build_os_full_probes.py",
     "tools/qemu_smoke_net_peer.py",
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_os_full.py",
 )
 GATE_INPUTS["test-qemu-sysroot-pie"] = GATE_INPUTS["test-qemu-os-full"] + (
-    "tools/build_sysroot.py",
-    "tools/gen_sysroot_exports.py",
-    "tools/micros-rv64-cc",
     "tools/run_qemu_sysroot_pie.py",
 )
 GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
@@ -2902,11 +2902,15 @@ IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_IN
 IMAGE_INPUTS["build-os-full-image"] = IMAGE_INPUTS["build-mfs-root-image"] + (
     "include/micros/net.h",
     "include/posix/",
+    "include/bsd/",
     "lib/posix/",
+    "lib/bsd/",
+    "lib/ldso/",
     "include/micros/device_control.h",
     "kernel/device/",
     "lib/virtio/",
     "servers/net/",
+    "tools/gen_sysroot_exports.py",
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:

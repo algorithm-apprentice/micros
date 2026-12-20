@@ -1239,7 +1239,14 @@ class ValidationPlanTests(unittest.TestCase):
         for path in ("servers/blk/blk_core.c", "tools/run_qemu_blk_reboot.py"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root", "test-qemu-os-full"],
+                    [
+                        "test-qemu-blk",
+                        "test-qemu-mfs",
+                        "test-qemu-mfs-root",
+                        "test-qemu-os-full",
+                        "test-qemu-sysroot-pie",
+                        "test-qemu-netbsd-userland",
+                    ],
                     validation_plan.affected_workflows([path]),
                 )
 

@@ -13,27 +13,29 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 20 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+Milestones 0 through 21 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
 (Phases S0-S4c across `kernel/` and `servers/`) are **complete** and verified
-by `122` host ASan/UBSan CTests (`116` fast + `6` slow), `tools/check_docs.py`
-(`267` ADRs), `tools/check_posix_conformance.py` (`35` pure-POSIX targets),
+by `118` host ASan/UBSan CTests (`112` fast + `6` slow), `tools/check_docs.py`
+(`268` ADRs), `tools/check_posix_conformance.py` (`30` pure-POSIX targets),
 hosted Ubuntu 24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across
 `virt` and `sifive_u` from the single-hart v0.1 shell baseline
 (`test-qemu-shell`, `test-qemu-shell-sifive-u`) through multi-GiB SMP and flat
 `booti` `Image` boot across standard and relocated physical DRAM bases
 (`test-qemu-smp`, `test-qemu-smp-sifive-u`, `test-qemu-board-image` at
-`0x80200000`, `0x90200000`, and `0x100200000`) to the two-boot 4-hart
+`0x80200000`, `0x90200000`, and `0x100200000`), the two-boot 4-hart
 11-service persistent full-POSIX OS (`test-qemu-os-full-{core,net,toolchain}`,
 `-m 256M`, `32 MiB` MFS v2 root disk, 5 pure user-space VirtIO devices, dynamic
-`RS`-spawned `/sbin/virtio-rngd`, and live 5-service core fault recovery). All
-`28/28` staged omissions (`SOM-01`..`SOM-28`) and all `80/80` audited MINIX
-baseline runtime findings are closed. Under
-[ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md),
-active v2.0 engineering focuses strictly on `kernel/`, `servers/`, and
-user-space hardware drivers while freezing self-authored `user/posix_*`
-expansion and transitioning userland to **NetBSD** + upstream Clang/LLD via the
-revised sequence `M20 -> M19 -> M21` in
-[v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21).
+`RS`-spawned `/sbin/virtio-rngd`, and live 5-service core fault recovery),
+and the Clang/LLD RV64 `--sysroot`, upstream `zlib`/`Lua`/`SQLite`, and
+unmodified NetBSD 10 `/bin/sh` + 45 coreutils + `bmake` native `ext2` root
+gates (`test-qemu-sysroot-pie`, `test-qemu-upstream-pkgs`,
+`test-qemu-netbsd-userland`). All `28/28` staged omissions (`SOM-01`..`SOM-28`)
+and all `80/80` audited MINIX baseline runtime findings are closed. Under
+[ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md) and
+[ADR-0268](adr/0268-phase2-netbsd-libc-evaluation-and-staged-userland-retirement.md),
+ongoing v2.0 engineering focuses strictly on `kernel/`, `servers/`, and
+user-space hardware drivers while keeping self-authored `user/posix_*`
+frozen and reusing unmodified **NetBSD** userland + upstream Clang/LLD.
 
 Detailed per-PR history and interface specs remain in Git history and the
 Accepted [ADRs](adr/README.md); this table tracks the live architectural
@@ -50,7 +52,7 @@ boundaries and owning verification gates.
 | Clang/LLD sysroot, NetBSD userland, ASLR/PIE & debugging | Complete | Upstream Clang/LLD RV64IMAC LP64 soft-float `--sysroot` (`micros-rv64-cc`, `lib/ldso/` `/lib/ld.so`, `include/bsd/`, `lib/bsd/`, `usr/lib/libc.so`, `usr/lib/crt0.o`), ELF64 PIE + `DT_NEEDED` + `$ORIGIN` + Full RELRO under ChaCha20 ASLR, unmodified upstream `zlib 1.3.1`/`Lua 5.4.7`/`SQLite 3.49.1`, unmodified NetBSD 10 `/bin/sh` + 45 coreutils + `bmake-20260912` on native `ext2` root, Stage-1 retirement of self-authored `user/posix_{c17,lex_yacc,dev_utils,lang_utils}`, `ar`/`nm`/`strings`/`strip`/`gzip`/`tar`, `#!` + `/etc/rc` boot, cross-service `rlimit`/`ulimit`, `PTRACE_SYSCALL`/W^X `PTRACE_POKETEXT`, statistical `perf` profiler, and `/bin/{strace,readelf,objdump,mdb,perf,vmstat,ldd}` ([ADR-0221](adr/0221-binary-toolchain-archives-and-shared-libraries.md), [ADR-0237](adr/0237-shebang-exec-rc-boot-and-graceful-shutdown.md), [ADR-0239](adr/0239-cross-service-rlimit-enforcement-and-ulimit.md), [ADR-0240](adr/0240-live-syscall-tracing-wx-text-patching-and-debugging-toolchain.md), [ADR-0243](adr/0243-kernel-perf-profiler-and-live-vm-sched-telemetry.md), [ADR-0244](adr/0244-chacha20-aslr-pie-executables-and-dynamic-linker.md), [ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md), [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md), [ADR-0268](adr/0268-phase2-netbsd-libc-evaluation-and-staged-userland-retirement.md)) | `bsd-compat`, `posix-dbg-utils`, `posix-dlfcn`, `vfs-aslr-interp`, `perf-core`, `vfs-perf`, `test-qemu-ptrace-coredump`, `test-qemu-sysroot-pie`, `test-qemu-upstream-pkgs`, `test-qemu-netbsd-userland`, `test-qemu-os-full` | [Testing strategy](testing-strategy.md) |
 | MINIX baseline & verification model | Complete | All 80/80 audited baseline findings (69 B01-B12 + 3 B14 + 7 B13 + B04-F005) are closed; only three acceptance-only barrier nodes (`BASE01`, `STACK13`, `RECERT01`) remain non-blocking historical backlog under [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), which retired brittle lexical-offset probes and replaced the custom stack prover with compiler-native `-Wframe-larger-than` | `check_docs.py`, `test-unit` (`118/118` CTests + host Python suites) | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
 | Milestone 13 (CI, SMP, RS recovery & symmetric net) | Complete | 1. Hosted Ubuntu 24.04 Linux GitHub Actions CI ([ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)); 2. BKL-free `GRANT` and IPC fast-path SMP concurrency ([ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)); 3. Live `RS` reincarnation of core static services (`NET`/`SCHED`) with transparent `VFS` reconnect ([ADR-0254](adr/0254-live-rs-core-service-reincarnation.md)); 4. Symmetric per-netns L2 bridges/FW/IPv6 forwarding and live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` ([ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)) | `.github/workflows/ci.yml`, `smp-lock`, `net-ns-nat`, `test-qemu-smp`, `test-qemu-net`, `test-qemu-posix-conformance`, `test-qemu-os-full` | [Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking) |
-| Milestone 14 (Self-hosting, DWARF/mdb, zlib & ABI lock) | Complete | 1. `/bin/c17` RV64 LP64 struct-by-value ABI, bitfields, nested designator continuation, and `-O1` peephole optimizer ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md)); 2. DWARF `.debug_line` + `/lib/ld.so` PIE ASLR rendezvous + `/bin/mdb` source-level debugging ([ADR-0257](adr/0257-c17-dwarf-debug-line-and-mdb-source-debugging.md)); 3. True 3-stage `/bin/c17` self-hosting fixed point + unmodified upstream `zlib 1.3.1` build/test ([ADR-0258](adr/0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md)); 4. Permanent `RV64IMAC` `LP64` soft-float ABI lock and defense-in-depth ELF/FPU enforcement ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)) | `posix-c17`, `posix-dbg-utils`, `posix-dlfcn`, `vfs-aslr-interp`, `test-qemu-os-full` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
+| Milestone 14 (Self-hosting, DWARF/mdb, zlib & ABI lock) | Complete | 1. Historical `/bin/c17` RV64 LP64 struct-by-value ABI, bitfields, nested designator continuation, and `-O1` peephole optimizer ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md)); 2. DWARF `.debug_line` + `/lib/ld.so` PIE ASLR rendezvous + `/bin/mdb` source-level debugging ([ADR-0257](adr/0257-c17-dwarf-debug-line-and-mdb-source-debugging.md)); 3. True 3-stage `/bin/c17` self-hosting fixed point + unmodified upstream `zlib 1.3.1` build/test ([ADR-0258](adr/0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md), superseded by upstream Clang/LLD `--sysroot` in M21.4b per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md)); 4. Permanent `RV64IMAC` `LP64` soft-float ABI lock and defense-in-depth ELF/FPU enforcement ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)) | `posix-dbg-utils`, `posix-dlfcn`, `vfs-aslr-interp`, `test-qemu-os-full`, `test-qemu-sysroot-pie`, `test-qemu-upstream-pkgs` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
 | Milestone 15 (FDT, interoperable storage & board readiness) | Complete | 1. Generic FDT platform discovery (`ns16550a`/`dw-apb`/`sifive,uart0`, dynamic PLIC contexts, `sifive_u` bring-up, [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md)); 2. VirtIO-RNG, VirtIO-9p (`mount -t 9p`), `PLATFORM_CONTROL`, and `/proc/platform` ([ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md)); 3. Multi-disk VirtIO-Blk, MBR/GPT partitions, and interoperable `FAT32`/`ext2` ([ADR-0262](adr/0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md)); 4. Multi-GiB RAM windowing, `255`-IRQ PLIC, `16`-CPU/`8`-UART FDT, `BLK`/`MFS`/`VFS`/`NET` capacity scaling, 64-byte RISC-V `booti` v0.2 header + reproducible `package_board_image.py`, and `sifive_u` 5-hart `2 GiB` + flat `Image` gates ([ADR-0263](adr/0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md)) | `fdt-parser`, `frame-allocator`, `virtio-periph`, `p9-wire`, `blk-part`, `fat32-ext2`, `vfs-9p-platform`, `vfs-storage-fs`, `test-qemu-shell-sifive-u`, `test-qemu-virtio-periph`, `test-qemu-storage`, `test-qemu-smp-sifive-u`, `test-qemu-board-image`, `test-qemu-os-full` | [Milestone 15](#milestone-15-generic-fdt-device-framework-interoperable-storage-and-physical-risc-v64-hardware) |
 | Milestone 16 (Engineering foundation & parallel CI sharding) | Complete | Codified First-Principles & Evidence Discipline (`AGENTS.md`), modularized `12,037`-line `CMakeLists.txt` into `608`-line root + 6 `cmake/*.cmake` modules with `tools/cmake_sources.py`, decomposed `vfs_virtual.c` (`6,344` LOC -> 4 modules) and `vfs_namespace.c` (`5,500` LOC -> 3 modules), decoupled `MICROS_BUILD_FULL_OS` from global PID `888` while keeping strict zero-leak baseline checks, and sharded `test-qemu-os-full` into 3 parallel CI domains (`core`, `net`, `toolchain`) with `<= 254`-byte TTY line-budget regression tests | `check_docs.py`, `check_posix_conformance.py`, `test_run_qemu_os_full`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 16](#milestone-16-engineering-foundation-buildvfs-modularity-and-parallel-ci-sharding) |
 | Milestone 17 (Higher-half relocatable kernel & large VM) | Complete | Higher-half relocatable Sv39 kernel (`0xffffffff80000000` + `192 GiB` direct physmap at `0xffffffc000000000`, PIE `boot.S` + secondary-hart trampoline, `run_qemu_reloc_boot.py` verified at `0x90200000` and `0x100200000` > `4 GiB`), full `256 GiB` low-canonical user VA (`0x10000..0x4000000000`, unified L1/L0 `table_key`, 64-bit `RLIMIT_AS`, 25.6-bit ChaCha20 ASLR), `128 MiB` `VM` dynamic pool (`32768` phys blocks, `49152` resident pages, bitmap CLOCK reclaim), `64 MiB` chunked swap (`16384` slots, `O(N log N)` heapsort dedup), and `32 MiB` direct-to-`mmap` streaming PIE loader ([ADR-0264](adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md)) | `kernel-memory-map`, `vm-region`, `vm-dynamic`, `vm-swap`, `mfs-core`, `vfs-mfs`, `posix-dlfcn`, `test-qemu-mmu`, `test-qemu-user-address-space`, `test-qemu-board-image`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 17](#milestone-17-higher-half-relocatable-sv39-kernel-and-large-memory-vm-pool) |
@@ -856,20 +858,22 @@ Status: **Complete** (M21.1 Clang/LLD RV64 `--sysroot` + BSD compat layer, M21.2
 #### Deliverables
 
 - Standard installable **Clang/LLD RV64 `--sysroot`** (`include/posix/` +
-  `lib/posix/` + `/lib/crt0.elf` + `/lib/ld.so` + minimal BSD compatibility
-  headers `<sys/cdefs.h>`, `<sys/queue.h>`, `<err.h>`, `<fts.h>`, and helpers
+  `lib/posix/` + `usr/lib/crt0.o` + `usr/lib/libc.so` + `lib/ldso/` `/lib/ld.so`
+  + minimal BSD compatibility headers `include/bsd/` and `lib/bsd/` providing
+  `<sys/cdefs.h>`, `<sys/queue.h>`, `<err.h>`, `<fts.h>`, and helpers
   `strlcpy`/`strlcat`/`asprintf`/`getprogname`) locked to `RV64IMAC` `LP64`
   soft-float ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md));
 - Reproducible, provenance-isolated external build recipes cross-compiling
-  unmodified **NetBSD userland** (`sh`, core utilities, `bmake`) plus
-  unmodified upstream **zlib 1.3.1**, **Lua 5.4**, and **SQLite 3** with
-  upstream Clang/LLD onto a native `ext2` root image;
+  unmodified **NetBSD 10 userland** (`/bin/sh`, 45 core utilities,
+  `bmake-20260912`) plus unmodified upstream **zlib 1.3.1**, **Lua 5.4.7**, and
+  **SQLite 3.49.1** with upstream Clang/LLD onto a native `ext2` root image;
 - Automated 4-hart QEMU end-to-end boot and verification of the NetBSD
   userland root image with zero resource leaks (`resources=baseline`);
-- Staged retirement of duplicated frozen `user/posix_*` suites (including
-  `user/posix_c17` and `user/posix_dbg_utils`) once NetBSD userland gates cover
-  all kernel/server regression assertions, plus Phase-2 evaluation of NetBSD
-  `libc` over thin `PM`/`VFS`/`VM` IPC stubs.
+- Phase-2 NetBSD `libc` evaluation ([ADR-0268](adr/0268-phase2-netbsd-libc-evaluation-and-staged-userland-retirement.md))
+  and Stage-1 retirement of `user/posix_{c17,lex_yacc,dev_utils,lang_utils}`
+  (`30,787` LOC) while cross-compiling all `test-qemu-os-full` runtime probes
+  via host `micros-rv64-cc` into `/usr/libexec/osfull/` (Stage-2 retirement of
+  remaining `user/posix_*` suites deferred until NetBSD rootfs coverage expands).
 
 #### Exit criteria
 

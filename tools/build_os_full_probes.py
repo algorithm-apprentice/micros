@@ -379,11 +379,11 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "oom") == 0) {
         int n = 33000;
-        unsigned char *a = (unsigned char *)mmap(
+        volatile unsigned char *a = (volatile unsigned char *)mmap(
             NULL, (size_t)n * 4096U, PROT_READ | PROT_WRITE,
             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
         );
-        if (a == MAP_FAILED) {
+        if ((void *)a == MAP_FAILED) {
             return 12;
         }
         for (int i = 0; i < n; ++i) {
@@ -442,10 +442,10 @@ static int do_pids(void)
 
 static int do_oom(void)
 {
-    unsigned char *m = (unsigned char *)mmap(
+    volatile unsigned char *m = (volatile unsigned char *)mmap(
         NULL, 131072U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0
     );
-    if (m == MAP_FAILED) {
+    if ((void *)m == MAP_FAILED) {
         return 6;
     }
     for (int i = 0; i < 32; ++i) {

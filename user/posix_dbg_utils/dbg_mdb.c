@@ -1092,7 +1092,9 @@ static bool mdb_pie_rendezvous(struct mdb_state *m, bool stop_at_entry, int init
     if (stop_at_entry) {
         uint64_t stop_va = m->pie_entry;
         const struct dbg_sym *main_sym = dbg_elf_find_sym_name(&m->prog_elf, "main");
-        if (main_sym != NULL && main_sym->value != 0U) {
+        if (main_sym != NULL && main_sym->shndx < 0xff00U
+            && main_sym->value != 0U && (main_sym->value & 1U) == 0U
+            && main_sym->value <= UINT64_MAX - m->load_bias) {
             stop_va = m->load_bias + main_sym->value;
         }
         if (stop_va != 0U && (stop_va & 1U) == 0U) {
