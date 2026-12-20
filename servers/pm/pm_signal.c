@@ -59,7 +59,7 @@ void pm_signal_reset_on_exec(struct pm_table *table, uint16_t slot)
 {
     struct pm_signal_state *signals = &table->records[slot].signals;
     uint16_t owner = (uint16_t)(slot + 1U);
-    bool reset_chld = (signals->caught & SIGNAL_BIT(MICROS_SIGCHLD)) != 0;
+    bool reset_chld = (signals->caught & SIGNAL_BIT(KSIGCHLD)) != 0;
 
     signals->caught = 0;
     signals->sigsuspend_saved_mask = 0;
@@ -145,7 +145,7 @@ void pm_signal_reset_handler_to_default(
 
     table->records[slot].signals.caught &= ~bit;
     table->records[slot].signals.ignored &= ~bit;
-    if (signo == MICROS_SIGCHLD) {
+    if (signo == KSIGCHLD) {
         table->records[slot].signals.flags &= (uint8_t)~PM_SIGNAL_FLAG_NOCLDSTOP;
     }
     if (entry != NULL) {
@@ -153,7 +153,7 @@ void pm_signal_reset_handler_to_default(
     }
 }
 
-enum micros_pm_result pm_signal_apply_sigaction(
+enum pm_result pm_signal_apply_sigaction(
     struct pm_table *table,
     uint16_t slot,
     const struct pm_request *request,
@@ -169,24 +169,24 @@ enum micros_pm_result pm_signal_apply_sigaction(
     uint64_t bit = SIGNAL_BIT(signo);
     struct pm_sigaction_entry *existing = find_handler_mutable(table, slot, signo);
     bool query_only = (request->flags & PM_SIGACTION_QUERY_ONLY) != 0;
-    uint32_t sa_flags = request->flags & MICROS_SA_DEFINED_MASK;
+    uint32_t sa_flags = request->flags & KSA_DEFINED_MASK;
 
     *old_flags = 0;
-    *old_disposition = MICROS_SIG_DFL;
+    *old_disposition = KSIG_DFL;
     *old_handler_pc = 0;
     *old_restorer_pc = 0;
     *old_mask = 0;
     if ((signals->caught & bit) != 0 && existing != NULL) {
-        *old_disposition = MICROS_SIG_CATCH;
+        *old_disposition = KSIG_CATCH;
         *old_flags = existing->flags;
         *old_handler_pc = existing->handler_pc;
         *old_restorer_pc = existing->restorer_pc;
         *old_mask = (uint64_t)existing->sa_mask;
     } else if ((signals->ignored & bit) != 0) {
-        *old_disposition = MICROS_SIG_IGN;
+        *old_disposition = KSIG_IGN;
     }
-    if (signo == MICROS_SIGCHLD && (signals->flags & PM_SIGNAL_FLAG_NOCLDSTOP) != 0) {
-        *old_flags |= MICROS_SA_NOCLDSTOP;
+    if (signo == KSIGCHLD && (signals->flags & PM_SIGNAL_FLAG_NOCLDSTOP) != 0) {
+        *old_flags |= KSA_NOCLDSTOP;
     }
     if (query_only) {
         return PM_RESULT_OK;
@@ -194,7 +194,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
     if (signal_is_uncatchable(signo)) {
         return PM_RESULT_MALFORMED;
     }
-    if (request->signal_disposition == MICROS_SIG_CATCH) {
+    if (request->signal_disposition == KSIG_CATCH) {
         struct pm_sigaction_entry *target = existing;
 
         if (
@@ -225,7 +225,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
             pm_common_zero_bytes(existing, sizeof(*existing));
         }
         signals->caught &= ~bit;
-        if (request->signal_disposition == MICROS_SIG_IGN) {
+        if (request->signal_disposition == KSIG_IGN) {
             signals->ignored |= bit;
             signals->pending &= ~bit;
             pm_signal_queue_discard_signo(table, slot, signo);
@@ -237,8 +237,8 @@ enum micros_pm_result pm_signal_apply_sigaction(
             }
         }
     }
-    if (signo == MICROS_SIGCHLD) {
-        if ((sa_flags & MICROS_SA_NOCLDSTOP) != 0) {
+    if (signo == KSIGCHLD) {
+        if ((sa_flags & KSA_NOCLDSTOP) != 0) {
             signals->flags |= PM_SIGNAL_FLAG_NOCLDSTOP;
         } else {
             signals->flags &= (uint8_t)~PM_SIGNAL_FLAG_NOCLDSTOP;
@@ -261,16 +261,16 @@ void pm_signal_apply_sigprocmask(
 
     *old_mask = signals->mask;
     switch (how) {
-    case MICROS_SIG_BLOCK:
+    case KSIG_BLOCK:
         signals->mask |= sanitized;
         break;
-    case MICROS_SIG_UNBLOCK:
+    case KSIG_UNBLOCK:
         signals->mask &= ~sanitized;
         break;
-    case MICROS_SIG_SETMASK:
+    case KSIG_SETMASK:
         signals->mask = sanitized;
         break;
-    case MICROS_SIG_QUERY:
+    case KSIG_QUERY:
     default:
         break;
     }
@@ -487,17 +487,17 @@ bool pm_signal_record_is_valid(
             || (s->flags & (PM_SIGNAL_FLAG_SIGSUSPEND
                             | PM_SIGNAL_FLAG_SIGWAIT
                             | PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT)) != 0
-            || (record->sleep_clock_id != MICROS_CLOCK_REALTIME
-                && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
-            || (record->sleep_flags & ~MICROS_TIMER_ABSTIME) != 0
-            || (record->sleep_flags == 0 && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
+            || (record->sleep_clock_id != PM_CLOCK_REALTIME
+                && record->sleep_clock_id != PM_CLOCK_MONOTONIC)
+            || (record->sleep_flags & ~PM_TIMER_ABSTIME) != 0
+            || (record->sleep_flags == 0 && record->sleep_clock_id != PM_CLOCK_MONOTONIC)
         ) {
             return false;
         }
     } else if ((s->flags & PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0) {
         if (
             (s->flags & PM_SIGNAL_FLAG_SIGWAIT) == 0
-            || record->sleep_clock_id != MICROS_CLOCK_MONOTONIC
+            || record->sleep_clock_id != PM_CLOCK_MONOTONIC
             || record->sleep_flags != 0
         ) {
             return false;
@@ -580,7 +580,7 @@ bool pm_signal_pool_is_valid(const struct pm_table *table)
             table->records[slot].state != PM_PROCESS_RUNNING
             || !signal_is_valid(entry->signo)
             || signal_is_uncatchable(entry->signo)
-            || (entry->flags & ~MICROS_SA_DEFINED_MASK) != 0
+            || (entry->flags & ~KSA_DEFINED_MASK) != 0
             || entry->reserved != 0
             || (entry->sa_mask
                 & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
@@ -621,7 +621,7 @@ bool pm_signal_pool_is_valid(const struct pm_table *table)
         if (
             table->records[slot].state != PM_PROCESS_RUNNING
             || !signal_is_valid(q->signo)
-            || !micros_si_code_is_valid(q->si_code)
+            || !ksig_si_code_is_valid(q->si_code)
             || q->reserved0 != 0
             || q->reserved1 != 0
             || q->seq == 0
@@ -689,10 +689,10 @@ bool pm_timer_pool_is_valid(const struct pm_table *table)
             || (entry->flags & ~PM_TIMER_FLAG_DEFINED_MASK) != 0
             || entry->reserved0 != 0
             || entry->reserved1 != 0
-            || (entry->clock_id != MICROS_CLOCK_REALTIME
-                && entry->clock_id != MICROS_CLOCK_MONOTONIC)
+            || (entry->clock_id != PM_CLOCK_REALTIME
+                && entry->clock_id != PM_CLOCK_MONOTONIC)
             || ((entry->flags & PM_TIMER_FLAG_ITIMER_REAL) != 0
-                && (entry->timer_id != 0 || entry->signo != MICROS_SIGALRM
+                && (entry->timer_id != 0 || entry->signo != KSIGALRM
                     || (entry->flags & (PM_TIMER_FLAG_SIGEV_NONE
                                         | PM_TIMER_FLAG_ABSTIME)) != 0))
             || ((entry->flags & PM_TIMER_FLAG_ITIMER_REAL) == 0

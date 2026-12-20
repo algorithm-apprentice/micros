@@ -25,7 +25,7 @@ static bool dispatch(
 
 static bool fd_call(
     struct vfs_core_test_context *context, endpoint_t endpoint,
-    uint32_t type, uint32_t fd, enum micros_vfs_result result
+    uint32_t type, uint32_t fd, enum vfs_result result
 )
 {
     struct vfs_request request = vfs_core_test_request(context, type);
@@ -1497,7 +1497,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req.mode = 0777;
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
     req = path_request(context, p1, VFS_MESSAGE_CHOWN, 616, "/sgid");
-    req.command = MICROS_CRED_NO_CHANGE;
+    req.command = PM_CRED_NO_CHANGE;
     req.argument = 3000;
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
     req = path_request(context, p1, VFS_MESSAGE_CHMOD, 617, "/sgid");
@@ -1577,14 +1577,14 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
 
     req = path_request(context, p1, VFS_MESSAGE_CHOWN, 624, "/masked");
     req.command = 1001;
-    req.argument = MICROS_CRED_NO_CHANGE;
+    req.argument = PM_CRED_NO_CHANGE;
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
     req = path_request(context, p1, VFS_MESSAGE_CHOWN, 625, "/masked");
-    req.command = MICROS_CRED_NO_CHANGE;
+    req.command = PM_CRED_NO_CHANGE;
     req.argument = 4000;
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
     req = path_request(context, p1, VFS_MESSAGE_CHOWN, 626, "/masked");
-    req.command = MICROS_CRED_NO_CHANGE;
+    req.command = PM_CRED_NO_CHANGE;
     req.argument = 3000;
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
 
@@ -2283,7 +2283,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     /* 1. PTY TIOCSWINSZ emits SIGWINCH on change and stays silent when unchanged. */
     recorded_pm_notifications = 0;
     context->fixture.io.notify_pm = fake_notify_pm;
-    struct micros_winsize_wire ws = {.ws_row = 30, .ws_col = 100, .ws_xpixel = 0, .ws_ypixel = 0};
+    struct tty_winsize_wire ws = {.ws_row = 30, .ws_col = 100, .ws_xpixel = 0, .ws_ypixel = 0};
     req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
     req.command = VFS_TTY_IOCTL_TIOCSWINSZ;
     req.descriptor = master;
@@ -2459,7 +2459,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
           == VFS_CORE_OK && response.result == VFS_CONTROL_RESULT_OK);
 
     recorded_pm_notifications = 0;
-    ws = (struct micros_winsize_wire){.ws_row = 50, .ws_col = 132};
+    ws = (struct tty_winsize_wire){.ws_row = 50, .ws_col = 132};
     req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
     req.command = VFS_TTY_IOCTL_TIOCSWINSZ;
     req.descriptor = 1;
@@ -6292,13 +6292,13 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
             /* Non-root owner GID change to foreign group rejected */
             req = vfs_core_test_request(context, VFS_MESSAGE_FCHOWN);
             req.descriptor = slave_fd;
-            req.command = MICROS_CRED_NO_CHANGE;
+            req.command = PM_CRED_NO_CHANGE;
             req.argument = 9999U;
             CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
             /* Non-root owner GID change to supplementary member group succeeds with NO_CHANGE UID */
             req = vfs_core_test_request(context, VFS_MESSAGE_FCHOWN);
             req.descriptor = slave_fd;
-            req.command = MICROS_CRED_NO_CHANGE;
+            req.command = PM_CRED_NO_CHANGE;
             req.argument = 2500U;
             CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
             req = vfs_core_test_request(context, VFS_MESSAGE_FSTAT);
@@ -6309,7 +6309,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
             context->state.processes[p1_slot].euid = 1002U;
             req = vfs_core_test_request(context, VFS_MESSAGE_FCHOWN);
             req.descriptor = slave_fd;
-            req.command = MICROS_CRED_NO_CHANGE;
+            req.command = PM_CRED_NO_CHANGE;
             req.argument = 2500U;
             CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
             context->state.processes[p1_slot].euid = 0U;

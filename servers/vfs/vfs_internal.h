@@ -71,7 +71,7 @@ bool vfs_ramfs_response_fields_are_zero(
 
 void vfs_prepare_result(
     const struct vfs_request *request,
-    enum micros_vfs_result result,
+    enum vfs_result result,
     struct vfs_result_action *action
 );
 
@@ -149,7 +149,7 @@ bool vfs_find_vnode_by_node(
     size_t *vnode_slot
 );
 
-enum micros_vfs_result vfs_resolve_descriptor(
+enum vfs_result vfs_resolve_descriptor(
     struct vfs_state *state,
     size_t process_slot,
     uint32_t descriptor,
@@ -165,7 +165,7 @@ enum vfs_core_error vfs_create_backend_grant(
     size_t length,
     uint32_t permission,
     grant_t *grant,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_revoke_backend_grant(
@@ -177,14 +177,14 @@ enum vfs_core_error vfs_copy_application_path(
     struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_validate_application_range(
     const struct vfs_request *request,
     const struct vfs_io *io,
     uint32_t permission,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 bool vfs_namespace_response_node_is_valid(
@@ -275,7 +275,7 @@ enum vfs_core_error vfs_namespace_lookup_for_unveil(
     uint32_t path_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out,
     struct vfs_unveil_lookup_target *target_out
 );
@@ -310,7 +310,7 @@ enum vfs_core_error vfs_virtual_readlink(
     const struct vfs_io *io,
     struct vfs_result_action *action
 );
-enum micros_vfs_result vfs_virtual_seek(
+enum vfs_result vfs_virtual_seek(
     const struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *file,
@@ -334,7 +334,7 @@ bool vfs_is_background_tty(
 bool vfs_park_bg_job(
     struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_request *request, bool is_ttou, const struct vfs_io *io,
-    enum micros_vfs_result *immediate_result
+    enum vfs_result *immediate_result
 );
 bool vfs_pty_post_signal(struct vfs_pty *pair, uint8_t signal_event, const struct vfs_io *io);
 enum vfs_core_error vfs_pty_detach_session(
@@ -506,7 +506,7 @@ enum vfs_core_error vfs_namespace_truncate_node(
     uint64_t node,
     uint64_t new_size,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_write_core(
@@ -529,7 +529,7 @@ enum vfs_core_error vfs_namespace_query_statvfs(
     bool synthetic_dev,
     uint8_t mount_id,
     struct vfs_statvfs *out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_handle_statvfs(
@@ -721,7 +721,7 @@ enum vfs_core_error vfs_namespace_create_socket_node(
     uint32_t path_len,
     const struct vfs_io *io,
     uint64_t *node_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_lookup_socket_node(
@@ -731,7 +731,7 @@ enum vfs_core_error vfs_namespace_lookup_socket_node(
     uint32_t path_len,
     const struct vfs_io *io,
     uint64_t *node_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 bool vfs_net_ctl_parse(
@@ -906,7 +906,7 @@ enum vfs_core_error vfs_console_handle_read(
     size_t open_file_slot,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *immediate_result,
+    enum vfs_result *immediate_result,
     struct vfs_result_action *action
 );
 
@@ -917,7 +917,7 @@ enum vfs_core_error vfs_console_handle_write(
     const struct vfs_request *request,
     const struct vfs_io *io,
     bool allow_bg,
-    enum micros_vfs_result *immediate_result
+    enum vfs_result *immediate_result
 );
 
 bool vfs_pending_is_tty_active_state(enum vfs_pending_state st);
@@ -1084,7 +1084,7 @@ enum vfs_core_error vfs_namespace_query_stat_meta(
     uint64_t node,
     const struct vfs_io *io,
     struct vfs_ramfs_response *meta_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_write_stat_info(
@@ -1110,7 +1110,7 @@ enum vfs_core_error vfs_namespace_lookup_path_ex(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out
 );
 
@@ -1121,7 +1121,7 @@ enum vfs_core_error vfs_namespace_lookup_mount_target(
     uint32_t path_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *mount_id_out,
     bool *crossed_symlink_out
 );
@@ -1138,7 +1138,7 @@ enum vfs_core_error vfs_namespace_lookup_path_at(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_lookup_path_checked(
@@ -1151,7 +1151,7 @@ enum vfs_core_error vfs_namespace_lookup_path_checked(
     uint8_t *scratch,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_namespace_lookup_child(
@@ -1162,7 +1162,7 @@ enum vfs_core_error vfs_namespace_lookup_child(
     size_t name_length,
     const struct vfs_io *io,
     struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 );
 
 enum vfs_core_error vfs_cred_handle_umask(
@@ -1487,7 +1487,7 @@ void vfs_blk_dev_set_mounted(
 );
 void vfs_blk_on_open(struct vfs_state *state, uint8_t subkind, uint16_t slot);
 void vfs_blk_on_close(struct vfs_state *state, uint8_t subkind, uint16_t slot);
-enum micros_vfs_result vfs_blk_read_sectors(
+enum vfs_result vfs_blk_read_sectors(
     struct vfs_state *state,
     const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
@@ -1496,7 +1496,7 @@ enum micros_vfs_result vfs_blk_read_sectors(
     uint32_t sector_count,
     uint8_t *out_buf
 );
-enum micros_vfs_result vfs_blk_write_sectors(
+enum vfs_result vfs_blk_write_sectors(
     struct vfs_state *state,
     const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
@@ -1505,7 +1505,7 @@ enum micros_vfs_result vfs_blk_write_sectors(
     uint32_t sector_count,
     const uint8_t *in_buf
 );
-enum micros_vfs_result vfs_blk_read_block_ex(
+enum vfs_result vfs_blk_read_block_ex(
     struct vfs_state *state,
     const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
@@ -1513,7 +1513,7 @@ enum micros_vfs_result vfs_blk_read_block_ex(
     uint64_t block_index,
     uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 );
-enum micros_vfs_result vfs_blk_write_block_ex(
+enum vfs_result vfs_blk_write_block_ex(
     struct vfs_state *state,
     const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
@@ -1521,13 +1521,13 @@ enum micros_vfs_result vfs_blk_write_block_ex(
     uint64_t block_index,
     const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 );
-enum micros_vfs_result vfs_blk_sync_dev_ex(
+enum vfs_result vfs_blk_sync_dev_ex(
     struct vfs_state *state,
     const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot
 );
-enum micros_vfs_result vfs_blk_read_block(
+enum vfs_result vfs_blk_read_block(
     struct vfs_state *state,
     const struct vfs_io *io,
     bool is_crypt,
@@ -1535,7 +1535,7 @@ enum micros_vfs_result vfs_blk_read_block(
     uint64_t block_index,
     uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 );
-enum micros_vfs_result vfs_blk_write_block(
+enum vfs_result vfs_blk_write_block(
     struct vfs_state *state,
     const struct vfs_io *io,
     bool is_crypt,
@@ -1543,7 +1543,7 @@ enum micros_vfs_result vfs_blk_write_block(
     uint64_t block_index,
     const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 );
-enum micros_vfs_result vfs_blk_sync_dev(
+enum vfs_result vfs_blk_sync_dev(
     struct vfs_state *state,
     const struct vfs_io *io,
     bool is_crypt,
@@ -1583,7 +1583,7 @@ bool vfs_blk_mount_has_pinned(const struct vfs_state *state, uint8_t mount_id);
 bool vfs_blk_state_is_valid(const struct vfs_state *state);
 
 bool vfs_mfs_blk_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum micros_vfs_result vfs_mfs_blk_mount(
+enum vfs_result vfs_mfs_blk_mount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t mount_id,
@@ -1595,13 +1595,13 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     uint32_t *root_mode_out,
     uint64_t *root_owner_out
 );
-enum micros_vfs_result vfs_mfs_blk_set_readonly(
+enum vfs_result vfs_mfs_blk_set_readonly(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot,
     bool readonly
 );
-enum micros_vfs_result vfs_mfs_blk_unmount(
+enum vfs_result vfs_mfs_blk_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot
@@ -1615,7 +1615,7 @@ enum vfs_backend_status vfs_mfs_blk_call(
 
 bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node);
 bool vfs_9p_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum micros_vfs_result vfs_9p_mount(
+enum vfs_result vfs_9p_mount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t mount_id,
@@ -1626,17 +1626,17 @@ enum micros_vfs_result vfs_9p_mount(
     uint32_t *root_mode_out,
     uint64_t *root_owner_out
 );
-enum micros_vfs_result vfs_9p_set_readonly(
+enum vfs_result vfs_9p_set_readonly(
     struct vfs_state *state,
     uint8_t vol_slot,
     bool readonly
 );
-enum micros_vfs_result vfs_9p_unmount(
+enum vfs_result vfs_9p_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot
 );
-enum micros_vfs_result vfs_9p_fsync(
+enum vfs_result vfs_9p_fsync(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint64_t node
@@ -1650,7 +1650,7 @@ enum vfs_backend_status vfs_9p_call(
 
 bool vfs_node_is_vfat(const struct vfs_state *state, uint64_t node);
 bool vfs_vfat_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum micros_vfs_result vfs_vfat_mount(
+enum vfs_result vfs_vfat_mount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t mount_id,
@@ -1662,18 +1662,18 @@ enum micros_vfs_result vfs_vfat_mount(
     uint32_t *root_mode_out,
     uint64_t *root_owner_out
 );
-enum micros_vfs_result vfs_vfat_set_readonly(
+enum vfs_result vfs_vfat_set_readonly(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot,
     bool readonly
 );
-enum micros_vfs_result vfs_vfat_unmount(
+enum vfs_result vfs_vfat_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot
 );
-enum micros_vfs_result vfs_vfat_fsync(
+enum vfs_result vfs_vfat_fsync(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint64_t node
@@ -1686,7 +1686,7 @@ enum vfs_backend_status vfs_vfat_call(
 );
 
 bool vfs_ext2_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum micros_vfs_result vfs_ext2_mount(
+enum vfs_result vfs_ext2_mount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t mount_id,
@@ -1698,18 +1698,18 @@ enum micros_vfs_result vfs_ext2_mount(
     uint32_t *root_mode_out,
     uint64_t *root_owner_out
 );
-enum micros_vfs_result vfs_ext2_set_readonly(
+enum vfs_result vfs_ext2_set_readonly(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot,
     bool readonly
 );
-enum micros_vfs_result vfs_ext2_unmount(
+enum vfs_result vfs_ext2_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint8_t vol_slot
 );
-enum micros_vfs_result vfs_ext2_fsync(
+enum vfs_result vfs_ext2_fsync(
     struct vfs_state *state,
     const struct vfs_io *io,
     uint64_t node

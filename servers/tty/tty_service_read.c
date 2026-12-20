@@ -11,7 +11,7 @@ static uint64_t read_deadline(const struct tty_service_io *io, uint8_t time)
 
 static void tty_service_publish_read_completion(
     struct tty_service_state *state,
-    enum micros_tty_result result,
+    enum tty_result result,
     uint64_t transferred_count,
     uint16_t timing,
     uint64_t deadline

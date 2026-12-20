@@ -21,7 +21,7 @@ struct syscall_arguments tty_control_syscall_test_commit_arguments(
         .a1 = TTY_CONTROL_VERSION,
         .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_state.endpoint,
-        .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
+        .a4 = TTY_UART_VIRTUAL_BASE,
         .a5 = TTY_UART_PHYSICAL_BASE,
         .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
             | TTY_UART_MAPPED_LENGTH,

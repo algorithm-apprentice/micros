@@ -341,7 +341,7 @@ static bool reject_console_role_and_image(struct tty_contract_fixture *fixture)
     );
     fixture->manifest.entries[3].stack_page_count = 1;
 
-    fixture->images[3].image_end = MICROS_TTY_UART_VIRTUAL_BASE + 0x1000;
+    fixture->images[3].image_end = TTY_UART_VIRTUAL_BASE + 0x1000;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(

@@ -110,7 +110,7 @@ struct grant_syscall_script {
     enum grant_syscall_command command;
     enum syscall_return expected_return;
     uint64_t expected_result;
-    struct micros_user_context captured;
+    struct user_context captured;
 };
 
 struct grant_syscall_test_fixture {
@@ -156,7 +156,7 @@ struct grant_syscall_test_fixture {
 
 struct grant_syscall_arming_input {
     size_t actor;
-    struct micros_user_context *context;
+    struct user_context *context;
     enum grant_syscall_command command;
     uint64_t stale_endpoint;
 };
@@ -231,7 +231,7 @@ bool grant_syscall_test_range_is_value(
 );
 
 void grant_syscall_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 );
 
@@ -265,7 +265,7 @@ bool grant_syscall_test_scheduler_state_valid(
 void grant_syscall_test_arm_raw(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum grant_syscall_command command,
     uint64_t operation,
     uint64_t a0,
@@ -281,12 +281,12 @@ void grant_syscall_test_arm_raw(
     enum syscall_return expected_return
 );
 
-void grant_syscall_test_arm_control(struct micros_user_context *context);
+void grant_syscall_test_arm_control(struct user_context *context);
 
 bool grant_syscall_test_arm_command(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum grant_syscall_command command
 );
 

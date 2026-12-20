@@ -26,7 +26,7 @@ bool kernel_object_model_test_attach_and_select_thread(
     struct kernel_object_model_test_work *work,
     uintptr_t stack_bottom,
     uintptr_t stack_top,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 bool kernel_object_model_test_retire_thread_and_process(

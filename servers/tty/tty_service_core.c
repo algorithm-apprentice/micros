@@ -194,7 +194,7 @@ void tty_service_request_clear_bytes(void *storage, size_t size)
 enum tty_service_error tty_service_prepare_reply(
     uint64_t reply_token,
     uint32_t request_type,
-    enum micros_tty_result result,
+    enum tty_result result,
     uint64_t request_id,
     uint64_t transferred_count,
     struct tty_service_reply_action *action
@@ -223,7 +223,7 @@ static enum tty_service_error tty_service_prepare_protocol_reply(
     struct tty_service_reply_action *action
 )
 {
-    enum micros_tty_result result;
+    enum tty_result result;
 
     switch (status) {
     case TTY_PROTOCOL_BAD_TYPE:
@@ -436,7 +436,7 @@ enum tty_service_error tty_service_commit_reply(
 
 /* ---- Termios control & service call dispatch ---- */
 
-static enum micros_tty_result output_drain_status(
+static enum tty_result output_drain_status(
     struct tty_service_state *state, const struct tty_service_io *io
 )
 {
@@ -532,7 +532,7 @@ static enum tty_service_error tty_service_handle_termios_ctl(
                                              request->request_id, 0, action);
         }
         if (request->flags != TERMIOS_TCSANOW) {
-            enum micros_tty_result drain = output_drain_status(state, io);
+            enum tty_result drain = output_drain_status(state, io);
 
             if (drain != TTY_RESULT_OK) {
                 return tty_service_prepare_reply(request->reply_token, request->type, drain,
@@ -595,13 +595,13 @@ static enum tty_service_error tty_service_handle_termios_ctl(
     if (request->type == TTY_MESSAGE_GET_WINSIZE) {
         return tty_service_prepare_reply(
             request->reply_token, request->type, TTY_RESULT_OK,
-            request->request_id, micros_winsize_pack(&state->terminal.ldisc.winsize), action
+            request->request_id, tty_winsize_pack(&state->terminal.ldisc.winsize), action
         );
     }
     if (request->type == TTY_MESSAGE_SET_WINSIZE) {
-        uint64_t previous = micros_winsize_pack(&state->terminal.ldisc.winsize);
+        uint64_t previous = tty_winsize_pack(&state->terminal.ldisc.winsize);
 
-        state->terminal.ldisc.winsize = micros_winsize_unpack(request->count);
+        state->terminal.ldisc.winsize = tty_winsize_unpack(request->count);
         return tty_service_prepare_reply(
             request->reply_token, request->type, TTY_RESULT_OK,
             request->request_id, request->count != previous ? 1 : 0, action

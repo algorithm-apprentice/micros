@@ -28,7 +28,7 @@
 static void handoff_test_arm_syscall_raw(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command,
     uint64_t operation,
     uint64_t a0,
@@ -66,7 +66,7 @@ static void handoff_test_arm_syscall_raw(
 static bool arm_create_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -98,7 +98,7 @@ static bool arm_create_commands(
 static bool arm_copy_from_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -173,7 +173,7 @@ static bool arm_copy_from_commands(
 static bool arm_copy_to_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -248,7 +248,7 @@ static bool arm_copy_to_commands(
 static bool arm_validation_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -298,7 +298,7 @@ static bool arm_validation_commands(
 static bool arm_failure_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -379,7 +379,7 @@ static bool arm_failure_commands(
 static bool arm_revoke_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -411,7 +411,7 @@ static bool arm_revoke_commands(
 static bool arm_stale_commands(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -447,7 +447,7 @@ static bool arm_stale_commands(
 static bool handoff_test_arm_syscall(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum handoff_syscall_command command
 )
 {
@@ -484,7 +484,7 @@ static bool handoff_test_arm_syscall(
 
 static void handoff_test_arm_control(
     struct address_space_handoff_test_context *fixture,
-    struct micros_user_context *context
+    struct user_context *context
 )
 {
     context->a0 = TEST_SYSCALL_CONTROL_MAGIC;
@@ -504,7 +504,7 @@ static bool handoff_test_schedule_syscall(
 {
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_user_context *context;
+    struct user_context *context;
 
     if (
         objects == NULL
@@ -513,7 +513,7 @@ static bool handoff_test_schedule_syscall(
         return false;
     }
     context = current == next
-        ? (struct micros_user_context *)frame
+        ? (struct user_context *)frame
         : &objects->threads[fixture->threads[next].slot].user_context;
     if (!handoff_test_arm_syscall(fixture, next, context, command)) {
         return false;
@@ -523,7 +523,7 @@ static bool handoff_test_schedule_syscall(
     }
     fixture->syscall_control_action = HANDOFF_SYSCALL_CONTROL_SWITCH;
     fixture->syscall_control_next = next;
-    handoff_test_arm_control(fixture, (struct micros_user_context *)frame);
+    handoff_test_arm_control(fixture, (struct user_context *)frame);
     return true;
 }
 
@@ -534,7 +534,7 @@ static bool handoff_test_finish_syscalls(
 {
     fixture->syscall_control_action = HANDOFF_SYSCALL_CONTROL_FINISH;
     fixture->syscall_control_next = HANDOFF_PROCESS_COUNT;
-    handoff_test_arm_control(fixture, (struct micros_user_context *)frame);
+    handoff_test_arm_control(fixture, (struct user_context *)frame);
     return true;
 }
 
@@ -766,7 +766,7 @@ bool address_space_handoff_test_before_ecall(
     }
     handoff_test_copy_bytes(fixture,
         &script->captured,
-        (const struct micros_user_context *)frame,
+        (const struct user_context *)frame,
         sizeof(script->captured)
     );
     script->armed = false;
@@ -811,7 +811,7 @@ bool address_space_handoff_test_after_return(
         grant_runtime_authoritative_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct handoff_syscall_script *script;
-    struct micros_user_context expected;
+    struct user_context expected;
     enum handoff_syscall_command completed;
 
     if (

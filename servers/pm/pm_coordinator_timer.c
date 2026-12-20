@@ -11,7 +11,7 @@ static void pm_tmr_write_u32(uint8_t *dst, uint32_t value)
 
 static void pm_tmr_build_reply(
     uint32_t request_type,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint32_t out_u32,
     uint64_t val0,
     uint64_t val1,
@@ -134,7 +134,7 @@ static uint64_t pm_tmr_remaining_ns(
     uint64_t *overdue_out
 )
 {
-    uint64_t now = clock_id == MICROS_CLOCK_REALTIME ? real_ns : mono_ns;
+    uint64_t now = clock_id == PM_CLOCK_REALTIME ? real_ns : mono_ns;
 
     if (deadline_ns <= now) {
         *expired_out = true;
@@ -149,9 +149,9 @@ static uint64_t pm_tmr_remaining_ns(
 static uint8_t pm_tmr_effective_clock(const struct pm_timer_entry *t)
 {
     return (
-        t->clock_id == MICROS_CLOCK_REALTIME
+        t->clock_id == PM_CLOCK_REALTIME
         && (t->flags & PM_TIMER_FLAG_ABSTIME) != 0
-    ) ? MICROS_CLOCK_REALTIME : MICROS_CLOCK_MONOTONIC;
+    ) ? PM_CLOCK_REALTIME : PM_CLOCK_MONOTONIC;
 }
 
 static bool pm_tmr_any_expired(
@@ -256,7 +256,7 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
             struct pm_process_handle target = pm_common_record_handle(i, rec);
             bool died = false;
             enum pm_coordinator_error err = pm_coordinator_post_signal(
-                coordinator, backend, backend_context, target, MICROS_SIGVTALRM, false, &died
+                coordinator, backend, backend_context, target, KSIGVTALRM, false, &died
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -277,7 +277,7 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
             struct pm_process_handle target = pm_common_record_handle(i, rec);
             bool died = false;
             enum pm_coordinator_error err = pm_coordinator_post_signal(
-                coordinator, backend, backend_context, target, MICROS_SIGPROF, false, &died
+                coordinator, backend, backend_context, target, KSIGPROF, false, &died
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -291,8 +291,8 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
             bool hit_hard = false;
 
             if (hard_sec != PM_RLIM_INFINITY) {
-                uint64_t hard_ns = hard_sec > UINT64_MAX / MICROS_CLOCK_NS_PER_SEC
-                    ? UINT64_MAX : hard_sec * MICROS_CLOCK_NS_PER_SEC;
+                uint64_t hard_ns = hard_sec > UINT64_MAX / PM_CLOCK_NS_PER_SEC
+                    ? UINT64_MAX : hard_sec * PM_CLOCK_NS_PER_SEC;
 
                 hit_hard = hard_sec == 0 ? (prof_ns > 0) : (prof_ns >= hard_ns);
             }
@@ -300,7 +300,7 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
                 struct pm_process_handle target = pm_common_record_handle(i, rec);
                 bool died = false;
                 enum pm_coordinator_error err = pm_coordinator_post_signal(
-                    coordinator, backend, backend_context, target, MICROS_SIGKILL, false, &died
+                    coordinator, backend, backend_context, target, KSIGKILL, false, &died
                 );
                 if (err != PM_COORDINATOR_OK) {
                     return err;
@@ -308,12 +308,12 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
                 (void)died;
             } else if (ext->rlim_cpu_cur != PM_RLIM_INFINITY) {
                 uint64_t warn_sec = pm_tmr_sat_add(ext->rlim_cpu_cur, ext->rlim_cpu_warn_count);
-                uint64_t warn_ns = warn_sec > UINT64_MAX / MICROS_CLOCK_NS_PER_SEC
-                    ? UINT64_MAX : warn_sec * MICROS_CLOCK_NS_PER_SEC;
+                uint64_t warn_ns = warn_sec > UINT64_MAX / PM_CLOCK_NS_PER_SEC
+                    ? UINT64_MAX : warn_sec * PM_CLOCK_NS_PER_SEC;
                 bool hit_soft = warn_sec == 0 ? (prof_ns > 0) : (prof_ns >= warn_ns);
 
                 if (hit_soft) {
-                    uint64_t cur_sec = prof_ns / MICROS_CLOCK_NS_PER_SEC;
+                    uint64_t cur_sec = prof_ns / PM_CLOCK_NS_PER_SEC;
                     uint64_t next_warn_sec = cur_sec < UINT64_MAX ? cur_sec + 1U : UINT64_MAX;
                     struct pm_process_handle target = pm_common_record_handle(i, rec);
                     bool died = false;
@@ -322,7 +322,7 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
                     ext->rlim_cpu_warn_count = next_warn_sec > ext->rlim_cpu_cur
                         ? next_warn_sec - ext->rlim_cpu_cur : 1U;
                     err = pm_coordinator_post_signal(
-                        coordinator, backend, backend_context, target, MICROS_SIGXCPU, false, &died
+                        coordinator, backend, backend_context, target, KSIGXCPU, false, &died
                     );
                     if (err != PM_COORDINATOR_OK) {
                         return err;
@@ -570,7 +570,7 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
                     } else {
                         err = pm_coordinator_post_signal_info(
                             coordinator, backend, backend_context, target, signo,
-                            MICROS_SI_TIMER, table->records[slot].pid, table->records[slot].ruid,
+                            KSI_TIMER, table->records[slot].pid, table->records[slot].ruid,
                             t_sival, true, false, NULL, &died, NULL
                         );
                     }
@@ -730,8 +730,8 @@ enum pm_coordinator_error pm_timer_interrupt_sleep(
         if (deadline_ns > info.monotonic_ns) {
             uint64_t rem_ns = deadline_ns - info.monotonic_ns;
 
-            rem_sec = rem_ns / MICROS_CLOCK_NS_PER_SEC;
-            rem_nsec = rem_ns % MICROS_CLOCK_NS_PER_SEC;
+            rem_sec = rem_ns / PM_CLOCK_NS_PER_SEC;
+            rem_nsec = rem_ns % PM_CLOCK_NS_PER_SEC;
         }
     }
     pm_tmr_build_reply(
@@ -873,7 +873,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         }
         uint16_t tslot = (uint16_t)(target - table->records);
         uint64_t vis_pid = pm_container_visible_pid(table, caller.slot, tslot);
-        if (vis_pid == 0 || vis_pid > MICROS_CLOCK_ID_MASK) {
+        if (vis_pid == 0 || vis_pid > PM_CLOCK_ID_MASK) {
             pm_tmr_build_reply(
                 PM_MESSAGE_CLOCK, PM_RESULT_MALFORMED, 0, 0, 0, &response->message
             );
@@ -882,7 +882,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         pm_tmr_build_reply(
             PM_MESSAGE_CLOCK,
             PM_RESULT_OK,
-            MICROS_CLOCK_PID_TAG | (uint32_t)vis_pid,
+            PM_CLOCK_PID_TAG | (uint32_t)vis_pid,
             0,
             0,
             &response->message
@@ -890,9 +890,9 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         return PM_COORDINATOR_OK;
     }
     if (request->flags == PM_CLOCK_GETRES) {
-        if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
+        if ((clock_id & PM_CLOCK_TAG_MASK) == PM_CLOCK_PID_TAG) {
             const struct pm_process_record *target =
-                pm_tmr_find_running_pid(table, caller.slot, clock_id & MICROS_CLOCK_ID_MASK);
+                pm_tmr_find_running_pid(table, caller.slot, clock_id & PM_CLOCK_ID_MASK);
 
             if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
                 response->kind = PM_COORDINATOR_RESPONSE_REPLY;
@@ -907,7 +907,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         response->kind = PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
         pm_tmr_build_reply(
-            PM_MESSAGE_CLOCK, PM_RESULT_OK, 0, 0, MICROS_CLOCK_RESOLUTION_NS,
+            PM_MESSAGE_CLOCK, PM_RESULT_OK, 0, 0, PM_CLOCK_RESOLUTION_NS,
             &response->message
         );
         return PM_COORDINATOR_OK;
@@ -916,9 +916,9 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         endpoint_t ep = 0;
         uint64_t ns;
 
-        if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
+        if ((clock_id & PM_CLOCK_TAG_MASK) == PM_CLOCK_PID_TAG) {
             const struct pm_process_record *target =
-                pm_tmr_find_running_pid(table, caller.slot, clock_id & MICROS_CLOCK_ID_MASK);
+                pm_tmr_find_running_pid(table, caller.slot, clock_id & PM_CLOCK_ID_MASK);
 
             if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
                 response->kind = PM_COORDINATOR_RESPONSE_REPLY;
@@ -931,8 +931,8 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
             }
             ep = target->endpoint;
         } else if (
-            clock_id == MICROS_CLOCK_PROCESS_CPUTIME_ID
-            || clock_id == MICROS_CLOCK_THREAD_CPUTIME_ID
+            clock_id == PM_CLOCK_PROCESS_CPUTIME_ID
+            || clock_id == PM_CLOCK_THREAD_CPUTIME_ID
         ) {
             ep = proc->endpoint;
         }
@@ -940,9 +940,9 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         if (err != PM_COORDINATOR_OK) {
             return err;
         }
-        if (clock_id == MICROS_CLOCK_REALTIME) {
+        if (clock_id == PM_CLOCK_REALTIME) {
             ns = pm_tmr_realtime_ns(info.monotonic_ns, table->realtime_offset_ns);
-        } else if (clock_id == MICROS_CLOCK_MONOTONIC) {
+        } else if (clock_id == PM_CLOCK_MONOTONIC) {
             ns = info.monotonic_ns;
         } else {
             ns = info.process_cpu_ns;
@@ -951,13 +951,13 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         response->reply_token = request->reply_token;
         pm_tmr_build_reply(
             PM_MESSAGE_CLOCK, PM_RESULT_OK, 0,
-            ns / MICROS_CLOCK_NS_PER_SEC, ns % MICROS_CLOCK_NS_PER_SEC,
+            ns / PM_CLOCK_NS_PER_SEC, ns % PM_CLOCK_NS_PER_SEC,
             &response->message
         );
         return PM_COORDINATOR_OK;
     }
     /* CLOCK_SETTIME (CLOCK_REALTIME only, validated in pm_protocol.c). */
-    if (proc->euid != MICROS_CRED_UID_ROOT) {
+    if (proc->euid != PM_CRED_UID_ROOT) {
         response->kind = PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
         pm_tmr_build_reply(
@@ -970,7 +970,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         return err;
     }
     {
-        uint64_t target_ns = request->time_val0 * MICROS_CLOCK_NS_PER_SEC + request->time_val1;
+        uint64_t target_ns = request->time_val0 * PM_CLOCK_NS_PER_SEC + request->time_val1;
         uint64_t mono_ns = info.monotonic_ns;
         uint64_t real_ns;
         struct ipc_message ok_reply;
@@ -1034,7 +1034,7 @@ static enum pm_coordinator_error pm_tmr_handle_nanosleep(
     struct pm_clock_info info;
     uint32_t req_clock = request->flags;
     uint32_t sleep_flags = request->time_arg0;
-    uint64_t target_ns = request->time_val0 * MICROS_CLOCK_NS_PER_SEC + request->time_val1;
+    uint64_t target_ns = request->time_val0 * PM_CLOCK_NS_PER_SEC + request->time_val1;
     uint64_t mono_ns;
     uint64_t real_ns;
     uint64_t deadline_ns;
@@ -1068,10 +1068,10 @@ static enum pm_coordinator_error pm_tmr_handle_nanosleep(
             );
             return PM_COORDINATOR_OK;
         }
-        stored_clock = MICROS_CLOCK_MONOTONIC;
+        stored_clock = PM_CLOCK_MONOTONIC;
         deadline_ns = UINT64_MAX - mono_ns < target_ns ? UINT64_MAX : mono_ns + target_ns;
     } else {
-        uint64_t now_clock = req_clock == MICROS_CLOCK_REALTIME ? real_ns : mono_ns;
+        uint64_t now_clock = req_clock == PM_CLOCK_REALTIME ? real_ns : mono_ns;
 
         if (target_ns <= now_clock) {
             response->kind = PM_COORDINATOR_RESPONSE_REPLY;
@@ -1140,10 +1140,10 @@ static enum pm_coordinator_error pm_tmr_handle_itimer(
     }
     mono_ns = info.monotonic_ns;
     real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
-    if (request->time_arg0 == MICROS_ITIMER_VIRTUAL || request->time_arg0 == MICROS_ITIMER_PROF) {
+    if (request->time_arg0 == PM_ITIMER_VIRTUAL || request->time_arg0 == PM_ITIMER_PROF) {
         struct pm_process_record *proc = &table->records[caller.slot];
         struct pm_process_ext *ext = &table->ext[caller.slot];
-        bool is_prof = request->time_arg0 == MICROS_ITIMER_PROF;
+        bool is_prof = request->time_arg0 == PM_ITIMER_PROF;
         uint64_t *dl = is_prof ? &ext->itimer_prof_deadline_ns : &ext->itimer_virt_deadline_ns;
         uint64_t *iv = is_prof ? &ext->itimer_prof_interval_ns : &ext->itimer_virt_interval_ns;
         uint64_t cur_ns;
@@ -1216,8 +1216,8 @@ static enum pm_coordinator_error pm_tmr_handle_itimer(
         }
         *entry = (struct pm_timer_entry){
             .owner_slot = (uint16_t)(caller.slot + 1U),
-            .clock_id = MICROS_CLOCK_MONOTONIC,
-            .signo = MICROS_SIGALRM,
+            .clock_id = PM_CLOCK_MONOTONIC,
+            .signo = KSIGALRM,
             .flags = (uint8_t)(
                 PM_TIMER_FLAG_ACTIVE
                 | PM_TIMER_FLAG_ARMED
@@ -1285,7 +1285,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
             flags |= PM_TIMER_FLAG_SIGEV_NONE;
             signo = 0;
         } else {
-            signo = (uint8_t)(request->time_arg1 == 0 ? MICROS_SIGALRM : request->time_arg1);
+            signo = (uint8_t)(request->time_arg1 == 0 ? KSIGALRM : request->time_arg1);
         }
         *entry = (struct pm_timer_entry){
             .owner_slot = (uint16_t)(caller.slot + 1U),
@@ -1377,7 +1377,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
         } else {
             entry->flags |= PM_TIMER_FLAG_ARMED;
             entry->interval_ns = request->time_val1;
-            if ((request->time_arg1 & MICROS_TIMER_ABSTIME) != 0) {
+            if ((request->time_arg1 & PM_TIMER_ABSTIME) != 0) {
                 entry->flags |= PM_TIMER_FLAG_ABSTIME;
                 entry->deadline_ns = request->time_val0;
             } else {
@@ -1431,7 +1431,7 @@ enum pm_coordinator_error pm_coordinator_timer_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
 
     if (

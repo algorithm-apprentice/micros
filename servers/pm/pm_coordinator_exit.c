@@ -174,7 +174,7 @@ static enum pm_coordinator_error run_stopped_exit(
 
         error = pm_coordinator_post_signal(
             exit->coordinator, exit->backend, exit->context, parent,
-            MICROS_SIGCHLD, false, &ignored_died
+            KSIGCHLD, false, &ignored_died
         );
         if (error != PM_COORDINATOR_OK) {
             return error;
@@ -265,7 +265,7 @@ enum pm_coordinator_error pm_coordinator_exit_request(
     struct pm_request request;
     struct coordinator_exit_transaction exit;
     struct pm_exit_begin_plan plan;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_model_error model_error;
     enum pm_coordinator_error error;
     enum pm_coordinator_step step;
@@ -372,17 +372,17 @@ enum pm_coordinator_error pm_coordinator_fault_exit(
             final_code = (int32_t)rec->signals.deferred_kill_signal;
             rec->signals.deferred_kill_signal = 0;
             exit.core_signal = (uint32_t)final_code;
-        } else if (exit_code == (int32_t)MICROS_FAULT_CAUSE_SIGNAL_STACK) {
+        } else if (exit_code == (int32_t)SIG_FAULT_CAUSE_SIGNAL_STACK) {
             kind = PM_EXIT_SIGNALED;
-            final_code = (int32_t)MICROS_SIGSEGV;
-            exit.core_signal = MICROS_SIGSEGV;
-        } else if (exit_code == (int32_t)MICROS_FAULT_CAUSE_OOM) {
+            final_code = (int32_t)KSIGSEGV;
+            exit.core_signal = KSIGSEGV;
+        } else if (exit_code == (int32_t)SIG_FAULT_CAUSE_OOM) {
             kind = PM_EXIT_SIGNALED;
-            final_code = (int32_t)MICROS_SIGKILL;
+            final_code = (int32_t)KSIGKILL;
             exit.core_signal = 0U;
         } else if (
-            exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
-            || exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_EXIT
+            exit_code == (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
+            || exit_code == (int32_t)SIG_FAULT_CAUSE_SYSCALL_EXIT
         ) {
             if (
                 pm_ptrace_is_traced(coordinator->table, exit.process.slot)
@@ -391,7 +391,7 @@ enum pm_coordinator_error pm_coordinator_fault_exit(
             ) {
                 return pm_ptrace_stop_syscall(
                     coordinator, backend, backend_context, exit.process,
-                    exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+                    exit_code == (int32_t)SIG_FAULT_CAUSE_SYSCALL_ENTRY
                         ? PM_PTRACE_EVENT_SYSCALL_ENTRY
                         : PM_PTRACE_EVENT_SYSCALL_EXIT
                 );

@@ -212,7 +212,7 @@ _Noreturn void ipc_async_test_run(uint64_t hart_id)
         }
     }
     for (size_t i = 0; i < IPC_ASYNC_ACTOR_COUNT; ++i) {
-        struct micros_user_context ctx;
+        struct user_context ctx;
 
         if (!load_actor_image(i)
             || thread_create(objects, test_state.processes[i], &test_state.threads[i])
@@ -379,7 +379,7 @@ bool ipc_async_test_handle_trap(
         frame->sepc += 4U;
         if (user_execution_store_context(
                 test_state.threads[IPC_ASYNC_ACTOR_SENDER],
-                (const struct micros_user_context *)frame
+                (const struct user_context *)frame
             ) != USER_EXECUTION_OK
             || scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
             TRAP_PANIC(hart->hardware_id, "ipc-async-test-close-return", frame);

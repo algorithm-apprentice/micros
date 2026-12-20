@@ -517,7 +517,7 @@ bool vfs_find_vnode_by_node(
     return false;
 }
 
-enum micros_vfs_result vfs_resolve_descriptor(
+enum vfs_result vfs_resolve_descriptor(
     struct vfs_state *state,
     size_t process_slot,
     uint32_t descriptor,
@@ -550,7 +550,7 @@ enum vfs_core_error vfs_create_backend_grant(
     size_t length,
     uint32_t permission,
     grant_t *grant,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     enum vfs_backend_grant_result grant_result;
@@ -639,7 +639,7 @@ enum vfs_core_error vfs_copy_application_path(
     struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     enum vfs_client_result copy_result;
@@ -746,7 +746,7 @@ enum vfs_core_error vfs_validate_application_range(
     const struct vfs_request *request,
     const struct vfs_io *io,
     uint32_t permission,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     enum vfs_client_result validate_result;

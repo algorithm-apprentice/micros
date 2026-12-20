@@ -19,7 +19,7 @@ extern const unsigned char __thread_kernel_stacks_start[];
 extern const unsigned char __thread_kernel_stacks_end[];
 
 _Noreturn void riscv_enter_user(
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 static void copy_bytes(void *destination, const void *source, size_t size)
@@ -178,7 +178,7 @@ static enum user_execution_error
 prepare_post_handoff_binding(
     const struct kernel_objects *objects,
     struct thread_handle thread_handle,
-    const struct micros_user_context *context,
+    const struct user_context *context,
     struct user_execution_binding *candidate
 )
 {
@@ -230,7 +230,7 @@ static enum user_execution_error
 preflight_post_handoff_common(
     struct process_handle process_handle,
     struct thread_handle thread_handle,
-    const struct micros_user_context *initial_context,
+    const struct user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     bool is_fork,
     struct user_execution_binding *binding
@@ -240,7 +240,7 @@ preflight_post_handoff_common(
     struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct user_execution_binding candidate;
-    struct micros_user_context prepared;
+    struct user_context prepared;
     enum user_execution_error error;
     uintptr_t saved_status;
 
@@ -313,7 +313,7 @@ enum user_execution_error
 user_execution_preflight_post_handoff(
     struct process_handle process_handle,
     struct thread_handle thread_handle,
-    const struct micros_user_context *initial_context,
+    const struct user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
 )
@@ -327,7 +327,7 @@ enum user_execution_error
 user_execution_preflight_post_handoff_fork(
     struct process_handle process_handle,
     struct thread_handle thread_handle,
-    const struct micros_user_context *parent_context,
+    const struct user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
 )
@@ -414,7 +414,7 @@ static enum user_execution_error commit_execution_context(
     struct thread_handle thread_handle,
     uintptr_t stack_bottom,
     uintptr_t stack_top,
-    const struct micros_user_context *prepared
+    const struct user_context *prepared
 )
 {
     enum user_execution_error error;
@@ -449,12 +449,12 @@ static enum user_execution_error commit_execution_context(
 
 enum user_execution_error user_execution_prepare(
     struct thread_handle thread_handle,
-    const struct micros_user_context *initial_context
+    const struct user_context *initial_context
 )
 {
     struct kernel_objects *objects;
     const struct thread *thread;
-    struct micros_user_context prepared;
+    struct user_context prepared;
     uintptr_t stack_bottom;
     uintptr_t stack_top;
     enum user_execution_error error;
@@ -504,7 +504,7 @@ done:
 
 enum user_execution_error user_execution_inspect(
     struct thread_handle thread,
-    struct micros_user_context *context
+    struct user_context *context
 )
 {
     struct kernel_objects *objects =

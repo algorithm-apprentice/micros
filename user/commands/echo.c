@@ -24,7 +24,7 @@ static bool echo_startup_valid(
 
 static int echo_flush(size_t *buffered)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     if (*buffered == 0) {
         return 0;

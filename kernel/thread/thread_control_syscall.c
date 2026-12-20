@@ -637,7 +637,7 @@ static enum syscall_abi_result handle_thread_create(
     const struct thread *caller_thread;
     struct thread_handle new_thread = {0, 0};
     struct hart_handle target_hart;
-    struct micros_user_context child_ctx;
+    struct user_context child_ctx;
     uintptr_t exec_pa = 0;
     uintptr_t kbot = 0;
     uintptr_t ktop = 0;
@@ -1033,7 +1033,7 @@ static enum syscall_return handle_futex_wait(
     smp_rq_lock(context->hart.slot);
     if (
         user_execution_store_context(
-            context->current, (const struct micros_user_context *)frame
+            context->current, (const struct user_context *)frame
         ) != USER_EXECUTION_OK
         || scheduler_begin_current_ipc(context->objects, context->hart, &guard)
             != KERNEL_OBJECT_OK

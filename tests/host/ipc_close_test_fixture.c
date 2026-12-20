@@ -36,11 +36,11 @@ static bool bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -162,7 +162,7 @@ bool ipc_close_test_prepare_thread(
     struct thread_handle *thread
 )
 {
-    struct micros_user_context context;
+    struct user_context context;
     uintptr_t stack_bottom;
 
     if (

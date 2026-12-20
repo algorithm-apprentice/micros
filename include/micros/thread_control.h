@@ -19,7 +19,7 @@ enum thread_control_command {
     THREAD_CONTROL_GET_AFFINITY = 12,
 };
 
-enum micros_futex_flags {
+enum futex_flags {
     FUTEX_PRIVATE = 0,
     FUTEX_SHARED = 1,
     FUTEX_FLAG_MASK = FUTEX_SHARED,

@@ -93,7 +93,7 @@ static enum pm_coordinator_error shutdown_force_kill_and_finish(
         ext->trace_flags = 0;
         ext->trace_stop_signal = 0;
         err = pm_coordinator_deliver_ptrace_signal(
-            coordinator, backend, backend_context, target, MICROS_SIGKILL, was_fault, &died
+            coordinator, backend, backend_context, target, KSIGKILL, was_fault, &died
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -144,7 +144,7 @@ enum pm_coordinator_error pm_coordinator_shutdown_request(
 {
     struct pm_request request;
     struct pm_process_handle caller_handle;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     struct pm_table *table;
     struct pm_process_record *caller;
@@ -171,7 +171,7 @@ enum pm_coordinator_error pm_coordinator_shutdown_request(
 
     table = coordinator->table;
     caller = &table->records[caller_handle.slot];
-    if (caller->euid != MICROS_CRED_UID_ROOT) {
+    if (caller->euid != PM_CRED_UID_ROOT) {
         return pm_coordinator_reply_response(
             PM_MESSAGE_SHUTDOWN, message->reply_token, PM_RESULT_ACCESS, 0,
             PM_EXIT_NONE, 0, response
@@ -246,7 +246,7 @@ enum pm_coordinator_error pm_coordinator_shutdown_request(
             continue;
         }
         err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, target, MICROS_SIGTERM, false, &died
+            coordinator, backend, backend_context, target, KSIGTERM, false, &died
         );
         if (err != PM_COORDINATOR_OK) {
             return err;

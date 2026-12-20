@@ -78,7 +78,7 @@ static int test_work_stealing_and_idle_selection(void)
     struct hart_handle harts[4];
     struct process_handle procs[3];
     struct thread_handle threads[3];
-    struct micros_user_context uctx;
+    struct user_context uctx;
     struct thread_handle stolen = {0, 0};
     size_t idle_slot = 99U;
     uint64_t online_mask = 0x0fULL;
@@ -325,7 +325,7 @@ static int test_cross_hart_priority_preemption(void)
     struct hart_handle harts[2];
     struct process_handle procs[2];
     struct thread_handle threads[2];
-    struct micros_user_context uctx;
+    struct user_context uctx;
     struct scheduler_return_plan plan;
 
     memset(&objects, 0, sizeof(objects));
@@ -413,7 +413,7 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
     struct hart_handle harts[3];
     struct process_handle procs[3];
     struct thread_handle threads[3];
-    struct micros_user_context uctx;
+    struct user_context uctx;
     struct thread_handle stolen = {0, 0};
     uint64_t online_mask = UINT64_C(0x7);
 

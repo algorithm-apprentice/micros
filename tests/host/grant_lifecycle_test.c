@@ -1,10 +1,10 @@
 #include "grant_test_internal.h"
 
-static struct micros_user_context grant_test_context_pattern(uint64_t base)
+static struct user_context grant_test_context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -685,7 +685,7 @@ bool grant_test_failed_ipc_close_preserves_cancel_plan(void)
     struct grant_cancel_plan plan;
     struct grant_cancel_plan plan_snapshot;
     struct grant_registry registry_snapshot;
-    struct micros_user_context context = grant_test_context_pattern(UINT64_C(0x9000));
+    struct user_context context = grant_test_context_pattern(UINT64_C(0x9000));
     grant_t grant;
 
     EXPECT_TRUE(grant_test_setup_fixture(fixture));

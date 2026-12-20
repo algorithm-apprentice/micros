@@ -63,7 +63,7 @@ struct ipc_ecall_test_context {
 struct ipc_ecall_setup_state {
     const struct frame_ownership *ledger;
     struct kernel_objects *objects;
-    struct micros_user_context context;
+    struct user_context context;
     struct ipc_message *message;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;

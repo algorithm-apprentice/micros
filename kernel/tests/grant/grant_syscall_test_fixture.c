@@ -195,12 +195,12 @@ bool grant_syscall_test_range_is_value(
 }
 
 void grant_syscall_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 )
 {
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -725,7 +725,7 @@ bool grant_syscall_test_scheduler_state_valid(
 void grant_syscall_test_arm_raw(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum grant_syscall_command command,
     uint64_t operation,
     uint64_t a0,
@@ -762,7 +762,7 @@ void grant_syscall_test_arm_raw(
         grant_syscall_test_user_address_of(grant_syscall_payload_ecall);
 }
 
-void grant_syscall_test_arm_control(struct micros_user_context *context)
+void grant_syscall_test_arm_control(struct user_context *context)
 {
     context->a0 = TEST_CONTROL_MAGIC;
     context->a7 = UINT64_MAX;

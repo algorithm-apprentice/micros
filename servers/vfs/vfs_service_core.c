@@ -127,7 +127,7 @@ static bool ramfs_result_is_defined(enum ramfs_result result)
     );
 }
 
-static bool tty_result_is_defined(enum micros_tty_result result)
+static bool tty_result_is_defined(enum tty_result result)
 {
     return (
         result >= TTY_RESULT_TIMED_WAIT
@@ -1991,7 +1991,7 @@ enum vfs_service_error vfs_service_decode_tty_result(
 )
 {
     struct vfs_tty_response decoded;
-    enum micros_tty_result result;
+    enum tty_result result;
 
     if (
         request == NULL
@@ -2001,7 +2001,7 @@ enum vfs_service_error vfs_service_decode_tty_result(
     ) {
         return VFS_SERVICE_ERROR_ARGUMENT;
     }
-    result = (enum micros_tty_result)(int32_t)read_u32_le(
+    result = (enum tty_result)(int32_t)read_u32_le(
         &message->payload[8]
     );
     if (
@@ -2083,7 +2083,7 @@ enum vfs_service_error vfs_service_decode_tty_result(
     return VFS_SERVICE_OK;
 }
 
-static enum micros_vfs_result protocol_result(
+static enum vfs_result protocol_result(
     enum vfs_protocol_status status
 )
 {

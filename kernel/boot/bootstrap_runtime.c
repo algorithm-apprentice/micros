@@ -179,7 +179,7 @@ enum bootstrap_error bootstrap_runtime_validate(void)
         return BOOTSTRAP_ERROR_INVARIANT;
     }
     for (size_t index = 0U; index < runtime->bootstrap_state.entry_count; ++index) {
-        struct micros_user_context context;
+        struct user_context context;
 
         if (
             user_address_space_validate(
@@ -452,7 +452,7 @@ bootstrap_runtime_publish_controller(void)
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
     const struct bootstrap_binding *controller;
     const struct bootstrap_manifest_entry *entry;
-    struct micros_user_context context;
+    struct user_context context;
     struct bootstrap_runtime transition_preflight;
     enum kernel_object_error scheduler_error;
     uintptr_t saved_status;

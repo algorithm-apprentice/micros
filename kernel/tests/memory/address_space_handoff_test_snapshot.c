@@ -36,7 +36,7 @@ bool handoff_test_record_managed_mapping(
 
     (void)physical_address;
     (void)permissions;
-    if (virtual_address == MICROS_TTY_UART_VIRTUAL_BASE) {
+    if (virtual_address == TTY_UART_VIRTUAL_BASE) {
         inventory->saw_uart = true;
     }
     ++inventory->count;

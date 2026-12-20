@@ -1304,9 +1304,9 @@ static bool test_flow_and_winsize_changed(void)
     EXPECT_TRUE(tty_uart_initialize(&local_uart, &local_bus, &state.terminal) == TTY_UART_OK);
 
     /* SET_WINSIZE returns transferred_count = 1 when changed and 0 when unchanged. */
-    struct micros_winsize_wire ws = {.ws_row = 40, .ws_col = 120, .ws_xpixel = 640, .ws_ypixel = 480};
+    struct tty_winsize_wire ws = {.ws_row = 40, .ws_col = 120, .ws_xpixel = 640, .ws_ypixel = 480};
     request = identity_request(TTY_MESSAGE_SET_WINSIZE, UINT64_MAX);
-    write_u64_le(request.payload + 32, micros_winsize_pack(&ws));
+    write_u64_le(request.payload + 32, tty_winsize_pack(&ws));
     EXPECT_TRUE(tty_service_handle_call(&state, &request, &io, &action) == TTY_SERVICE_OK
                 && read_result(&action.message) == TTY_RESULT_OK
                 && read_u64_le(action.message.payload + 24) == 1

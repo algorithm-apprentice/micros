@@ -297,7 +297,7 @@ enum pm_control_error pm_control_trace_regs_preflight(
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
-    const struct micros_user_context *in_context,
+    const struct user_context *in_context,
     struct pm_control_trace_regs_plan *plan
 )
 {

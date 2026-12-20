@@ -27,7 +27,7 @@ struct pm_coordinator_spawn {
     uint64_t executable_grant;
     uint64_t request_grant;
     size_t request_size;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     endpoint_t parent_endpoint;
     uint64_t parent_reply_token;
     uint64_t exec_setid;
@@ -43,15 +43,15 @@ enum pm_coordinator_error pm_coordinator_validate_instance(
 );
 enum pm_coordinator_step pm_coordinator_prepare_snapshot(
     struct pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
-    bool init, struct spawn_stack_layout *layout, enum micros_pm_result *rejection
+    bool init, struct spawn_stack_layout *layout, enum pm_result *rejection
 );
 enum pm_coordinator_step pm_coordinator_preflight_call(
     const struct pm_coordinator *coordinator, uint32_t expected_type,
     const struct ipc_message *message, struct pm_request *request,
-    struct pm_process_handle *caller, enum micros_pm_result *rejection
+    struct pm_process_handle *caller, enum pm_result *rejection
 );
 enum pm_coordinator_error pm_coordinator_reply_response(
-    uint32_t request_type, uint64_t token, enum micros_pm_result result, uint64_t pid,
+    uint32_t request_type, uint64_t token, enum pm_result result, uint64_t pid,
     enum pm_exit_kind exit_kind, int32_t exit_code,
     struct pm_coordinator_response *response
 );

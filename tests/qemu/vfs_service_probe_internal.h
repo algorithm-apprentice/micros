@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 struct probe_vfs_result {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     uint32_t descriptor;
     uint32_t mode;
     uint64_t transferred_count;

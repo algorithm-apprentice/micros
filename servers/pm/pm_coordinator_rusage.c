@@ -125,7 +125,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
 
 static void build_custom_reply(
     uint32_t request_type,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t v0,
     uint64_t v1,
     uint64_t v2,
@@ -155,7 +155,7 @@ enum pm_coordinator_error pm_coordinator_rusage_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     struct pm_process_record *proc;
     struct pm_process_ext *ext;
@@ -234,7 +234,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     struct pm_process_record *proc;
     struct pm_process_ext *ext;
@@ -288,7 +288,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
         }
         if (request.flags == PM_RLIMIT_SET) {
             if (
-                (request.time_val1 > max && proc->euid != MICROS_CRED_UID_ROOT)
+                (request.time_val1 > max && proc->euid != PM_CRED_UID_ROOT)
                 || (ceiling != 0 && request.time_val1 > ceiling)
             ) {
                 build_custom_reply(
@@ -445,7 +445,7 @@ enum pm_coordinator_error pm_coordinator_priority_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     const struct pm_process_record *proc;
     uint32_t which;
@@ -514,7 +514,7 @@ enum pm_coordinator_error pm_coordinator_priority_request(
 
     {
         int32_t clamped = (int32_t)request.time_arg1;
-        bool is_root = (proc->euid == MICROS_CRED_UID_ROOT);
+        bool is_root = (proc->euid == PM_CRED_UID_ROOT);
         bool had_eperm = false;
         bool had_eacces = false;
         size_t changed = 0;
@@ -588,7 +588,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
     struct pm_request request;
     struct pm_process_handle caller;
     struct pm_process_handle target;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     const struct pm_process_record *proc;
     const struct pm_process_record *trec;
@@ -650,7 +650,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
     /* PM_AFFINITY_SET */
     if (
         !pm_common_handles_equal(caller, target)
-        && proc->euid != MICROS_CRED_UID_ROOT
+        && proc->euid != PM_CRED_UID_ROOT
         && proc->euid != trec->euid
         && proc->ruid != trec->euid
     ) {
@@ -694,7 +694,7 @@ enum {
     CORE_ELF_PHDR_SIZE = 56,
     CORE_NOTE_HDR_SIZE = 12,
     CORE_NOTE_NAME_SIZE = 8,
-    CORE_PRSTATUS_SIZE = 56 + sizeof(struct micros_user_context), /* 320 */
+    CORE_PRSTATUS_SIZE = 56 + sizeof(struct user_context), /* 320 */
     CORE_NOTE_TOTAL_SIZE = CORE_NOTE_HDR_SIZE + CORE_NOTE_NAME_SIZE + CORE_PRSTATUS_SIZE, /* 340 */
     CORE_MIN_SIZE = CORE_ELF_EHDR_SIZE + CORE_ELF_PHDR_SIZE + CORE_NOTE_TOTAL_SIZE, /* 460 */
     CORE_TWO_PHDR_META = CORE_ELF_EHDR_SIZE + 2 * CORE_ELF_PHDR_SIZE + CORE_NOTE_TOTAL_SIZE, /* 516 */
@@ -707,7 +707,7 @@ static bool process_is_dumpable(
 )
 {
     if ((table->sandbox[slot].flags
-         & (MICROS_SANDBOX_FLAG_NO_NEW_PRIVS | MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE)) != 0U) {
+         & (SANDBOX_FLAG_NO_NEW_PRIVS | SANDBOX_FLAG_PLEDGE_ACTIVE)) != 0U) {
         return false;
     }
     return !rec->reaper
@@ -729,7 +729,7 @@ bool pm_core_dump_try_write(
     const struct pm_table *table;
     const struct pm_process_record *rec;
     const struct pm_process_ext *ext;
-    struct micros_user_context regs;
+    struct user_context regs;
     uint64_t rlim;
     uint64_t ppid = 0;
     uint8_t *buf;

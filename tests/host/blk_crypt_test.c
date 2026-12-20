@@ -349,7 +349,7 @@ static bool vfs_call_blkctl(
     struct vfs_core_test_context *ctx,
     endpoint_t ep,
     struct blkctl_wire *wire,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_BLKCTL);
@@ -377,7 +377,7 @@ static bool vfs_call_mount(
     const char *tgt,
     const char *fstype,
     uint32_t flags,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_mount_wire wire;
@@ -417,7 +417,7 @@ static bool vfs_fd_write_at(
     uint64_t pos,
     const void *data,
     uint32_t len,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
@@ -445,7 +445,7 @@ static bool vfs_fd_read_at(
     uint64_t pos,
     void *data,
     uint32_t len,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
@@ -797,7 +797,7 @@ static bool vfs_call_rename(
     endpoint_t ep,
     const char *oldp,
     const char *newp,
-    enum micros_vfs_result expect
+    enum vfs_result expect
 )
 {
     uint8_t buf[256];
@@ -1155,7 +1155,7 @@ static bool test_review_regressions(void)
     {
         struct vfs_request uv = vfs_core_test_request(&ctx, VFS_MESSAGE_UNVEIL);
         uv.source = ep;
-        uv.mode = MICROS_UNVEIL_READ;
+        uv.mode = SANDBOX_UNVEIL_READ;
         uv.grant = vfs_test_fixture_add_application_grant(
             &ctx.fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)"/cr.img", 8U
         );

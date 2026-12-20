@@ -250,7 +250,7 @@ enum kernel_object_error thread_attach_execution_context(
     struct thread_handle thread_handle,
     uintptr_t kernel_stack_bottom,
     uintptr_t kernel_stack_top,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     struct thread *thread;
@@ -293,7 +293,7 @@ enum kernel_object_error thread_attach_execution_context(
 enum kernel_object_error thread_capture_execution_context(
     struct kernel_objects *objects,
     struct thread_handle thread_handle,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     struct thread *thread;
@@ -328,7 +328,7 @@ enum kernel_object_error thread_capture_execution_context(
 enum kernel_object_error thread_inspect_execution_context(
     const struct kernel_objects *objects,
     struct thread_handle thread_handle,
-    struct micros_user_context *context,
+    struct user_context *context,
     uintptr_t *kernel_stack_bottom,
     uintptr_t *kernel_stack_top
 )

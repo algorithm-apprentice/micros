@@ -456,7 +456,7 @@ static const struct grant_syscall_command_binding command_bindings[] = {
 bool grant_syscall_test_arm_command(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
-    struct micros_user_context *context,
+    struct user_context *context,
     enum grant_syscall_command command
 )
 {

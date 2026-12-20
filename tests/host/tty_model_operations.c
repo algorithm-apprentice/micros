@@ -11,7 +11,7 @@ bool tty_model_submit_read(
     struct ipc_message message;
     uint64_t request_id = model->input_id_cursor + 1;
     uint64_t staged_count = 0;
-    enum micros_tty_result expected_result;
+    enum tty_result expected_result;
     bool busy = (
         reference->pending_read
         || reference->read_completion.active
@@ -130,7 +130,7 @@ bool tty_model_submit_write(
     struct tty_service_reply_action action;
     struct ipc_message message;
     uint64_t request_id = model->input_id_cursor + 1;
-    enum micros_tty_result expected_result;
+    enum tty_result expected_result;
     bool busy_completion = reference->write_completion.active;
     bool busy_pending = reference->pending_write;
     grant_t grant = (
@@ -224,7 +224,7 @@ bool tty_model_cancel(
         TTY_MESSAGE_CANCEL,
         request_id
     );
-    enum micros_tty_result expected_result = (
+    enum tty_result expected_result = (
         (reference->pending_read && reference->pending_read_request_id == request_id)
         || (reference->pending_write && reference->pending_write_request_id == request_id)
         ? TTY_RESULT_OK
@@ -291,7 +291,7 @@ bool tty_model_collect(
         TTY_MESSAGE_COLLECT,
         request_id
     );
-    enum micros_tty_result expected_result;
+    enum tty_result expected_result;
     uint64_t expected_transferred_count = 0;
     enum tty_service_release expected_release =
         TTY_SERVICE_RELEASE_NONE;

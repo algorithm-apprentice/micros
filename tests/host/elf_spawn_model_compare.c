@@ -350,7 +350,7 @@ bool elf_model_compare(const struct elf_spawn_model_context *context)
 bool elf_model_compare_response(
     const struct elf_spawn_model_context *context, const struct pm_coordinator_response *response,
     enum pm_coordinator_response_kind kind, uint32_t type,
-    enum micros_pm_result result, uint64_t pid
+    enum pm_result result, uint64_t pid
 )
 {
     if (response->kind != kind || response->reserved != 0) {

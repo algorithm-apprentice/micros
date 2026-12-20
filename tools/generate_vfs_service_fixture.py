@@ -212,7 +212,7 @@ def _render_manifest_head(limits):
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
-        "MICROS_VFS_RESIDENT_PAGE_LIMIT,",
+        "VFS_RESIDENT_PAGE_LIMIT,",
         "            },",
         "            {",
         "                .service_id = "
@@ -265,7 +265,7 @@ def _render_manifest_tail(limits):
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
-        "MICROS_RAMFS_RESIDENT_PAGE_LIMIT,",
+        "RAMFS_RESIDENT_PAGE_LIMIT,",
         "            },",
         "            {",
         "                .service_id = VFS_TEST_TTY_SERVICE_ID,",

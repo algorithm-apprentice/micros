@@ -33,7 +33,7 @@ static bool inspect_matches_frame(
     const struct trap_frame *frame
 )
 {
-    struct micros_user_context observed;
+    struct user_context observed;
 
     return (
         user_execution_inspect(
@@ -56,12 +56,12 @@ static bool frame_matches_expected_context(
     uint64_t expected_a7
 )
 {
-    struct micros_user_context expected;
+    struct user_context expected;
     uint64_t expected_words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     uint64_t observed_words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 

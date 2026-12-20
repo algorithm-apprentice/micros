@@ -243,7 +243,7 @@ static bool prepare_acceptance_execution_and_scheduler(
          ++setup->next_thread_slot) {
         struct thread_handle thread =
             ipc_model_thread_handle(model, setup->next_thread_slot);
-        struct micros_user_context context =
+        struct user_context context =
             ipc_model_context_pattern(UINT64_C(0x1000) + setup->next_thread_slot * 0x100);
         uintptr_t stack_bottom =
             UINT64_C(0x10000000)

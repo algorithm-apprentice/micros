@@ -13,10 +13,10 @@ void micros_posix_fill_rusage(
 )
 {
     memset(out, 0, sizeof(*out));
-    out->ru_utime.tv_sec = (time_t)(snap->utime_ns / MICROS_CLOCK_NS_PER_SEC);
-    out->ru_utime.tv_usec = (suseconds_t)((snap->utime_ns % MICROS_CLOCK_NS_PER_SEC) / 1000U);
-    out->ru_stime.tv_sec = (time_t)(snap->stime_ns / MICROS_CLOCK_NS_PER_SEC);
-    out->ru_stime.tv_usec = (suseconds_t)((snap->stime_ns % MICROS_CLOCK_NS_PER_SEC) / 1000U);
+    out->ru_utime.tv_sec = (time_t)(snap->utime_ns / PM_CLOCK_NS_PER_SEC);
+    out->ru_utime.tv_usec = (suseconds_t)((snap->utime_ns % PM_CLOCK_NS_PER_SEC) / 1000U);
+    out->ru_stime.tv_sec = (time_t)(snap->stime_ns / PM_CLOCK_NS_PER_SEC);
+    out->ru_stime.tv_usec = (suseconds_t)((snap->stime_ns % PM_CLOCK_NS_PER_SEC) / 1000U);
     out->ru_maxrss = (long)snap->maxrss_kib;
     out->ru_minflt = (long)snap->minflt;
     out->ru_majflt = (long)snap->majflt;
@@ -105,7 +105,7 @@ clock_t times(struct tms *buffer)
         (void)micros_posix_fail_pm(err, res.result);
         return (clock_t)-1;
     }
-    err = micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr);
+    err = micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
         (void)micros_posix_fail_pm(err, tr.result);
         return (clock_t)-1;
@@ -117,7 +117,7 @@ clock_t times(struct tms *buffer)
         buffer->tms_cutime = (clock_t)(cutime_ns / UINT64_C(10000000));
         buffer->tms_cstime = (clock_t)(cstime_ns / UINT64_C(10000000));
     }
-    mono_ns = tr.sec * MICROS_CLOCK_NS_PER_SEC + tr.nsec;
+    mono_ns = tr.sec * PM_CLOCK_NS_PER_SEC + tr.nsec;
     return (clock_t)(mono_ns / UINT64_C(10000000));
 }
 

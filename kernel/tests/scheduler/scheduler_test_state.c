@@ -97,12 +97,12 @@ uint64_t scheduler_test_read_satp(void)
 }
 
 void scheduler_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 )
 {
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 

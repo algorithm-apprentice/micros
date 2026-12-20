@@ -210,7 +210,7 @@ static bool test_vm_cgroup_memory_and_oom(void)
     CHECK(used == 3U && maxp == 3U && oom_cnt == 0U);
     CHECK(vm_region_store_validate(&store));
 
-    /* 4th page fault in slot 5 -> hits cgroup memory.max -> MICROS_FAULT_CAUSE_OOM! */
+    /* 4th page fault in slot 5 -> hits cgroup memory.max -> SIG_FAULT_CAUSE_OOM! */
     {
         struct vm_page_fault_info fi = {
             .version = VM_PAGE_FAULT_INFO_VERSION,
@@ -221,7 +221,7 @@ static bool test_vm_cgroup_memory_and_oom(void)
             .fault_address = addr5 + 3U * 4096U,
         };
         CHECK(vm_dynamic_handle_page_fault(&store, &be, NULL, &fi));
-        CHECK(g_vm_kill_count == 1U && g_vm_last_kill_cause == MICROS_FAULT_CAUSE_OOM);
+        CHECK(g_vm_kill_count == 1U && g_vm_last_kill_cause == SIG_FAULT_CAUSE_OOM);
     }
     CHECK(vm_dynamic_cgroup_query(&store, 1U, &used, &maxp, &oom_cnt));
     CHECK(used == 3U && oom_cnt == 1U);
@@ -360,7 +360,7 @@ static bool ct_vfs_read_file(
 static bool ct_vfs_mount(
     struct vfs_ct_harness *h, endpoint_t ep,
     const char *fstype, const char *source, const char *target, uint32_t flags,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_mount_wire wire;
@@ -391,7 +391,7 @@ static bool test_vfs_mount_ns_and_proc(void)
     static struct vfs_ct_harness h;
     struct vfs_result_action act = {0};
     struct vfs_control_result_action cact = {0};
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
     char text[1024];
 
     CHECK(ct_init_vfs(&h));
@@ -851,7 +851,7 @@ static bool test_pm_namespaces_and_cgroups(void)
     msg.reply_token = 1U;
     wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], PM_CONTAINER_UNSHARE);
-    wr32(&msg.payload[8], MICROS_CLONE_NEWUTS);
+    wr32(&msg.payload[8], KCLONE_NEWUTS);
     CHECK(pm_coordinator_container_request(&coord, &backend, NULL, &msg, &resp)
           == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_ACCESS);
@@ -876,7 +876,7 @@ static bool test_pm_namespaces_and_cgroups(void)
     msg.reply_token = 3U;
     wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], PM_CONTAINER_UNSHARE);
-    wr32(&msg.payload[8], MICROS_CLONE_NEWUTS | MICROS_CLONE_NEWPID);
+    wr32(&msg.payload[8], KCLONE_NEWUTS | KCLONE_NEWPID);
     CHECK(pm_coordinator_container_request(&coord, &backend, NULL, &msg, &resp)
           == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
@@ -965,7 +965,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         msg.reply_token = 81U;
         wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr32(&msg.payload[4], PM_CONTAINER_SETNS);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWUTS);
+        wr32(&msg.payload[8], KCLONE_NEWUTS);
         wr32(&msg.payload[12], 0U);
         CHECK(pm_coordinator_container_request(&coord, &backend, NULL, &msg, &resp)
               == PM_COORDINATOR_OK);
@@ -1018,7 +1018,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         struct cgroup_limit_wire lw;
         memset(&lw, 0, sizeof(lw));
         memcpy(lw.name, "box", 3U);
-        lw.limit_kind = MICROS_CGROUP_LIMIT_PIDS_MAX;
+        lw.limit_kind = PM_CGROUP_LIMIT_PIDS_MAX;
         lw.value = 1U;
         memcpy(g_pm_grant.buf, &lw, sizeof(lw));
         g_pm_grant.len = sizeof(lw);
@@ -1063,7 +1063,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         struct cgroup_limit_wire lw;
         memset(&lw, 0, sizeof(lw));
         memcpy(lw.name, "box", 3U);
-        lw.limit_kind = MICROS_CGROUP_LIMIT_MEMORY_MAX;
+        lw.limit_kind = PM_CGROUP_LIMIT_MEMORY_MAX;
         lw.value = UINT64_MAX;
         memcpy(g_pm_grant.buf, &lw, sizeof(lw));
         g_pm_grant.len = sizeof(lw);
@@ -1111,7 +1111,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         msg.reply_token = 83U;
         wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr32(&msg.payload[4], PM_CONTAINER_UNSHARE);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWPID);
+        wr32(&msg.payload[8], KCLONE_NEWPID);
         CHECK(pm_coordinator_container_request(&coord, &backend, NULL, &msg, &resp)
               == PM_COORDINATOR_OK);
         CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
@@ -1144,7 +1144,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         msg.reply_token = 84U;
         wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr32(&msg.payload[4], PM_CONTAINER_SETNS);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[8], KCLONE_NEWNET);
         wr32(&msg.payload[12], 1U);
         CHECK(pm_decode_request(&msg, &dec) == PM_PROTOCOL_OK);
 
@@ -1165,14 +1165,14 @@ static bool test_pm_namespaces_and_cgroups(void)
         msg.reply_token = 840U;
         wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr32(&msg.payload[4], PM_CONTAINER_UNSHARE);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[8], KCLONE_NEWNET);
         CHECK(pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
               == PM_COORDINATOR_OK);
         CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
         CHECK(table.container[root_h.slot].net_ns == 1U && ok_ctx.unshare_net_calls == 1);
 
         /* 2b. unshare(CLONE_NEWNS | CLONE_NEWNET) -> exercises packed mnt_ns|(net_ns<<8) output[0] >= 256! */
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNS | MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[8], KCLONE_NEWNS | KCLONE_NEWNET);
         CHECK(pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
               == PM_COORDINATOR_OK);
         CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
@@ -1181,7 +1181,7 @@ static bool test_pm_namespaces_and_cgroups(void)
               && ok_ctx.unshare_mnt_net_calls == 1);
 
         /* 2c. unshare(CLONE_NEWNET | CLONE_NEWUTS) -> exercises UNSHARE_NET + SYNC_PROC packed reply! */
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNET | MICROS_CLONE_NEWUTS);
+        wr32(&msg.payload[8], KCLONE_NEWNET | KCLONE_NEWUTS);
         CHECK(pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
               == PM_COORDINATOR_OK);
         CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
@@ -1190,7 +1190,7 @@ static bool test_pm_namespaces_and_cgroups(void)
 
         /* 2d. setns(1, CLONE_NEWNET) & setns(0, CLONE_NEWNET) -> exercises SET_NET_NS (op=8) */
         wr32(&msg.payload[4], PM_CONTAINER_SETNS);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[8], KCLONE_NEWNET);
         wr32(&msg.payload[12], 1U);
         CHECK(pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
               == PM_COORDINATOR_OK);
@@ -1221,7 +1221,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         msg.reply_token = 85U;
         wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr32(&msg.payload[4], PM_CONTAINER_UNSHARE);
-        wr32(&msg.payload[8], MICROS_CLONE_NEWNS | MICROS_CLONE_NEWNET | MICROS_CLONE_NEWUTS);
+        wr32(&msg.payload[8], KCLONE_NEWNS | KCLONE_NEWNET | KCLONE_NEWUTS);
         CHECK(pm_coordinator_container_request(&coord, &err_backend, &err_calls, &msg, &resp)
               == PM_COORDINATOR_OK);
         CHECK(err_calls == 1);

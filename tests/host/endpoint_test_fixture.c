@@ -39,11 +39,11 @@ struct privilege_profile endpoint_test_profile(
     return result;
 }
 
-struct micros_user_context endpoint_test_context_pattern(uint64_t base)
+struct user_context endpoint_test_context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 

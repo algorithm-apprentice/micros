@@ -76,7 +76,7 @@ enum virt_walk_state {
 
 struct vfs_virt_path {
     bool is_virtual;
-    enum micros_vfs_result error;
+    enum vfs_result error;
     uint8_t kind;
     uint8_t virt_subkind;
     uint16_t special;
@@ -1687,7 +1687,7 @@ void vfs_virtual_open(
 
     parse_virtual_path(state, process_slot, request, state->client_page, request->path_length, nofollow, &vp);
     if (!vp.is_virtual || vp.error != VFS_RESULT_OK) {
-        enum micros_vfs_result err = vp.is_virtual ? vp.error : VFS_RESULT_NOT_FOUND;
+        enum vfs_result err = vp.is_virtual ? vp.error : VFS_RESULT_NOT_FOUND;
 
         if (err == VFS_RESULT_NOT_FOUND && (flags & VFS_OPEN_CREATE) != 0) {
             err = VFS_RESULT_READ_ONLY;
@@ -2221,7 +2221,7 @@ enum vfs_core_error vfs_virtual_readlink(
     return VFS_CORE_OK;
 }
 
-enum micros_vfs_result vfs_virtual_seek(
+enum vfs_result vfs_virtual_seek(
     const struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *file,
@@ -2681,7 +2681,7 @@ static enum vfs_core_error handle_virtual_getdents(
 )
 {
     bool posix_mode = (request->flags & VFS_GETDENTS_POSIX) != 0;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     size_t max_bytes = request->count < VFS_TRANSFER_MAX
         ? (size_t)request->count : VFS_TRANSFER_MAX;
     size_t written = 0;
@@ -2780,7 +2780,7 @@ static enum vfs_core_error handle_virtual_file_read(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     uint16_t sp = open_file->virt_subkind == VFS_VIRT_SUB_NONE ? open_file->special : 0;
     endpoint_t ep = open_file->virt_subkind != VFS_VIRT_SUB_NONE
         ? open_file->proc_endpoint : 0;
@@ -2861,7 +2861,7 @@ enum vfs_core_error vfs_virtual_transfer(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     if (request->type == VFS_MESSAGE_GETDENTS) {
         return handle_virtual_getdents(state, process_slot, open_file, request, io, action);
@@ -2885,10 +2885,10 @@ enum vfs_core_error vfs_virtual_transfer(
                     || open_file->special == VFS_VIRT_PROC_SERVICE_CTL
                     || open_file->special == VFS_VIRT_PROC_SYS_ASLR
                     || open_file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM)
-                && (state->sandbox[process_slot].flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
-                && (state->sandbox[process_slot].promises & MICROS_PLEDGE_ADMIN) == 0U
+                && (state->sandbox[process_slot].flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+                && (state->sandbox[process_slot].promises & SANDBOX_PLEDGE_ADMIN) == 0U
             ) {
-                enum micros_vfs_result sb_res =
+                enum vfs_result sb_res =
                     vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
 
                 vfs_prepare_result(request, sb_res, action);

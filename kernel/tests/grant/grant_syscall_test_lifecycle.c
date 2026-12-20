@@ -174,7 +174,7 @@ bool grant_syscall_test_prepare_process(
         SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
         SV39_PERMISSION_READ,
     };
-    struct micros_user_context context;
+    struct user_context context;
     size_t page_index;
 
     if (

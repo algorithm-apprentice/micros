@@ -6,7 +6,7 @@
 .type riscv_exit_user_trap, @function
 riscv_exit_user_trap:
     /* a0 = struct hart * (restored to sscratch)
-     * a1 = const struct micros_user_context * (per-hart private buffer)
+     * a1 = const struct user_context * (per-hart private buffer)
      * a2 = uint32_t *old_stack_busy (NULL if unchanged or coming from idle)
      * a3 = uint32_t *new_stack_busy (NULL if unchanged) */
     beqz a2, 1f

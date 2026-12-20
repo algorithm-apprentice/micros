@@ -568,7 +568,7 @@ void micros_service_main(void)
     tty_hw_bus_init(
         &tty_hw_bus,
         tty_console_config.uart_kind,
-        (uintptr_t)(MICROS_TTY_UART_VIRTUAL_BASE + tty_console_config.page_offset),
+        (uintptr_t)(TTY_UART_VIRTUAL_BASE + tty_console_config.page_offset),
         tty_console_config.reg_shift,
         tty_console_config.reg_io_width,
         NULL

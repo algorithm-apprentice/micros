@@ -111,7 +111,7 @@ prepare_tty_uart_leaf(
 
     if (
         user_address_space_read_page_indices(
-            MICROS_TTY_UART_VIRTUAL_BASE,
+            TTY_UART_VIRTUAL_BASE,
             &indices
         ) != USER_ADDRESS_SPACE_OK
     ) {
@@ -120,7 +120,7 @@ prepare_tty_uart_leaf(
     error = user_address_space_locate_leaf_slot_locked(
         runtime,
         process,
-        MICROS_TTY_UART_VIRTUAL_BASE,
+        TTY_UART_VIRTUAL_BASE,
         &leaf_entry,
         &leaf_pte,
         &leaf_table_physical_address
@@ -212,7 +212,7 @@ user_address_space_inspect_bootstrap_tty_uart(
         goto done;
     }
     error = user_address_space_select_path(
-        &runtime, process, MICROS_TTY_UART_VIRTUAL_BASE, &bindings, &path
+        &runtime, process, TTY_UART_VIRTUAL_BASE, &bindings, &path
     );
     if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
@@ -250,7 +250,7 @@ user_address_space_inspect_bootstrap_tty_uart(
     }
     error = user_address_space_classify_tty_device_leaf(
         true, &bindings.tty, process, resolved->address_space_root,
-        MICROS_TTY_UART_VIRTUAL_BASE, &path.leaf, &is_device
+        TTY_UART_VIRTUAL_BASE, &path.leaf, &is_device
     );
     if (error == USER_ADDRESS_SPACE_OK && !is_device) {
         error = USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
@@ -472,7 +472,7 @@ user_address_space_validate_tty_uart_mapping(
     error = user_address_space_lookup_leaf_locked(
         &runtime,
         process,
-        MICROS_TTY_UART_VIRTUAL_BASE,
+        TTY_UART_VIRTUAL_BASE,
         &leaf_entry,
         NULL,
         NULL,
@@ -486,7 +486,7 @@ user_address_space_validate_tty_uart_mapping(
         &authority,
         process,
         resolved->address_space_root,
-        MICROS_TTY_UART_VIRTUAL_BASE,
+        TTY_UART_VIRTUAL_BASE,
         &leaf_entry,
         &is_device
     );

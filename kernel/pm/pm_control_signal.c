@@ -226,9 +226,9 @@ enum pm_control_error pm_control_signal_stage_preflight(
     }
     if (
         !signal_is_valid(delivery->signo)
-        || !micros_si_code_is_valid(delivery->si_code)
+        || !ksig_si_code_is_valid(delivery->si_code)
         || delivery->reserved != 0
-        || (delivery->flags & ~MICROS_SA_DEFINED_MASK) != 0
+        || (delivery->flags & ~KSA_DEFINED_MASK) != 0
         || (delivery->saved_mask & ~SIGNAL_ALL_MASK) != 0
         || !user_pc_is_canonical(delivery->handler_pc)
         || !user_pc_is_canonical(delivery->restorer_pc)
@@ -460,8 +460,8 @@ enum pm_control_error pm_control_signal_return_preflight(
         || frame->version != SIGNAL_FRAME_VERSION
         || !signal_is_valid(frame->signo)
         || (frame->saved_mask & ~SIGNAL_ALL_MASK) != 0
-        || (frame->flags & ~MICROS_SA_DEFINED_MASK) != 0
-        || !micros_si_code_is_valid(frame->si_code)
+        || (frame->flags & ~KSA_DEFINED_MASK) != 0
+        || !ksig_si_code_is_valid(frame->si_code)
         || frame->reserved != 0
         || !user_pc_is_canonical(frame->saved_context.sepc)
     ) {

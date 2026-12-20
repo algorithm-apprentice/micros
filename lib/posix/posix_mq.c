@@ -459,7 +459,7 @@ static int mq_send_core(
             struct micros_application_pm_result pm_res = {0};
 
             (void)micros_application_sigqueue(
-                (uint64_t)npid, nsig, MICROS_SI_MESGQ, nsival, &pm_res
+                (uint64_t)npid, nsig, KSI_MESGQ, nsival, &pm_res
             );
         }
         return 0;
@@ -484,7 +484,7 @@ static int mq_send_core(
                 struct micros_application_pm_result pm_res = {0};
 
                 (void)micros_application_sigqueue(
-                    (uint64_t)npid, nsig, MICROS_SI_MESGQ, nsival, &pm_res
+                    (uint64_t)npid, nsig, KSI_MESGQ, nsival, &pm_res
                 );
             }
             return 0;

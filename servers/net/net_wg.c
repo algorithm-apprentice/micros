@@ -1179,7 +1179,7 @@ static void wg_recompute_all_ss(struct net_wg_state *wg)
     }
 }
 
-enum micros_vfs_result net_cfg_wg_dispatch(
+enum vfs_result net_cfg_wg_dispatch(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,

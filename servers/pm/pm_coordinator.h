@@ -147,7 +147,7 @@ struct pm_coordinator_backend {
         void *context, endpoint_t endpoint, struct pm_rusage_snapshot *result
     );
     micros_runtime_result_t (*trace_regs)(
-        void *context, endpoint_t endpoint, bool write, struct micros_user_context *regs
+        void *context, endpoint_t endpoint, bool write, struct user_context *regs
     );
     micros_runtime_result_t (*trace_mem)(
         void *context, endpoint_t endpoint, uint32_t mode, uint64_t target_va,

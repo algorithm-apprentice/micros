@@ -10,7 +10,7 @@ enum {
     MNT_NS_CAPACITY = 8,
     NET_NS_CAPACITY = 4,
     CGROUP_CAPACITY = 8,
-    MICROS_CGROUP_NAME_MAX = 32,
+    PM_CGROUP_NAME_MAX = 32,
     UTS_HOSTNAME_MAX = 64,
     CGROUP_CPU_WEIGHT_MIN = 1,
     CGROUP_CPU_WEIGHT_DEFAULT = 100,
@@ -18,14 +18,14 @@ enum {
 };
 
 /* Linux-compatible namespace clone/unshare flags. */
-#define MICROS_CLONE_NEWNS  UINT32_C(0x00020000)
-#define MICROS_CLONE_NEWUTS UINT32_C(0x04000000)
-#define MICROS_CLONE_NEWPID UINT32_C(0x20000000)
-#define MICROS_CLONE_NEWNET UINT32_C(0x40000000)
-#define MICROS_CLONE_DEFINED_MASK \
-    (MICROS_CLONE_NEWNS | MICROS_CLONE_NEWUTS | MICROS_CLONE_NEWPID | MICROS_CLONE_NEWNET)
+#define KCLONE_NEWNS  UINT32_C(0x00020000)
+#define KCLONE_NEWUTS UINT32_C(0x04000000)
+#define KCLONE_NEWPID UINT32_C(0x20000000)
+#define KCLONE_NEWNET UINT32_C(0x40000000)
+#define KCLONE_DEFINED_MASK \
+    (KCLONE_NEWNS | KCLONE_NEWUTS | KCLONE_NEWPID | KCLONE_NEWNET)
 
-/* Sub-operations for MICROS_PM_MESSAGE_CONTAINER (0x00010026). */
+/* Sub-operations for PM_MESSAGE_CONTAINER (0x00010026). */
 #define PM_CONTAINER_UNSHARE          UINT32_C(1)
 #define PM_CONTAINER_SETNS            UINT32_C(2)
 #define PM_CONTAINER_GET_INFO         UINT32_C(3)
@@ -36,12 +36,12 @@ enum {
 #define PM_CONTAINER_CGROUP_ATTACH    UINT32_C(8)
 #define PM_CONTAINER_CGROUP_QUERY     UINT32_C(9)
 
-/* Cgroup limit kinds for MICROS_PM_CONTAINER_CGROUP_SET_LIMIT. */
-#define MICROS_CGROUP_LIMIT_PIDS_MAX   UINT32_C(1)
-#define MICROS_CGROUP_LIMIT_MEMORY_MAX UINT32_C(2)
-#define MICROS_CGROUP_LIMIT_CPU_WEIGHT UINT32_C(3)
+/* Cgroup limit kinds for PM_CONTAINER_CGROUP_SET_LIMIT. */
+#define PM_CGROUP_LIMIT_PIDS_MAX   UINT32_C(1)
+#define PM_CGROUP_LIMIT_MEMORY_MAX UINT32_C(2)
+#define PM_CGROUP_LIMIT_CPU_WEIGHT UINT32_C(3)
 
-/* Sub-operations for MICROS_VFS_CONTROL_SYNC_CONTAINER (21). */
+/* Sub-operations for VFS_CONTROL_SYNC_CONTAINER (21). */
 #define VFS_CONTAINER_UNSHARE_MNT   UINT64_C(1)
 #define VFS_CONTAINER_SET_MNT_NS    UINT64_C(2)
 #define VFS_CONTAINER_SYNC_PROC     UINT64_C(3)
@@ -51,14 +51,14 @@ enum {
 #define VFS_CONTAINER_UNSHARE_NET   UINT64_C(7)
 #define VFS_CONTAINER_SET_NET_NS    UINT64_C(8)
 
-/* Sub-operations for MICROS_VM_CONTROL_SYNC_CGROUP (11). */
+/* Sub-operations for VM_CONTROL_SYNC_CGROUP (11). */
 #define VM_CGROUP_SET_LIMIT UINT64_C(1)
 #define VM_CGROUP_ATTACH    UINT64_C(2)
 #define VM_CGROUP_QUERY     UINT64_C(3)
 #define VM_CGROUP_RESET     UINT64_C(4)
 
 struct cgroup_limit_wire {
-    char name[MICROS_CGROUP_NAME_MAX];
+    char name[PM_CGROUP_NAME_MAX];
     uint32_t limit_kind;
     uint32_t reserved;
     uint64_t value;
@@ -81,7 +81,7 @@ struct cgroup_stat_entry {
     uint64_t memory_current_bytes;
     uint64_t memory_max_bytes;
     uint64_t cpu_usage_ns;
-    char name[MICROS_CGROUP_NAME_MAX];
+    char name[PM_CGROUP_NAME_MAX];
 };
 
 _Static_assert(

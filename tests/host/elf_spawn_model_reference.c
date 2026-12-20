@@ -337,7 +337,7 @@ void elf_reference_apply_exit(struct elf_spawn_model_context *context)
     }
 }
 
-enum micros_pm_result elf_reference_apply_wait(
+enum pm_result elf_reference_apply_wait(
     struct elf_spawn_model_context *context, bool *blocked, bool *completed
 )
 {

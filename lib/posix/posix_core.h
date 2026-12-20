@@ -87,8 +87,8 @@ enum {
     MICROS_POSIX_ENOTRECOVERABLE = 131,
 };
 
-int micros_posix_errno_from_pm(enum micros_pm_result result);
-int micros_posix_errno_from_vfs(enum micros_vfs_result result);
+int micros_posix_errno_from_pm(enum pm_result result);
+int micros_posix_errno_from_vfs(enum vfs_result result);
 int micros_posix_errno_from_vm(enum vm_user_result result);
 int micros_posix_errno_from_client(enum micros_application_client_error error);
 const char *micros_posix_strerror_text(int errnum);

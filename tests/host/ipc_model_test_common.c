@@ -43,11 +43,11 @@ struct thread_handle ipc_model_thread_handle(
     };
 }
 
-struct micros_user_context ipc_model_context_pattern(uint64_t base)
+struct user_context ipc_model_context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 

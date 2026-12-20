@@ -12,11 +12,11 @@ void kernel_object_test_reset_objects(struct kernel_objects *fixture)
     memset(fixture, 0, sizeof(*fixture));
 }
 
-struct micros_user_context kernel_object_test_context_pattern(uint64_t base)
+struct user_context kernel_object_test_context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -32,8 +32,8 @@ struct micros_user_context kernel_object_test_context_pattern(uint64_t base)
 }
 
 bool kernel_object_test_contexts_equal(
-    const struct micros_user_context *left,
-    const struct micros_user_context *right
+    const struct user_context *left,
+    const struct user_context *right
 )
 {
     return memcmp(left, right, sizeof(*left)) == 0;

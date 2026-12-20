@@ -121,12 +121,12 @@ bool ipc_syscall_test_bytes_equal(
 }
 
 void ipc_syscall_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 )
 {
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -299,7 +299,7 @@ bool ipc_syscall_test_negative_state_matches(
         &fixture->negative_objects_snapshot.threads[
             fixture->threads[IPC_SYSCALL_CLIENT].slot
         ].user_context,
-        sizeof(struct micros_user_context)
+        sizeof(struct user_context)
     );
     fixture->negative_objects_candidate.harts[
         hart_handle.slot

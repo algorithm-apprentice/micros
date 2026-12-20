@@ -1527,7 +1527,7 @@ static bool vfs_recover_tty(
             .operation = VFS_TTY_SET_WINSIZE,
             .flags = 0U,
             .grant = GRANT_NONE,
-            .count = micros_winsize_pack(&vfs_state.console_winsize),
+            .count = tty_winsize_pack(&vfs_state.console_winsize),
             .request_id = UINT64_MAX,
         };
         struct ipc_message msg;
@@ -1922,7 +1922,7 @@ static bool query_net_nat(
         && out->entry_count <= NET_NAT_ENTRY_CAPACITY;
 }
 
-static enum micros_vfs_result net_config(
+static enum vfs_result net_config(
     void *context,
     const struct net_config_req *req,
     uint32_t *val_out
@@ -2004,7 +2004,7 @@ static enum micros_vfs_result net_config(
         if (val_out != NULL) {
             *val_out = cp_read_u32_le(&msg.payload[8]);
         }
-        return (enum micros_vfs_result)(int32_t)cp_read_u32_le(&msg.payload[4]);
+        return (enum vfs_result)(int32_t)cp_read_u32_le(&msg.payload[4]);
     }
     return VFS_RESULT_IO;
 }
@@ -2158,7 +2158,7 @@ static bool query_lockstat(
     return false;
 }
 
-static enum micros_vfs_result perf_control(
+static enum vfs_result perf_control(
     void *context,
     const struct perf_control_req *req
 )
@@ -2378,7 +2378,7 @@ static bool query_vm_maps(
     return ok;
 }
 
-static enum micros_vfs_result vm_aslr_ctl(
+static enum vfs_result vm_aslr_ctl(
     void *context,
     uint32_t op,
     uint32_t mode,
@@ -2416,7 +2416,7 @@ static enum micros_vfs_result vm_aslr_ctl(
     return VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result vm_swap_ctl(
+static enum vfs_result vm_swap_ctl(
     void *context,
     uint32_t op,
     const struct vm_swap_chunk_desc *chunk,
@@ -2645,7 +2645,7 @@ static bool rng_driver_op(
     return false;
 }
 
-static enum micros_vfs_result service_ctl(void *context, uint32_t target)
+static enum vfs_result service_ctl(void *context, uint32_t target)
 {
     struct vfs_service_runtime *runtime = context;
 

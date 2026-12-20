@@ -87,7 +87,7 @@ static bool test_counters_and_snapshot(void)
     CHECK(snap.sampler_enabled == 0U);
     CHECK(snap.buffered_samples == 0U);
     CHECK(snap.total_samples == 0U);
-    CHECK(snap.uptime_ns == UINT64_C(2000) * MICROS_CLOCK_NS_PER_TICK);
+    CHECK(snap.uptime_ns == UINT64_C(2000) * PM_CLOCK_NS_PER_TICK);
     CHECK(snap.live_processes == 2U);
     CHECK(snap.live_threads == 3U);
     CHECK(snap.runnable_threads == 2U);

@@ -40,18 +40,18 @@ void smp_rq_unlock_two(size_t rq_a, size_t rq_b);
 void smp_rq_lock_mask(uint64_t slot_mask);
 void smp_rq_unlock_mask(uint64_t slot_mask);
 
-struct micros_user_context *smp_return_context_for_hart(
+struct user_context *smp_return_context_for_hart(
     const struct hart *hart
 );
 
 _Noreturn void smp_exit_to_user(
     struct hart *hart,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 _Noreturn void smp_exit_to_user_unlocked(
     struct hart *hart,
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 
 void smp_send_reschedule_ipi_to_slot(size_t target_slot);

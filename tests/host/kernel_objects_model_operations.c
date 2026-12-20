@@ -312,7 +312,7 @@ bool kernel_object_test_model_context_attach(
 )
 {
     struct thread_handle handle;
-    struct micros_user_context context =
+    struct user_context context =
         kernel_object_test_context_pattern(UINT64_C(0x30000000) + step);
     uintptr_t stack_bottom;
     uintptr_t stack_top;

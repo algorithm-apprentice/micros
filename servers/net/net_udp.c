@@ -256,7 +256,7 @@ void net_udp_rx_v6(
     }
 }
 
-enum micros_vfs_result net_udp_send(
+enum vfs_result net_udp_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -492,7 +492,7 @@ void net_raw_rx_v6(
     }
 }
 
-enum micros_vfs_result net_raw_send(
+enum vfs_result net_raw_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,

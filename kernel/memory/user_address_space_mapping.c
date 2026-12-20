@@ -316,7 +316,7 @@ static bool selected_slot_is_required(
             && bindings->vm.virtual_address == virtual_address)
         || (bindings->tty_active
             && tty_device_leaf_required(&bindings->tty, process, root)
-            && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE);
+            && virtual_address == TTY_UART_VIRTUAL_BASE);
 }
 
 static bool selected_table_is_distinct(

@@ -43,7 +43,7 @@ void micros_init_checkpoint_baseline(
     struct micros_application_client *client
 )
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     micros_init_shell_report(
         INIT_SHELL_REPORT_BASELINE,

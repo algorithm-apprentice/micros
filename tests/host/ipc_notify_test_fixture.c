@@ -25,11 +25,11 @@ bool ipc_notify_test_thread_handle_is_zero(
     return handle.slot == 0 && handle.generation == 0;
 }
 
-static struct micros_user_context context_pattern(uint64_t base)
+static struct user_context context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -73,7 +73,7 @@ static bool prepare_thread(
     struct thread_handle *thread
 )
 {
-    struct micros_user_context context =
+    struct user_context context =
         context_pattern(context_base);
 
     return (

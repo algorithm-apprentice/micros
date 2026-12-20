@@ -29,7 +29,7 @@ struct tty_ldisc_effects {
 
 struct tty_ldisc {
     struct termios_wire termios;
-    struct micros_winsize_wire winsize;
+    struct tty_winsize_wire winsize;
     struct tty_ldisc_entry input[TTY_LDISC_INPUT_CAPACITY];
     uint16_t input_head;
     uint16_t input_count;
@@ -39,7 +39,7 @@ struct tty_ldisc {
 };
 
 void tty_termios_init_default(struct termios_wire *termios);
-void tty_winsize_init_default(struct micros_winsize_wire *winsize);
+void tty_winsize_init_default(struct tty_winsize_wire *winsize);
 
 void tty_ldisc_init(struct tty_ldisc *ldisc);
 bool tty_ldisc_validate_metadata(const struct tty_ldisc *ldisc);

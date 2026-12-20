@@ -204,8 +204,8 @@ bool scheduler_test_user_registers_match(
     const struct trap_frame *frame
 )
 {
-    struct micros_user_context observed;
-    struct micros_user_context expected;
+    struct user_context observed;
+    struct user_context expected;
     const struct process *process;
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();

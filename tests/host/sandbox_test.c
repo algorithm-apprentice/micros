@@ -28,22 +28,22 @@ static bool test_sandbox_parsers(void)
     uint32_t mask = 0U;
     uint8_t perms = 0U;
 
-    CHECK(micros_sandbox_parse_promises("stdio rpath wpath", &mask));
-    CHECK(mask == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_WPATH));
+    CHECK(sandbox_parse_promises("stdio rpath wpath", &mask));
+    CHECK(mask == (SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_WPATH));
 
-    CHECK(micros_sandbox_parse_promises("stdio,inet,prot_exec,error", &mask));
-    CHECK(mask == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_INET | MICROS_PLEDGE_PROT_EXEC | MICROS_PLEDGE_ERROR));
+    CHECK(sandbox_parse_promises("stdio,inet,prot_exec,error", &mask));
+    CHECK(mask == (SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_INET | SANDBOX_PLEDGE_PROT_EXEC | SANDBOX_PLEDGE_ERROR));
 
-    CHECK(micros_sandbox_parse_promises("dns ps", &mask));
-    CHECK(mask == (MICROS_PLEDGE_INET | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_VMINFO));
+    CHECK(sandbox_parse_promises("dns ps", &mask));
+    CHECK(mask == (SANDBOX_PLEDGE_INET | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_VMINFO));
 
-    CHECK(micros_sandbox_parse_promises("", &mask) && mask == 0U);
-    CHECK(!micros_sandbox_parse_promises("stdio bogus_promise", &mask));
+    CHECK(sandbox_parse_promises("", &mask) && mask == 0U);
+    CHECK(!sandbox_parse_promises("stdio bogus_promise", &mask));
 
-    CHECK(micros_sandbox_parse_unveil_perms("rwxc", &perms) && perms == MICROS_UNVEIL_MASK);
-    CHECK(micros_sandbox_parse_unveil_perms("r", &perms) && perms == MICROS_UNVEIL_READ);
-    CHECK(micros_sandbox_parse_unveil_perms("", &perms) && perms == 0U);
-    CHECK(!micros_sandbox_parse_unveil_perms("rwz", &perms));
+    CHECK(sandbox_parse_unveil_perms("rwxc", &perms) && perms == SANDBOX_UNVEIL_MASK);
+    CHECK(sandbox_parse_unveil_perms("r", &perms) && perms == SANDBOX_UNVEIL_READ);
+    CHECK(sandbox_parse_unveil_perms("", &perms) && perms == 0U);
+    CHECK(!sandbox_parse_unveil_perms("rwz", &perms));
     return true;
 }
 
@@ -113,7 +113,7 @@ static bool test_vm_prot_exec_pledge(void)
     vm_region_store_init(&store);
 
     /* Activate strict pledge without PROT_EXEC */
-    CHECK(vm_dynamic_set_sandbox(&store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO));
+    CHECK(vm_dynamic_set_sandbox(&store, 5U, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_STDIO));
 
     /* RW anon mmap succeeds */
     vm_user_encode_mmap(
@@ -150,15 +150,15 @@ static bool test_vm_prot_exec_pledge(void)
 
     /* PLEDGE_ERROR mode returns ACCESS (EACCES/EPERM) instead of SANDBOX */
     CHECK(vm_dynamic_set_sandbox(
-        &store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR
+        &store, 5U, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR
     ));
     vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
     CHECK(vm_user_decode_reply(&rep, &reply));
     CHECK(reply.result == VM_USER_RESULT_ACCESS);
 
-    /* With MICROS_PLEDGE_PROT_EXEC, mprotect(RX) succeeds */
+    /* With SANDBOX_PLEDGE_PROT_EXEC, mprotect(RX) succeeds */
     CHECK(vm_dynamic_set_sandbox(
-        &store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO | MICROS_PLEDGE_PROT_EXEC
+        &store, 5U, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_PROT_EXEC
     ));
     vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
     CHECK(vm_user_decode_reply(&rep, &reply));
@@ -354,24 +354,24 @@ static bool test_vfs_unveil_and_pledge(void)
     }
 
     /* Unveil /tmp (rwc), /tmp/ro (r), /dev/null (rw), /proc/self (r), then lock! */
-    CHECK(dispatch_unveil(&h, ep, "/tmp", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE | MICROS_UNVEIL_CREATE, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/tmp", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, 0U, &act)
           && act.result == VFS_RESULT_OK);
-    CHECK(dispatch_unveil(&h, ep, "/tmp/ro", MICROS_UNVEIL_READ, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/tmp/ro", SANDBOX_UNVEIL_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
-    CHECK(dispatch_unveil(&h, ep, "/dev/null", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/dev/null", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
           && act.result == VFS_RESULT_OK);
-    CHECK(dispatch_unveil(&h, ep, "/proc/self", MICROS_UNVEIL_READ, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/proc/self", SANDBOX_UNVEIL_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
 
     /* Monotonicity: trying to widen /tmp/ro from 'r' to 'rw' MUST fail with EPERM */
-    CHECK(dispatch_unveil(&h, ep, "/tmp/ro", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/tmp/ro", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
           && act.result == VFS_RESULT_PERM);
 
     /* Lock unveil table */
-    CHECK(dispatch_unveil(&h, ep, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
+    CHECK(dispatch_unveil(&h, ep, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
           && act.result == VFS_RESULT_OK);
     /* Further unveil calls fail with EPERM */
-    CHECK(dispatch_unveil(&h, ep, "/etc", MICROS_UNVEIL_READ, 0U, &act)
+    CHECK(dispatch_unveil(&h, ep, "/etc", SANDBOX_UNVEIL_READ, 0U, &act)
           && act.result == VFS_RESULT_PERM);
 
     /* Allowed: create & open inside /tmp */
@@ -464,8 +464,8 @@ static bool test_vfs_unveil_and_pledge(void)
 
     /* Test VFS pledge(stdio | tmppath | error) -> /tmp ok, /etc/nonexistent -> PERM (no oracle!), /tmp/nonexistent -> ENOENT! */
     CHECK(sync_vfs_sandbox(
-        &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-        MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
+        &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE,
+        SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_TMPPATH | SANDBOX_PLEDGE_ERROR, 0U
     ));
     CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ok.txt", VFS_OPEN_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
@@ -478,8 +478,8 @@ static bool test_vfs_unveil_and_pledge(void)
     /* Test VFS pledge(stdio | vminfo | error): read-only /proc/meminfo allowed for sysinfo(2),
      * while other /proc paths, writable /proc/meminfo, and regular FS paths are denied! */
     CHECK(sync_vfs_sandbox(
-        &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-        MICROS_PLEDGE_STDIO | MICROS_PLEDGE_VMINFO | MICROS_PLEDGE_ERROR, 0U
+        &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE,
+        SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_VMINFO | SANDBOX_PLEDGE_ERROR, 0U
     ));
     CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/meminfo", VFS_OPEN_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
@@ -494,8 +494,8 @@ static bool test_vfs_unveil_and_pledge(void)
 
     /* Canonical /proc write check: //proc/sys/kernel/randomize_va_space and /dev/../proc/net/ctl require ADMIN! */
     CHECK(sync_vfs_sandbox(
-        &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-        MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_WPATH | MICROS_PLEDGE_ERROR, 0U
+        &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE,
+        SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_WPATH | SANDBOX_PLEDGE_ERROR, 0U
     ));
     CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "//proc/sys/kernel/randomize_va_space",
                         VFS_OPEN_WRITE, 0U, &act)
@@ -504,8 +504,8 @@ static bool test_vfs_unveil_and_pledge(void)
                         VFS_OPEN_WRITE, 0U, &act)
           && act.result == VFS_RESULT_PERM);
     CHECK(sync_vfs_sandbox(
-        &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-        MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
+        &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE,
+        SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_TMPPATH | SANDBOX_PLEDGE_ERROR, 0U
     ));
 
     /* Socket(AF_INET) fails with ACCESS in error mode */
@@ -521,7 +521,7 @@ static bool test_vfs_unveil_and_pledge(void)
     }
 
     /* Strict pledge without ERROR -> SANDBOX + MICROS_VFS_PM_EVENT_SANDBOX + POP_KILL returns ep! */
-    CHECK(sync_vfs_sandbox(&h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO, 0U));
+    CHECK(sync_vfs_sandbox(&h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_STDIO, 0U));
     {
         struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep;
@@ -571,14 +571,14 @@ static bool test_vfs_unveil_and_pledge(void)
               && act.result == VFS_RESULT_OK);
         uint32_t aslr_fd = act.descriptor;
         CHECK(sync_vfs_sandbox(
-            &h2, ep2, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-            MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
+            &h2, ep2, SANDBOX_FLAG_PLEDGE_ACTIVE,
+            SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_TMPPATH | SANDBOX_PLEDGE_ERROR, 0U
         ));
         CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_UNLINK, "/dev/null", 0U, 0U, &act)
               && act.result == VFS_RESULT_PERM);
         CHECK(sync_vfs_sandbox(
-            &h2, ep2, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
-            MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR, 0U
+            &h2, ep2, SANDBOX_FLAG_PLEDGE_ACTIVE,
+            SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR, 0U
         ));
         {
             uint8_t zero_b[2] = {'0', '\n'};
@@ -618,9 +618,9 @@ static bool test_vfs_unveil_and_pledge(void)
             CHECK(vfs_test_fixture_revoke_application_grant(&h2.vfs.fixture, g));
             CHECK(act.result == VFS_RESULT_OK);
         }
-        CHECK(dispatch_unveil(&h2, ep2, "/tmp/ln_sec", MICROS_UNVEIL_READ, 0U, &act)
+        CHECK(dispatch_unveil(&h2, ep2, "/tmp/ln_sec", SANDBOX_UNVEIL_READ, 0U, &act)
               && act.result == VFS_RESULT_OK);
-        CHECK(dispatch_unveil(&h2, ep2, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
+        CHECK(dispatch_unveil(&h2, ep2, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_OPEN, "/tmp/ln_sec", VFS_OPEN_READ, 0U, &act)
               && act.result == VFS_RESULT_OK);
@@ -702,15 +702,15 @@ static bool test_pm_sandbox_policy(void)
     wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], PM_SANDBOX_OP_PLEDGE);
     wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR | PM_SANDBOX_PLEDGE_SET_EXEC);
-    pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC | MICROS_PLEDGE_ERROR);
-    pm_common_write_u64_le(&msg.payload[24], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR);
+    pm_common_write_u64_le(&msg.payload[16], SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_EXEC | SANDBOX_PLEDGE_ERROR);
+    pm_common_write_u64_le(&msg.payload[24], SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR);
     CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(pm_sandbox_blocks_setid(&table, cslot));
-    CHECK((table.sandbox[cslot].flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U);
+    CHECK((table.sandbox[cslot].flags & SANDBOX_FLAG_NO_NEW_PRIVS) != 0U);
 
     /* Widening promises MUST fail with ACCESS (EPERM) */
-    pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_PROC | MICROS_PLEDGE_ERROR);
+    pm_common_write_u64_le(&msg.payload[16], SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_PROC | SANDBOX_PLEDGE_ERROR);
     wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR);
     pm_common_write_u64_le(&msg.payload[24], 0U);
     CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
@@ -798,8 +798,8 @@ static bool test_pm_sandbox_policy(void)
           && table.sandbox[grand_h.slot].exec_promises == table.sandbox[cslot].exec_promises);
 
     /* Finding 2 regression: narrowing promises without SET_EXEC must clamp exec_promises! */
-    table.sandbox[grand_h.slot].promises = MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_EXEC;
-    table.sandbox[grand_h.slot].exec_promises = MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_EXEC;
+    table.sandbox[grand_h.slot].promises = SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_EXEC;
+    table.sandbox[grand_h.slot].exec_promises = SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_EXEC;
     memset(&msg, 0, sizeof(msg));
     msg.source = grand_ep;
     msg.type = PM_MESSAGE_SANDBOX;
@@ -807,14 +807,14 @@ static bool test_pm_sandbox_policy(void)
     wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], PM_SANDBOX_OP_PLEDGE);
     wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR);
-    pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC);
+    pm_common_write_u64_le(&msg.payload[16], SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_EXEC);
     CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
-    CHECK(table.sandbox[grand_h.slot].exec_promises == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC));
+    CHECK(table.sandbox[grand_h.slot].exec_promises == (SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_EXEC));
     /* Trying to set exec_promises wider than current promises MUST fail with ACCESS! */
     wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_EXEC);
     pm_common_write_u64_le(&msg.payload[16], 0U);
-    pm_common_write_u64_le(&msg.payload[24], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_EXEC);
+    pm_common_write_u64_le(&msg.payload[24], SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_RPATH | SANDBOX_PLEDGE_EXEC);
     CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_ACCESS);
 
@@ -828,11 +828,11 @@ static bool test_pm_sandbox_policy(void)
     wr32(&msg.payload[8], PM_SANDBOX_NNP_IF_NONROOT);
     CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
-    CHECK((table.sandbox[init_h.slot].flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) == 0U);
+    CHECK((table.sandbox[init_h.slot].flags & SANDBOX_FLAG_NO_NEW_PRIVS) == 0U);
 
     /* pm_sandbox_on_exec promotes exec_promises -> promises (dropping EXEC!) */
     CHECK(pm_sandbox_on_exec(&coord, NULL, NULL, cslot) == PM_COORDINATOR_OK);
-    CHECK(table.sandbox[cslot].promises == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR));
+    CHECK(table.sandbox[cslot].promises == (SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR));
 
     msg.source = proc_ep;
     msg.type = PM_MESSAGE_EXEC;

@@ -2,7 +2,7 @@
 
 static bool map_mutation_result(
     const struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (!vfs_ramfs_response_fields_are_zero(response)) {
@@ -56,7 +56,7 @@ enum vfs_core_error vfs_namespace_truncate_node(
     uint64_t node,
     uint64_t new_size,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct vfs_ramfs_request ramfs_request;
@@ -102,7 +102,7 @@ static enum vfs_core_error copy_path_slice(
     bool has_dirfd,
     uint32_t dirfd,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct vfs_request slice;
@@ -125,15 +125,15 @@ static enum vfs_core_error check_sticky_entry(
     const uint8_t *name,
     size_t name_length,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     uint32_t parent_uid = (uint32_t)parent->position;
     struct vfs_ramfs_response child;
-    enum micros_vfs_result lookup_res = VFS_RESULT_OK;
+    enum vfs_result lookup_res = VFS_RESULT_OK;
     enum vfs_core_error error;
     bool need_sticky = (parent->mode & VFS_MODE_ISVTX) != 0
-        && process->euid != MICROS_CRED_UID_ROOT
+        && process->euid != PM_CRED_UID_ROOT
         && process->euid != parent_uid;
     bool need_mount_check = state->dynamic_mount_count > 0U;
     bool need_pin_check = false;
@@ -203,7 +203,7 @@ static enum vfs_core_error resolve_parent_and_name(
     uint8_t name[VFS_NAME_MAX + 1],
     size_t *name_length,
     struct vfs_ramfs_response *parent_out,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     uint8_t *parent_mid_out
 )
 {
@@ -270,8 +270,8 @@ static enum vfs_core_error resolve_parent_and_name(
     if ((state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
         && (vfs_sandbox_unveil_is_active(state, pslot)
             || (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_TMPPATH) != 0U)) {
-        enum micros_vfs_result sb_res = VFS_RESULT_OK;
-        uint8_t req_p = state->active_unveil_req != 0U ? state->active_unveil_req : MICROS_UNVEIL_CREATE;
+        enum vfs_result sb_res = VFS_RESULT_OK;
+        uint8_t req_p = state->active_unveil_req != 0U ? state->active_unveil_req : SANDBOX_UNVEIL_CREATE;
         bool target_is_dir = false;
         uint8_t check_mid = parent_mid;
         uint64_t check_node = parent_response.node;
@@ -280,7 +280,7 @@ static enum vfs_core_error resolve_parent_and_name(
 
         if (vfs_sandbox_unveil_is_active(state, pslot)) {
             struct vfs_ramfs_response child_resp;
-            enum micros_vfs_result child_res = VFS_RESULT_OK;
+            enum vfs_result child_res = VFS_RESULT_OK;
             uint64_t lookup_root = (parent_mid == process->root_mount_id)
                 ? state->vnodes[process->root_vnode - 1U].node
                 : state->mounts[parent_mid].root_node;
@@ -381,7 +381,7 @@ enum vfs_core_error vfs_namespace_handle_mkfifo(
     uint32_t created_mode;
     uint32_t created_uid;
     uint32_t created_gid;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&parent_resp, sizeof(parent_resp));
@@ -448,7 +448,7 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
     grant_t grant = GRANT_NONE;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     bool called;
 
@@ -573,7 +573,7 @@ enum vfs_core_error vfs_namespace_handle_rename(
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
     grant_t grant = GRANT_NONE;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     size_t total_names;
     bool old_has_trailing_slash;
@@ -810,7 +810,7 @@ enum vfs_core_error vfs_namespace_handle_link(
     struct vfs_ramfs_response target_response;
     struct vfs_ramfs_response response;
     grant_t grant = GRANT_NONE;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     bool called;
 
@@ -870,7 +870,7 @@ enum vfs_core_error vfs_namespace_handle_link(
         return VFS_CORE_OK;
     }
     /* fs.protected_hardlinks: non-root may only hardlink own files or readable+writable non-setid regular files. */
-    if (process->euid != MICROS_CRED_UID_ROOT) {
+    if (process->euid != PM_CRED_UID_ROOT) {
         uint32_t target_uid = (uint32_t)target_response.position;
         uint32_t target_gid = (uint32_t)(target_response.position >> 32);
         bool is_regular =
@@ -1008,7 +1008,7 @@ enum vfs_core_error vfs_namespace_handle_truncate(
 {
     const struct vfs_process_record *process = &state->processes[process_slot];
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&response, sizeof(response));
@@ -1098,7 +1098,7 @@ enum vfs_core_error vfs_namespace_handle_symlink(
     uint8_t *name = vfs_ns_name_buf0;
     size_t target_len;
     size_t name_len = 0;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&parent_resp, sizeof(parent_resp));
@@ -1262,7 +1262,7 @@ enum vfs_core_error vfs_namespace_handle_readlink(
 )
 {
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&response, sizeof(response));
@@ -1290,7 +1290,7 @@ enum vfs_core_error vfs_namespace_handle_readlink(
     if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -1305,7 +1305,7 @@ enum vfs_core_error vfs_namespace_handle_readlink(
         || vfs_ctty_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -1373,7 +1373,7 @@ enum vfs_core_error vfs_namespace_create_socket_node(
     uint32_t path_len,
     const struct vfs_io *io,
     uint64_t *node_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     const struct vfs_process_record *process = &state->processes[process_slot];
@@ -1388,7 +1388,7 @@ enum vfs_core_error vfs_namespace_create_socket_node(
     uint32_t created_uid = 0;
     uint32_t created_gid = 0;
     enum vfs_core_error error;
-    enum micros_vfs_result lookup_res = VFS_RESULT_OK;
+    enum vfs_result lookup_res = VFS_RESULT_OK;
 
     vfs_zero_bytes(&req, sizeof(req));
     vfs_zero_bytes(&existing, sizeof(existing));
@@ -1524,7 +1524,7 @@ enum vfs_core_error vfs_namespace_lookup_socket_node(
     uint32_t path_len,
     const struct vfs_io *io,
     uint64_t *node_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     const struct vfs_process_record *process = &state->processes[process_slot];
@@ -1593,7 +1593,7 @@ enum vfs_core_error vfs_namespace_lookup_socket_node(
     return VFS_CORE_OK;
 }
 
-static enum vfs_control_result map_core_vfs_result(enum micros_vfs_result result)
+static enum vfs_control_result map_core_vfs_result(enum vfs_result result)
 {
     switch (result) {
     case VFS_RESULT_OK:
@@ -1627,7 +1627,7 @@ enum vfs_core_error vfs_namespace_write_core(
     struct vfs_ramfs_response create_resp;
     struct vfs_ramfs_response write_resp;
     struct vfs_ramfs_request write_req;
-    enum micros_vfs_result vfs_res = VFS_RESULT_OK;
+    enum vfs_result vfs_res = VFS_RESULT_OK;
     enum vfs_core_error error;
     bool hit_symlink = false;
     uint64_t core_node = 0;
@@ -1681,19 +1681,19 @@ enum vfs_core_error vfs_namespace_write_core(
     {
         const struct vfs_sandbox_state *sb = &state->sandbox[process_slot];
 
-        if ((sb->flags & (MICROS_SANDBOX_FLAG_NO_NEW_PRIVS | MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE)) != 0U) {
+        if ((sb->flags & (SANDBOX_FLAG_NO_NEW_PRIVS | SANDBOX_FLAG_PLEDGE_ACTIVE)) != 0U) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_ACCESS, action);
             return VFS_CORE_OK;
         }
         if (vfs_sandbox_unveil_is_active(state, process_slot)) {
-            enum micros_vfs_result sb_res = VFS_RESULT_OK;
+            enum vfs_result sb_res = VFS_RESULT_OK;
             uint8_t saved_sb = state->active_sandbox_flags;
 
             state->active_sandbox_flags = 0U;
             error = vfs_namespace_check_unveil_node(
                 state, process_slot, process->cwd_mount_id, cwd->node, false, true,
                 process->cwd_mount_id, cwd->node, "core", 4U,
-                MICROS_UNVEIL_WRITE | MICROS_UNVEIL_CREATE, true, io, &sb_res
+                SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, true, io, &sb_res
             );
             state->active_sandbox_flags = saved_sb;
             if (error != VFS_CORE_OK) {
@@ -1944,7 +1944,7 @@ enum vfs_core_error vfs_namespace_query_statvfs(
     bool synthetic_dev,
     uint8_t mount_id,
     struct vfs_statvfs *out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct vfs_ramfs_request req;
@@ -2023,7 +2023,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
 {
     struct vfs_ramfs_response response;
     struct vfs_statvfs sv;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
     bool synthetic_dev = false;
     uint8_t sv_mid = 0U;
@@ -2069,7 +2069,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
         vfs_zero_bytes(&probe_action, sizeof(probe_action));
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -2085,7 +2085,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
     } else if (vfs_console_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -2101,7 +2101,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
         vfs_zero_bytes(&probe_action, sizeof(probe_action));
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -2223,7 +2223,7 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
         /* Disable active swap cleanly before unmounting MFS so the pinned swapfile releases. */
         if (state->swap_active) {
             uint32_t unused_val = 0U;
-            enum micros_vfs_result sw_res = VFS_RESULT_OK;
+            enum vfs_result sw_res = VFS_RESULT_OK;
 
             if (io->vm_swap_ctl != NULL) {
                 sw_res = io->vm_swap_ctl(

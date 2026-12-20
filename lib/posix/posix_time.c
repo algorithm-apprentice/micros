@@ -16,11 +16,11 @@ static bool tim_ts_to_ns(const struct timespec *ts, uint64_t *ns_out)
     if (ts == NULL || ts->tv_sec < 0 || ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) {
         return false;
     }
-    if ((uint64_t)ts->tv_sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC) {
+    if ((uint64_t)ts->tv_sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC) {
         return false;
     }
     {
-        uint64_t s_ns = (uint64_t)ts->tv_sec * MICROS_CLOCK_NS_PER_SEC;
+        uint64_t s_ns = (uint64_t)ts->tv_sec * PM_CLOCK_NS_PER_SEC;
 
         if (s_ns > (uint64_t)INT64_MAX - (uint64_t)ts->tv_nsec) {
             return false;
@@ -35,11 +35,11 @@ static bool tim_tv_to_ns(const struct timeval *tv, uint64_t *ns_out)
     if (tv == NULL || tv->tv_sec < 0 || tv->tv_usec < 0 || tv->tv_usec >= 1000000L) {
         return false;
     }
-    if ((uint64_t)tv->tv_sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC) {
+    if ((uint64_t)tv->tv_sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC) {
         return false;
     }
     {
-        uint64_t s_ns = (uint64_t)tv->tv_sec * MICROS_CLOCK_NS_PER_SEC;
+        uint64_t s_ns = (uint64_t)tv->tv_sec * PM_CLOCK_NS_PER_SEC;
         uint64_t u_ns = (uint64_t)tv->tv_usec * UINT64_C(1000);
 
         if (s_ns > (uint64_t)INT64_MAX - u_ns) {
@@ -52,29 +52,29 @@ static bool tim_tv_to_ns(const struct timeval *tv, uint64_t *ns_out)
 
 static void tim_ns_to_ts(uint64_t ns, struct timespec *ts)
 {
-    ts->tv_sec = (time_t)(ns / MICROS_CLOCK_NS_PER_SEC);
-    ts->tv_nsec = (long)(ns % MICROS_CLOCK_NS_PER_SEC);
+    ts->tv_sec = (time_t)(ns / PM_CLOCK_NS_PER_SEC);
+    ts->tv_nsec = (long)(ns % PM_CLOCK_NS_PER_SEC);
 }
 
 static void tim_ns_to_tv(uint64_t ns, struct timeval *tv)
 {
-    tv->tv_sec = (time_t)(ns / MICROS_CLOCK_NS_PER_SEC);
-    tv->tv_usec = (suseconds_t)((ns % MICROS_CLOCK_NS_PER_SEC) / UINT64_C(1000));
+    tv->tv_sec = (time_t)(ns / PM_CLOCK_NS_PER_SEC);
+    tv->tv_usec = (suseconds_t)((ns % PM_CLOCK_NS_PER_SEC) / UINT64_C(1000));
 }
 
 static bool tim_clock_is_thread_tag(clockid_t clockid)
 {
     uint32_t raw = (uint32_t)clockid;
 
-    return (raw & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_THREAD_TAG;
+    return (raw & PM_CLOCK_TAG_MASK) == PM_CLOCK_THREAD_TAG;
 }
 
 static bool tim_clock_is_pid_tag(clockid_t clockid)
 {
     uint32_t raw = (uint32_t)clockid;
 
-    return (raw & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
-        && (raw & MICROS_CLOCK_ID_MASK) != 0U;
+    return (raw & PM_CLOCK_TAG_MASK) == PM_CLOCK_PID_TAG
+        && (raw & PM_CLOCK_ID_MASK) != 0U;
 }
 
 static bool tim_clock_is_cpu_clock(clockid_t clockid)
@@ -159,7 +159,7 @@ int clock_getres(clockid_t clockid, struct timespec *res)
     if (clockid == CLOCK_THREAD_CPUTIME_ID) {
         if (res != NULL) {
             res->tv_sec = 0;
-            res->tv_nsec = (long)MICROS_CLOCK_RESOLUTION_NS;
+            res->tv_nsec = (long)PM_CLOCK_RESOLUTION_NS;
         }
         return 0;
     }
@@ -178,7 +178,7 @@ int clock_getres(clockid_t clockid, struct timespec *res)
         }
         if (res != NULL) {
             res->tv_sec = 0;
-            res->tv_nsec = (long)MICROS_CLOCK_RESOLUTION_NS;
+            res->tv_nsec = (long)PM_CLOCK_RESOLUTION_NS;
         }
         return 0;
     }
@@ -204,7 +204,7 @@ int clock_getcpuclockid(pid_t pid, clockid_t *clock_id)
     if (clock_id == NULL) {
         return EINVAL;
     }
-    if (pid < 0 || (uint64_t)pid > (uint64_t)MICROS_CLOCK_ID_MASK) {
+    if (pid < 0 || (uint64_t)pid > (uint64_t)PM_CLOCK_ID_MASK) {
         return ESRCH;
     }
     err = micros_application_clock_getcpuclockid((uint32_t)pid, &tr);
@@ -474,7 +474,7 @@ static bool tim_now_ns_checked(clockid_t clk, uint64_t *ns_out)
     if (clock_gettime(clk, &ts) != 0) {
         return false;
     }
-    *ns_out = (uint64_t)ts.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)ts.tv_nsec;
+    *ns_out = (uint64_t)ts.tv_sec * PM_CLOCK_NS_PER_SEC + (uint64_t)ts.tv_nsec;
     return true;
 }
 

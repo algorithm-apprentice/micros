@@ -60,11 +60,11 @@ bool ipc_test_thread_handle_is_zero(struct thread_handle handle)
     return handle.slot == 0 && handle.generation == 0;
 }
 
-struct micros_user_context ipc_test_context_pattern(uint64_t base)
+struct user_context ipc_test_context_pattern(uint64_t base)
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 
@@ -161,7 +161,7 @@ bool ipc_test_execution_state_matches(
     size_t index;
 
     for (index = 0; index < IPC_TEST_PROCESS_COUNT; ++index) {
-        struct micros_user_context observed;
+        struct user_context observed;
         uintptr_t stack_bottom;
         uintptr_t stack_top;
 
@@ -274,7 +274,7 @@ bool ipc_test_prepare_thread(
     struct thread_handle *thread
 )
 {
-    struct micros_user_context context =
+    struct user_context context =
         ipc_test_context_pattern(UINT64_C(0x1000) + stack_index * UINT64_C(0x100));
     uintptr_t stack_bottom =
         (uintptr_t)&fixture->ipc_test_stacks[stack_index][0];

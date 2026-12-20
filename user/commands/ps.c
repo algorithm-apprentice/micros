@@ -60,7 +60,7 @@ static int ps_write(
     size_t size
 )
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     if (
         micros_application_write_all(
@@ -612,7 +612,7 @@ int micros_ps_run(
     char *envp[]
 )
 {
-    enum micros_pm_result result;
+    enum pm_result result;
     int status;
     size_t index;
 

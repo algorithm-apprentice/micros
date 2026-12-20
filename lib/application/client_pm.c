@@ -35,7 +35,7 @@ static bool application_client_pm_result_is_valid(
     ) {
         return false;
     }
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     candidate.pid = application_client_read_u64(
         &message->payload[16]
     );
@@ -340,7 +340,7 @@ static bool application_client_pm_fork_result_is_valid(
     ) {
         return false;
     }
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     candidate.pid = application_client_read_u64(&message->payload[16]);
     candidate.exit_kind = (enum pm_exit_kind)
         application_client_read_u32(&message->payload[24]);
@@ -438,7 +438,7 @@ enum micros_application_client_error micros_application_wait(
 
 static bool application_client_process_list_message(
     const struct ipc_message *message,
-    enum micros_pm_result *result,
+    enum pm_result *result,
     uint32_t *record_count
 )
 {
@@ -474,7 +474,7 @@ static bool application_client_process_list_message(
         if (count != 0 || size != 0 || capacity != 0) {
             return false;
         }
-        *result = (enum micros_pm_result)service_result;
+        *result = (enum pm_result)service_result;
         *record_count = 0;
         return true;
     }
@@ -493,12 +493,12 @@ static bool application_client_process_list_message(
 static enum micros_application_client_error application_client_fetch_process_list(
     struct micros_application_client *client,
     uint32_t list_flags,
-    enum micros_pm_result *service_result_out,
+    enum pm_result *service_result_out,
     uint32_t *record_count_out
 )
 {
     struct ipc_message message;
-    enum micros_pm_result service_result;
+    enum pm_result service_result;
     grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     uint32_t record_count;
@@ -575,10 +575,10 @@ static enum micros_application_client_error application_client_fetch_process_lis
 enum micros_application_client_error micros_application_process_list(
     struct micros_application_client *client,
     struct micros_application_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 )
 {
-    enum micros_pm_result service_result;
+    enum pm_result service_result;
     enum micros_application_client_error error;
     uint32_t record_count;
 
@@ -611,10 +611,10 @@ enum micros_application_client_error micros_application_process_list(
 enum micros_application_client_error micros_application_system_process_list(
     struct micros_application_client *client,
     struct micros_application_system_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum pm_result *result
 )
 {
-    enum micros_pm_result service_result;
+    enum pm_result service_result;
     enum micros_application_client_error error;
     uint32_t record_count;
 
@@ -647,10 +647,10 @@ enum micros_application_client_error micros_application_system_process_list(
 enum micros_application_client_error micros_application_getppid(
     struct micros_application_client *client,
     uint64_t *ppid,
-    enum micros_pm_result *result
+    enum pm_result *result
 )
 {
-    enum micros_pm_result service_result;
+    enum pm_result service_result;
     enum micros_application_client_error error;
     uint32_t record_count;
     uint64_t found_ppid = 1;
@@ -835,22 +835,22 @@ enum micros_application_client_error micros_application_sigaction(
     if (
         result == NULL
         || !signal_is_valid(signo)
-        || (sa_flags & ~(MICROS_SA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
-        || disposition > MICROS_SIG_CATCH
+        || (sa_flags & ~(KSA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
+        || disposition > KSIG_CATCH
         || (sa_mask & ~SIGNAL_ALL_MASK) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     if (query_only) {
         if (
-            (sa_flags & MICROS_SA_DEFINED_MASK) != 0
+            (sa_flags & KSA_DEFINED_MASK) != 0
             || disposition != 0
             || handler != NULL
             || sa_mask != 0
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }
-    } else if (disposition == MICROS_SIG_CATCH) {
+    } else if (disposition == KSIG_CATCH) {
         if (handler == NULL) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }
@@ -863,7 +863,7 @@ enum micros_application_client_error micros_application_sigaction(
     application_client_write_u32(&message.payload[4], signo);
     application_client_write_u32(&message.payload[8], sa_flags);
     application_client_write_u32(&message.payload[12], disposition);
-    if (!query_only && disposition == MICROS_SIG_CATCH) {
+    if (!query_only && disposition == KSIG_CATCH) {
         application_client_write_u64(&message.payload[16], (uint64_t)(uintptr_t)handler);
         application_client_write_u64(
             &message.payload[24], (uint64_t)(uintptr_t)micros_application_sigreturn_trampoline
@@ -889,7 +889,7 @@ enum micros_application_client_error micros_application_sigaction(
     }
     packed = application_client_read_u32(&message.payload[12]);
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     candidate.flags = packed & UINT32_C(0xffff);
     candidate.disposition = packed >> 16;
     candidate.handler_pc = application_client_read_u64(&message.payload[16]);
@@ -905,10 +905,10 @@ enum micros_application_client_error micros_application_sigaction(
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }
     } else if (
-        (candidate.flags & ~MICROS_SA_DEFINED_MASK) != 0
-        || candidate.disposition > MICROS_SIG_CATCH
+        (candidate.flags & ~KSA_DEFINED_MASK) != 0
+        || candidate.disposition > KSIG_CATCH
         || (candidate.mask & ~SIGNAL_ALL_MASK) != 0
-        || (candidate.disposition != MICROS_SIG_CATCH
+        || (candidate.disposition != KSIG_CATCH
             && (candidate.handler_pc != 0
                 || candidate.restorer_pc != 0
                 || candidate.mask != 0))
@@ -932,9 +932,9 @@ enum micros_application_client_error micros_application_sigprocmask(
 
     if (
         result == NULL
-        || how > MICROS_SIG_SETMASK
+        || how > KSIG_SETMASK
         || (mask & ~SIGNAL_ALL_MASK) != 0
-        || (how == MICROS_SIG_QUERY && mask != 0)
+        || (how == KSIG_QUERY && mask != 0)
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -962,7 +962,7 @@ enum micros_application_client_error micros_application_sigprocmask(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     candidate.old_mask = application_client_read_u64(&message.payload[16]);
     candidate.pending_mask = application_client_read_u64(&message.payload[24]);
     if (service_result != PM_RESULT_OK) {
@@ -1026,7 +1026,7 @@ enum micros_application_client_error micros_application_sigqueue(
         result == NULL
         || target_pid == 0
         || (signo != 0 && !signal_is_valid(signo))
-        || !micros_si_code_is_valid(si_code)
+        || !ksig_si_code_is_valid(si_code)
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1070,9 +1070,9 @@ enum micros_application_client_error micros_application_sigtimedwait(
         || (wait_set & ~SIGNAL_ALL_MASK) != 0
         || (!has_timeout && (timeout_sec != 0 || timeout_nsec != 0))
         || (has_timeout
-            && (timeout_nsec >= MICROS_CLOCK_NS_PER_SEC
-                || timeout_sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-                || timeout_sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - timeout_nsec))
+            && (timeout_nsec >= PM_CLOCK_NS_PER_SEC
+                || timeout_sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+                || timeout_sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - timeout_nsec))
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1103,7 +1103,7 @@ enum micros_application_client_error micros_application_sigtimedwait(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     if (candidate.result == PM_RESULT_OK) {
         candidate.signo = application_client_read_u32(&message.payload[12]);
         candidate.si_code = (int32_t)application_client_read_u32(&message.payload[16]);
@@ -1112,7 +1112,7 @@ enum micros_application_client_error micros_application_sigtimedwait(
         candidate.si_value = application_client_read_u64(&message.payload[32]);
         if (
             !signal_is_valid(candidate.signo)
-            || !micros_si_code_is_valid(candidate.si_code)
+            || !ksig_si_code_is_valid(candidate.si_code)
             || application_client_read_u32(&message.payload[28]) != 0
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
@@ -1375,10 +1375,10 @@ enum micros_application_client_error micros_application_getcred(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     if (candidate.result == PM_RESULT_OK) {
         candidate.ngroups = application_client_read_u32(&message.payload[12]);
-        if (candidate.ngroups > MICROS_CRED_GROUPS_MAX) {
+        if (candidate.ngroups > PM_CRED_GROUPS_MAX) {
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }
         candidate.ruid = application_client_read_u32(&message.payload[16]);
@@ -1541,13 +1541,13 @@ enum micros_application_client_error micros_application_getgroups(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     if (candidate.result == PM_RESULT_OK) {
         candidate.ngroups = application_client_read_u32(&message.payload[12]);
-        if (candidate.ngroups > MICROS_CRED_GROUPS_MAX) {
+        if (candidate.ngroups > PM_CRED_GROUPS_MAX) {
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }
-        for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
+        for (size_t i = 0; i < PM_CRED_GROUPS_MAX; ++i) {
             uint32_t g = application_client_read_u32(&message.payload[16 + i * 4]);
 
             if (i >= candidate.ngroups && g != 0) {
@@ -1570,7 +1570,7 @@ enum micros_application_client_error micros_application_setgroups(
 {
     struct ipc_message message;
 
-    if (result == NULL || count > MICROS_CRED_GROUPS_MAX || (count > 0 && groups == NULL)) {
+    if (result == NULL || count > PM_CRED_GROUPS_MAX || (count > 0 && groups == NULL)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1612,7 +1612,7 @@ static enum micros_application_client_error application_client_pm_time_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(&candidate, sizeof(candidate));
-    candidate.result = (enum micros_pm_result)service_result;
+    candidate.result = (enum pm_result)service_result;
     candidate.value_u32 = application_client_read_u32(&message->payload[12]);
     candidate.sec = application_client_read_u64(&message->payload[16]);
     candidate.nsec = application_client_read_u64(&message->payload[24]);
@@ -1630,9 +1630,9 @@ static enum micros_application_client_error application_client_pm_time_call(
 
 static bool application_clock_id_is_valid(uint32_t clock_id)
 {
-    return clock_id <= MICROS_CLOCK_THREAD_CPUTIME_ID
-        || ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
-            && (clock_id & MICROS_CLOCK_ID_MASK) != 0U);
+    return clock_id <= PM_CLOCK_THREAD_CPUTIME_ID
+        || ((clock_id & PM_CLOCK_TAG_MASK) == PM_CLOCK_PID_TAG
+            && (clock_id & PM_CLOCK_ID_MASK) != 0U);
 }
 
 enum micros_application_client_error micros_application_clock_gettime(
@@ -1664,10 +1664,10 @@ enum micros_application_client_error micros_application_clock_settime(
 
     if (
         result == NULL
-        || clock_id != MICROS_CLOCK_REALTIME
-        || nsec >= MICROS_CLOCK_NS_PER_SEC
-        || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+        || clock_id != PM_CLOCK_REALTIME
+        || nsec >= PM_CLOCK_NS_PER_SEC
+        || sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+        || sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1706,7 +1706,7 @@ enum micros_application_client_error micros_application_clock_getcpuclockid(
 {
     struct ipc_message message;
 
-    if (result == NULL || pid > MICROS_CLOCK_ID_MASK) {
+    if (result == NULL || pid > PM_CLOCK_ID_MASK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1729,11 +1729,11 @@ enum micros_application_client_error micros_application_clock_nanosleep(
 
     if (
         result == NULL
-        || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
-        || (flags & ~MICROS_TIMER_ABSTIME) != 0
-        || nsec >= MICROS_CLOCK_NS_PER_SEC
-        || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
-        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+        || (clock_id != PM_CLOCK_REALTIME && clock_id != PM_CLOCK_MONOTONIC)
+        || (flags & ~PM_TIMER_ABSTIME) != 0
+        || nsec >= PM_CLOCK_NS_PER_SEC
+        || sec > (uint64_t)INT64_MAX / PM_CLOCK_NS_PER_SEC
+        || sec * PM_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1753,7 +1753,7 @@ enum micros_application_client_error micros_application_nanosleep(
     struct micros_application_time_result *result
 )
 {
-    return micros_application_clock_nanosleep(MICROS_CLOCK_REALTIME, 0, sec, nsec, result);
+    return micros_application_clock_nanosleep(PM_CLOCK_REALTIME, 0, sec, nsec, result);
 }
 
 enum micros_application_client_error micros_application_alarm(
@@ -1771,8 +1771,8 @@ enum micros_application_client_error micros_application_alarm(
     message.type = PM_MESSAGE_ITIMER;
     application_client_write_u32(&message.payload[0], PM_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[4], PM_ITIMER_ALARM);
-    application_client_write_u32(&message.payload[8], MICROS_ITIMER_REAL);
-    application_client_write_u64(&message.payload[16], (uint64_t)seconds * MICROS_CLOCK_NS_PER_SEC);
+    application_client_write_u32(&message.payload[8], PM_ITIMER_REAL);
+    application_client_write_u64(&message.payload[16], (uint64_t)seconds * PM_CLOCK_NS_PER_SEC);
     error = application_client_pm_time_call(&message, result);
     if (error == MICROS_APPLICATION_CLIENT_OK && result->result == PM_RESULT_OK) {
         uint64_t prev_ns = result->sec;
@@ -1780,8 +1780,8 @@ enum micros_application_client_error micros_application_alarm(
         if (prev_ns == 0) {
             result->value_u32 = 0;
         } else {
-            uint64_t rem_sec = prev_ns / MICROS_CLOCK_NS_PER_SEC
-                + ((prev_ns % MICROS_CLOCK_NS_PER_SEC) != 0 ? 1U : 0U);
+            uint64_t rem_sec = prev_ns / PM_CLOCK_NS_PER_SEC
+                + ((prev_ns % PM_CLOCK_NS_PER_SEC) != 0 ? 1U : 0U);
             result->value_u32 = rem_sec > UINT32_MAX ? UINT32_MAX : (uint32_t)rem_sec;
         }
     }
@@ -1799,7 +1799,7 @@ enum micros_application_client_error micros_application_setitimer(
 
     if (
         result == NULL
-        || which > MICROS_ITIMER_PROF
+        || which > PM_ITIMER_PROF
         || value_ns > (uint64_t)INT64_MAX
         || interval_ns > (uint64_t)INT64_MAX
     ) {
@@ -1822,7 +1822,7 @@ enum micros_application_client_error micros_application_getitimer(
 {
     struct ipc_message message;
 
-    if (result == NULL || which > MICROS_ITIMER_PROF) {
+    if (result == NULL || which > PM_ITIMER_PROF) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1844,7 +1844,7 @@ enum micros_application_client_error micros_application_timer_create_sival(
 
     if (
         result == NULL
-        || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
+        || (clock_id != PM_CLOCK_REALTIME && clock_id != PM_CLOCK_MONOTONIC)
         || (signo != 0 && signo != TIMER_SIGEV_NONE && !signal_is_valid(signo))
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1882,7 +1882,7 @@ enum micros_application_client_error micros_application_timer_settime(
         result == NULL
         || timer_id == 0
         || timer_id > UINT16_MAX
-        || (flags & ~MICROS_TIMER_ABSTIME) != 0
+        || (flags & ~PM_TIMER_ABSTIME) != 0
         || value_ns > (uint64_t)INT64_MAX
         || interval_ns > (uint64_t)INT64_MAX
     ) {
@@ -2079,7 +2079,7 @@ enum micros_application_client_error micros_application_getrusage(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (result->result == PM_RESULT_OK) {
         *rusage_out = local_rusage;
     }
@@ -2126,7 +2126,7 @@ enum micros_application_client_error micros_application_times(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (result->result == PM_RESULT_OK) {
         *utime_ns = application_client_read_u64(&message.payload[16]);
         *stime_ns = application_client_read_u64(&message.payload[24]);
@@ -2182,7 +2182,7 @@ static enum micros_application_client_error application_client_rlimit_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (result->result == PM_RESULT_OK) {
         if (cur_out != NULL) {
             *cur_out = application_client_read_u64(&message.payload[16]);
@@ -2226,13 +2226,13 @@ enum micros_application_client_error micros_application_ptrace(
     uint64_t pid,
     uint64_t addr,
     uint64_t data,
-    struct micros_user_context *regs_io,
+    struct user_context *regs_io,
     uint64_t *word_out,
     struct micros_application_pm_result *result
 )
 {
     struct ipc_message message;
-    struct micros_user_context local_regs;
+    struct user_context local_regs;
     grant_t grant = GRANT_NONE;
     bool uses_regs = (request == PM_PTRACE_GETREGS || request == PM_PTRACE_SETREGS);
     enum micros_application_client_error error;
@@ -2299,7 +2299,7 @@ enum micros_application_client_error micros_application_ptrace(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (result->result == PM_RESULT_OK) {
         if (request == PM_PTRACE_GETREGS) {
             *regs_io = local_regs;
@@ -2473,7 +2473,7 @@ static enum micros_application_client_error application_client_priority_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
         int64_t val = (int64_t)application_client_read_u64(&message.payload[16]);
 
@@ -2560,7 +2560,7 @@ static enum micros_application_client_error application_client_affinity_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
         uint64_t val = application_client_read_u64(&message.payload[16]);
 
@@ -2675,7 +2675,7 @@ static enum micros_application_client_error application_client_service_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
         result->pid = application_client_read_u64(&message.payload[16]);
         if (status_out != NULL) {
@@ -2874,7 +2874,7 @@ enum micros_application_client_error micros_application_pm_sandbox(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
         if (flags_out != NULL) {
             *flags_out = (uint32_t)application_client_payload_read_u64(&message, 16);
@@ -2935,7 +2935,7 @@ static enum micros_application_client_error application_client_container_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
+    result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
         if (w0_out != NULL) {
             *w0_out = application_client_payload_read_u64(&message, 16);
@@ -2993,7 +2993,7 @@ enum micros_application_client_error micros_application_container_unshare(
     struct micros_application_pm_result *result
 )
 {
-    if (clone_flags == 0U || (clone_flags & ~MICROS_CLONE_DEFINED_MASK) != 0U) {
+    if (clone_flags == 0U || (clone_flags & ~KCLONE_DEFINED_MASK) != 0U) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_container_call(
@@ -3009,13 +3009,13 @@ enum micros_application_client_error micros_application_container_setns(
 {
     uint32_t ns_cap = 0U;
 
-    if (nstype == MICROS_CLONE_NEWNS) {
+    if (nstype == KCLONE_NEWNS) {
         ns_cap = MNT_NS_CAPACITY;
-    } else if (nstype == MICROS_CLONE_NEWUTS) {
+    } else if (nstype == KCLONE_NEWUTS) {
         ns_cap = UTS_NS_CAPACITY;
-    } else if (nstype == MICROS_CLONE_NEWPID) {
+    } else if (nstype == KCLONE_NEWPID) {
         ns_cap = PID_NS_CAPACITY;
-    } else if (nstype == MICROS_CLONE_NEWNET) {
+    } else if (nstype == KCLONE_NEWNET) {
         ns_cap = NET_NS_CAPACITY;
     } else {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -3103,7 +3103,7 @@ enum micros_application_client_error micros_application_container_cgroup_create(
     struct micros_application_pm_result *result
 )
 {
-    char nbuf[MICROS_CGROUP_NAME_MAX];
+    char nbuf[PM_CGROUP_NAME_MAX];
     size_t len;
 
     if (name == NULL || result == NULL) {
@@ -3128,7 +3128,7 @@ enum micros_application_client_error micros_application_container_cgroup_delete(
     struct micros_application_pm_result *result
 )
 {
-    char nbuf[MICROS_CGROUP_NAME_MAX];
+    char nbuf[PM_CGROUP_NAME_MAX];
     size_t len;
 
     if (name == NULL || result == NULL) {
@@ -3183,7 +3183,7 @@ enum micros_application_client_error micros_application_container_cgroup_attach(
     struct micros_application_pm_result *result
 )
 {
-    char nbuf[MICROS_CGROUP_NAME_MAX];
+    char nbuf[PM_CGROUP_NAME_MAX];
     size_t len;
 
     if (name == NULL || result == NULL) {

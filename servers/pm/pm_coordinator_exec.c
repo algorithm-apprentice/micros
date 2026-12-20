@@ -68,7 +68,7 @@ static enum pm_coordinator_error finish_exec_rejection(
     uint64_t exec_token,
     uint64_t image_token,
     uint64_t reservation_token,
-    enum micros_pm_result rejection,
+    enum pm_result rejection,
     struct pm_coordinator_response *response
 )
 {
@@ -87,7 +87,7 @@ static enum pm_coordinator_error finish_exec_rejection(
 }
 
 static enum pm_coordinator_step classify_exec_vfs_prepare(
-    int32_t vfs_result, enum micros_pm_result *rejection
+    int32_t vfs_result, enum pm_result *rejection
 )
 {
     if (vfs_result == VFS_CONTROL_RESULT_OK) {
@@ -121,7 +121,7 @@ static enum pm_coordinator_step classify_exec_vfs_prepare(
 }
 
 static enum pm_coordinator_step classify_exec_vm_load(
-    int32_t vm_result, enum micros_pm_result *rejection
+    int32_t vm_result, enum pm_result *rejection
 )
 {
     if (vm_result == VM_CONTROL_RESULT_OK) {
@@ -160,7 +160,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     struct pm_coordinator_control_result vfs_result;
     struct pm_coordinator_control_result vm_result;
     grant_t vfs_grant = 0;
-    enum micros_pm_result rejection = PM_RESULT_STATE;
+    enum pm_result rejection = PM_RESULT_STATE;
     enum pm_coordinator_step step;
     micros_runtime_result_t status;
     uint64_t exec_token = 0;
@@ -478,7 +478,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         if (
             pm_ptrace_stop_and_notify(
                 coordinator, backend, backend_context, caller,
-                MICROS_SIGTRAP, false, true
+                KSIGTRAP, false, true
             ) != PM_COORDINATOR_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;

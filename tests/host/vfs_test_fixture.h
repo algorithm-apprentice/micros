@@ -119,7 +119,7 @@ struct vfs_test_fixture {
     bool inject_tty_result;
     uint64_t read_completion_timestamp;
     enum vfs_tty_operation injected_tty_operation;
-    enum micros_tty_result injected_tty_result;
+    enum tty_result injected_tty_result;
     struct vfs_result_action async_replies[32];
     size_t async_reply_count;
     bool fail_vm_authorize;

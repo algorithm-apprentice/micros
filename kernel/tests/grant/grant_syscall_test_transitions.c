@@ -10,7 +10,7 @@ static bool grant_syscall_test_schedule_next(
 {
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_user_context *context;
+    struct user_context *context;
 
     if (
         objects == NULL
@@ -20,7 +20,7 @@ static bool grant_syscall_test_schedule_next(
         return false;
     }
     context = current == next
-        ? (struct micros_user_context *)frame
+        ? (struct user_context *)frame
         : &objects->threads[fixture->threads[next].slot].user_context;
     if (!grant_syscall_test_arm_command(fixture, next, context, command)) {
         return false;
@@ -31,7 +31,7 @@ static bool grant_syscall_test_schedule_next(
     fixture->control_action = GRANT_CONTROL_SWITCH;
     fixture->control_next_actor = next;
     fixture->control_next_command = command;
-    grant_syscall_test_arm_control((struct micros_user_context *)frame);
+    grant_syscall_test_arm_control((struct user_context *)frame);
     return true;
 }
 
@@ -43,7 +43,7 @@ static bool grant_syscall_test_schedule_reuse(
     fixture->control_action = GRANT_CONTROL_REUSE_GRANTOR;
     fixture->control_next_actor = GRANT_SYSCALL_GRANTEE;
     fixture->control_next_command = GRANT_COMMAND_COPY_REUSED_ENDPOINT;
-    grant_syscall_test_arm_control((struct micros_user_context *)frame);
+    grant_syscall_test_arm_control((struct user_context *)frame);
     return true;
 }
 
@@ -55,7 +55,7 @@ static bool grant_syscall_test_schedule_finish(
     fixture->control_action = GRANT_CONTROL_FINISH;
     fixture->control_next_actor = GRANT_SYSCALL_PROCESS_COUNT;
     fixture->control_next_command = GRANT_COMMAND_NONE;
-    grant_syscall_test_arm_control((struct micros_user_context *)frame);
+    grant_syscall_test_arm_control((struct user_context *)frame);
     return true;
 }
 

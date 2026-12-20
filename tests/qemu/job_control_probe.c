@@ -14,7 +14,7 @@ static volatile uint32_t bg_sig_count;
 static bool write_line(const char *text)
 {
     size_t len = 0;
-    enum micros_vfs_result ignored;
+    enum vfs_result ignored;
 
     while (text[len] != '\0') {
         ++len;
@@ -39,7 +39,7 @@ static bool str_eq(const char *a, const char *b)
 static void handle_hup(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo == MICROS_SIGHUP) {
+    if (signo == KSIGHUP) {
         ++hup_count;
     }
 }
@@ -47,7 +47,7 @@ static void handle_hup(uint32_t signo, struct signal_frame *frame)
 static void handle_bg_sig(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo == MICROS_SIGINT || signo == MICROS_SIGTSTP || signo == MICROS_SIGQUIT) {
+    if (signo == KSIGINT || signo == KSIGTSTP || signo == KSIGQUIT) {
         ++bg_sig_count;
     }
 }
@@ -315,7 +315,7 @@ static bool check_tc_and_pgid_wait_kill(void)
         || pm.result != PM_RESULT_OK
         || pm.pid != c1
         || pm.exit_kind != PM_EXIT_STOPPED
-        || pm.exit_code != MICROS_SIGTTOU
+        || pm.exit_code != KSIGTTOU
     ) {
         return false;
     }
@@ -335,7 +335,7 @@ static bool check_tc_and_pgid_wait_kill(void)
         micros_application_setpgid(c2, pgrp, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         /* Ignore SIGTTOU in shell-like parent so we can switch fg to pgrp and back to 1. */
-        || micros_application_sigaction(MICROS_SIGTTOU, MICROS_SIG_IGN, NULL, 0, 0, &sa)
+        || micros_application_sigaction(KSIGTTOU, KSIG_IGN, NULL, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
         || micros_application_tcsetpgrp(0, pgrp, &pm) != MICROS_APPLICATION_CLIENT_OK
@@ -345,7 +345,7 @@ static bool check_tc_and_pgid_wait_kill(void)
         || pm.pid != pgrp
         || micros_application_tcsetpgrp(0, 1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
-        || micros_application_kill_group(pgrp, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || micros_application_kill_group(pgrp, KSIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
     ) {
         return false;
@@ -359,7 +359,7 @@ static bool check_tc_and_pgid_wait_kill(void)
                 micros_application_wait_pgid(pgrp, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
                 || pm.result != PM_RESULT_OK
                 || pm.exit_kind != PM_EXIT_SIGNALED
-                || pm.exit_code != MICROS_SIGKILL
+                || pm.exit_code != KSIGKILL
             ) {
                 return false;
             }
@@ -424,7 +424,7 @@ static bool check_bg_ttin_and_orphan(void)
                 micros_application_setpgid(0, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
                 || pm.result != PM_RESULT_OK
                 || micros_application_sigaction(
-                    MICROS_SIGHUP, MICROS_SIG_CATCH, handle_hup, 0, 0, &sa
+                    KSIGHUP, KSIG_CATCH, handle_hup, 0, 0, &sa
                 ) != MICROS_APPLICATION_CLIENT_OK
                 || sa.result != PM_RESULT_OK
             ) {
@@ -461,7 +461,7 @@ static bool check_bg_ttin_and_orphan(void)
             || pm.result != PM_RESULT_OK
             || pm.pid != worker_pid
             || pm.exit_kind != PM_EXIT_STOPPED
-            || pm.exit_code != MICROS_SIGTTIN
+            || pm.exit_code != KSIGTTIN
         ) {
             micros_application_exit(55);
         }
@@ -558,10 +558,10 @@ static bool check_uart_ctrl_c_and_z(void)
             micros_application_setpgid(0, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_sigaction(
-                MICROS_SIGINT, MICROS_SIG_CATCH, handle_bg_sig, 0, 0, &sa
+                KSIGINT, KSIG_CATCH, handle_bg_sig, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_sigaction(
-                MICROS_SIGTSTP, MICROS_SIG_CATCH, handle_bg_sig, 0, 0, &sa
+                KSIGTSTP, KSIG_CATCH, handle_bg_sig, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_write(&client, sync_w, (const uint8_t *)"B", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
@@ -649,19 +649,19 @@ static bool check_uart_ctrl_c_and_z(void)
     }
     /* Stop FG while blocked in console read(0): VFS state->pending MUST be released immediately! */
     if (
-        micros_application_kill_group(fg_pid, MICROS_SIGTSTP, &pm) != MICROS_APPLICATION_CLIENT_OK
+        micros_application_kill_group(fg_pid, KSIGTSTP, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait_pgid(fg_pid, PM_WAIT_UNTRACED, &pm)
             != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.pid != fg_pid
         || pm.exit_kind != PM_EXIT_STOPPED
-        || pm.exit_code != MICROS_SIGTSTP
+        || pm.exit_code != KSIGTSTP
         || micros_application_stat(&client, "/", &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != VFS_RESULT_OK
         || !write_line("MICROS_JOB_CONSOLE_UNLOCKED\n")
         /* Resume FG and verify its cancelled console read(0) returned INTERRUPTED! */
-        || micros_application_kill_group(fg_pid, MICROS_SIGCONT, &pm)
+        || micros_application_kill_group(fg_pid, KSIGCONT, &pm)
             != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait_pgid(fg_pid, PM_WAIT_CONTINUED, &pm)
@@ -669,7 +669,7 @@ static bool check_uart_ctrl_c_and_z(void)
         || pm.result != PM_RESULT_OK
         || pm.pid != fg_pid
         || pm.exit_kind != PM_EXIT_CONTINUED
-        || pm.exit_code != MICROS_SIGCONT
+        || pm.exit_code != KSIGCONT
         || micros_application_read(&client, fg_ack_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != VFS_RESULT_OK
         || client.page[0] != 'R'
@@ -681,8 +681,8 @@ static bool check_uart_ctrl_c_and_z(void)
         || pm.result != PM_RESULT_OK
         || pm.pid != fg_pid
         || pm.exit_kind != PM_EXIT_STOPPED
-        || pm.exit_code != MICROS_SIGTSTP
-        || micros_application_kill_group(fg_pid, MICROS_SIGCONT, &pm)
+        || pm.exit_code != KSIGTSTP
+        || micros_application_kill_group(fg_pid, KSIGCONT, &pm)
             != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || micros_application_wait_pgid(fg_pid, PM_WAIT_CONTINUED, &pm)
@@ -690,13 +690,13 @@ static bool check_uart_ctrl_c_and_z(void)
         || pm.result != PM_RESULT_OK
         || pm.pid != fg_pid
         || pm.exit_kind != PM_EXIT_CONTINUED
-        || pm.exit_code != MICROS_SIGCONT
+        || pm.exit_code != KSIGCONT
         || !write_line("MICROS_JOB_SEND_CTRL_C\n")
         || micros_application_wait_pgid(fg_pid, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
         || pm.pid != fg_pid
         || pm.exit_kind != PM_EXIT_SIGNALED
-        || pm.exit_code != MICROS_SIGINT
+        || pm.exit_code != KSIGINT
         /* Restore foreground pgrp to shell (pgid = 1) and finish BG cleanly. */
         || micros_application_tcsetpgrp(0, 1, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK

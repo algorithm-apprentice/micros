@@ -25,7 +25,7 @@ static const char *rs_state_str(uint8_t st)
     }
 }
 
-static const char *pm_err_str(enum micros_pm_result r)
+static const char *pm_err_str(enum pm_result r)
 {
     switch (r) {
     case PM_RESULT_ACCESS: return "permission denied";

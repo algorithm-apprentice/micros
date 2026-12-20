@@ -681,7 +681,7 @@ enum vfs_core_error vfs_pty_transfer(
     enum vfs_pty_queue queue = file->kind == VFS_OBJECT_PTY_MASTER
         ? (read ? VFS_PTY_MASTER_READ : VFS_PTY_MASTER_WRITE)
         : (read ? VFS_PTY_SLAVE_READ : VFS_PTY_SLAVE_WRITE);
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error = vfs_validate_application_range(request, io,
         read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ, &result);
 

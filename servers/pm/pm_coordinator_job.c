@@ -230,7 +230,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
             !pm_common_handle_is_none(caller_handle)
             && table->container[caller_handle.slot].pid_ns != 0U
             && pm_container_is_ns_init(table, i)
-            && (signo == MICROS_SIGKILL || signo == MICROS_SIGSTOP)
+            && (signo == KSIGKILL || signo == KSIGSTOP)
         ) {
             continue;
         }
@@ -264,7 +264,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
         }
         err = pm_coordinator_post_signal_info(
             coordinator, backend, backend_context, handle, signo,
-            MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, &orphan_witness
+            KSI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, &orphan_witness
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -303,7 +303,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
         }
         err = pm_coordinator_post_signal_info(
             coordinator, backend, backend_context, caller_handle, signo,
-            MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, &orphan_witness
+            KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, &orphan_witness
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -340,7 +340,7 @@ static enum pm_coordinator_error check_orphan_and_notify(
         return PM_COORDINATOR_OK;
     }
     err = pm_job_post_signal_to_pgrp(
-        coordinator, backend, backend_context, pgid, sid, MICROS_SIGHUP,
+        coordinator, backend, backend_context, pgid, sid, KSIGHUP,
         caller_handle, 0, NULL, false, &consumed, NULL, NULL
     );
     if (err != PM_COORDINATOR_OK) {
@@ -350,7 +350,7 @@ static enum pm_coordinator_error check_orphan_and_notify(
         *caller_died = true;
     }
     err = pm_job_post_signal_to_pgrp(
-        coordinator, backend, backend_context, pgid, sid, MICROS_SIGCONT,
+        coordinator, backend, backend_context, pgid, sid, KSIGCONT,
         caller_handle, 0, NULL, false, &consumed, NULL, NULL
     );
     if (err != PM_COORDINATOR_OK) {
@@ -491,7 +491,7 @@ enum pm_coordinator_error pm_job_on_process_exit(
         if (old_fg != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, old_fg, old_sid,
-                MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL
+                KSIGHUP, none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -774,7 +774,7 @@ static enum pm_coordinator_error post_pty_input_signals(
     const struct pm_coordinator_control_result *event
 )
 {
-    static const uint32_t signals[] = {MICROS_SIGINT, MICROS_SIGQUIT, MICROS_SIGTSTP, MICROS_SIGWINCH};
+    static const uint32_t signals[] = {KSIGINT, KSIGQUIT, KSIGTSTP, KSIGWINCH};
     const struct pm_process_handle none = {0};
 
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
@@ -802,7 +802,7 @@ static enum pm_coordinator_error handle_tiocsctty(
 )
 {
     const struct pm_process_record *rec = &coordinator->table->records[caller.slot];
-    enum micros_pm_result result = PM_RESULT_STATE;
+    enum pm_result result = PM_RESULT_STATE;
 
     if (rec->pid == rec->sid && !rec->has_ctty) {
         uint64_t arguments[5] = {
@@ -905,7 +905,7 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
         );
     }
     if (rec->pgid != foreground) {
-        uint64_t ttou_bit = SIGNAL_BIT(MICROS_SIGTTOU);
+        uint64_t ttou_bit = SIGNAL_BIT(KSIGTTOU);
 
         if ((rec->signals.ignored & ttou_bit) == 0 && (rec->signals.mask & ttou_bit) == 0) {
             struct ipc_message eintr_reply;
@@ -926,7 +926,7 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             err = pm_job_post_signal_to_pgrp(
-                coordinator, backend, backend_context, rec->pgid, rec->sid, MICROS_SIGTTOU,
+                coordinator, backend, backend_context, rec->pgid, rec->sid, KSIGTTOU,
                 caller, request->reply_token, &eintr_reply, false, &consumed, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {
@@ -1009,7 +1009,7 @@ enum pm_coordinator_error pm_coordinator_job_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
 
     if (
@@ -1095,10 +1095,10 @@ static enum pm_coordinator_error drain_pty_events(
                 || coordinator->table->records[leader.slot].sid != result.output[0]) {
                 continue;
             }
-            error = pm_coordinator_post_signal(coordinator, backend, backend_context, leader, MICROS_SIGHUP, false, &died);
+            error = pm_coordinator_post_signal(coordinator, backend, backend_context, leader, KSIGHUP, false, &died);
         } else {
             error = pm_job_post_signal_to_pgrp(coordinator, backend, backend_context, result.output[1], result.output[0],
-                                              MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL);
+                                              KSIGHUP, none, 0, NULL, false, NULL, NULL, NULL);
         }
 
         if (error != PM_COORDINATOR_OK) {
@@ -1155,7 +1155,7 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
         is_ttou = (job_flags & VFS_BG_JOB_TTOU) != 0;
         if (pm_core_find_running_by_endpoint_prevalidated(table, ep, &target, &pid) == PM_MODEL_OK) {
             const struct pm_process_record *rec = &table->records[target.slot];
-            uint32_t signo = is_ttou ? MICROS_SIGTTOU : MICROS_SIGTTIN;
+            uint32_t signo = is_ttou ? KSIGTTOU : KSIGTTIN;
             uint64_t sig_bit = SIGNAL_BIT(signo);
             bool not_bg = is_pty
                 ? ((job_flags & VFS_BG_JOB_NOT_BG) != 0)
@@ -1229,7 +1229,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
         if ((events & VFS_PM_EVENT_SIGINT) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
-                table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGINT,
+                table->ctty_fg_pgid, table->ctty_sid, KSIGINT,
                 none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {
@@ -1239,7 +1239,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
         if ((events & VFS_PM_EVENT_SIGQUIT) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
-                table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGQUIT,
+                table->ctty_fg_pgid, table->ctty_sid, KSIGQUIT,
                 none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {
@@ -1249,7 +1249,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
         if ((events & VFS_PM_EVENT_SIGTSTP) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
-                table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGTSTP,
+                table->ctty_fg_pgid, table->ctty_sid, KSIGTSTP,
                 none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {
@@ -1259,7 +1259,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
         if ((events & VFS_PM_EVENT_SIGWINCH) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
-                table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGWINCH,
+                table->ctty_fg_pgid, table->ctty_sid, KSIGWINCH,
                 none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != PM_COORDINATOR_OK) {

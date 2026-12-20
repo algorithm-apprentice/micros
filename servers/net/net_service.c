@@ -428,7 +428,7 @@ static bool net_svc_drain_rx(void)
 
 static void build_result(
     struct ipc_message *reply,
-    enum micros_vfs_result res,
+    enum vfs_result res,
     uint32_t v0,
     uint32_t v1
 )
@@ -469,7 +469,7 @@ static void handle_socket_message(
         bool is_root = (arg0 & 0x8000U) != 0U;
         uint8_t net_ns = (arg1 < NET_NS_MAX) ? (uint8_t)arg1 : (uint8_t)NET_NS_MAX;
         uint32_t new_h = 0U;
-        enum micros_vfs_result r = net_socket_create_ns(
+        enum vfs_result r = net_socket_create_ns(
             &net_state, net_ns, domain, stype, proto, is_root, &new_h
         );
         uint16_t pm = r == VFS_RESULT_OK ? net_socket_poll_mask(&net_state, new_h) : 0U;
@@ -492,14 +492,14 @@ static void handle_socket_message(
             return;
         }
         wire_to_net_addr(&wire->addr, &addr);
-        enum micros_vfs_result r = net_socket_bind(&net_state, handle, &addr);
+        enum vfs_result r = net_socket_bind(&net_state, handle, &addr);
         uint16_t pm = net_socket_poll_mask(&net_state, handle);
 
         build_result(reply, r, 0U, (uint32_t)pm << 16);
         return;
     }
     case NET_SOCK_LISTEN: {
-        enum micros_vfs_result r = net_socket_listen(&net_state, handle, arg0);
+        enum vfs_result r = net_socket_listen(&net_state, handle, arg0);
         uint16_t pm = net_socket_poll_mask(&net_state, handle);
 
         build_result(reply, r, 0U, (uint32_t)pm << 16);
@@ -514,7 +514,7 @@ static void handle_socket_message(
             return;
         }
         net_zero(&peer, sizeof(peer));
-        enum micros_vfs_result r = net_socket_accept(&net_state, handle, &new_h, &peer);
+        enum vfs_result r = net_socket_accept(&net_state, handle, &new_h, &peer);
 
         if (r == VFS_RESULT_OK && grant != GRANT_NONE) {
             net_zero(wire, sizeof(*wire));
@@ -551,7 +551,7 @@ static void handle_socket_message(
             return;
         }
         wire_to_net_addr(&wire->addr, &addr);
-        enum micros_vfs_result r = net_socket_connect(
+        enum vfs_result r = net_socket_connect(
             &net_state, &k_net_hw_io, handle, &addr, arg0 != 0U
         );
         uint16_t pm = net_socket_poll_mask(&net_state, handle);
@@ -584,7 +584,7 @@ static void handle_socket_message(
             wire_to_net_addr(&wire->addr, &dst_addr);
             dst_ptr = &dst_addr;
         }
-        enum micros_vfs_result r = net_socket_send(
+        enum vfs_result r = net_socket_send(
             &net_state,
             &k_net_hw_io,
             handle,
@@ -615,7 +615,7 @@ static void handle_socket_message(
         }
         net_zero(wire, sizeof(*wire));
         net_zero(&src_addr, sizeof(src_addr));
-        enum micros_vfs_result r = net_socket_recv(
+        enum vfs_result r = net_socket_recv(
             &net_state,
             &k_net_hw_io,
             handle,
@@ -648,7 +648,7 @@ static void handle_socket_message(
         return;
     }
     case NET_SOCK_SHUTDOWN: {
-        enum micros_vfs_result r = net_socket_shutdown(&net_state, &k_net_hw_io, handle, arg0);
+        enum vfs_result r = net_socket_shutdown(&net_state, &k_net_hw_io, handle, arg0);
         uint16_t pm = net_socket_poll_mask(&net_state, handle);
 
         build_result(reply, r, 0U, (uint32_t)pm << 16);
@@ -663,7 +663,7 @@ static void handle_socket_message(
             return;
         }
         net_zero(&addr, sizeof(addr));
-        enum micros_vfs_result r = (cmd == NET_SOCK_GETSOCKNAME)
+        enum vfs_result r = (cmd == NET_SOCK_GETSOCKNAME)
             ? net_socket_getsockname(&net_state, handle, &addr)
             : net_socket_getpeername(&net_state, handle, &addr);
 
@@ -689,7 +689,7 @@ static void handle_socket_message(
             return;
         }
         net_zero(wire, sizeof(*wire));
-        enum micros_vfs_result r = net_socket_getsockopt(
+        enum vfs_result r = net_socket_getsockopt(
             &net_state, handle, arg0, arg1, wire->opt_val, &opt_len
         );
 
@@ -718,7 +718,7 @@ static void handle_socket_message(
             build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
             return;
         }
-        enum micros_vfs_result r = net_socket_setsockopt(
+        enum vfs_result r = net_socket_setsockopt(
             &net_state, handle, arg0, arg1, wire->opt_val, wire->data_len
         );
         build_result(reply, r, 0U, 0U);
@@ -843,7 +843,7 @@ void micros_service_main(void)
             if (ver != NET_PROTOCOL_VERSION) {
                 build_result(&reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
             } else {
-                enum micros_vfs_result cr = net_socket_close(&net_state, &k_net_hw_io, h);
+                enum vfs_result cr = net_socket_close(&net_state, &k_net_hw_io, h);
 
                 build_result(&reply, cr, 0U, 0U);
             }
@@ -1013,7 +1013,7 @@ void micros_service_main(void)
                 __builtin_trap();
             } else {
                 uint32_t v0 = 0U;
-                enum micros_vfs_result cr = net_config(&net_state, &k_net_hw_io, creq, &v0);
+                enum vfs_result cr = net_config(&net_state, &k_net_hw_io, creq, &v0);
 
                 net_wg_zero(creq, sizeof(*creq));
                 build_result(&reply, cr, v0, 0U);

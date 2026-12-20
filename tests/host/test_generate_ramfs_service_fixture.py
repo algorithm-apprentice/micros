@@ -97,7 +97,7 @@ class RamfsServiceFixtureGeneratorTest(unittest.TestCase):
         self.assertIn(".image_id = 105", output)
         self.assertIn(
             ".user_page_limit = "
-            "MICROS_RAMFS_RESIDENT_PAGE_LIMIT",
+            "RAMFS_RESIDENT_PAGE_LIMIT",
             output,
         )
         self.assertIn(
@@ -187,7 +187,7 @@ class RamfsServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertIn(
             ".user_page_limit = "
-            "MICROS_RAMFS_RESIDENT_PAGE_LIMIT",
+            "RAMFS_RESIDENT_PAGE_LIMIT",
             output,
         )
 

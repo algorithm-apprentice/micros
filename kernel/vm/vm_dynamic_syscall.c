@@ -2002,8 +2002,8 @@ bool vm_dynamic_enqueue_pm_fault(
     }
     if (vm->faults[slot].state != VM_FAULT_STATE_NONE) {
         if (
-            cause_code == MICROS_FAULT_CAUSE_SYSCALL_ENTRY
-            || cause_code == MICROS_FAULT_CAUSE_SYSCALL_EXIT
+            cause_code == SIG_FAULT_CAUSE_SYSCALL_ENTRY
+            || cause_code == SIG_FAULT_CAUSE_SYSCALL_EXIT
             || process->live_thread_count <= 1U
         ) {
             smp_domain_lock_release(LOCK_DOMAIN_MM);

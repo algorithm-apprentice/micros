@@ -24,7 +24,7 @@ static bool setup_scheduler_objects(
 {
     struct hart_handle hart;
     struct process_handle proc;
-    struct micros_user_context ctx = {0};
+    struct user_context ctx = {0};
 
     memset(&objects, 0, sizeof(objects));
     EXPECT_TRUE(kernel_objects_initialize(&objects, 1, 1) == KERNEL_OBJECT_OK);

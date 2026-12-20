@@ -67,7 +67,7 @@ static bool map_read_failure(const struct vfs_ramfs_response *response)
 
 static bool map_write_result(
     const struct vfs_ramfs_response *response,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (!vfs_ramfs_response_fields_are_zero(response)) {
@@ -113,7 +113,7 @@ enum vfs_core_error vfs_io_handle_close(
 )
 {
     struct vfs_open_file *open_file;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t open_file_slot;
 
     if (
@@ -184,7 +184,7 @@ static enum vfs_core_error prepare_regular_read_transfer(
     const struct vfs_io *io,
     struct vfs_ramfs_request *ramfs_request,
     grant_t *grant,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -334,7 +334,7 @@ static enum vfs_core_error sync_regular_vnode(
     const struct vfs_state *state,
     const struct vfs_vnode *vnode,
     const struct vfs_io *io,
-    enum micros_vfs_result *result_out
+    enum vfs_result *result_out
 )
 {
     struct vfs_ramfs_request req;
@@ -519,7 +519,7 @@ static enum vfs_core_error submit_mfs_async_read(
     struct vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
     size_t open_file_slot = (size_t)(open_file - state->open_files);
     size_t slot = vfs_find_free_pending_slot(state);
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     *handled_out = false;
     if (slot >= VFS_PENDING_OPERATION_CAPACITY) {
@@ -634,7 +634,7 @@ static enum vfs_core_error submit_mfs_async_write(
     struct vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
     size_t open_file_slot = (size_t)(open_file - state->open_files);
     size_t slot = vfs_find_free_pending_slot(state);
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     *handled_out = false;
     if (slot >= VFS_PENDING_OPERATION_CAPACITY) {
@@ -946,7 +946,7 @@ enum vfs_core_error vfs_handle_mfs_async_result(
     }
 
     if (pending.state == VFS_PENDING_MFS_WRITE_ASYNC) {
-        enum micros_vfs_result mapped = VFS_RESULT_OK;
+        enum vfs_result mapped = VFS_RESULT_OK;
         uint64_t expected_position;
         uint64_t expected_size;
 
@@ -1124,7 +1124,7 @@ enum vfs_core_error vfs_io_handle_regular_read(
         &state->vnodes[open_file->vnode - 1];
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     grant_t grant = GRANT_NONE;
 
@@ -1245,7 +1245,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
     uint32_t write_count = request->count;
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_client_result copy_result;
     grant_t grant = GRANT_NONE;
     uint64_t expected_position;
@@ -1400,7 +1400,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
     vnode->size = response.file_size;
     open_file->position = response.position;
     if ((open_file->open_flags & (VFS_OPEN_SYNC | VFS_OPEN_DSYNC)) != 0) {
-        enum micros_vfs_result sync_result = VFS_RESULT_OK;
+        enum vfs_result sync_result = VFS_RESULT_OK;
         enum vfs_core_error sync_error =
             sync_regular_vnode(state, vnode, io, &sync_result);
 
@@ -1671,7 +1671,7 @@ static enum vfs_core_error prepare_getdents_transfer(
     struct vfs_ramfs_request *ramfs_request,
     size_t *backend_count,
     grant_t *grant,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -1799,7 +1799,7 @@ static enum vfs_core_error copy_getdents_records(
     const struct vfs_io *io,
     size_t backend_count,
     size_t *application_count,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -1873,7 +1873,7 @@ enum vfs_core_error vfs_io_handle_getdents(
         &state->vnodes[open_file->vnode - 1];
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     grant_t grant = GRANT_NONE;
     size_t backend_count;
@@ -1958,7 +1958,7 @@ enum vfs_core_error vfs_io_handle_getdents(
 
 static enum vfs_core_error validate_transfer_request(
     const struct vfs_request *request,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -2005,7 +2005,7 @@ static enum vfs_core_error resolve_transfer_target(
     const struct vfs_request *request,
     size_t *open_file_slot,
     struct vfs_open_file **open_file,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -2072,7 +2072,7 @@ static enum vfs_core_error route_console_transfer(
     size_t open_file_slot,
     const struct vfs_request *request,
     const struct vfs_io *io,
-    enum micros_vfs_result *result,
+    enum vfs_result *result,
     struct vfs_result_action *action
 )
 {
@@ -2167,7 +2167,7 @@ enum vfs_core_error vfs_io_handle_transfer(
 )
 {
     struct vfs_open_file *open_file;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     enum vfs_core_error error;
     size_t open_file_slot;
 
@@ -2271,7 +2271,7 @@ static enum vfs_core_error map_io_pread(
     uint64_t offset = (uint64_t)request->seek_offset;
     struct vfs_ramfs_request ramfs_req;
     struct vfs_ramfs_response response;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
     grant_t grant = GRANT_NONE;
 
@@ -2356,7 +2356,7 @@ static enum vfs_core_error map_io_pwrite(
 {
     uint64_t write_offset = (uint64_t)request->seek_offset;
     uint32_t write_count = request->count;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
 
     if ((request->argument & VFS_MAP_IO_CLAMP_EOF) != 0) {
         if (write_offset >= vnode->size) {
@@ -2457,7 +2457,7 @@ static enum vfs_core_error map_io_pwrite(
         vnode->size = response.file_size;
     }
     if (force_sync && state->mfs_root) {
-        enum micros_vfs_result sres = VFS_RESULT_OK;
+        enum vfs_result sres = VFS_RESULT_OK;
         enum vfs_core_error serr = sync_regular_vnode(state, vnode, io, &sres);
 
         if (serr != VFS_CORE_OK) {
@@ -2484,7 +2484,7 @@ enum vfs_core_error vfs_io_handle_map_io(
     struct vfs_process_record *process = &state->processes[process_slot];
     struct vfs_open_file *open_file = NULL;
     size_t open_slot = 0;
-    enum micros_vfs_result res;
+    enum vfs_result res;
 
     if (request->path_length != 0 || request->open_flags != 0 || request->mode != 0
         || request->target_descriptor != 0 || request->flags != 0) {
@@ -2634,7 +2634,7 @@ enum vfs_core_error vfs_io_handle_map_io(
                                    : (open_file->virt_subkind == VFS_VIRT_SUB_PART
                                           ? VFS_BLK_DEV_PART
                                           : VFS_BLK_DEV_LOOP));
-                    enum micros_vfs_result sres = vfs_blk_sync_dev_ex(
+                    enum vfs_result sres = vfs_blk_sync_dev_ex(
                         state, io, bkind, (uint8_t)open_file->special
                     );
                     if (sres != VFS_RESULT_OK) {
@@ -2685,7 +2685,7 @@ enum vfs_core_error vfs_io_handle_map_io(
             && (open_file->open_flags & VFS_OPEN_RSYNC) != 0
             && (open_file->open_flags & (VFS_OPEN_SYNC | VFS_OPEN_DSYNC)) != 0
         ) {
-            enum micros_vfs_result sres = VFS_RESULT_OK;
+            enum vfs_result sres = VFS_RESULT_OK;
             enum vfs_core_error serr = sync_regular_vnode(state, vnode, io, &sres);
 
             if (serr != VFS_CORE_OK) {
@@ -2708,7 +2708,7 @@ enum vfs_core_error vfs_io_handle_map_io(
             : map_io_pread(state, vnode, request, io, action);
     }
     if (request->command == VFS_MAP_IO_POPULATE) {
-        enum micros_vfs_result result = VFS_RESULT_OK;
+        enum vfs_result result = VFS_RESULT_OK;
         grant_t vm_grant = GRANT_NONE;
         int32_t vm_res = VM_USER_RESULT_STATE;
 

@@ -95,7 +95,7 @@ static bool svc_grant_failure_is_expected(micros_runtime_result_t status)
 
 static enum pm_coordinator_error svc_reply_raw(
     uint64_t reply_token,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t pid,
     uint8_t rs_state,
     uint8_t restart_count,
@@ -132,7 +132,7 @@ static enum pm_coordinator_error svc_reply_raw(
 
 static enum pm_coordinator_error svc_reply(
     uint64_t reply_token,
-    enum micros_pm_result result,
+    enum pm_result result,
     const struct pm_supervised_service *svc,
     struct pm_coordinator_response *response
 )
@@ -358,7 +358,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     struct pm_process_handle *child_out,
     uint64_t *pid_out,
     endpoint_t *endpoint_out,
-    enum micros_pm_result *rejection_out
+    enum pm_result *rejection_out
 )
 {
     static const char *const default_envp[1] = {"PATH=/bin:/sbin"};
@@ -588,7 +588,7 @@ static enum pm_coordinator_error svc_handle_up(
     struct pm_process_handle child;
     uint64_t pid = 0U;
     endpoint_t ep = ENDPOINT_NONE;
-    enum micros_pm_result rejection = PM_RESULT_OK;
+    enum pm_result rejection = PM_RESULT_OK;
     struct ipc_message rs_reply;
     int32_t rs_res = 0;
     enum pm_coordinator_error err;
@@ -736,7 +736,7 @@ static enum pm_coordinator_error svc_handle_up(
         slot->current_process = child;
         slot->current_pid = pid;
         err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, child, MICROS_SIGKILL, false, &died
+            coordinator, backend, backend_context, child, KSIGKILL, false, &died
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -840,7 +840,7 @@ static enum pm_coordinator_error svc_handle_label_op(
                 bool died = false;
                 enum pm_coordinator_error err = pm_coordinator_post_signal(
                     coordinator, backend, backend_context, slot->current_process,
-                    MICROS_SIGKILL, false, &died
+                    KSIGKILL, false, &died
                 );
 
                 if (err != PM_COORDINATOR_OK) {
@@ -919,7 +919,7 @@ static enum pm_coordinator_error svc_handle_label_op(
         slot->pending_crash_reason = RS_CRASH_MANUAL;
         err = pm_coordinator_post_signal(
             coordinator, backend, backend_context, slot->current_process,
-            MICROS_SIGKILL, false, &died
+            KSIGKILL, false, &died
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -943,7 +943,7 @@ enum pm_coordinator_error pm_coordinator_service_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
 
     if (
@@ -1350,7 +1350,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
                 struct pm_process_handle new_child;
                 uint64_t new_pid = 0U;
                 endpoint_t new_ep = ENDPOINT_NONE;
-                enum micros_pm_result rejection = PM_RESULT_OK;
+                enum pm_result rejection = PM_RESULT_OK;
                 enum pm_coordinator_error err;
 
                 pm_common_zero_bytes(&new_child, sizeof(new_child));
@@ -1390,7 +1390,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
                     slot->current_pid = new_pid;
                     err = pm_coordinator_post_signal(
                         coordinator, backend, backend_context, new_child,
-                        MICROS_SIGKILL, false, &died
+                        KSIGKILL, false, &died
                     );
                     if (err != PM_COORDINATOR_OK) {
                         return err;

@@ -16,7 +16,7 @@ _Static_assert(sizeof(struct termios) == sizeof(struct termios_wire), "termios w
 _Static_assert(offsetof(struct termios, c_cc) == offsetof(struct termios_wire, c_cc), "termios wire layout");
 _Static_assert(NCCS == TERMIOS_NCCS && VMIN == TERMIOS_VMIN && VTIME == TERMIOS_VTIME,
                "termios control indices");
-_Static_assert(sizeof(struct winsize) == sizeof(struct micros_winsize_wire), "winsize wire size");
+_Static_assert(sizeof(struct winsize) == sizeof(struct tty_winsize_wire), "winsize wire size");
 
 static int terminal_operation(
     int fd, uint32_t command, uint64_t argument, const void *input, void *output, size_t size,

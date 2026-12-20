@@ -172,7 +172,7 @@ enum micros_application_client_error application_client_vfs_call(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
 
-    candidate.result = (enum micros_vfs_result)service_result;
+    candidate.result = (enum vfs_result)service_result;
     candidate.descriptor = application_client_payload_read_u32(message, 16);
     candidate.mode = application_client_payload_read_u32(message, 20);
     candidate.count = application_client_payload_read_u64(message, 24);
@@ -230,7 +230,7 @@ enum micros_application_client_error micros_application_write_all(
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct micros_application_vfs_result write_result;

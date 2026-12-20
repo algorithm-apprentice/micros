@@ -146,7 +146,7 @@ static enum ramfs_seed_error validate_header(
 
     if (
         image_size < RAMFS_SEED_DATA_OFFSET
-        || image_size > MICROS_RAMFS_SEED_IMAGE_MAX
+        || image_size > RAMFS_SEED_IMAGE_MAX
     ) {
         return RAMFS_SEED_ERROR_SIZE;
     }

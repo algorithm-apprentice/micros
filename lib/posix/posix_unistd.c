@@ -19,7 +19,7 @@
 #include "lib/runtime/memory.h"
 #include "micros/termios.h"
 
-static ssize_t fail_transfer(enum micros_application_client_error error, enum micros_vfs_result result)
+static ssize_t fail_transfer(enum micros_application_client_error error, enum vfs_result result)
 {
     if (error == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_ACCESS) {
         return micros_posix_set_errno(EBADF);
@@ -83,7 +83,7 @@ static __attribute__((noinline)) ssize_t read_timed(
         }
         struct micros_application_time_result wait;
 
-        error = micros_application_clock_nanosleep(MICROS_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
+        error = micros_application_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
         if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != PM_RESULT_OK) {
             return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
                 error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : PM_RESULT_STATE
@@ -2116,7 +2116,7 @@ pid_t getppid(void)
     struct micros_application_client *client;
     int slot = -1;
     uint64_t ppid = 1;
-    enum micros_pm_result pm_res = PM_RESULT_OK;
+    enum pm_result pm_res = PM_RESULT_OK;
 
     client = micros_posix_acquire_client(&slot);
     if (client != NULL) {
@@ -2422,7 +2422,7 @@ int setgroups(size_t size, const gid_t *list)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (size > MICROS_CRED_GROUPS_MAX) {
+    if (size > PM_CRED_GROUPS_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_setgroups((uint32_t)size, list, &res);

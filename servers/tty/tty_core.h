@@ -73,7 +73,7 @@ enum tty_protocol_status tty_decode_request(
 
 enum tty_core_error tty_build_result(
     uint32_t request_type,
-    enum micros_tty_result result,
+    enum tty_result result,
     uint64_t request_id,
     uint64_t transferred_count,
     struct ipc_message *message

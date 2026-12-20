@@ -15,7 +15,7 @@ bool pm_cred_can_signal(
     if (caller == NULL || target == NULL) {
         return false;
     }
-    if (caller->euid == MICROS_CRED_UID_ROOT) {
+    if (caller->euid == PM_CRED_UID_ROOT) {
         return true;
     }
     if (
@@ -26,7 +26,7 @@ bool pm_cred_can_signal(
     ) {
         return true;
     }
-    return signo == MICROS_SIGCONT && caller->sid != 0 && caller->sid == target->sid;
+    return signo == KSIGCONT && caller->sid != 0 && caller->sid == target->sid;
 }
 
 enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
@@ -123,7 +123,7 @@ static bool cred_id_matches_any(uint32_t val, uint32_t r, uint32_t e, uint32_t s
     return val == r || val == e || val == s;
 }
 
-static enum micros_pm_result cred_apply_uid_or_gid(
+static enum pm_result cred_apply_uid_or_gid(
     bool is_uid,
     uint32_t mode,
     uint32_t a,
@@ -138,12 +138,12 @@ static enum micros_pm_result cred_apply_uid_or_gid(
     uint32_t r = *r_io;
     uint32_t e = *e_io;
     uint32_t s = *s_io;
-    bool priv = caller_euid == MICROS_CRED_UID_ROOT;
+    bool priv = caller_euid == PM_CRED_UID_ROOT;
 
     (void)is_uid;
     switch (mode) {
     case PM_CRED_SET_UID:
-        if (a == MICROS_CRED_NO_CHANGE) {
+        if (a == PM_CRED_NO_CHANGE) {
             return PM_RESULT_MALFORMED;
         }
         if (priv) {
@@ -158,7 +158,7 @@ static enum micros_pm_result cred_apply_uid_or_gid(
         }
         return PM_RESULT_ACCESS;
     case PM_CRED_SET_EUID:
-        if (a == MICROS_CRED_NO_CHANGE) {
+        if (a == PM_CRED_NO_CHANGE) {
             return PM_RESULT_MALFORMED;
         }
         if (priv || cred_id_matches_any(a, r, e, s)) {
@@ -167,34 +167,34 @@ static enum micros_pm_result cred_apply_uid_or_gid(
         }
         return PM_RESULT_ACCESS;
     case PM_CRED_SET_REUID: {
-        uint32_t new_r = a == MICROS_CRED_NO_CHANGE ? r : a;
-        uint32_t new_e = b == MICROS_CRED_NO_CHANGE ? e : b;
+        uint32_t new_r = a == PM_CRED_NO_CHANGE ? r : a;
+        uint32_t new_e = b == PM_CRED_NO_CHANGE ? e : b;
 
         if (!priv) {
-            if (a != MICROS_CRED_NO_CHANGE && a != r && a != e) {
+            if (a != PM_CRED_NO_CHANGE && a != r && a != e) {
                 return PM_RESULT_ACCESS;
             }
-            if (b != MICROS_CRED_NO_CHANGE && !cred_id_matches_any(b, r, e, s)) {
+            if (b != PM_CRED_NO_CHANGE && !cred_id_matches_any(b, r, e, s)) {
                 return PM_RESULT_ACCESS;
             }
         }
         *r_io = new_r;
         *e_io = new_e;
-        if (a != MICROS_CRED_NO_CHANGE || (b != MICROS_CRED_NO_CHANGE && b != r)) {
+        if (a != PM_CRED_NO_CHANGE || (b != PM_CRED_NO_CHANGE && b != r)) {
             *s_io = new_e;
         }
         return PM_RESULT_OK;
     }
     case PM_CRED_SET_RESUID: {
-        uint32_t new_r = a == MICROS_CRED_NO_CHANGE ? r : a;
-        uint32_t new_e = b == MICROS_CRED_NO_CHANGE ? e : b;
-        uint32_t new_s = c == MICROS_CRED_NO_CHANGE ? s : c;
+        uint32_t new_r = a == PM_CRED_NO_CHANGE ? r : a;
+        uint32_t new_e = b == PM_CRED_NO_CHANGE ? e : b;
+        uint32_t new_s = c == PM_CRED_NO_CHANGE ? s : c;
 
         if (!priv) {
             if (
-                (a != MICROS_CRED_NO_CHANGE && !cred_id_matches_any(a, r, e, s))
-                || (b != MICROS_CRED_NO_CHANGE && !cred_id_matches_any(b, r, e, s))
-                || (c != MICROS_CRED_NO_CHANGE && !cred_id_matches_any(c, r, e, s))
+                (a != PM_CRED_NO_CHANGE && !cred_id_matches_any(a, r, e, s))
+                || (b != PM_CRED_NO_CHANGE && !cred_id_matches_any(b, r, e, s))
+                || (c != PM_CRED_NO_CHANGE && !cred_id_matches_any(c, r, e, s))
             ) {
                 return PM_RESULT_ACCESS;
             }
@@ -220,7 +220,7 @@ enum pm_coordinator_error pm_coordinator_cred_request(
     struct pm_request request;
     struct pm_process_handle caller;
     struct pm_process_record *rec;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
 
     if (
@@ -261,7 +261,7 @@ enum pm_coordinator_error pm_coordinator_cred_request(
         uint32_t new_r = is_uid ? rec->ruid : rec->rgid;
         uint32_t new_e = is_uid ? rec->euid : rec->egid;
         uint32_t new_s = is_uid ? rec->suid : rec->sgid;
-        enum micros_pm_result res = cred_apply_uid_or_gid(
+        enum pm_result res = cred_apply_uid_or_gid(
             is_uid, request.flags, request.cred_a, request.cred_b, request.cred_c,
             rec->euid, &new_r, &new_e, &new_s
         );
@@ -301,14 +301,14 @@ enum pm_coordinator_error pm_coordinator_cred_request(
             response->reply_token = request.reply_token;
             return PM_COORDINATOR_OK;
         }
-        if (rec->euid != MICROS_CRED_UID_ROOT) {
+        if (rec->euid != PM_CRED_UID_ROOT) {
             return pm_coordinator_reply_response(
                 PM_MESSAGE_GROUPS, request.reply_token, PM_RESULT_ACCESS,
                 0, PM_EXIT_NONE, 0, response
             );
         }
         rec->ngroups = (uint8_t)request.cred_count;
-        for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
+        for (size_t i = 0; i < PM_CRED_GROUPS_MAX; ++i) {
             rec->groups[i] = i < request.cred_count ? request.cred_groups[i] : 0;
         }
         if (

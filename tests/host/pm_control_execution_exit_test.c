@@ -1122,11 +1122,11 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     struct pm_control_exit_begin_plan kill_plan;
     struct pm_control_exit_detach_plan detach_plan;
     struct pm_signal_delivery delivery = {
-        .signo = MICROS_SIGUSR1,
-        .flags = MICROS_SA_NODEFER,
+        .signo = KSIGUSR1,
+        .flags = KSA_NODEFER,
         .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
         .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
-        .saved_mask = SIGNAL_BIT(MICROS_SIGUSR2),
+        .saved_mask = SIGNAL_BIT(KSIGUSR2),
     };
     struct signal_frame frame;
     uint32_t child_endpoint = 0;
@@ -1149,7 +1149,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
     EXPECT_TRUE(
         context->objects.threads[child_thread.slot].signal_frame_pending
-        && context->objects.threads[child_thread.slot].signal_delivery.signo == MICROS_SIGUSR1
+        && context->objects.threads[child_thread.slot].signal_delivery.signo == KSIGUSR1
         && pm_control_signal_stage_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             child_endpoint, &delivery, &stage_plan
@@ -1194,8 +1194,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     memset(&frame, 0, sizeof(frame));
     frame.magic = SIGNAL_FRAME_MAGIC;
     frame.version = SIGNAL_FRAME_VERSION;
-    frame.signo = MICROS_SIGUSR1;
-    frame.saved_mask = SIGNAL_BIT(MICROS_SIGTERM);
+    frame.signo = KSIGUSR1;
+    frame.saved_mask = SIGNAL_BIT(KSIGTERM);
     frame.saved_context.sepc = MICROS_APPLICATION_ENTRY + 0x120;
     frame.saved_context.sp = MICROS_APPLICATION_STACK_TOP - 256;
     frame.saved_context.a0 = UINT64_C(0xdeadbeef);
@@ -1207,7 +1207,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         ) == PM_CONTROL_OK
         && ret_plan.restored_context.sstatus != UINT64_C(0xffffffff)
         && ret_plan.restored_context.a0 == UINT64_C(0xdeadbeef)
-        && ret_plan.result.saved_mask == SIGNAL_BIT(MICROS_SIGTERM)
+        && ret_plan.result.saved_mask == SIGNAL_BIT(KSIGTERM)
     );
     frame.magic = 0;
     EXPECT_TRUE(
@@ -1237,7 +1237,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         .cause = 13,
         .endpoint = child_endpoint,
     };
-    delivery.signo = MICROS_SIGSEGV;
+    delivery.signo = KSIGSEGV;
     EXPECT_TRUE(
         pm_control_signal_stage_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1408,7 +1408,7 @@ static bool test_trace_and_rusage_lifecycle(
     struct pm_control_trace_resume_plan resume_plan;
     struct pm_control_signal_stop_plan stop_plan;
     struct pm_control_exit_begin_plan kill_plan;
-    struct micros_user_context patched;
+    struct user_context patched;
     uint32_t child_endpoint;
 
     EXPECT_TRUE(
@@ -1569,8 +1569,8 @@ static bool test_trace_and_rusage_lifecycle(
     {
         struct pm_control_signal_stage_plan stage_plan;
         struct pm_signal_delivery delivery = {
-            .signo = MICROS_SIGUSR1,
-            .flags = MICROS_SA_NODEFER,
+            .signo = KSIGUSR1,
+            .flags = KSA_NODEFER,
             .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
             .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
             .saved_mask = 0,
@@ -1596,7 +1596,7 @@ static bool test_trace_and_rusage_lifecycle(
             THREAD_TRACE_SYSCALL_ENTRY_STOP;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
-            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .cause = SIG_FAULT_CAUSE_SYSCALL_ENTRY,
             .endpoint = child_endpoint,
         };
         EXPECT_TRUE(
@@ -1642,7 +1642,7 @@ static bool test_trace_and_rusage_lifecycle(
             | THREAD_TRACE_SYSCALL_EXIT_PENDING;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
-            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .cause = SIG_FAULT_CAUSE_SYSCALL_ENTRY,
             .endpoint = child_endpoint,
         };
         EXPECT_TRUE(
@@ -1705,7 +1705,7 @@ static bool test_trace_and_rusage_lifecycle(
             | THREAD_TRACE_SYSCALL_IN_CALL | THREAD_TRACE_SYSCALL_EXIT_PENDING;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
-            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .cause = SIG_FAULT_CAUSE_SYSCALL_ENTRY,
             .endpoint = child_endpoint,
         };
         EXPECT_TRUE(

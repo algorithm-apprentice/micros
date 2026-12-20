@@ -92,7 +92,7 @@ bool ipc_syscall_test_before_ecall(
     ++fixture->scenario_phase;
     ipc_syscall_test_copy_bytes(
         &script->captured,
-        (const struct micros_user_context *)frame,
+        (const struct user_context *)frame,
         sizeof(script->captured)
     );
     script->armed = false;
@@ -107,7 +107,7 @@ static bool validate_return(
 )
 {
     const struct ipc_thread_script *script = &fixture->scripts[thread_index];
-    struct micros_user_context expected;
+    struct user_context expected;
 
     ipc_syscall_test_copy_bytes(&expected, &script->captured, sizeof(expected));
     expected.a0 = script->expected_result;
@@ -305,7 +305,7 @@ bool ipc_syscall_test_after_timer_return(
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const struct thread *client;
-    struct micros_user_context peer_expected;
+    struct user_context peer_expected;
 
     if (
         !fixture->timer_completion_started

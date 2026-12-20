@@ -130,7 +130,7 @@ static bool run_wait(struct elf_spawn_model_context *context)
 {
     struct ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
     struct pm_coordinator_response response;
-    enum micros_pm_result result;
+    enum pm_result result;
     enum pm_coordinator_response_kind kind;
     bool blocked;
     bool completed;
@@ -154,7 +154,7 @@ static bool run_malformed_pm(struct elf_spawn_model_context *context)
 {
     struct ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
     struct pm_coordinator_response response;
-    enum micros_pm_result result = PM_RESULT_MALFORMED;
+    enum pm_result result = PM_RESULT_MALFORMED;
 
     switch (context->argument & 3) {
     case 0:

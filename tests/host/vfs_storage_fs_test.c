@@ -257,7 +257,7 @@ static bool mount_fs(
     const char *src,
     const char *target,
     uint32_t flags,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_mount_wire w;
@@ -432,7 +432,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
 
     CHECK(init_sh(&h));
 
@@ -748,7 +748,7 @@ static bool pwrite_fd(
     const uint8_t *src,
     size_t len,
     bool do_fsync,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MAP_IO);
@@ -775,7 +775,7 @@ static bool ftruncate_fd(
     struct storage_harness *h,
     uint32_t fd,
     int64_t new_size,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_FTRUNCATE);
@@ -852,7 +852,7 @@ static bool test_review_regressions(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
 
     CHECK(init_sh(&h));
     CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mfat", 0U, 0755U, &act) && act.result == VFS_RESULT_OK);
@@ -1252,9 +1252,9 @@ static bool test_review_regressions(void)
 
     /* Finding 1 (unveil on vfat subdir) & Finding 7 (RESCAN blocked by unveil) */
     {
-        CHECK(unveil_op(&h, "/mfat/a", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
+        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
               && act.result == VFS_RESULT_OK);
-        CHECK(unveil_op(&h, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
+        CHECK(unveil_op(&h, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
               && act.result == VFS_RESULT_OK);
         /* Opening /mfat/a/b/leaf.txt walks ".." from b -> a and MUST succeed under unveil("/mfat/a")! */
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt", VFS_OPEN_READ, 0U, &act)
@@ -1280,7 +1280,7 @@ static bool test_name_max_255(void)
 {
     static struct storage_harness h;
     struct vfs_result_action act;
-    enum micros_vfs_result mres = VFS_RESULT_OK;
+    enum vfs_result mres = VFS_RESULT_OK;
     char long_name[VFS_NAME_MAX + 1];
     char over_name[VFS_NAME_MAX + 2];
     char ramfs_over[RAMFS_NAME_MAX + 2];

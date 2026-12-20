@@ -462,7 +462,7 @@ struct vfs_process_record {
     uint8_t root_mount_id;
     uint8_t cwd_mount_id;
     uint16_t cred_reserved;
-    uint32_t groups[MICROS_CRED_GROUPS_MAX];
+    uint32_t groups[PM_CRED_GROUPS_MAX];
 };
 
 struct vfs_rlimit_pair {
@@ -1067,7 +1067,7 @@ struct vfs_state {
     bool console_winsize_cached;
     uint32_t csprng_hw_reseed_ctr;
     struct termios_wire console_termios;
-    struct micros_winsize_wire console_winsize;
+    struct tty_winsize_wire console_winsize;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t mnt_ns_used_mask;
@@ -1167,7 +1167,7 @@ struct vfs_result_action {
     bool active;
     uint64_t reply_token;
     uint32_t request_type;
-    enum micros_vfs_result result;
+    enum vfs_result result;
     uint32_t descriptor;
     uint32_t mode;
     uint64_t transferred_count;
@@ -1240,7 +1240,7 @@ struct vfs_ramfs_response {
     uint32_t count;
     uint32_t mode;
     /* MFS errors with no RAMFS equivalent use STATE plus this result. */
-    enum micros_vfs_result failure;
+    enum vfs_result failure;
 };
 
 
@@ -1255,7 +1255,7 @@ struct vfs_tty_request {
 };
 
 struct vfs_tty_response {
-    enum micros_tty_result result;
+    enum tty_result result;
     uint32_t read_timing;
     uint64_t request_id;
     uint64_t transferred_count;
@@ -1391,7 +1391,7 @@ struct vfs_io {
     bool (*query_net_bridge)(
         void *context, uint8_t caller_ns, struct net_bridge_snapshot *out
     );
-    enum micros_vfs_result (*net_config)(
+    enum vfs_result (*net_config)(
         void *context, const struct net_config_req *req, uint32_t *val_out
     );
     bool (*query_perf_snapshot)(
@@ -1400,7 +1400,7 @@ struct vfs_io {
     bool (*query_lockstat)(
         void *context, struct lockstat_snapshot *out
     );
-    enum micros_vfs_result (*perf_control)(
+    enum vfs_result (*perf_control)(
         void *context, const struct perf_control_req *req
     );
     bool (*drain_perf_samples)(
@@ -1412,10 +1412,10 @@ struct vfs_io {
     bool (*query_vm_maps)(
         void *context, endpoint_t target, struct vm_maps_snapshot *out
     );
-    enum micros_vfs_result (*vm_aslr_ctl)(
+    enum vfs_result (*vm_aslr_ctl)(
         void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
     );
-    enum micros_vfs_result (*vm_swap_ctl)(
+    enum vfs_result (*vm_swap_ctl)(
         void *context, uint32_t op, const struct vm_swap_chunk_desc *chunk,
         uint32_t arg, uint32_t *val_out
     );
@@ -1450,7 +1450,7 @@ struct vfs_io {
     bool (*tty_refresh_endpoint)(
         void *context, endpoint_t observed_source
     );
-    enum micros_vfs_result (*service_ctl)(
+    enum vfs_result (*service_ctl)(
         void *context, uint32_t target
     );
     enum vfs_backend_status (*mfs_send_async)(

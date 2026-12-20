@@ -282,7 +282,7 @@ static enum ipc_error reply_ready_with_guard(
 
     if (
         user_execution_store_context(
-            context->current, (const struct micros_user_context *)frame
+            context->current, (const struct user_context *)frame
         ) != USER_EXECUTION_OK
         || scheduler_begin_current_ipc(
             context->objects, context->hart, guard
@@ -671,7 +671,7 @@ static void require_selected_context(
     const struct bootstrap_binding *binding
 )
 {
-    struct micros_user_context context;
+    struct user_context context;
 
     if (
         user_execution_inspect(binding->thread, &context) != USER_EXECUTION_OK

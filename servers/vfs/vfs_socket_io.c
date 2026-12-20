@@ -320,7 +320,7 @@ static enum vfs_core_error perform_stream_send(
     const int32_t *send_fds,
     uint32_t fd_count,
     bool nonblock,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *sent_out,
     bool *would_block,
     uint16_t *wake_ref_out
@@ -434,7 +434,7 @@ static enum vfs_core_error resolve_dgram_destination(
     const struct vfs_io *io,
     uint16_t *dst_ref_out,
     bool *drop_quietly_out,
-    enum micros_vfs_result *res_out
+    enum vfs_result *res_out
 )
 {
     bool has_dest = dest_addr != NULL && dest_addr->family != VFS_AF_UNSPEC;
@@ -548,7 +548,7 @@ static enum vfs_core_error deliver_dgram_payload(
     uint32_t payload_len,
     const int32_t *send_fds,
     uint32_t fd_count,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     uint32_t *sent_out,
     uint16_t *wake_ref_out
 )
@@ -641,7 +641,7 @@ static enum vfs_core_error plan_recv_now(
     bool nonblock,
     struct vfs_socket_wire *wire_out,
     uint8_t *payload_out,
-    enum micros_vfs_result *res_out,
+    enum vfs_result *res_out,
     bool *would_block,
     struct socket_recv_plan *plan
 )
@@ -841,7 +841,7 @@ enum vfs_core_error vfs_socket_handle_send(
     struct vfs_socket *sock = &state->sockets[sock_ref - 1];
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (msg_flags & VFS_MSG_DONTWAIT) != 0;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t sent = 0;
     bool would_block = false;
     uint16_t wake_ref = 0;
@@ -978,7 +978,7 @@ enum vfs_core_error vfs_socket_handle_recv(
 {
     uint32_t msg_flags = request->argument & UINT32_C(0xffff);
     uint32_t max_fds = (request->argument >> 16) & UINT32_C(0xff);
-    enum micros_vfs_result val_res = VFS_RESULT_OK;
+    enum vfs_result val_res = VFS_RESULT_OK;
 
     if ((msg_flags & ~VFS_MSG_RECV_MASK) != 0
         || (request->argument >> 24) != 0
@@ -1006,7 +1006,7 @@ enum vfs_core_error vfs_socket_handle_recv(
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (msg_flags & VFS_MSG_DONTWAIT) != 0;
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     bool would_block = false;
     struct socket_recv_plan plan;
 
@@ -1107,8 +1107,8 @@ enum vfs_core_error vfs_socket_handle_rw(
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (is_read) {
-        enum micros_vfs_result val_res = VFS_RESULT_OK;
-        enum micros_vfs_result res = VFS_RESULT_OK;
+        enum vfs_result val_res = VFS_RESULT_OK;
+        enum vfs_result res = VFS_RESULT_OK;
         bool would_block = false;
         struct socket_recv_plan plan;
 
@@ -1195,7 +1195,7 @@ enum vfs_core_error vfs_socket_handle_rw(
     }
 
     /* VFS_MESSAGE_WRITE on socket */
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     uint32_t sent = 0;
     bool would_block = false;
     uint16_t wake_ref = 0;

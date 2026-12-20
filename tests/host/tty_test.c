@@ -116,7 +116,7 @@ static bool test_protocol_contract(void)
         && TTY_INPUT_CAPACITY == 256
         && TTY_TRANSFER_MAX == 4096
         && TTY_WRITE_CAPACITY == 4096
-        && MICROS_TTY_UART_VIRTUAL_BASE
+        && TTY_UART_VIRTUAL_BASE
             == UINT64_C(0x000000007fffe000)
         && TTY_UART_PHYSICAL_BASE
             == UINT64_C(0x0000000010000000)
@@ -264,7 +264,7 @@ static bool test_result_contract(void)
     EXPECT_TRUE(
         tty_build_result(
             TTY_MESSAGE_SUBMIT_WRITE,
-            (enum micros_tty_result)-12,
+            (enum tty_result)-12,
             41,
             0,
             &result

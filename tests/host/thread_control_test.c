@@ -213,7 +213,7 @@ static int test_multithread_process_helpers_and_deadlock(void)
     struct thread_handle th[4];
     struct thread_handle collected[8];
     struct thread_handle found;
-    struct micros_user_context uctx;
+    struct user_context uctx;
     endpoint_t app_ep = 0x1001U;
     endpoint_t srv_ep = 0x1002U;
     size_t count = 0;

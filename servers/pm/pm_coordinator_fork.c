@@ -87,7 +87,7 @@ static enum pm_coordinator_error finish_fork_rejection(
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
     uint64_t reservation_token,
-    enum micros_pm_result rejection,
+    enum pm_result rejection,
     struct pm_coordinator_response *response
 )
 {
@@ -107,7 +107,7 @@ static enum pm_coordinator_error finish_fork_rejection(
 }
 
 static enum pm_coordinator_step classify_fork_vm_result(
-    int32_t vm_result, enum micros_pm_result *rejection
+    int32_t vm_result, enum pm_result *rejection
 )
 {
     if (vm_result == VM_CONTROL_RESULT_OK) {
@@ -125,7 +125,7 @@ static enum pm_coordinator_step classify_fork_vm_result(
 }
 
 static enum pm_coordinator_step classify_fork_vfs_result(
-    int32_t vfs_result, enum micros_pm_result *rejection
+    int32_t vfs_result, enum pm_result *rejection
 )
 {
     if (vfs_result == VFS_CONTROL_RESULT_OK) {
@@ -159,7 +159,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
     struct pm_prepared_result prepared;
     struct pm_coordinator_control_result vm_result;
     struct pm_coordinator_control_result vfs_result;
-    enum micros_pm_result rejection = PM_RESULT_STATE;
+    enum pm_result rejection = PM_RESULT_STATE;
     enum pm_coordinator_step step;
     enum pm_model_error capacity_error;
     micros_runtime_result_t status;

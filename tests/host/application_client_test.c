@@ -219,7 +219,7 @@ micros_runtime_result_t micros_runtime_grant_revoke(
 static void build_pm_result(
     struct ipc_message *message,
     uint32_t request,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t pid,
     enum pm_exit_kind exit_kind,
     int32_t exit_code
@@ -607,7 +607,7 @@ micros_runtime_result_t micros_runtime_call(
                 copy_bytes((void *)runtime.grant_base, &snap, sizeof(snap));
                 build_pm_result(
                     message, PM_MESSAGE_WAIT, PM_RESULT_OK,
-                    9, PM_EXIT_SIGNALED, MICROS_SIGSEGV | PM_EXIT_FLAG_COREDUMP
+                    9, PM_EXIT_SIGNALED, KSIGSEGV | PM_EXIT_FLAG_COREDUMP
                 );
             }
         } else if (valid && message->type == PM_MESSAGE_GETRUSAGE) {
@@ -654,9 +654,9 @@ micros_runtime_result_t micros_runtime_call(
             if (req == PM_PTRACE_GETREGS) {
                 valid = read_u32(message->payload + 32) == runtime.grant
                     && runtime.grant_active
-                    && runtime.grant_length == sizeof(struct micros_user_context);
+                    && runtime.grant_length == sizeof(struct user_context);
                 if (valid) {
-                    struct micros_user_context ctx = {0};
+                    struct user_context ctx = {0};
                     ctx.sepc = UINT64_C(0x40001234);
                     ctx.a0 = UINT64_C(0xfeedface);
                     copy_bytes((void *)runtime.grant_base, &ctx, sizeof(ctx));
@@ -891,7 +891,7 @@ micros_runtime_result_t micros_runtime_call(
         if (valid) {
             build_pm_result(
                 message, PM_MESSAGE_WAIT, PM_RESULT_OK,
-                9, PM_EXIT_STOPPED, MICROS_SIGSTOP
+                9, PM_EXIT_STOPPED, KSIGSTOP
             );
         }
         break;
@@ -899,7 +899,7 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_pm_endpoint
             && message->type == PM_MESSAGE_KILL
             && read_u32(message->payload) == PM_PROTOCOL_VERSION
-            && read_u32(message->payload + 4) == MICROS_SIGUSR1
+            && read_u32(message->payload + 4) == KSIGUSR1
             && read_u64(message->payload + 8) == 9;
         if (valid) {
             build_pm_result(
@@ -912,8 +912,8 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_pm_endpoint
             && message->type == PM_MESSAGE_SIGACTION
             && read_u32(message->payload) == PM_PROTOCOL_VERSION
-            && read_u32(message->payload + 4) == MICROS_SIGUSR1
-            && read_u32(message->payload + 12) == MICROS_SIG_CATCH
+            && read_u32(message->payload + 4) == KSIGUSR1
+            && read_u32(message->payload + 12) == KSIG_CATCH
             && read_u64(message->payload + 24)
                 == (uint64_t)(uintptr_t)micros_application_sigreturn_trampoline;
         if (valid) {
@@ -923,18 +923,18 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload, PM_PROTOCOL_VERSION);
             write_u32(message->payload + 4, PM_MESSAGE_SIGACTION);
             write_u32(message->payload + 8, PM_RESULT_OK);
-            write_u32(message->payload + 12, (MICROS_SIG_CATCH << 16) | MICROS_SA_NODEFER);
+            write_u32(message->payload + 12, (KSIG_CATCH << 16) | KSA_NODEFER);
             write_u64(message->payload + 16, UINT64_C(0x40001000));
             write_u64(message->payload + 24, UINT64_C(0x40001040));
-            write_u64(message->payload + 32, SIGNAL_BIT(MICROS_SIGUSR2));
+            write_u64(message->payload + 32, SIGNAL_BIT(KSIGUSR2));
         }
         break;
     case FAKE_SIGPROCMASK:
         valid = destination == micros_application_pm_endpoint
             && message->type == PM_MESSAGE_SIGPROCMASK
             && read_u32(message->payload) == PM_PROTOCOL_VERSION
-            && read_u32(message->payload + 4) == MICROS_SIG_BLOCK
-            && read_u64(message->payload + 8) == SIGNAL_BIT(MICROS_SIGUSR1);
+            && read_u32(message->payload + 4) == KSIG_BLOCK
+            && read_u64(message->payload + 8) == SIGNAL_BIT(KSIGUSR1);
         if (valid) {
             clear_bytes(message, sizeof(*message));
             message->source = micros_application_pm_endpoint;
@@ -942,8 +942,8 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload, PM_PROTOCOL_VERSION);
             write_u32(message->payload + 4, PM_MESSAGE_SIGPROCMASK);
             write_u32(message->payload + 8, PM_RESULT_OK);
-            write_u64(message->payload + 16, SIGNAL_BIT(MICROS_SIGUSR2));
-            write_u64(message->payload + 24, SIGNAL_BIT(MICROS_SIGTERM));
+            write_u64(message->payload + 16, SIGNAL_BIT(KSIGUSR2));
+            write_u64(message->payload + 24, SIGNAL_BIT(KSIGTERM));
         }
         break;
     case FAKE_SIGSUSPEND:
@@ -974,8 +974,8 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload + 0, PM_PROTOCOL_VERSION);
             write_u32(message->payload + 4, PM_MESSAGE_SIGTIMEDWAIT);
             write_u32(message->payload + 8, PM_RESULT_OK);
-            write_u32(message->payload + 12, MICROS_SIGRTMIN);
-            write_u32(message->payload + 16, (uint32_t)MICROS_SI_QUEUE);
+            write_u32(message->payload + 12, KSIGRTMIN);
+            write_u32(message->payload + 16, (uint32_t)KSI_QUEUE);
             write_u32(message->payload + 20, 5U);
             write_u32(message->payload + 24, 1000U);
             write_u64(message->payload + 32, UINT64_C(0x1234));
@@ -1040,7 +1040,7 @@ micros_runtime_result_t micros_runtime_call(
             if (valid) {
                 build_pm_result(
                     message, PM_MESSAGE_WAIT, PM_RESULT_OK,
-                    8, PM_EXIT_SIGNALED, MICROS_SIGKILL
+                    8, PM_EXIT_SIGNALED, KSIGKILL
                 );
             }
         } else {
@@ -1116,12 +1116,12 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload + 4, mtype);
             if (mtype == PM_MESSAGE_CLOCK) {
                 if (op == PM_CLOCK_GETRES) {
-                    write_u64(message->payload + 24, MICROS_CLOCK_RESOLUTION_NS);
+                    write_u64(message->payload + 24, PM_CLOCK_RESOLUTION_NS);
                 } else if (op == PM_CLOCK_GETTIME) {
                     write_u64(message->payload + 16, 42);
                     write_u64(message->payload + 24, 500);
                 } else if (op == PM_CLOCK_GETCPUCLOCKID) {
-                    write_u32(message->payload + 12, MICROS_CLOCK_PID_TAG | 5U);
+                    write_u32(message->payload + 12, PM_CLOCK_PID_TAG | 5U);
                 }
             } else if (mtype == PM_MESSAGE_NANOSLEEP) {
                 write_u32(message->payload + 8, (uint32_t)(int32_t)PM_RESULT_INTERRUPTED);
@@ -1140,8 +1140,8 @@ micros_runtime_result_t micros_runtime_call(
                     write_u64(message->payload + 24, UINT64_C(10000000));
                 }
             } else if (mtype == PM_MESSAGE_CONTAINER) {
-                valid = (op == PM_CONTAINER_UNSHARE && req_arg0 == MICROS_CLONE_NEWNET)
-                    || (op == PM_CONTAINER_SETNS && req_arg0 == MICROS_CLONE_NEWNET && req_arg1 == 1U)
+                valid = (op == PM_CONTAINER_UNSHARE && req_arg0 == KCLONE_NEWNET)
+                    || (op == PM_CONTAINER_SETNS && req_arg0 == KCLONE_NEWNET && req_arg1 == 1U)
                     || (op == PM_CONTAINER_GET_INFO && req_arg0 == 0U);
                 if (valid) {
                     write_u32(message->payload + 8, (uint32_t)PM_RESULT_OK);
@@ -1245,7 +1245,7 @@ static bool test_pm_clients(void)
     struct micros_application_client client;
     struct micros_application_pm_result result = {0};
     struct micros_application_process_snapshot snapshot;
-    enum micros_pm_result list_result = PM_RESULT_BAD_TYPE;
+    enum pm_result list_result = PM_RESULT_BAD_TYPE;
 
     clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_SPAWN);
@@ -1362,45 +1362,45 @@ static bool test_pm_clients(void)
             && result.result == PM_RESULT_OK
             && result.pid == 9
             && result.exit_kind == PM_EXIT_STOPPED
-            && result.exit_code == MICROS_SIGSTOP
+            && result.exit_code == KSIGSTOP
             && micros_application_wait_flags(9, UINT32_C(0x10), &result)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_KILL);
         EXPECT_TRUE(
-            micros_application_kill(9, MICROS_SIGUSR1, &result) == MICROS_APPLICATION_CLIENT_OK
+            micros_application_kill(9, KSIGUSR1, &result) == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_OK
             && micros_application_kill(9, 99, &result) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGACTION);
         EXPECT_TRUE(
             micros_application_sigaction(
-                MICROS_SIGUSR1, MICROS_SIG_CATCH, dummy_signal_handler, 0, 0, &sa_res
+                KSIGUSR1, KSIG_CATCH, dummy_signal_handler, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_OK
             && sa_res.result == PM_RESULT_OK
-            && sa_res.disposition == MICROS_SIG_CATCH
-            && sa_res.flags == MICROS_SA_NODEFER
-            && sa_res.mask == SIGNAL_BIT(MICROS_SIGUSR2)
+            && sa_res.disposition == KSIG_CATCH
+            && sa_res.flags == KSA_NODEFER
+            && sa_res.mask == SIGNAL_BIT(KSIGUSR2)
             && micros_application_sigaction(
-                MICROS_SIGUSR1, MICROS_SIG_CATCH, NULL, 0, 0, &sa_res
+                KSIGUSR1, KSIG_CATCH, NULL, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             && micros_application_sigaction(
-                MICROS_SIGUSR1, MICROS_SIG_DFL, dummy_signal_handler, 0, 0, &sa_res
+                KSIGUSR1, KSIG_DFL, dummy_signal_handler, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             && micros_application_sigaction(
-                MICROS_SIGUSR1, 0, NULL, SIGNAL_BIT(MICROS_SIGUSR2),
+                KSIGUSR1, 0, NULL, SIGNAL_BIT(KSIGUSR2),
                 PM_SIGACTION_QUERY_ONLY, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGPROCMASK);
         EXPECT_TRUE(
             micros_application_sigprocmask(
-                MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR1), &sm_res
+                KSIG_BLOCK, SIGNAL_BIT(KSIGUSR1), &sm_res
             ) == MICROS_APPLICATION_CLIENT_OK
             && sm_res.result == PM_RESULT_OK
-            && sm_res.old_mask == SIGNAL_BIT(MICROS_SIGUSR2)
-            && sm_res.pending_mask == SIGNAL_BIT(MICROS_SIGTERM)
-            && micros_application_sigprocmask(MICROS_SIG_QUERY, 1, &sm_res)
+            && sm_res.old_mask == SIGNAL_BIT(KSIGUSR2)
+            && sm_res.pending_mask == SIGNAL_BIT(KSIGTERM)
+            && micros_application_sigprocmask(KSIG_QUERY, 1, &sm_res)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGSUSPEND);
@@ -1416,11 +1416,11 @@ static bool test_pm_clients(void)
             fake_reset(FAKE_SIGTIMEDWAIT_OK);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_OK
                 && sw_res.result == PM_RESULT_OK
-                && sw_res.signo == MICROS_SIGRTMIN
-                && sw_res.si_code == MICROS_SI_QUEUE
+                && sw_res.signo == KSIGRTMIN
+                && sw_res.si_code == KSI_QUEUE
                 && sw_res.si_pid == 5U
                 && sw_res.si_uid == 1000U
                 && sw_res.si_value == UINT64_C(0x1234)
@@ -1428,13 +1428,13 @@ static bool test_pm_clients(void)
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_SOURCE);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
             );
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_TOKEN);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
             );
         }
@@ -1452,16 +1452,16 @@ static bool test_pm_clients(void)
             && result.result == PM_RESULT_OK && result.pid == 5
             && micros_application_tcsetpgrp(0, 5, &result) == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_kill_group(5, MICROS_SIGTERM, &result)
+            && micros_application_kill_group(5, KSIGTERM, &result)
                 == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_kill_all(MICROS_SIGTERM, &result)
+            && micros_application_kill_all(KSIGTERM, &result)
                 == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_OK
             && micros_application_wait_pgid(5, 0, &result) == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_OK
             && result.pid == 8 && result.exit_kind == PM_EXIT_SIGNALED
-            && result.exit_code == MICROS_SIGKILL
+            && result.exit_code == KSIGKILL
         );
         {
             struct micros_application_cred_result cred;
@@ -1503,39 +1503,39 @@ static bool test_pm_clients(void)
 
             fake_reset(FAKE_TIMERS);
             EXPECT_TRUE(
-                micros_application_clock_getres(MICROS_CLOCK_MONOTONIC, &tr)
+                micros_application_clock_getres(PM_CLOCK_MONOTONIC, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
-                && tr.result == PM_RESULT_OK && tr.nsec == MICROS_CLOCK_RESOLUTION_NS
-                && micros_application_clock_gettime(MICROS_CLOCK_REALTIME, &tr)
+                && tr.result == PM_RESULT_OK && tr.nsec == PM_CLOCK_RESOLUTION_NS
+                && micros_application_clock_gettime(PM_CLOCK_REALTIME, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.sec == 42 && tr.nsec == 500
                 && micros_application_clock_getcpuclockid(5U, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.result == PM_RESULT_OK
-                && tr.value_u32 == (MICROS_CLOCK_PID_TAG | 5U)
-                && micros_application_clock_gettime(MICROS_CLOCK_PID_TAG | 5U, &tr)
+                && tr.value_u32 == (PM_CLOCK_PID_TAG | 5U)
+                && micros_application_clock_gettime(PM_CLOCK_PID_TAG | 5U, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.sec == 42 && tr.nsec == 500
-                && micros_application_clock_getres(MICROS_CLOCK_PID_TAG | 5U, &tr)
+                && micros_application_clock_getres(PM_CLOCK_PID_TAG | 5U, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
-                && tr.nsec == MICROS_CLOCK_RESOLUTION_NS
-                && micros_application_clock_getcpuclockid(MICROS_CLOCK_PID_TAG, &tr)
+                && tr.nsec == PM_CLOCK_RESOLUTION_NS
+                && micros_application_clock_getcpuclockid(PM_CLOCK_PID_TAG, &tr)
                     == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-                && micros_application_clock_settime(MICROS_CLOCK_REALTIME, 100, 0, &tr)
+                && micros_application_clock_settime(PM_CLOCK_REALTIME, 100, 0, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && micros_application_nanosleep(2, 0, &tr) == MICROS_APPLICATION_CLIENT_OK
                 && tr.result == PM_RESULT_INTERRUPTED && tr.sec == 1 && tr.nsec == 250
                 && micros_application_clock_nanosleep(
-                    MICROS_CLOCK_MONOTONIC, MICROS_TIMER_ABSTIME, 5, 0, &tr
+                    PM_CLOCK_MONOTONIC, PM_TIMER_ABSTIME, 5, 0, &tr
                 ) == MICROS_APPLICATION_CLIENT_OK
                 && micros_application_alarm(5, &tr) == MICROS_APPLICATION_CLIENT_OK
                 && tr.value_u32 == 2
-                && micros_application_setitimer(MICROS_ITIMER_REAL, 1000, 500, &tr)
+                && micros_application_setitimer(PM_ITIMER_REAL, 1000, 500, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.sec == UINT64_C(1500000000) && tr.nsec == UINT64_C(500000000)
-                && micros_application_getitimer(MICROS_ITIMER_REAL, &tr)
+                && micros_application_getitimer(PM_ITIMER_REAL, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
+                && micros_application_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR1, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.value_u32 == 7
                 && micros_application_timer_settime(7, 0, 20000000, 10000000, &tr)
@@ -1545,14 +1545,14 @@ static bool test_pm_clients(void)
                 && micros_application_timer_getoverrun(7, &tr) == MICROS_APPLICATION_CLIENT_OK
                 && tr.value_u32 == 3
                 && micros_application_timer_delete(7, &tr) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_container_unshare(MICROS_CLONE_NEWNET, &result)
+                && micros_application_container_unshare(KCLONE_NEWNET, &result)
                     == MICROS_APPLICATION_CLIENT_OK
                 && result.result == PM_RESULT_OK
-                && micros_application_container_setns(MICROS_CLONE_NEWNET, 1U, &result)
+                && micros_application_container_setns(KCLONE_NEWNET, 1U, &result)
                     == MICROS_APPLICATION_CLIENT_OK
                 && result.result == PM_RESULT_OK
                 && micros_application_container_setns(
-                    MICROS_CLONE_NEWNET, NET_NS_CAPACITY, &result
+                    KCLONE_NEWNET, NET_NS_CAPACITY, &result
                 ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             );
             struct micros_application_container_info cinfo = {0};
@@ -1873,14 +1873,14 @@ static bool test_pm_som26_clients(void)
 {
     struct micros_application_pm_result pm = {0};
     struct pm_rusage_snapshot ru = {0};
-    struct micros_user_context regs = {0};
+    struct user_context regs = {0};
     uint64_t u = 0, s = 0, cu = 0, cs = 0, cur = 0, max = 0, word = 0;
 
     fake_reset(FAKE_SOM26);
     EXPECT_TRUE(
         micros_application_wait_rusage(9, 0, &ru, &pm) == MICROS_APPLICATION_CLIENT_OK
         && pm.result == PM_RESULT_OK && pm.pid == 9
-        && pm.exit_code == (MICROS_SIGSEGV | PM_EXIT_FLAG_COREDUMP)
+        && pm.exit_code == (KSIGSEGV | PM_EXIT_FLAG_COREDUMP)
         && ru.utime_ns == 9000 && ru.stime_ns == 2000 && ru.maxrss_kib == 48
         && !runtime.grant_active
     );
@@ -1922,7 +1922,7 @@ static bool test_pm_som26_clients(void)
         struct micros_load_info li = {0};
         struct micros_application_client cli;
         struct micros_application_system_process_snapshot ssnap = {0};
-        enum micros_pm_result pr = PM_RESULT_STATE;
+        enum pm_result pr = PM_RESULT_STATE;
 
         clear_bytes(&cli, sizeof(cli));
         EXPECT_TRUE(

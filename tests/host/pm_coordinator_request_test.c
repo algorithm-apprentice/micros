@@ -50,7 +50,7 @@ bool test_coordinator_public_failure_results(void)
         struct coordinator_spawn_fixture fixture;
         struct ipc_message message;
         struct pm_coordinator_response response;
-        enum micros_pm_result expected = PM_RESULT_NO_SPACE;
+        enum pm_result expected = PM_RESULT_NO_SPACE;
 
         COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize_parent(&fixture));
         fixture.fail_step = failures[index];

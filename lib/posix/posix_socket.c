@@ -958,7 +958,7 @@ int getsockopt(
         int val = (int)wire->opt_val[0];
 
         if (level == SOL_SOCKET && option_name == SO_ERROR && val < 0) {
-            val = micros_posix_errno_from_vfs((enum micros_vfs_result)val);
+            val = micros_posix_errno_from_vfs((enum vfs_result)val);
         }
         socklen_t copy = *option_len < (socklen_t)sizeof(val) ? *option_len : (socklen_t)sizeof(val);
 

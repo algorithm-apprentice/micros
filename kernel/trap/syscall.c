@@ -197,7 +197,7 @@ static bool syscall_try_trace_entry(
     thread->syscall_trace_flags |= THREAD_TRACE_SYSCALL_ENTRY_STOP;
     if (
         !vm_dynamic_enqueue_pm_fault(
-            thread->owner, current, MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            thread->owner, current, SIG_FAULT_CAUSE_SYSCALL_ENTRY
         )
     ) {
         thread->syscall_trace_flags &= (uint8_t)~THREAD_TRACE_SYSCALL_ENTRY_STOP;

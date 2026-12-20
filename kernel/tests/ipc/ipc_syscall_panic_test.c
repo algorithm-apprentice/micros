@@ -114,7 +114,7 @@ static bool prepare_process(
     const uint32_t data_permissions =
         SV39_PERMISSION_READ
         | SV39_PERMISSION_WRITE;
-    struct micros_user_context context;
+    struct user_context context;
     struct ipc_message *message;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;

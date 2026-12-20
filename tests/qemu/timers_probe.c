@@ -14,7 +14,7 @@ static volatile uint32_t order_log[16];
 static bool write_line(const char *text)
 {
     size_t len = 0;
-    enum micros_vfs_result ignored;
+    enum vfs_result ignored;
 
     while (text[len] != '\0') {
         ++len;
@@ -38,13 +38,13 @@ static bool str_eq(const char *a, const char *b)
 
 static uint64_t ts_to_ns(const struct micros_application_time_result *tr)
 {
-    return tr->sec * MICROS_CLOCK_NS_PER_SEC + tr->nsec;
+    return tr->sec * PM_CLOCK_NS_PER_SEC + tr->nsec;
 }
 
 static void on_alarm(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
-    if (signo == MICROS_SIGALRM) {
+    if (signo == KSIGALRM) {
         alarm_hits = alarm_hits + 1U;
     }
 }
@@ -72,11 +72,11 @@ static bool check_clocks_and_cpu(void)
     volatile uint64_t acc = 0;
 
     if (
-        micros_application_clock_getres(MICROS_CLOCK_MONOTONIC, &tr)
+        micros_application_clock_getres(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
-        || tr.sec != 0 || tr.nsec != MICROS_CLOCK_RESOLUTION_NS
-        || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
+        || tr.sec != 0 || tr.nsec != PM_CLOCK_RESOLUTION_NS
+        || micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -84,7 +84,7 @@ static bool check_clocks_and_cpu(void)
     }
     mono0 = ts_to_ns(&tr);
     if (
-        micros_application_clock_gettime(MICROS_CLOCK_PROCESS_CPUTIME_ID, &tr)
+        micros_application_clock_gettime(PM_CLOCK_PROCESS_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -97,7 +97,7 @@ static bool check_clocks_and_cpu(void)
     }
     (void)acc;
     if (
-        micros_application_clock_gettime(MICROS_CLOCK_PROCESS_CPUTIME_ID, &tr)
+        micros_application_clock_gettime(PM_CLOCK_PROCESS_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -106,7 +106,7 @@ static bool check_clocks_and_cpu(void)
     cpu1 = ts_to_ns(&tr);
     if (
         cpu1 <= cpu0
-        || micros_application_clock_gettime(MICROS_CLOCK_THREAD_CPUTIME_ID, &tr)
+        || micros_application_clock_gettime(PM_CLOCK_THREAD_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
         || ts_to_ns(&tr) < cpu1
@@ -116,10 +116,10 @@ static bool check_clocks_and_cpu(void)
 
     /* Root sets CLOCK_REALTIME to 200.0s -> REALTIME advances while MONOTONIC does not jump. */
     if (
-        micros_application_clock_settime(MICROS_CLOCK_REALTIME, 200, 0, &tr)
+        micros_application_clock_settime(PM_CLOCK_REALTIME, 200, 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
-        || micros_application_clock_gettime(MICROS_CLOCK_REALTIME, &tr)
+        || micros_application_clock_gettime(PM_CLOCK_REALTIME, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -127,7 +127,7 @@ static bool check_clocks_and_cpu(void)
     }
     real_after = ts_to_ns(&tr);
     if (
-        micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
+        micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -135,9 +135,9 @@ static bool check_clocks_and_cpu(void)
     }
     mono1 = ts_to_ns(&tr);
     if (
-        real_after < UINT64_C(200) * MICROS_CLOCK_NS_PER_SEC
+        real_after < UINT64_C(200) * PM_CLOCK_NS_PER_SEC
         || mono1 < mono0
-        || mono1 >= UINT64_C(100) * MICROS_CLOCK_NS_PER_SEC
+        || mono1 >= UINT64_C(100) * PM_CLOCK_NS_PER_SEC
     ) {
         return false;
     }
@@ -153,7 +153,7 @@ static bool check_clocks_and_cpu(void)
         if (
             micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
-            || micros_application_clock_settime(MICROS_CLOCK_REALTIME, 300, 0, &tr)
+            || micros_application_clock_settime(PM_CLOCK_REALTIME, 300, 0, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
             || tr.result != PM_RESULT_ACCESS
         ) {
@@ -182,7 +182,7 @@ static bool check_sleeps_and_eintr(void)
 
     /* 1. Relative nanosleep(30ms) sleeps at least 30ms monotonic. */
     if (
-        micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
+        micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
     ) {
         return false;
@@ -191,7 +191,7 @@ static bool check_sleeps_and_eintr(void)
     if (
         micros_application_nanosleep(0, UINT64_C(30000000), &tr) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
-        || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
+        || micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
     ) {
         return false;
@@ -205,11 +205,11 @@ static bool check_sleeps_and_eintr(void)
     target = t1 + UINT64_C(30000000);
     if (
         micros_application_clock_nanosleep(
-            MICROS_CLOCK_MONOTONIC, MICROS_TIMER_ABSTIME,
-            target / MICROS_CLOCK_NS_PER_SEC, target % MICROS_CLOCK_NS_PER_SEC, &tr
+            PM_CLOCK_MONOTONIC, PM_TIMER_ABSTIME,
+            target / PM_CLOCK_NS_PER_SEC, target % PM_CLOCK_NS_PER_SEC, &tr
         ) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
-        || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
+        || micros_application_clock_gettime(PM_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || ts_to_ns(&tr) < target
     ) {
@@ -220,17 +220,17 @@ static bool check_sleeps_and_eintr(void)
      * returns INTERRUPTED with > 1.0s remaining and handler ran! */
     alarm_hits = 0;
     if (
-        micros_application_sigaction(MICROS_SIGALRM, MICROS_SIG_CATCH, on_alarm, 0, 0, &sa)
+        micros_application_sigaction(KSIGALRM, KSIG_CATCH, on_alarm, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
-        || micros_application_setitimer(MICROS_ITIMER_REAL, UINT64_C(30000000), 0, &tr)
+        || micros_application_setitimer(PM_ITIMER_REAL, UINT64_C(30000000), 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
         || micros_application_nanosleep(2, 0, &tr) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_INTERRUPTED
         || alarm_hits != 1U
-        || ts_to_ns(&tr) < MICROS_CLOCK_NS_PER_SEC
-        || ts_to_ns(&tr) >= UINT64_C(2) * MICROS_CLOCK_NS_PER_SEC
+        || ts_to_ns(&tr) < PM_CLOCK_NS_PER_SEC
+        || ts_to_ns(&tr) >= UINT64_C(2) * PM_CLOCK_NS_PER_SEC
     ) {
         return false;
     }
@@ -249,7 +249,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
     alarm_hits = 0;
     if (
         micros_application_setitimer(
-            MICROS_ITIMER_REAL, UINT64_C(20000000), UINT64_C(20000000), &tr
+            PM_ITIMER_REAL, UINT64_C(20000000), UINT64_C(20000000), &tr
         ) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -259,7 +259,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         (void)micros_application_nanosleep(0, UINT64_C(100000000), &tr);
     }
     if (
-        micros_application_setitimer(MICROS_ITIMER_REAL, 0, 0, &tr) != MICROS_APPLICATION_CLIENT_OK
+        micros_application_setitimer(PM_ITIMER_REAL, 0, 0, &tr) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
         || tr.nsec != UINT64_C(20000000)
     ) {
@@ -281,7 +281,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         uint32_t child_tid;
 
         if (
-            micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
+            micros_application_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR1, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
             || tr.result != PM_RESULT_OK
         ) {
@@ -289,7 +289,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         }
         child_tid = tr.value_u32;
         if (
-            micros_application_timer_settime(child_tid, 0, UINT64_C(5) * MICROS_CLOCK_NS_PER_SEC, 0, &tr)
+            micros_application_timer_settime(child_tid, 0, UINT64_C(5) * PM_CLOCK_NS_PER_SEC, 0, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
             || tr.result != PM_RESULT_OK
             || micros_application_alarm(5, &tr) != MICROS_APPLICATION_CLIENT_OK
@@ -302,7 +302,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         if (pm.pid == 0) {
             /* Grandchild: neither ITIMER_REAL nor POSIX timer is inherited across fork! */
             if (
-                micros_application_getitimer(MICROS_ITIMER_REAL, &tr)
+                micros_application_getitimer(PM_ITIMER_REAL, &tr)
                     != MICROS_APPLICATION_CLIENT_OK
                 || tr.result != PM_RESULT_OK
                 || tr.sec != 0 || tr.nsec != 0
@@ -339,18 +339,18 @@ static bool check_itimer_posix_exec_and_ordering(void)
     order_count = 0;
     {
         uint64_t order_mask =
-            SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGUSR2);
+            SIGNAL_BIT(KSIGUSR1) | SIGNAL_BIT(KSIGUSR2);
 
         if (
             micros_application_sigaction(
-                MICROS_SIGUSR1, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
+                KSIGUSR1, KSIG_CATCH, on_order_signal, order_mask, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
             || micros_application_sigaction(
-                MICROS_SIGUSR2, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
+                KSIGUSR2, KSIG_CATCH, on_order_signal, order_mask, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
             || sa.result != PM_RESULT_OK
-            || micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR2, &tr)
+            || micros_application_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR2, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
             || tr.result != PM_RESULT_OK
         ) {
@@ -359,7 +359,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
     }
     tid1 = tr.value_u32;
     if (
-        micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
+        micros_application_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR1, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
     ) {
@@ -383,8 +383,8 @@ static bool check_itimer_posix_exec_and_ordering(void)
         (void)micros_application_nanosleep(0, UINT64_C(200000000), &tr);
     }
     if (
-        order_log[0] != MICROS_SIGUSR1
-        || order_log[1] != MICROS_SIGUSR2
+        order_log[0] != KSIGUSR1
+        || order_log[1] != KSIGUSR2
         || micros_application_timer_getoverrun(tid1, &tr) != MICROS_APPLICATION_CLIENT_OK
         || tr.result != PM_RESULT_OK
         || micros_application_timer_delete(tid1, &tr) != MICROS_APPLICATION_CLIENT_OK
@@ -405,7 +405,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
 
         /* Verify alarm(5) survived exec AND POSIX timer (id 1) was deleted by exec! */
         if (
-            micros_application_getitimer(MICROS_ITIMER_REAL, &tr) != MICROS_APPLICATION_CLIENT_OK
+            micros_application_getitimer(PM_ITIMER_REAL, &tr) != MICROS_APPLICATION_CLIENT_OK
             || tr.result != PM_RESULT_OK
             || tr.sec == 0
             || micros_application_timer_gettime(1, &tr) != MICROS_APPLICATION_CLIENT_OK

@@ -128,7 +128,7 @@ static bool prepare_trusted_ipc_execution(
 )
 {
     for (state->index = 0; state->index < IPC_TEST_PROCESS_COUNT; ++state->index) {
-        struct micros_user_context context =
+        struct user_context context =
             ipc_test_context_pattern(UINT64_C(0x2000) + state->index * UINT64_C(0x100));
         uintptr_t stack_bottom =
             (uintptr_t)&fixture->ipc_test_stacks[state->index][0];

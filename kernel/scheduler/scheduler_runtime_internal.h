@@ -10,14 +10,14 @@ struct scheduler_runtime_context {
     bool scheduler_timer_enabled;
     bool scheduler_start_timer_prepared;
     uint64_t scheduler_preemption_interval;
-    struct micros_user_context selected_context[HART_CAPACITY];
+    struct user_context selected_context[HART_CAPACITY];
     uint64_t selected_root[HART_CAPACITY];
     uint64_t scheduler_kernel_root;
 };
 
 struct scheduler_outgoing_context {
     struct thread_handle thread;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 struct scheduler_accounting_commit {
@@ -45,7 +45,7 @@ struct scheduler_completion_commit {
 struct scheduler_runtime_context *scheduler_runtime_state(void);
 
 _Noreturn void riscv_enter_user(
-    const struct micros_user_context *context
+    const struct user_context *context
 );
 _Noreturn void scheduler_idle_pivot(struct hart *hart);
 void scheduler_idle_select(struct hart *hart);
@@ -60,8 +60,8 @@ enum scheduler_error scheduler_runtime_map_object_error(
 struct kernel_objects *scheduler_runtime_authoritative_objects(void);
 
 void scheduler_runtime_copy_user_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 );
 
 void scheduler_runtime_clear_bytes(void *storage, size_t size);

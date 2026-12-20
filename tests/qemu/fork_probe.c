@@ -12,7 +12,7 @@ static volatile uint32_t static_data_marker = UINT32_C(0x11112222);
 
 static bool write_str(uint32_t fd, const char *text)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t len = 0;
 
     while (text[len] != '\0') {

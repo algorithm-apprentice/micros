@@ -7,9 +7,9 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 
 _Static_assert(
-    sizeof(struct micros_user_context) % 8U == 0U
-    && _Alignof(struct micros_user_context) >= 8U,
-    "micros_user_context must be 8-byte aligned and word-sized"
+    sizeof(struct user_context) % 8U == 0U
+    && _Alignof(struct user_context) >= 8U,
+    "user_context must be 8-byte aligned and word-sized"
 );
 
 static bool bytes_are_zero(const void *storage, size_t size)
@@ -338,8 +338,8 @@ void kernel_object_clear_thread_ipc_state(struct thread *thread)
 }
 
 void kernel_object_copy_user_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 )
 {
     unsigned char *dst = (unsigned char *)destination;
@@ -361,12 +361,12 @@ void kernel_object_copy_user_context(
 #endif
 }
 
-void kernel_object_clear_user_context(struct micros_user_context *context)
+void kernel_object_clear_user_context(struct user_context *context)
 {
     clear_bytes(context, sizeof(*context));
 }
 
-bool kernel_object_user_context_is_zero(const struct micros_user_context *context)
+bool kernel_object_user_context_is_zero(const struct user_context *context)
 {
     return bytes_are_zero(context, sizeof(*context));
 }

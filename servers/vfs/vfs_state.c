@@ -536,7 +536,7 @@ bool vfs_ramfs_response_fields_are_zero(
 
 void vfs_prepare_result(
     const struct vfs_request *request,
-    enum micros_vfs_result result,
+    enum vfs_result result,
     struct vfs_result_action *action
 )
 {
@@ -644,7 +644,7 @@ static enum vfs_core_error validate_processes(
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
             || process->waiter_kind > VFS_WAITER_SOCKET
             || (process->bg_ttin_pending != (process->waiter_kind == VFS_WAITER_BG_JOB))
-            || process->ngroups > MICROS_CRED_GROUPS_MAX
+            || process->ngroups > PM_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
             || process->cred_reserved != 0
             || state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].cur
@@ -704,7 +704,7 @@ static enum vfs_core_error validate_processes(
                 }
             }
         }
-        for (size_t g = process->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
+        for (size_t g = process->ngroups; g < PM_CRED_GROUPS_MAX; ++g) {
             if (process->groups[g] != 0) {
                 return VFS_CORE_ERROR_INVARIANT;
             }

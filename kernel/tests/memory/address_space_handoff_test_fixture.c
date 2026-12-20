@@ -293,12 +293,12 @@ uint64_t *handoff_test_leaf_pte_for(
 
 void handoff_test_prepare_context(
     struct address_space_handoff_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t process_index
 )
 {
     uint64_t words[
-        sizeof(struct micros_user_context) / sizeof(uint64_t)
+        sizeof(struct user_context) / sizeof(uint64_t)
     ];
     size_t index;
 

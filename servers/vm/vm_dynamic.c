@@ -1051,11 +1051,11 @@ static enum vm_user_result handle_mmap(
         return VM_USER_RESULT_ACCESS;
     }
     if (
-        (store->processes[slot].sandbox_flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        (store->processes[slot].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
         && (req->prot & VM_PROT_EXEC) != 0U
-        && (store->processes[slot].sandbox_promises & MICROS_PLEDGE_PROT_EXEC) == 0U
+        && (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_PROT_EXEC) == 0U
     ) {
-        return (store->processes[slot].sandbox_promises & MICROS_PLEDGE_ERROR) != 0U
+        return (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_ERROR) != 0U
             ? VM_USER_RESULT_ACCESS
             : VM_USER_RESULT_SANDBOX;
     }
@@ -1386,11 +1386,11 @@ static enum vm_user_result handle_mprotect(
         return VM_USER_RESULT_ACCESS;
     }
     if (
-        (store->processes[slot].sandbox_flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        (store->processes[slot].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
         && (req->prot & VM_PROT_EXEC) != 0U
-        && (store->processes[slot].sandbox_promises & MICROS_PLEDGE_PROT_EXEC) == 0U
+        && (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_PROT_EXEC) == 0U
     ) {
-        return (store->processes[slot].sandbox_promises & MICROS_PLEDGE_ERROR) != 0U
+        return (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_ERROR) != 0U
             ? VM_USER_RESULT_ACCESS
             : VM_USER_RESULT_SANDBOX;
     }
@@ -2787,7 +2787,7 @@ bool vm_dynamic_handle_page_fault(
             return backend->fault_resume(context, fault->endpoint, fault->fault_token)
                 == SYSCALL_ABI_OK;
         }
-        uint32_t kill_cause = oom ? MICROS_FAULT_CAUSE_OOM : fault->cause;
+        uint32_t kill_cause = oom ? SIG_FAULT_CAUSE_OOM : fault->cause;
         if (oom) {
             ++store->stat_oom_kills;
         }
@@ -3290,8 +3290,8 @@ bool vm_dynamic_set_sandbox(
     if (
         store == NULL
         || process_slot >= PROCESS_CAPACITY
-        || (sandbox_flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) != 0U
-        || (sandbox_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+        || (sandbox_flags & ~SANDBOX_FLAG_DEFINED_MASK) != 0U
+        || (sandbox_promises & ~SANDBOX_PLEDGE_DEFINED_MASK) != 0U
     ) {
         return false;
     }

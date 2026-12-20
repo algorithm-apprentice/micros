@@ -85,7 +85,7 @@ static bool sock_validate_domain_type_proto(
     uint32_t sock_type,
     uint32_t protocol,
     uint8_t *resolved_proto,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (domain != VFS_AF_UNIX && domain != VFS_AF_INET) {
@@ -582,7 +582,7 @@ static enum vfs_core_error copy_wire_from_app(
     const struct vfs_request *request,
     const struct vfs_io *io,
     struct vfs_socket_wire *wire,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (request->grant == 0 || request->grant == GRANT_NONE
@@ -614,7 +614,7 @@ static enum vfs_core_error copy_wire_to_app(
     const struct vfs_request *request,
     const struct vfs_io *io,
     const struct vfs_socket_wire *wire,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     if (request->grant == 0 || request->grant == GRANT_NONE
@@ -671,7 +671,7 @@ static enum vfs_core_error handle_create(
     uint32_t flags = request->argument & VFS_SOCK_FLAGS_MASK;
     uint32_t proto = (request->argument >> 16) & UINT32_C(0xffff);
     uint8_t resolved_proto = 0;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     size_t fd;
     size_t file_slot;
     size_t sock_slot;
@@ -728,7 +728,7 @@ static enum vfs_core_error handle_pair(
     uint32_t flags = request->argument & VFS_SOCK_FLAGS_MASK;
     uint32_t proto = (request->argument >> 16) & UINT32_C(0xffff);
     uint8_t resolved_proto = 0;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     size_t fds[2];
     size_t files[2];
     size_t socks[2];
@@ -803,7 +803,7 @@ static enum vfs_core_error handle_bind(
 )
 {
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err;
 
     vfs_zero_bytes(&wire, sizeof(wire));
@@ -944,7 +944,7 @@ static enum vfs_core_error complete_accept_now(
     size_t new_fd = 0;
     size_t new_file = 0;
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
 
     vfs_zero_bytes(&wire, sizeof(wire));
 
@@ -1072,7 +1072,7 @@ static enum vfs_core_error handle_connect(
 {
     const struct vfs_process_record *proc = &state->processes[process_slot];
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err;
 
     vfs_zero_bytes(&wire, sizeof(wire));
@@ -1355,7 +1355,7 @@ static enum vfs_core_error handle_getname(
 )
 {
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err;
 
     vfs_zero_bytes(&wire, sizeof(wire));
@@ -1395,7 +1395,7 @@ static enum vfs_core_error handle_getsockopt(
     uint32_t level = request->argument >> 16;
     uint32_t opt = request->argument & UINT32_C(0xffff);
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err;
 
     vfs_zero_bytes(&wire, sizeof(wire));
@@ -1499,7 +1499,7 @@ static enum vfs_core_error handle_setsockopt(
     uint32_t level = request->argument >> 16;
     uint32_t opt = request->argument & UINT32_C(0xffff);
     struct vfs_socket_wire wire;
-    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_result res = VFS_RESULT_OK;
     enum vfs_core_error err;
 
     vfs_zero_bytes(&wire, sizeof(wire));
@@ -1588,7 +1588,7 @@ enum vfs_core_error vfs_socket_handle(
 {
     struct vfs_open_file *open_file = NULL;
     size_t open_slot = 0;
-    enum micros_vfs_result res;
+    enum vfs_result res;
 
     if (request->path_length != 0 || request->open_flags != 0 || request->mode != 0
         || request->target_descriptor != 0 || request->seek_offset != 0

@@ -17,7 +17,7 @@ struct micros_test_work_snapshot panic_trace_test_work_snapshot;
 _Alignas(4) unsigned char panic_trace_test_history[12012];
 
 static struct scheduler_return_plan selection;
-static struct micros_user_context initial_context;
+static struct user_context initial_context;
 static struct kernel_objects *objects;
 static struct hart *hart;
 static struct thread_handle selected_thread;

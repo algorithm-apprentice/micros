@@ -74,7 +74,7 @@ bool scheduler_invalid_test_prepare_image(
     size_t payload_size
 )
 {
-    struct micros_user_context context;
+    struct user_context context;
 
     scheduler_invalid_test_copy_bytes(
         phys_to_virt(fixture->code_physical[index]),

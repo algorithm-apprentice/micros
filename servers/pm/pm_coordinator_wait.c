@@ -141,7 +141,7 @@ enum pm_coordinator_error pm_coordinator_wait_request(
     struct pm_process_handle caller;
     struct pm_wait_outcome outcome;
     struct pm_wait_outcomes outcomes;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
     enum pm_coordinator_error error;
 

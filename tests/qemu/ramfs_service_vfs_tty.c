@@ -25,7 +25,7 @@ static bool vfs_tty_result_matches(
     ) {
         return false;
     }
-    result->result = (enum micros_tty_result)(
+    result->result = (enum tty_result)(
         (int32_t)vfs_read_u32_le(&message->payload[8])
     );
     result->request_id = vfs_read_u64_le(&message->payload[16]);

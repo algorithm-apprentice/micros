@@ -74,7 +74,7 @@ static bool elf_spawn_decode_pm_result(
     ) {
         return false;
     }
-    candidate.result = (enum micros_pm_result)(int32_t)elf_spawn_client_read_u32(message->payload + 8);
+    candidate.result = (enum pm_result)(int32_t)elf_spawn_client_read_u32(message->payload + 8);
     candidate.pid = elf_spawn_client_read_u64(message->payload + 16);
     candidate.exit_kind = (enum pm_exit_kind)elf_spawn_client_read_u32(message->payload + 24);
     candidate.exit_code = (int32_t)elf_spawn_client_read_u32(message->payload + 28);

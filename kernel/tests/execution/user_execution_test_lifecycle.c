@@ -8,7 +8,7 @@ static bool release_completed_thread(
     struct kernel_objects *objects
 )
 {
-    struct micros_user_context observed;
+    struct user_context observed;
 
     return (
         context->test_state == USER_EXECUTION_TEST_SUPERVISOR
@@ -63,8 +63,8 @@ static bool stale_thread_operations_are_rejected(
     struct user_execution_test_context *context
 )
 {
-    struct micros_user_context observed;
-    struct micros_user_context unchanged;
+    struct user_context observed;
+    struct user_context unchanged;
 
     user_execution_test_fill_context_pattern(
         &unchanged,

@@ -343,7 +343,7 @@ void net_udp_rx_v6(
     const uint8_t *udp,
     size_t len
 );
-enum micros_vfs_result net_udp_send(
+enum vfs_result net_udp_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -370,7 +370,7 @@ void net_raw_rx_v6(
     const uint8_t *payload,
     size_t payload_len
 );
-enum micros_vfs_result net_raw_send(
+enum vfs_result net_raw_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -398,14 +398,14 @@ void net_tcp_rx_v6(
     const uint8_t *tcp,
     size_t len
 );
-enum micros_vfs_result net_tcp_connect(
+enum vfs_result net_tcp_connect(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
     const struct net_addr *dest,
     bool nonblock
 );
-enum micros_vfs_result net_tcp_send(
+enum vfs_result net_tcp_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -479,36 +479,36 @@ bool net_route6_lookup(
     uint8_t next_hop_out[16],
     uint8_t *iface_out
 );
-enum micros_vfs_result net_cfg_iface_set(
+enum vfs_result net_cfg_iface_set(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_route_add(
+enum vfs_result net_cfg_route_add(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_route_del(
+enum vfs_result net_cfg_route_del(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_route6_add(
+enum vfs_result net_cfg_route6_add(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_route6_del(
+enum vfs_result net_cfg_route6_del(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_arp_set(
+enum vfs_result net_cfg_arp_set(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_arp_del(
+enum vfs_result net_cfg_arp_del(
     struct net_state *state,
     const struct net_config_req *req
 );
-enum micros_vfs_result net_cfg_arp_flush(
+enum vfs_result net_cfg_arp_flush(
     struct net_state *state,
     const struct net_config_req *req
 );
@@ -536,7 +536,7 @@ bool net_fw_check_v6(
     const uint8_t *ip_pkt,
     size_t ip_len
 );
-enum micros_vfs_result net_cfg_fw_dispatch(
+enum vfs_result net_cfg_fw_dispatch(
     struct net_state *state,
     const struct net_config_req *req,
     uint32_t *val_out
@@ -566,7 +566,7 @@ void net_wg_tick(
     const struct net_io *io
 );
 uint64_t net_wg_next_timeout_ms(const struct net_state *state);
-enum micros_vfs_result net_cfg_wg_dispatch(
+enum vfs_result net_cfg_wg_dispatch(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,
@@ -644,7 +644,7 @@ bool net_ipv6_forward(
     const uint8_t *pkt,
     size_t len
 );
-enum micros_vfs_result net_cfg_ns_nat_dispatch(
+enum vfs_result net_cfg_ns_nat_dispatch(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,

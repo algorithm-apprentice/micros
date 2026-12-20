@@ -35,12 +35,12 @@
     )
 
 static bool prepared_context_matches(
-    const struct micros_user_context *context,
+    const struct user_context *context,
     const struct vm_kernel_mapping_record *record,
     uint64_t initial_sstatus
 )
 {
-    struct micros_user_context remaining;
+    struct user_context remaining;
 
     if (
         context == NULL

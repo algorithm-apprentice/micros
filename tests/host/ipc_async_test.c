@@ -33,7 +33,7 @@ struct async_env {
 
 static bool setup_slot(struct async_env *env, size_t i, uint8_t pid)
 {
-    struct micros_user_context ctx;
+    struct user_context ctx;
     uintptr_t root = UINT64_C(0x80400000) + (uintptr_t)(i * 0x10000U);
     uintptr_t stack_bottom = UINT64_C(0x80800000) + (uintptr_t)(i * 0x10000U);
 

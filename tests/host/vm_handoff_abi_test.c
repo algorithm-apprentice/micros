@@ -91,7 +91,7 @@ bool vm_handoff_test_test_decodes_exact_tty_mapping(void)
         && request.version == TTY_MAPPING_VERSION
         && request.service_id == TTY_SERVICE_ID
         && request.endpoint == UINT32_C(0x00007003)
-        && request.virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
+        && request.virtual_base == TTY_UART_VIRTUAL_BASE
         && request.physical_base == TTY_UART_PHYSICAL_BASE
         && request.irq_source == TTY_UART_IRQ_SOURCE
         && request.mapped_length == TTY_UART_MAPPED_LENGTH

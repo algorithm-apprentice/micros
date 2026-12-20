@@ -62,8 +62,8 @@ struct user_execution_test_context {
     struct thread_handle test_thread;
     struct thread_handle second_thread;
     struct thread_handle replacement_thread;
-    struct micros_user_context initial_context;
-    struct micros_user_context prepared_context;
+    struct user_context initial_context;
+    struct user_context prepared_context;
     uint64_t code_physical_address;
     uint64_t stack_physical_address;
     uint64_t second_code_physical_address;
@@ -123,7 +123,7 @@ bool user_execution_test_bytes_equal(
 );
 
 void user_execution_test_fill_context_pattern(
-    struct micros_user_context *context,
+    struct user_context *context,
     uint64_t base
 );
 
@@ -155,7 +155,7 @@ bool user_execution_test_stack_has_value(
 
 bool user_execution_test_context_has_valid_status(
     const struct user_execution_test_context *context,
-    const struct micros_user_context *user_context
+    const struct user_context *user_context
 );
 
 bool user_execution_test_create_fixture(

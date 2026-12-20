@@ -331,7 +331,7 @@ static void test_symlink_policy(void)
         uint32_t flags;
         uint32_t req_flags;
         uint32_t count;
-        enum micros_vfs_result result;
+        enum vfs_result result;
         char path[16];
     } cases[] = {
         {VFS_MESSAGE_OPEN, VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE,
@@ -2090,7 +2090,7 @@ static uint32_t mock_vm_reclaim_limit;
 static uint32_t mock_vm_swap_staged_total;
 static uint32_t mock_vm_swap_staged_loaded;
 
-static enum micros_vfs_result mock_vfs_vm_swap_ctl(
+static enum vfs_result mock_vfs_vm_swap_ctl(
     void *ctx, uint32_t op, const struct vm_swap_chunk_desc *chunk,
     uint32_t arg, uint32_t *val_out
 )
@@ -2613,7 +2613,7 @@ struct async_mfs_harness {
     size_t async_replies;
     struct vfs_result_action last_reply;
     uint64_t reply_tokens_seen[64];
-    enum micros_vfs_result reply_results_seen[64];
+    enum vfs_result reply_results_seen[64];
     uint64_t reply_counts_seen[64];
     size_t reply_log_count;
     uint8_t client_bufs[16][64];

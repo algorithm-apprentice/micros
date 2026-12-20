@@ -222,7 +222,7 @@ static bool prepare_threads(
                 config,
                 config->manifest->entries[index].service_id
             );
-        struct micros_user_context context;
+        struct user_context context;
 
         bootstrap_runtime_clear_bytes(&context, sizeof(context));
         if (

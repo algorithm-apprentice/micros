@@ -161,7 +161,7 @@ void pm_signal_reset_handler_to_default(
     uint16_t slot,
     uint32_t signo
 );
-enum micros_pm_result pm_signal_apply_sigaction(
+enum pm_result pm_signal_apply_sigaction(
     struct pm_table *table,
     uint16_t slot,
     const struct pm_request *request,

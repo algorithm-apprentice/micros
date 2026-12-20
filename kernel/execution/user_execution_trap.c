@@ -10,8 +10,8 @@
 #include "micros/panic.h"
 
 static void copy_context(
-    struct micros_user_context *destination,
-    const struct micros_user_context *source
+    struct user_context *destination,
+    const struct user_context *source
 )
 {
     unsigned char *destination_bytes =
@@ -42,7 +42,7 @@ user_execution_capture_trap(
 {
     struct kernel_objects *objects;
     struct thread_handle thread_handle;
-    struct micros_user_context context;
+    struct user_context context;
     enum kernel_object_error object_error;
     enum user_execution_error error;
 
@@ -57,7 +57,7 @@ user_execution_capture_trap(
     }
     copy_context(
         &context,
-        (const struct micros_user_context *)frame
+        (const struct user_context *)frame
     );
     object_error = thread_capture_execution_context(
         objects,
@@ -70,7 +70,7 @@ user_execution_capture_trap(
 enum user_execution_error
 user_execution_store_context(
     struct thread_handle thread,
-    const struct micros_user_context *context
+    const struct user_context *context
 )
 {
     struct kernel_objects *objects =
@@ -96,7 +96,7 @@ user_execution_store_context(
 
 void user_execution_install_return_frame(
     struct trap_frame *frame,
-    const struct micros_user_context *context,
+    const struct user_context *context,
     struct hart *hart
 )
 {
@@ -104,7 +104,7 @@ void user_execution_install_return_frame(
         panic_invariant("user-context-install-argument");
     }
     copy_context(
-        (struct micros_user_context *)frame,
+        (struct user_context *)frame,
         context
     );
     frame->scause = 0;

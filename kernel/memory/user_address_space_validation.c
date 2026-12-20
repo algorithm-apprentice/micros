@@ -1107,7 +1107,7 @@ static enum user_address_space_error validate_selected_controller_slots(
     for (slot = 0; slot < 2; ++slot) {
         struct process_handle owner = slot == 0 ? bindings->vm.process : bindings->tty.process;
         uint64_t root = slot == 0 ? bindings->vm.root_physical_address : bindings->tty.root_physical_address;
-        uint64_t virtual_address = slot == 0 ? bindings->vm.virtual_address : MICROS_TTY_UART_VIRTUAL_BASE;
+        uint64_t virtual_address = slot == 0 ? bindings->vm.virtual_address : TTY_UART_VIRTUAL_BASE;
         struct user_address_space_path path;
         enum user_address_space_error error;
 

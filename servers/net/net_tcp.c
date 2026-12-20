@@ -894,7 +894,7 @@ void net_tcp_rx_v6(
     }
 }
 
-enum micros_vfs_result net_tcp_connect(
+enum vfs_result net_tcp_connect(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
@@ -1014,13 +1014,13 @@ enum micros_vfs_result net_tcp_connect(
         int32_t err = s->so_error;
 
         s->so_error = 0;
-        return err != 0 ? (enum micros_vfs_result)err : VFS_RESULT_CONN_REFUSED;
+        return err != 0 ? (enum vfs_result)err : VFS_RESULT_CONN_REFUSED;
     }
     tcp_arm_retrans(s, now_ms);
     return nonblock ? VFS_RESULT_IN_PROGRESS : VFS_RESULT_AGAIN;
 }
 
-enum micros_vfs_result net_tcp_send(
+enum vfs_result net_tcp_send(
     struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,

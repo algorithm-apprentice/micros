@@ -118,7 +118,7 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
 
         return res == 0 && endpoint_word_is_valid(ep)
             && ((sub == VFS_SYNC_CRED_IDS && n == 0 && arguments[3] == 0 && arguments[4] == 0)
-                || (sub == VFS_SYNC_CRED_GROUPS && n <= MICROS_CRED_GROUPS_MAX));
+                || (sub == VFS_SYNC_CRED_GROUPS && n <= PM_CRED_GROUPS_MAX));
     }
     if (arguments[0] == 0) {
         return false;

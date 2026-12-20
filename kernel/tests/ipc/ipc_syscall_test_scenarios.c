@@ -3,7 +3,7 @@
 static bool transition_client_send_one(
     struct ipc_syscall_test_context *fixture,
     struct kernel_objects *objects,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -31,7 +31,7 @@ static bool transition_client_send_one(
 
 static bool transition_server_receive_send_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index,
     enum ipc_syscall_command command
 )
@@ -67,7 +67,7 @@ static bool transition_server_receive_send_one(
 
 static bool transition_server_wait_call_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -99,7 +99,7 @@ static bool transition_server_wait_call_one(
 
 static bool transition_server_reply_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -115,7 +115,7 @@ static bool transition_server_reply_one(
 
 static bool transition_client_call_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -147,7 +147,7 @@ static bool transition_client_call_one(
 
 static bool transition_server_wait_call_two(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -179,7 +179,7 @@ static bool transition_server_wait_call_two(
 static bool transition_client_call_two(
     struct ipc_syscall_test_context *fixture,
     struct kernel_objects *objects,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -277,7 +277,7 @@ static bool transition_client_call_two(
 static bool transition_server_reply_receive_two(
     struct ipc_syscall_test_context *fixture,
     struct kernel_objects *objects,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -319,7 +319,7 @@ static bool transition_server_reply_receive_two(
 
 static bool transition_peer_send(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -336,7 +336,7 @@ static bool transition_peer_send(
 
 static bool transition_peer_notify_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -353,7 +353,7 @@ static bool transition_peer_notify_one(
 
 static bool transition_peer_notify_two(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -369,7 +369,7 @@ static bool transition_peer_notify_two(
 
 static bool transition_client_wait_server_call(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -401,7 +401,7 @@ static bool transition_client_wait_server_call(
 
 static bool transition_server_call_client(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -432,7 +432,7 @@ static bool transition_server_call_client(
 static bool transition_server_receive_notify(
     struct ipc_syscall_test_context *fixture,
     struct kernel_objects *objects,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -471,7 +471,7 @@ static bool transition_server_receive_notify(
 static bool transition_server_wake_peer(
     struct ipc_syscall_test_context *fixture,
     struct kernel_objects *objects,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -494,7 +494,7 @@ static bool transition_server_wake_peer(
 
 static bool transition_client_reply_three(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index,
     enum ipc_syscall_command command
 )
@@ -522,7 +522,7 @@ static bool transition_client_reply_three(
 
 static bool transition_client_error_unauthorized(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -544,7 +544,7 @@ static bool transition_client_error_unauthorized(
 
 static bool transition_client_error_argument(
     struct ipc_syscall_test_context *fixture,
-    struct micros_user_context *context,
+    struct user_context *context,
     size_t thread_index
 )
 {
@@ -638,8 +638,8 @@ bool ipc_syscall_test_transition_after_return(
 {
     struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_user_context *context =
-        (struct micros_user_context *)frame;
+    struct user_context *context =
+        (struct user_context *)frame;
 
     switch (command) {
     case IPC_COMMAND_CLIENT_SEND_ONE:

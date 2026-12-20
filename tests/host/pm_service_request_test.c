@@ -92,7 +92,7 @@ static struct ipc_message process_list_request(void)
 
 static bool result_is(
     const struct ipc_message *message,
-    enum micros_pm_result result,
+    enum pm_result result,
     uint64_t count
 )
 {

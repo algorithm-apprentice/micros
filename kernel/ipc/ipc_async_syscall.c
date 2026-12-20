@@ -201,7 +201,7 @@ enum syscall_return ipc_async_handle_captured_user_ecall(
 
             smp_rq_lock_mask(rq_mask);
             if (user_execution_store_context(
-                    context->current, (const struct micros_user_context *)frame
+                    context->current, (const struct user_context *)frame
                 ) != USER_EXECUTION_OK
                 || scheduler_begin_current_ipc(objects, context->hart, &guard)
                     != KERNEL_OBJECT_OK) {

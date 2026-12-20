@@ -20,7 +20,7 @@ static bool close_fd(uint32_t descriptor)
 
 static bool write_all(uint32_t fd, const uint8_t *bytes, size_t count)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     return micros_application_write_all(&client, fd, bytes, count, &result)
             == MICROS_APPLICATION_CLIENT_OK

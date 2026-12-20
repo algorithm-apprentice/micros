@@ -165,7 +165,7 @@ static enum vfs_core_error call_spawn_lookup(
         *mount_id_out = 0U;
     }
     if (caller_proc != NULL) {
-        enum micros_vfs_result vfs_res = VFS_RESULT_OK;
+        enum vfs_result vfs_res = VFS_RESULT_OK;
         enum vfs_core_error err = vfs_namespace_lookup_path_ex(
             state, caller_proc, path, decoded->path.size, false, 0U, false, false,
             state->spawn_executable_bytes, io, response, &vfs_res, mount_id_out
@@ -547,7 +547,7 @@ static enum vfs_core_error lookup_interp_path(
     *mount_id_out = 0U;
     vfs_zero_bytes(response, sizeof(*response));
     if (caller_proc != NULL) {
-        enum micros_vfs_result vfs_res = VFS_RESULT_OK;
+        enum vfs_result vfs_res = VFS_RESULT_OK;
         enum vfs_core_error err = vfs_namespace_lookup_path_ex(
             state, caller_proc, (const uint8_t *)interp_path, interp_path_size,
             false, 0U, false, false,
@@ -721,7 +721,7 @@ static enum vfs_core_error maybe_resolve_elf_interp(
             && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
             && interp_path[9] == 'o';
 
-        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         if (is_default_ldso) {
             state->active_sandbox_flags |= VFS_ACTIVE_SB_SKIP_UNVEIL;
         }
@@ -1086,7 +1086,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
         if (!request->trusted_init && vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
             caller_proc = &state->processes[caller_slot];
         }
-        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         state->active_sandbox_flags = 0U;
         error = call_spawn_lookup(
             state,

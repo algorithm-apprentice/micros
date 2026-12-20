@@ -935,8 +935,8 @@ bool test_coordinator_service_supervision(void)
     msg.reply_token = 10046;
     wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr_u32(&msg.payload[4], PM_TIMER_CREATE);
-    wr_u32(&msg.payload[8], MICROS_CLOCK_REALTIME);
-    wr_u32(&msg.payload[12], MICROS_SIGALRM);
+    wr_u32(&msg.payload[8], PM_CLOCK_REALTIME);
+    wr_u32(&msg.payload[12], KSIGALRM);
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&env.coordinator, &backend, &env, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -952,7 +952,7 @@ bool test_coordinator_service_supervision(void)
         wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr_u32(&msg.payload[4], PM_TIMER_SETTIME);
         wr_u32(&msg.payload[8], tid);
-        wr_u32(&msg.payload[12], MICROS_TIMER_ABSTIME);
+        wr_u32(&msg.payload[12], PM_TIMER_ABSTIME);
         wr_u64(&msg.payload[16], UINT64_C(5000000000)); /* 5s realtime */
         COORDINATOR_EXPECT(
             pm_coordinator_timer_request(&env.coordinator, &backend, &env, &msg, &resp)
@@ -966,7 +966,7 @@ bool test_coordinator_service_supervision(void)
     msg.reply_token = 10048;
     wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr_u32(&msg.payload[4], PM_CLOCK_SETTIME);
-    wr_u32(&msg.payload[8], MICROS_CLOCK_REALTIME);
+    wr_u32(&msg.payload[8], PM_CLOCK_REALTIME);
     wr_u64(&msg.payload[16], 10U); /* 10s > 5s deadline -> fires SIGALRM immediately */
     COORDINATOR_EXPECT(
         pm_coordinator_timer_request(&env.coordinator, &backend, &env, &msg, &resp)

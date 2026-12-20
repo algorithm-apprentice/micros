@@ -978,7 +978,7 @@ enum vfs_core_error vfs_mount_handle_mount(
     uint8_t target_mid = 0U;
     uint8_t source_mid = 0U;
     char *canon_target = vfs_mount_canon_target;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&target_resp, sizeof(target_resp));
@@ -999,7 +999,7 @@ enum vfs_core_error vfs_mount_handle_mount(
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
-    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+    if (proc->euid != PM_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
@@ -1122,7 +1122,7 @@ enum vfs_core_error vfs_mount_handle_mount(
                 vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
                 return VFS_CORE_OK;
             }
-            enum micros_vfs_result rres = vfs_mfs_blk_set_readonly(
+            enum vfs_result rres = vfs_mfs_blk_set_readonly(
                 state, io, m->tmpfs_slot, want_ro
             );
             if (rres != VFS_RESULT_OK) {
@@ -1131,7 +1131,7 @@ enum vfs_core_error vfs_mount_handle_mount(
             }
         } else if (m->kind == VFS_MOUNT_KIND_VFAT) {
             bool want_ro = (sec_flags & VFS_MOUNT_RDONLY) != 0U;
-            enum micros_vfs_result rres = vfs_vfat_set_readonly(
+            enum vfs_result rres = vfs_vfat_set_readonly(
                 state, io, m->tmpfs_slot, want_ro
             );
             if (rres != VFS_RESULT_OK) {
@@ -1140,7 +1140,7 @@ enum vfs_core_error vfs_mount_handle_mount(
             }
         } else if (m->kind == VFS_MOUNT_KIND_EXT2) {
             bool want_ro = (sec_flags & VFS_MOUNT_RDONLY) != 0U;
-            enum micros_vfs_result rres = vfs_ext2_set_readonly(
+            enum vfs_result rres = vfs_ext2_set_readonly(
                 state, io, m->tmpfs_slot, want_ro
             );
             if (rres != VFS_RESULT_OK) {
@@ -1148,7 +1148,7 @@ enum vfs_core_error vfs_mount_handle_mount(
                 return VFS_CORE_OK;
             }
         } else if (m->kind == VFS_MOUNT_KIND_9P) {
-            enum micros_vfs_result rres = vfs_9p_set_readonly(
+            enum vfs_result rres = vfs_9p_set_readonly(
                 state, m->tmpfs_slot, (sec_flags & VFS_MOUNT_RDONLY) != 0U
             );
             if (rres != VFS_RESULT_OK) {
@@ -1341,8 +1341,8 @@ enum vfs_core_error vfs_mount_handle_mount(
             return VFS_CORE_OK;
         }
         {
-            enum micros_vfs_result uv_res = VFS_RESULT_OK;
-            uint8_t uv_req = MICROS_UNVEIL_READ | (want_ro ? 0U : MICROS_UNVEIL_WRITE);
+            enum vfs_result uv_res = VFS_RESULT_OK;
+            uint8_t uv_req = SANDBOX_UNVEIL_READ | (want_ro ? 0U : SANDBOX_UNVEIL_WRITE);
 
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request,
@@ -1373,7 +1373,7 @@ enum vfs_core_error vfs_mount_handle_mount(
         uint64_t root_node = 0U;
         uint32_t root_mode = 0U;
         uint64_t root_owner = 0U;
-        enum micros_vfs_result mres;
+        enum vfs_result mres;
 
         if (blk_mkind == VFS_MOUNT_KIND_VFAT) {
             mres = vfs_vfat_mount(
@@ -1487,7 +1487,7 @@ enum vfs_core_error vfs_mount_handle_mount(
         uint64_t root_node = 0U;
         uint32_t root_mode = 0U;
         uint64_t root_owner = 0U;
-        enum micros_vfs_result mres = vfs_9p_mount(
+        enum vfs_result mres = vfs_9p_mount(
             state, io, new_mid, wire.source, want_ro,
             &vol_slot, &root_node, &root_mode, &root_owner
         );
@@ -1557,7 +1557,7 @@ enum vfs_core_error vfs_mount_handle_umount(
     const struct vfs_process_record *proc = &state->processes[process_slot];
     struct vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&target_resp, sizeof(target_resp));
@@ -1576,7 +1576,7 @@ enum vfs_core_error vfs_mount_handle_umount(
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
-    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+    if (proc->euid != PM_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
@@ -1828,7 +1828,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
     const struct vfs_process_record *proc = &state->processes[process_slot];
     struct vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&target_resp, sizeof(target_resp));
@@ -1856,7 +1856,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
-    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+    if (proc->euid != PM_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
@@ -1959,7 +1959,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
     uint32_t mapped_slots = 0U;
     bool mfs_pinned = false;
     bool vm_staged = false;
-    enum micros_vfs_result fail_result = VFS_RESULT_OK;
+    enum vfs_result fail_result = VFS_RESULT_OK;
 
     while (mapped_slots < swap_pages) {
         uint32_t chunk_slots = swap_pages - mapped_slots;
@@ -2081,7 +2081,7 @@ enum vfs_core_error vfs_mount_handle_swapoff(
     const struct vfs_process_record *proc = &state->processes[process_slot];
     struct vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&target_resp, sizeof(target_resp));
@@ -2100,7 +2100,7 @@ enum vfs_core_error vfs_mount_handle_swapoff(
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
-    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+    if (proc->euid != PM_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }

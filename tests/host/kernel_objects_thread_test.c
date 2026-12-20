@@ -7,10 +7,10 @@ struct kernel_object_test_context_work {
     struct thread_handle stale;
     struct hart_handle hart;
     struct hart_handle second_hart;
-    struct micros_user_context initial;
-    struct micros_user_context captured;
-    struct micros_user_context observed;
-    struct micros_user_context unchanged;
+    struct user_context initial;
+    struct user_context captured;
+    struct user_context observed;
+    struct user_context unchanged;
     uintptr_t observed_bottom;
     uintptr_t observed_top;
     struct kernel_objects snapshot;

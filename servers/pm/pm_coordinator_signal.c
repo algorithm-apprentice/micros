@@ -142,7 +142,7 @@ static enum pm_coordinator_error notify_parent_status_change(
 
             return pm_coordinator_post_signal(
                 coordinator, backend, backend_context, parent_handle,
-                MICROS_SIGCHLD, false, &ignored_died
+                KSIGCHLD, false, &ignored_died
             );
         }
     }
@@ -217,7 +217,7 @@ static enum pm_coordinator_error deliver_signal_action(
             }
             /* Unusable stack while fault-claimed: cannot leave thread stuck in PM_CLAIMED;
              * terminate with SIGSEGV per POSIX signal delivery stack fault semantics. */
-            signo = MICROS_SIGSEGV;
+            signo = KSIGSEGV;
             force_terminate = true;
         } else if (status != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
@@ -230,10 +230,10 @@ static enum pm_coordinator_error deliver_signal_action(
             new_mask = (
                 target->signals.mask
                 | entry->sa_mask
-                | ((entry->flags & MICROS_SA_NODEFER) != 0 ? 0 : bit)
+                | ((entry->flags & KSA_NODEFER) != 0 ? 0 : bit)
             ) & SIGNAL_ALL_MASK & ~SIGNAL_UNCATCHABLE_MASK;
             target->signals.mask = new_mask;
-            if ((entry->flags & MICROS_SA_RESETHAND) != 0) {
+            if ((entry->flags & KSA_RESETHAND) != 0) {
                 pm_signal_reset_handler_to_default(table, target_handle.slot, signo);
             }
             if (was_sigsuspend) {
@@ -346,7 +346,7 @@ static enum pm_coordinator_error deliver_signal_action(
     if (!force_terminate && dfl == SIGNAL_DEFAULT_STOP) {
         uint16_t local_witness = 0;
 
-        if (signo != MICROS_SIGSTOP && pm_job_scan_orphan_witness(
+        if (signo != KSIGSTOP && pm_job_scan_orphan_witness(
                 table, target->pgid, target->sid, orphan_witness != NULL ? orphan_witness : &local_witness)) {
             return PM_COORDINATOR_OK;
         }
@@ -405,7 +405,7 @@ static enum pm_coordinator_error deliver_signal_action(
             if (vfs_busy) {
                 target->signals.deferred_kill_signal = (uint8_t)signo;
                 if (
-                    signo == MICROS_SIGKILL
+                    signo == KSIGKILL
                     && !fault_claimed
                     && (target->signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
                 ) {
@@ -431,7 +431,7 @@ static enum pm_coordinator_error deliver_signal_action(
         if (deferred) {
             target->signals.deferred_kill_signal = (uint8_t)signo;
             if (
-                signo == MICROS_SIGKILL
+                signo == KSIGKILL
                 && !fault_claimed
                 && (target->signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
             ) {
@@ -484,8 +484,8 @@ static enum pm_coordinator_error deliver_pending_signals(
             *target_died = true;
             return PM_COORDINATOR_OK;
         }
-        if ((target->signals.pending & SIGNAL_BIT(MICROS_SIGKILL)) != 0) {
-            signo = MICROS_SIGKILL;
+        if ((target->signals.pending & SIGNAL_BIT(KSIGKILL)) != 0) {
+            signo = KSIGKILL;
         } else if (
             (target->signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
             || (table->ext[target_handle.slot].trace_flags & PM_TRACE_FLAG_STOPPED) != 0
@@ -500,8 +500,8 @@ static enum pm_coordinator_error deliver_pending_signals(
         }
         bit = SIGNAL_BIT(signo);
         target->signals.pending &= ~bit;
-        if (signo != MICROS_SIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
-            int32_t q_code = MICROS_SI_USER;
+        if (signo != KSIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
+            int32_t q_code = KSI_USER;
             uint32_t q_pid = 0;
             uint32_t q_uid = 0;
             uint64_t q_val = 0;
@@ -519,7 +519,7 @@ static enum pm_coordinator_error deliver_pending_signals(
             );
         }
         {
-            int32_t q_code = MICROS_SI_USER;
+            int32_t q_code = KSI_USER;
             uint32_t q_pid = 0;
             uint32_t q_uid = 0;
             uint64_t q_val = 0;
@@ -562,7 +562,7 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
         return PM_COORDINATOR_OK;
     }
 
-    if (signo == MICROS_SIGCONT) {
+    if (signo == KSIGCONT) {
         if (fault_claimed) {
             if (backend->trace_resume == NULL
                 || backend->trace_resume(backend_context, target->endpoint)
@@ -586,7 +586,7 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
             target->signals.stop_signal = 0;
             err = notify_parent_status_change(
                 coordinator, backend, backend_context, target_handle,
-                PM_EXIT_CONTINUED, MICROS_SIGCONT
+                PM_EXIT_CONTINUED, KSIGCONT
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -598,7 +598,7 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
             } else {
                 err = deliver_signal_action(
                     coordinator, backend, backend_context, target_handle,
-                    MICROS_SIGCONT, MICROS_SI_USER, 0, 0, 0, false, 0,
+                    KSIGCONT, KSI_USER, 0, 0, 0, false, 0,
                     false, false, target_died, &stop_loop, NULL
                 );
                 if (err != PM_COORDINATOR_OK || stop_loop || *target_died) {
@@ -611,16 +611,16 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
         );
     }
 
-    if (signo == MICROS_SIGKILL) {
+    if (signo == KSIGKILL) {
         return deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            MICROS_SIGKILL, MICROS_SI_USER, 0, 0, 0, false, 0,
+            KSIGKILL, KSI_USER, 0, 0, 0, false, 0,
             false, fault_claimed, target_died, &stop_loop, NULL
         );
     }
 
     /* Masked signal (other than SIGKILL/SIGSTOP): lift fault if any, defer into pending. */
-    if (signo != MICROS_SIGSTOP && (target->signals.mask & bit) != 0) {
+    if (signo != KSIGSTOP && (target->signals.mask & bit) != 0) {
         if (fault_claimed) {
             if (backend->trace_resume == NULL
                 || backend->trace_resume(backend_context, target->endpoint)
@@ -640,7 +640,7 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
     if (!signal_is_uncatchable(signo) && (target->signals.caught & bit) != 0) {
         return deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+            signo, KSI_USER, 0, 0, 0, false, 0,
             false, fault_claimed, target_died, &stop_loop, NULL
         );
     }
@@ -673,11 +673,11 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
         }
-        target->signals.pending &= ~SIGNAL_BIT(MICROS_SIGCONT);
-        pm_signal_queue_discard_mask(table, target_handle.slot, SIGNAL_BIT(MICROS_SIGCONT));
+        target->signals.pending &= ~SIGNAL_BIT(KSIGCONT);
+        pm_signal_queue_discard_mask(table, target_handle.slot, SIGNAL_BIT(KSIGCONT));
         err = deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+            signo, KSI_USER, 0, 0, 0, false, 0,
             false, false, target_died, &stop_loop, NULL
         );
         if (err != PM_COORDINATOR_OK || stop_loop || *target_died) {
@@ -691,7 +691,7 @@ enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
     /* Default terminate / core dump: preserve PM_CLAIMED into EXIT_STOPPED for accurate core image. */
     return deliver_signal_action(
         coordinator, backend, backend_context, target_handle,
-        signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+        signo, KSI_USER, 0, 0, 0, false, 0,
         false, fault_claimed, target_died, &stop_loop, NULL
     );
 }
@@ -742,7 +742,7 @@ enum pm_coordinator_error pm_coordinator_post_signal_info(
         && (target->signals.sigsuspend_saved_mask & bit) != 0
         && (target->signals.ignored & bit) == 0;
 
-    if (signo == MICROS_SIGCONT) {
+    if (signo == KSIGCONT) {
         if (
             !wakes_sigwait
             && (target->signals.caught & bit) != 0
@@ -776,7 +776,7 @@ enum pm_coordinator_error pm_coordinator_post_signal_info(
             target->signals.stop_signal = 0;
             err = notify_parent_status_change(
                 coordinator, backend, backend_context, target_handle,
-                PM_EXIT_CONTINUED, MICROS_SIGCONT
+                PM_EXIT_CONTINUED, KSIGCONT
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -848,9 +848,9 @@ enum pm_coordinator_error pm_coordinator_post_signal_info(
     }
     if (signal_default_action(signo) == SIGNAL_DEFAULT_STOP
         && (target->signals.caught & bit) == 0 && (target->signals.ignored & bit) == 0) {
-        target->signals.pending &= ~SIGNAL_BIT(MICROS_SIGCONT);
+        target->signals.pending &= ~SIGNAL_BIT(KSIGCONT);
         pm_signal_queue_discard_mask(
-            coordinator->table, target_handle.slot, SIGNAL_BIT(MICROS_SIGCONT)
+            coordinator->table, target_handle.slot, SIGNAL_BIT(KSIGCONT)
         );
     }
     if (signal_is_discarded_on_post(coordinator->table, target_handle.slot, target, signo)) {
@@ -895,7 +895,7 @@ enum pm_coordinator_error pm_coordinator_post_group_signal(
 {
     return pm_coordinator_post_signal_info(
         coordinator, backend, backend_context, target_handle, signo,
-        MICROS_SI_USER, 0, 0, 0, false, target_is_pm_caller, NULL, target_died, orphan_witness
+        KSI_USER, 0, 0, 0, false, target_is_pm_caller, NULL, target_died, orphan_witness
     );
 }
 
@@ -922,15 +922,15 @@ uint32_t pm_signal_fault_cause_to_signo(int32_t cause_code)
     case 5: /* LOAD_ACCESS_FAULT */
     case 6: /* STORE_ADDRESS_MISALIGNED */
     case 7: /* STORE_ACCESS_FAULT */
-        return MICROS_SIGBUS;
+        return KSIGBUS;
     case 2: /* ILLEGAL_INSTRUCTION */
-        return MICROS_SIGILL;
+        return KSIGILL;
     case 3: /* BREAKPOINT */
-        return MICROS_SIGTRAP;
+        return KSIGTRAP;
     case 12: /* INSTRUCTION_PAGE_FAULT */
     case 13: /* LOAD_PAGE_FAULT */
     case 15: /* STORE_PAGE_FAULT */
-        return MICROS_SIGSEGV;
+        return KSIGSEGV;
     default:
         return 0;
     }
@@ -984,9 +984,9 @@ bool pm_coordinator_try_deliver_fault_signal(
     target->signals.mask = (
         target->signals.mask
         | (uint64_t)entry->sa_mask
-        | ((entry->flags & MICROS_SA_NODEFER) != 0 ? 0 : bit)
+        | ((entry->flags & KSA_NODEFER) != 0 ? 0 : bit)
     ) & SIGNAL_ALL_MASK & ~SIGNAL_UNCATCHABLE_MASK;
-    if ((entry->flags & MICROS_SA_RESETHAND) != 0) {
+    if ((entry->flags & KSA_RESETHAND) != 0) {
         pm_signal_reset_handler_to_default(table, target_handle.slot, signo);
     }
     return true;
@@ -1001,7 +1001,7 @@ static bool will_self_action_need_pre_reply_stop(
     uint32_t signo;
     uint64_t bit;
 
-    if ((pending_after & SIGNAL_BIT(MICROS_SIGKILL)) != 0 && !record->reaper) {
+    if ((pending_after & SIGNAL_BIT(KSIGKILL)) != 0 && !record->reaper) {
         return false;
     }
     deliverable = pending_after & ~record->signals.mask;
@@ -1024,7 +1024,7 @@ bool pm_coordinator_self_post_will_stop(
     const struct pm_process_record *record = &table->records[slot];
     uint64_t bit = SIGNAL_BIT(signo);
 
-    if (pm_ptrace_is_traced(table, slot) && signo != MICROS_SIGKILL
+    if (pm_ptrace_is_traced(table, slot) && signo != KSIGKILL
         && (record->signals.mask & bit) == 0) {
         return true;
     }
@@ -1168,7 +1168,7 @@ static enum pm_coordinator_error handle_kill(
                 }
                 err = pm_coordinator_post_signal_info(
                     coordinator, backend, backend_context, h, request->signal_number,
-                    MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
+                    KSI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
                 );
                 if (err != PM_COORDINATOR_OK) {
                     return err;
@@ -1206,7 +1206,7 @@ static enum pm_coordinator_error handle_kill(
                 }
                 err = pm_coordinator_post_signal_info(
                     coordinator, backend, backend_context, caller, request->signal_number,
-                    MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
+                    KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
                 );
                 if (err != PM_COORDINATOR_OK) {
                     return err;
@@ -1250,7 +1250,7 @@ static enum pm_coordinator_error handle_kill(
         !self_target
         && table->container[caller.slot].pid_ns != 0U
         && pm_container_is_ns_init(table, target.slot)
-        && (request->signal_number == MICROS_SIGKILL || request->signal_number == MICROS_SIGSTOP)
+        && (request->signal_number == KSIGKILL || request->signal_number == KSIGSTOP)
     ) {
         return pm_coordinator_reply_response(
             PM_MESSAGE_KILL, request->reply_token, PM_RESULT_OK,
@@ -1286,7 +1286,7 @@ static enum pm_coordinator_error handle_kill(
             }
             err = pm_coordinator_post_signal_info(
                 coordinator, backend, backend_context, caller, request->signal_number,
-                MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
+                KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -1296,7 +1296,7 @@ static enum pm_coordinator_error handle_kill(
         }
         err = pm_coordinator_post_signal_info(
             coordinator, backend, backend_context, caller, request->signal_number,
-            MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
+            KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -1314,7 +1314,7 @@ static enum pm_coordinator_error handle_kill(
     sender_pid = pm_container_visible_pid(table, target.slot, caller.slot);
     err = pm_coordinator_post_signal_info(
         coordinator, backend, backend_context, target, request->signal_number,
-        MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
+        KSI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
     );
     if (err != PM_COORDINATOR_OK) {
         return err;
@@ -1346,7 +1346,7 @@ static enum pm_coordinator_error handle_sigaction(
     uint64_t old_handler = 0;
     uint64_t old_restorer = 0;
     uint64_t old_mask = 0;
-    enum micros_pm_result res;
+    enum pm_result res;
     struct pm_coordinator_response built;
 
     res = pm_signal_apply_sigaction(
@@ -1515,7 +1515,7 @@ static enum pm_coordinator_error handle_sigqueue(
         !self_target
         && table->container[caller.slot].pid_ns != 0U
         && pm_container_is_ns_init(table, target.slot)
-        && (request->signal_number == MICROS_SIGKILL || request->signal_number == MICROS_SIGSTOP)
+        && (request->signal_number == KSIGKILL || request->signal_number == KSIGSTOP)
     ) {
         return pm_coordinator_reply_response(
             PM_MESSAGE_SIGQUEUE, request->reply_token, PM_RESULT_OK,
@@ -1535,8 +1535,8 @@ static enum pm_coordinator_error handle_sigqueue(
 
         if (will_stop) {
             bool needs_queue_slot =
-                request->signal_number == MICROS_SIGCONT
-                    ? (caller_rec->signals.caught & SIGNAL_BIT(MICROS_SIGCONT)) != 0
+                request->signal_number == KSIGCONT
+                    ? (caller_rec->signals.caught & SIGNAL_BIT(KSIGCONT)) != 0
                     : !signal_is_discarded_on_post(
                         table, caller.slot, caller_rec, request->signal_number
                     );
@@ -1621,7 +1621,7 @@ static enum pm_coordinator_error handle_sigqueue(
 
 static enum pm_coordinator_error build_sigwait_reply(
     uint64_t reply_token,
-    enum micros_pm_result res,
+    enum pm_result res,
     uint32_t signo,
     int32_t si_code,
     uint32_t si_pid,
@@ -1674,7 +1674,7 @@ static enum pm_coordinator_error handle_sigtimedwait(
     if (ready_mask != 0) {
         uint32_t signo = lowest_signal_bit(ready_mask);
         uint64_t bit = SIGNAL_BIT(signo);
-        int32_t q_code = MICROS_SI_USER;
+        int32_t q_code = KSI_USER;
         uint32_t q_pid = 0;
         uint32_t q_uid = 0;
         uint64_t q_val = 0;
@@ -1701,7 +1701,7 @@ static enum pm_coordinator_error handle_sigtimedwait(
 
     if (has_timeout) {
         struct pm_clock_info info;
-        uint64_t rel_ns = request->time_val0 * MICROS_CLOCK_NS_PER_SEC + request->time_val1;
+        uint64_t rel_ns = request->time_val0 * PM_CLOCK_NS_PER_SEC + request->time_val1;
 
         pm_common_zero_bytes(&info, sizeof(info));
         if (
@@ -1742,7 +1742,7 @@ static enum pm_coordinator_error handle_sigtimedwait(
     if (has_timeout) {
         enum pm_coordinator_error err;
 
-        rec->sleep_clock_id = MICROS_CLOCK_MONOTONIC;
+        rec->sleep_clock_id = PM_CLOCK_MONOTONIC;
         rec->sleep_flags = 0;
         rec->sleep_deadline_ns = deadline_ns;
         rec->signals.flags |= PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT;
@@ -1790,7 +1790,7 @@ static enum pm_coordinator_error handle_sigreturn(
             );
         }
         err = pm_coordinator_kill_process(
-            coordinator, backend, backend_context, caller, MICROS_SIGSEGV, &deferred
+            coordinator, backend, backend_context, caller, KSIGSEGV, &deferred
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -1876,7 +1876,7 @@ enum pm_coordinator_error pm_coordinator_signal_request(
 {
     struct pm_request request;
     struct pm_process_handle caller;
-    enum micros_pm_result rejection;
+    enum pm_result rejection;
     enum pm_coordinator_step step;
 
     if (

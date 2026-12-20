@@ -1497,7 +1497,7 @@ enum vfs_core_error vfs_proc_net_handle_ctl_write(
     struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     char cmd_buf[256];
 
     if (state->processes[process_slot].euid != 0U) {
@@ -1564,7 +1564,7 @@ enum vfs_core_error vfs_proc_net_handle_ctl_write(
         vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
         return VFS_CORE_OK;
     }
-    enum micros_vfs_result nr = io->net_config(io->context, &vfs_net_snap_scratch.cfg, NULL);
+    enum vfs_result nr = io->net_config(io->context, &vfs_net_snap_scratch.cfg, NULL);
 
     for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
         ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;

@@ -119,7 +119,7 @@ static bool validate_configuration(void)
 static bool result_matches(
     const struct ipc_message *message,
     endpoint_t pm_endpoint,
-    enum micros_pm_result expected
+    enum pm_result expected
 )
 {
     return (
@@ -147,7 +147,7 @@ static bool result_matches(
 static bool call_pm(
     uint32_t version,
     uint32_t flags,
-    enum micros_pm_result expected
+    enum pm_result expected
 )
 {
     struct ipc_message message;

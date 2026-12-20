@@ -20,12 +20,12 @@ static void stt_fill_stat_info(const struct vfs_stat_info *info, struct stat *bu
     buf->st_size = (off_t)info->size;
     buf->st_blksize = (blksize_t)info->blksize;
     buf->st_blocks = (blkcnt_t)info->blocks;
-    buf->st_atim.tv_sec = (time_t)(info->atime_ns / MICROS_CLOCK_NS_PER_SEC);
-    buf->st_atim.tv_nsec = (long)(info->atime_ns % MICROS_CLOCK_NS_PER_SEC);
-    buf->st_mtim.tv_sec = (time_t)(info->mtime_ns / MICROS_CLOCK_NS_PER_SEC);
-    buf->st_mtim.tv_nsec = (long)(info->mtime_ns % MICROS_CLOCK_NS_PER_SEC);
-    buf->st_ctim.tv_sec = (time_t)(info->ctime_ns / MICROS_CLOCK_NS_PER_SEC);
-    buf->st_ctim.tv_nsec = (long)(info->ctime_ns % MICROS_CLOCK_NS_PER_SEC);
+    buf->st_atim.tv_sec = (time_t)(info->atime_ns / PM_CLOCK_NS_PER_SEC);
+    buf->st_atim.tv_nsec = (long)(info->atime_ns % PM_CLOCK_NS_PER_SEC);
+    buf->st_mtim.tv_sec = (time_t)(info->mtime_ns / PM_CLOCK_NS_PER_SEC);
+    buf->st_mtim.tv_nsec = (long)(info->mtime_ns % PM_CLOCK_NS_PER_SEC);
+    buf->st_ctim.tv_sec = (time_t)(info->ctime_ns / PM_CLOCK_NS_PER_SEC);
+    buf->st_ctim.tv_nsec = (long)(info->ctime_ns % PM_CLOCK_NS_PER_SEC);
 }
 
 int fstatat(int fd, const char *restrict path, struct stat *restrict buf, int flag)
@@ -238,10 +238,10 @@ static bool stt_prepare_utimens(const struct timespec times[2], struct vfs_utime
     }
     for (int i = 0; i < 2; ++i) {
         if (times[i].tv_nsec != UTIME_NOW && times[i].tv_nsec != UTIME_OMIT) {
-            if (times[i].tv_nsec < 0 || times[i].tv_nsec >= (long)MICROS_CLOCK_NS_PER_SEC
+            if (times[i].tv_nsec < 0 || times[i].tv_nsec >= (long)PM_CLOCK_NS_PER_SEC
                 || times[i].tv_sec < 0
                 || (uint64_t)times[i].tv_sec
-                    > (UINT64_MAX - (uint64_t)times[i].tv_nsec) / MICROS_CLOCK_NS_PER_SEC) {
+                    > (UINT64_MAX - (uint64_t)times[i].tv_nsec) / PM_CLOCK_NS_PER_SEC) {
                 errno = EINVAL;
                 return false;
             }
@@ -251,14 +251,14 @@ static bool stt_prepare_utimens(const struct timespec times[2], struct vfs_utime
         out->flags |= VFS_UTIME_ATIME_NOW;
     } else if (times[0].tv_nsec != UTIME_OMIT) {
         out->flags |= VFS_UTIME_ATIME_SET;
-        out->atime_ns = (uint64_t)times[0].tv_sec * MICROS_CLOCK_NS_PER_SEC
+        out->atime_ns = (uint64_t)times[0].tv_sec * PM_CLOCK_NS_PER_SEC
             + (uint64_t)times[0].tv_nsec;
     }
     if (times[1].tv_nsec == UTIME_NOW) {
         out->flags |= VFS_UTIME_MTIME_NOW;
     } else if (times[1].tv_nsec != UTIME_OMIT) {
         out->flags |= VFS_UTIME_MTIME_SET;
-        out->mtime_ns = (uint64_t)times[1].tv_sec * MICROS_CLOCK_NS_PER_SEC
+        out->mtime_ns = (uint64_t)times[1].tv_sec * PM_CLOCK_NS_PER_SEC
             + (uint64_t)times[1].tv_nsec;
     }
     return true;

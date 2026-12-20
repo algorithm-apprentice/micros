@@ -462,7 +462,7 @@ micros_runtime_result_t pm_control_rusage_read(
 micros_runtime_result_t pm_control_trace_regs(
     uint32_t endpoint,
     bool write,
-    struct micros_user_context *context
+    struct user_context *context
 )
 {
     if (

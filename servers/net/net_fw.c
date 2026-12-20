@@ -831,7 +831,7 @@ static bool fw_valid_proto(uint8_t p)
         || p == VFS_IPPROTO_ICMPV6;
 }
 
-enum micros_vfs_result net_cfg_fw_dispatch(
+enum vfs_result net_cfg_fw_dispatch(
     struct net_state *state,
     const struct net_config_req *req,
     uint32_t *val_out

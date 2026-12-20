@@ -14,7 +14,7 @@ bool vfs_cred_in_group(
     if (gid == primary) {
         return true;
     }
-    for (uint8_t i = 0; i < proc->ngroups && i < MICROS_CRED_GROUPS_MAX; ++i) {
+    for (uint8_t i = 0; i < proc->ngroups && i < PM_CRED_GROUPS_MAX; ++i) {
         if (proc->groups[i] == gid) {
             return true;
         }
@@ -38,7 +38,7 @@ bool vfs_cred_check_permission(
     if (want == 0) {
         return true;
     }
-    if (uid == MICROS_CRED_UID_ROOT) {
+    if (uid == PM_CRED_UID_ROOT) {
         if (vfs_mode_is_directory(node_mode)) {
             return true;
         }
@@ -65,7 +65,7 @@ bool vfs_cred_sticky_allows_delete(
 )
 {
     return (dir_mode & VFS_MODE_ISVTX) == 0
-        || proc->euid == MICROS_CRED_UID_ROOT
+        || proc->euid == PM_CRED_UID_ROOT
         || proc->euid == dir_uid
         || proc->euid == target_uid;
 }
@@ -117,7 +117,7 @@ static enum vfs_core_error cred_apply_backend_setattr_ex(
     uint64_t new_mtime_ns,
     uint64_t new_ctime_ns,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     struct vfs_ramfs_request req = {
@@ -183,7 +183,7 @@ static enum vfs_core_error cred_apply_backend_setattr(
     uint32_t new_uid,
     uint32_t new_gid,
     const struct vfs_io *io,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     return cred_apply_backend_setattr_ex(
@@ -197,7 +197,7 @@ static bool cred_resolve_fd_vnode(
     uint32_t descriptor,
     const struct vfs_vnode **vnode_out,
     uint8_t *mount_id_out,
-    enum micros_vfs_result *result
+    enum vfs_result *result
 )
 {
     size_t open_slot;
@@ -277,7 +277,7 @@ enum vfs_core_error vfs_cred_handle_chmod(
     uint32_t new_mode;
     bool release_node = false;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error = VFS_CORE_OK;
 
     if (
@@ -345,12 +345,12 @@ enum vfs_core_error vfs_cred_handle_chmod(
     }
     if (vfs_mount_is_readonly(state, target_mid)) {
         result = VFS_RESULT_READ_ONLY;
-    } else if (proc->euid != MICROS_CRED_UID_ROOT && proc->euid != target_uid) {
+    } else if (proc->euid != PM_CRED_UID_ROOT && proc->euid != target_uid) {
         result = VFS_RESULT_ACCESS;
     } else {
         new_mode = request->mode & VFS_MODE_PERMISSIONS;
         if (
-            proc->euid != MICROS_CRED_UID_ROOT
+            proc->euid != PM_CRED_UID_ROOT
             && (new_mode & VFS_MODE_ISGID) != 0
             && !vfs_cred_in_group(proc, target_gid, false)
         ) {
@@ -392,7 +392,7 @@ enum vfs_core_error vfs_cred_handle_chown(
     uint32_t new_mode_bits = 0;
     bool release_node = false;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error = VFS_CORE_OK;
 
     if (
@@ -424,11 +424,11 @@ enum vfs_core_error vfs_cred_handle_chown(
         }
         if (open_file->kind == VFS_OBJECT_PTY_SLAVE) {
             struct vfs_pty *pty = &state->ptys[open_file->pty - 1];
-            uint32_t pnew_uid = req_uid == MICROS_CRED_NO_CHANGE ? pty->uid : req_uid;
-            uint32_t pnew_gid = req_gid == MICROS_CRED_NO_CHANGE ? pty->gid : req_gid;
+            uint32_t pnew_uid = req_uid == PM_CRED_NO_CHANGE ? pty->uid : req_uid;
+            uint32_t pnew_gid = req_gid == PM_CRED_NO_CHANGE ? pty->gid : req_gid;
 
             if (
-                proc->euid != MICROS_CRED_UID_ROOT
+                proc->euid != PM_CRED_UID_ROOT
                 && (proc->euid != pty->uid
                     || pnew_uid != pty->uid
                     || (pnew_gid != pty->gid && !vfs_cred_in_group(proc, pnew_gid, false)))
@@ -479,11 +479,11 @@ enum vfs_core_error vfs_cred_handle_chown(
         cur_gid = (uint32_t)(resp.position >> 32);
         release_node = true;
     }
-    new_uid = req_uid == MICROS_CRED_NO_CHANGE ? cur_uid : req_uid;
-    new_gid = req_gid == MICROS_CRED_NO_CHANGE ? cur_gid : req_gid;
+    new_uid = req_uid == PM_CRED_NO_CHANGE ? cur_uid : req_uid;
+    new_gid = req_gid == PM_CRED_NO_CHANGE ? cur_gid : req_gid;
     if (vfs_mount_is_readonly(state, target_mid)) {
         result = VFS_RESULT_READ_ONLY;
-    } else if (proc->euid != MICROS_CRED_UID_ROOT) {
+    } else if (proc->euid != PM_CRED_UID_ROOT) {
         if (
             proc->euid != cur_uid
             || new_uid != cur_uid
@@ -502,7 +502,7 @@ enum vfs_core_error vfs_cred_handle_chown(
         if (
             (cur_mode & (VFS_MODE_ISUID | VFS_MODE_ISGID)) != 0
             && (cur_mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR
-            && (mask != 0 || proc->euid != MICROS_CRED_UID_ROOT)
+            && (mask != 0 || proc->euid != PM_CRED_UID_ROOT)
         ) {
             mask |= RAMFS_SETATTR_MODE;
             new_mode_bits = (cur_mode & VFS_MODE_PERMISSIONS)
@@ -534,7 +534,7 @@ enum vfs_core_error vfs_cred_handle_access(
     struct vfs_ramfs_response resp;
     bool use_real;
     uint32_t want;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
 
     vfs_zero_bytes(&resp, sizeof(resp));
@@ -562,7 +562,7 @@ enum vfs_core_error vfs_cred_handle_access(
         || vfs_ctty_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -575,7 +575,7 @@ enum vfs_core_error vfs_cred_handle_access(
     if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -593,7 +593,7 @@ enum vfs_core_error vfs_cred_handle_access(
     if (vfs_console_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         if (!vfs_sandbox_check_virtual_path(
                 state, process_slot, request, state->client_page, request->path_length,
-                MICROS_UNVEIL_READ, io, &result
+                SANDBOX_UNVEIL_READ, io, &result
             )) {
             state->client_page_owner = VFS_PAGE_FREE;
             vfs_prepare_result(request, result, action);
@@ -671,8 +671,8 @@ static bool cred_read_realtime_ns(
         return false;
     }
     ticks = resp.transferred_count;
-    mono_ns = ticks <= UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-        ? ticks * MICROS_CLOCK_NS_PER_TICK : UINT64_MAX;
+    mono_ns = ticks <= UINT64_MAX / PM_CLOCK_NS_PER_TICK
+        ? ticks * PM_CLOCK_NS_PER_TICK : UINT64_MAX;
     *now_ns_out = cred_realtime_from_mono(mono_ns, state->realtime_offset_ns);
     return true;
 }
@@ -701,7 +701,7 @@ static bool utimens_fields_are_valid(
     return true;
 }
 
-static enum micros_vfs_result utimens_check_permission(
+static enum vfs_result utimens_check_permission(
     const struct vfs_process_record *proc,
     uint32_t mode,
     uint32_t uid,
@@ -712,7 +712,7 @@ static enum micros_vfs_result utimens_check_permission(
     if (tf == 0) {
         return VFS_RESULT_OK;
     }
-    if (proc->euid == MICROS_CRED_UID_ROOT || proc->euid == uid) {
+    if (proc->euid == PM_CRED_UID_ROOT || proc->euid == uid) {
         return VFS_RESULT_OK;
     }
     if (tf == (VFS_UTIME_ATIME_NOW | VFS_UTIME_MTIME_NOW)) {
@@ -758,7 +758,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
     bool has_backend_node = false;
     bool release_node = false;
     uint8_t target_mid = 0U;
-    enum micros_vfs_result result = VFS_RESULT_OK;
+    enum vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error = VFS_CORE_OK;
 
     if (by_fd) {
@@ -931,7 +931,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
 
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request, state->client_page, request->path_length,
-                    MICROS_UNVEIL_WRITE, io, &result
+                    SANDBOX_UNVEIL_WRITE, io, &result
                 )) {
                 state->client_page_owner = VFS_PAGE_FREE;
                 vfs_prepare_result(request, result, action);
@@ -950,7 +950,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
         } else if (vfs_console_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request, state->client_page, request->path_length,
-                    MICROS_UNVEIL_WRITE, io, &result
+                    SANDBOX_UNVEIL_WRITE, io, &result
                 )) {
                 state->client_page_owner = VFS_PAGE_FREE;
                 vfs_prepare_result(request, result, action);
@@ -969,7 +969,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
 
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request, state->client_page, request->path_length,
-                    MICROS_UNVEIL_WRITE, io, &result
+                    SANDBOX_UNVEIL_WRITE, io, &result
                 )) {
                 state->client_page_owner = VFS_PAGE_FREE;
                 vfs_prepare_result(request, result, action);
@@ -1089,7 +1089,7 @@ enum vfs_core_error vfs_cred_handle_sync(
         || (sub_op != VFS_SYNC_CRED_IDS && sub_op != VFS_SYNC_CRED_GROUPS)
         || (sub_op == VFS_SYNC_CRED_IDS
             && (ngroups != 0 || request->descriptor_token != 0 || request->extra != 0))
-        || (sub_op == VFS_SYNC_CRED_GROUPS && ngroups > MICROS_CRED_GROUPS_MAX)
+        || (sub_op == VFS_SYNC_CRED_GROUPS && ngroups > PM_CRED_GROUPS_MAX)
     ) {
         vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
         return VFS_CORE_OK;
@@ -1099,7 +1099,7 @@ enum vfs_core_error vfs_cred_handle_sync(
         return VFS_CORE_OK;
     }
     if (sub_op == VFS_SYNC_CRED_GROUPS) {
-        uint32_t g[MICROS_CRED_GROUPS_MAX] = {
+        uint32_t g[PM_CRED_GROUPS_MAX] = {
             (uint32_t)request->semantic_pid,
             (uint32_t)(request->semantic_pid >> 32),
             (uint32_t)request->image_token,
@@ -1110,7 +1110,7 @@ enum vfs_core_error vfs_cred_handle_sync(
             (uint32_t)(request->extra >> 32),
         };
 
-        for (size_t i = ngroups; i < MICROS_CRED_GROUPS_MAX; ++i) {
+        for (size_t i = ngroups; i < PM_CRED_GROUPS_MAX; ++i) {
             if (g[i] != 0) {
                 vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
                 return VFS_CORE_OK;

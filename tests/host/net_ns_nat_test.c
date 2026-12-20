@@ -96,7 +96,7 @@ static struct net_addr make_v6(const uint8_t ip[16], uint16_t port)
     return r;
 }
 
-static enum micros_vfs_result cfg_netns(
+static enum vfs_result cfg_netns(
     struct net_state *st, const struct net_io *io, uint32_t cmd, uint8_t ns
 )
 {
@@ -109,7 +109,7 @@ static enum micros_vfs_result cfg_netns(
     return net_config(st, io, &req, NULL);
 }
 
-static enum micros_vfs_result cfg_veth_add(
+static enum vfs_result cfg_veth_add(
     struct net_state *st, const struct net_io *io,
     const char *na, const char *nb, uint8_t ns_b, uint8_t caller_ns
 )
@@ -127,7 +127,7 @@ static enum micros_vfs_result cfg_veth_add(
     return net_config(st, io, &req, NULL);
 }
 
-static enum micros_vfs_result cfg_veth_set_v4(
+static enum vfs_result cfg_veth_set_v4(
     struct net_state *st, const struct net_io *io,
     uint8_t caller_ns, const char *name, uint32_t ip_be, uint8_t pfx, bool up
 )
@@ -146,7 +146,7 @@ static enum micros_vfs_result cfg_veth_set_v4(
     return net_config(st, io, &req, NULL);
 }
 
-static enum micros_vfs_result cfg_veth_set_v6(
+static enum vfs_result cfg_veth_set_v6(
     struct net_state *st, const struct net_io *io,
     uint8_t caller_ns, const char *name, const uint8_t ip6[16], uint8_t pfx
 )
@@ -164,7 +164,7 @@ static enum micros_vfs_result cfg_veth_set_v6(
     return net_config(st, io, &req, NULL);
 }
 
-static enum micros_vfs_result cfg_route_default(
+static enum vfs_result cfg_route_default(
     struct net_state *st, const struct net_io *io,
     uint8_t caller_ns, uint32_t gw_be, const char *ifname
 )
@@ -183,7 +183,7 @@ static enum micros_vfs_result cfg_route_default(
     return net_config(st, io, &req, NULL);
 }
 
-static enum micros_vfs_result cfg_nat_set(
+static enum vfs_result cfg_nat_set(
     struct net_state *st, const struct net_io *io,
     uint8_t caller_ns, bool fwd, bool masq
 )
@@ -462,7 +462,7 @@ static void test_stateful_snat_and_dnat(void)
     CHECK(net_socket_listen(ext, ext_l, 4U) == VFS_RESULT_OK);
 
     CHECK(net_socket_create_ns(host, 1U, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &ct_c) == VFS_RESULT_OK);
-    enum micros_vfs_result cr = net_socket_connect(host, &io[0], ct_c, &ext8080, false);
+    enum vfs_result cr = net_socket_connect(host, &io[0], ct_c, &ext8080, false);
     CHECK(cr == VFS_RESULT_AGAIN || cr == VFS_RESULT_OK);
     lan_drain(lan, io);
     CHECK(net_socket_accept(ext, ext_l, &ext_a, &seen_peer) == VFS_RESULT_OK);

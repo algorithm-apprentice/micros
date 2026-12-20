@@ -154,12 +154,12 @@ _Static_assert(
     "trap context size mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_user_context, sstatus)
+    offsetof(struct user_context, sstatus)
         == TRAP_CONTEXT_SSTATUS_OFFSET,
     "user and trap sstatus offsets must match"
 );
 _Static_assert(
-    offsetof(struct micros_user_context, sepc)
+    offsetof(struct user_context, sepc)
         == TRAP_CONTEXT_SEPC_OFFSET,
     "user and trap sepc offsets must match"
 );

@@ -41,7 +41,7 @@ static bool h_query_vm_maps(
     return true;
 }
 
-static enum micros_vfs_result h_vm_aslr_ctl(
+static enum vfs_result h_vm_aslr_ctl(
     void *ctx,
     uint32_t op,
     uint32_t mode,
@@ -219,7 +219,7 @@ static bool write_aslr_path(
     struct vfs_aslr_harness *h,
     endpoint_t ep,
     const char *text,
-    enum micros_vfs_result *write_res_out
+    enum vfs_result *write_res_out
 )
 {
     struct vfs_result_action act;
@@ -416,7 +416,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     struct vfs_result_action act;
     char buf[2048];
     size_t len = 0U;
-    enum micros_vfs_result wres = VFS_RESULT_OK;
+    enum vfs_result wres = VFS_RESULT_OK;
     endpoint_t ep;
     size_t pslot = 0U;
 

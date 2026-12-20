@@ -125,7 +125,7 @@ struct pm_control_prepare_plan {
     uint64_t mapping_generation;
     uint64_t prepared_token;
     uint64_t fork_receive_buffer;
-    struct micros_user_context initial_context;
+    struct user_context initial_context;
     struct ipc_message fork_child_reply;
     struct pm_prepared_result result;
 };
@@ -135,7 +135,7 @@ struct pm_control_execution_binding {
     struct hart_handle hart;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 struct pm_control_abort_prepared_plan {
@@ -201,7 +201,7 @@ struct pm_control_exec_finish_plan {
     bool quarantine_staging;
     bool stop_on_entry;
     uint8_t reserved;
-    struct micros_user_context new_context;
+    struct user_context new_context;
 };
 
 enum pm_control_error {
@@ -441,7 +441,7 @@ struct pm_control_signal_stop_plan {
 struct pm_control_signal_return_plan {
     struct process_handle process;
     struct thread_handle thread;
-    struct micros_user_context restored_context;
+    struct user_context restored_context;
     struct pm_signal_return_result result;
 };
 
@@ -514,7 +514,7 @@ struct pm_control_trace_regs_plan {
     struct process_handle process;
     struct thread_handle thread;
     bool write;
-    struct micros_user_context context;
+    struct user_context context;
 };
 
 struct pm_control_trace_mem_plan {
@@ -546,7 +546,7 @@ enum pm_control_error pm_control_trace_regs_preflight(
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
-    const struct micros_user_context *in_context,
+    const struct user_context *in_context,
     struct pm_control_trace_regs_plan *plan
 );
 

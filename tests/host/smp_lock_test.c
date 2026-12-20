@@ -294,7 +294,7 @@ static bool test_affinity_steal_and_migrate(void)
     struct hart_handle harts[4];
     struct process_handle proc;
     struct thread_handle t_pinned, t_pair, t_cur;
-    struct micros_user_context uctx;
+    struct user_context uctx;
     uint64_t online = UINT64_C(0x0f);
     uint64_t stored = 0U, eff = 0U;
     size_t target_slot = 99U;

@@ -105,7 +105,7 @@ class VfsServiceFixtureGeneratorTest(unittest.TestCase):
         )
         self.assertIn(".image_id = 106", output)
         self.assertIn(
-            ".user_page_limit = MICROS_VFS_RESIDENT_PAGE_LIMIT",
+            ".user_page_limit = VFS_RESIDENT_PAGE_LIMIT",
             output,
         )
         self.assertIn(
@@ -210,11 +210,11 @@ class VfsServiceFixtureGeneratorTest(unittest.TestCase):
         output = self.render(ramfs, vfs, application)
 
         self.assertIn(
-            ".user_page_limit = MICROS_RAMFS_RESIDENT_PAGE_LIMIT",
+            ".user_page_limit = RAMFS_RESIDENT_PAGE_LIMIT",
             output,
         )
         self.assertIn(
-            ".user_page_limit = MICROS_VFS_RESIDENT_PAGE_LIMIT",
+            ".user_page_limit = VFS_RESIDENT_PAGE_LIMIT",
             output,
         )
         self.assertIn(

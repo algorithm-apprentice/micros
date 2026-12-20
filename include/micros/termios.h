@@ -135,7 +135,7 @@ struct termios_wire {
     uint8_t c_cc[TERMIOS_NCCS];
 };
 
-struct micros_winsize_wire {
+struct tty_winsize_wire {
     uint16_t ws_row;
     uint16_t ws_col;
     uint16_t ws_xpixel;
@@ -148,21 +148,21 @@ static inline uint32_t termios_read_timing(uint8_t minimum, uint8_t time)
     return ((uint32_t)minimum << 8) | time;
 }
 
-static inline uint64_t micros_winsize_pack(const struct micros_winsize_wire *window)
+static inline uint64_t tty_winsize_pack(const struct tty_winsize_wire *window)
 {
     return (uint64_t)window->ws_row | ((uint64_t)window->ws_col << 16)
         | ((uint64_t)window->ws_xpixel << 32) | ((uint64_t)window->ws_ypixel << 48);
 }
 
-static inline struct micros_winsize_wire micros_winsize_unpack(uint64_t packed)
+static inline struct tty_winsize_wire tty_winsize_unpack(uint64_t packed)
 {
-    return (struct micros_winsize_wire){
+    return (struct tty_winsize_wire){
         .ws_row = (uint16_t)packed, .ws_col = (uint16_t)(packed >> 16),
         .ws_xpixel = (uint16_t)(packed >> 32), .ws_ypixel = (uint16_t)(packed >> 48),
     };
 }
 
 _Static_assert(sizeof(struct termios_wire) == 44, "wire termios size");
-_Static_assert(sizeof(struct micros_winsize_wire) == 8, "wire winsize size");
+_Static_assert(sizeof(struct tty_winsize_wire) == 8, "wire winsize size");
 
 #endif

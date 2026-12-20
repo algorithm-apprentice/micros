@@ -307,7 +307,7 @@ bool tty_device_range_intersects(
     size_t length
 )
 {
-    const uintptr_t uart_base = (uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE;
+    const uintptr_t uart_base = (uintptr_t)TTY_UART_VIRTUAL_BASE;
     const uintptr_t uart_end = uart_base + (uintptr_t)TTY_UART_MAPPED_LENGTH;
 
     if (
@@ -360,10 +360,10 @@ enum tty_handoff_error tty_device_leaf_classify(
     if (physical_address == platform_uart_physical_base()) {
         candidate = (
             exact_owner
-            && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE
+            && virtual_address == TTY_UART_VIRTUAL_BASE
             && permissions == exact_permissions
         ) ? TTY_DEVICE_LEAF_EXACT : TTY_DEVICE_LEAF_INVALID;
-    } else if (exact_owner && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE) {
+    } else if (exact_owner && virtual_address == TTY_UART_VIRTUAL_BASE) {
         candidate = TTY_DEVICE_LEAF_INVALID;
     }
     *classification = candidate;

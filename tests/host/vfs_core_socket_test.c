@@ -60,7 +60,7 @@ static bool sock_create(
     uint32_t domain,
     uint32_t type_flags,
     uint32_t proto,
-    enum micros_vfs_result expected,
+    enum vfs_result expected,
     uint32_t *fd_out
 )
 {

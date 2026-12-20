@@ -266,7 +266,7 @@ static enum syscall_return handle_trace_regs(
     bool write = request->trace_write != 0;
     struct trace_user_span pm_spans[2];
     size_t pm_span_count = 0;
-    struct micros_user_context in_ctx;
+    struct user_context in_ctx;
     struct pm_control_trace_regs_plan plan;
     enum syscall_abi_result span_res;
     enum pm_control_error err;
@@ -274,7 +274,7 @@ static enum syscall_return handle_trace_regs(
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     span_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address,
-        sizeof(struct micros_user_context),
+        sizeof(struct user_context),
         write ? SV39_PERMISSION_READ : SV39_PERMISSION_WRITE,
         false, false, pm_spans, &pm_span_count, NULL
     );

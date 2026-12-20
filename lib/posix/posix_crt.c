@@ -245,7 +245,7 @@ static void crt_trigger_sandbox_kill(void)
 
 int micros_posix_fail_pm(
     enum micros_application_client_error err,
-    enum micros_pm_result res
+    enum pm_result res
 )
 {
     if (err != MICROS_APPLICATION_CLIENT_OK) {
@@ -259,7 +259,7 @@ int micros_posix_fail_pm(
 
 int micros_posix_fail_vfs(
     enum micros_application_client_error err,
-    enum micros_vfs_result res
+    enum vfs_result res
 )
 {
     if (err != MICROS_APPLICATION_CLIENT_OK) {

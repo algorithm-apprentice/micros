@@ -1659,7 +1659,7 @@ bool net_ipv6_forward(
 
 /* ---------- Config Control Plane Dispatch ---------- */
 
-enum micros_vfs_result net_cfg_ns_nat_dispatch(
+enum vfs_result net_cfg_ns_nat_dispatch(
     struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,

@@ -40,7 +40,7 @@ static bool ls_startup_valid(
 
 static bool ls_write_error(void)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
 
     return micros_application_write_all(
         &ls_client,
@@ -307,7 +307,7 @@ static int ls_collect(
 
 static int ls_write_names(size_t count)
 {
-    enum micros_vfs_result result;
+    enum vfs_result result;
     size_t index;
 
     for (index = 0; index < count; ++index) {

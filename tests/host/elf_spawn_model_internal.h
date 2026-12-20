@@ -150,7 +150,7 @@ struct elf_model_spawn_plan {
     bool active;
     bool parent_lost;
     size_t forward_count;
-    enum micros_pm_result result;
+    enum pm_result result;
 };
 
 struct elf_model_wait_reply {
@@ -266,14 +266,14 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
 void elf_reference_spawn_trace(struct elf_spawn_model_context *context);
 bool elf_reference_apply_spawn(struct elf_spawn_model_context *context);
 void elf_reference_apply_exit(struct elf_spawn_model_context *context);
-enum micros_pm_result elf_reference_apply_wait(
+enum pm_result elf_reference_apply_wait(
     struct elf_spawn_model_context *context, bool *blocked, bool *completed
 );
 bool elf_model_compare(const struct elf_spawn_model_context *context);
 bool elf_model_compare_response(
     const struct elf_spawn_model_context *context, const struct pm_coordinator_response *response,
     enum pm_coordinator_response_kind kind, uint32_t type,
-    enum micros_pm_result result, uint64_t pid
+    enum pm_result result, uint64_t pid
 );
 bool elf_model_oracle_self_test(struct elf_spawn_model_context *context);
 

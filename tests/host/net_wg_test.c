@@ -505,7 +505,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     (void)bus_pump(bus);
     while (got_tot < sizeof(big_rx)) {
         size_t n = 0U;
-        enum micros_vfs_result rr = net_socket_recv(
+        enum vfs_result rr = net_socket_recv(
             &bus->b, &io_b, acc, big_rx + got_tot, sizeof(big_rx) - got_tot, 0U, &n, NULL, NULL
         );
 

@@ -43,7 +43,7 @@ bool tty_model_check_reply(
     struct tty_model *model,
     const struct tty_service_reply_action *action,
     uint32_t request_type,
-    enum micros_tty_result expected_result,
+    enum tty_result expected_result,
     uint64_t expected_request_id,
     uint64_t expected_transferred_count
 )

@@ -104,7 +104,7 @@ static bool user_runtime_test_prepare_process(
     size_t actor
 )
 {
-    struct micros_user_context context;
+    struct user_context context;
     uint64_t stack_address =
         USER_STACK_TOP - SV39_PAGE_SIZE;
 
