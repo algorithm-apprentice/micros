@@ -7,10 +7,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #ifdef MICROS_BSD_HOST_TEST
+#include <utime.h>
 #include "include/bsd/err.h"
 const char *getprogname(void);
 void setprogname(const char *progname);
@@ -26,6 +28,7 @@ void arc4random_buf(void *buf, size_t nbytes);
 unsigned int arc4random_uniform(unsigned int upper_bound);
 #else
 #include <err.h>
+#include <utime.h>
 #endif
 
 const char *__progname = "";
@@ -605,4 +608,18 @@ unsigned int arc4random_uniform(unsigned int upper_bound)
             return (unsigned int)(r % (uint32_t)upper_bound);
         }
     }
+}
+
+int utime(const char *path, const struct utimbuf *times)
+{
+    struct timespec ts[2];
+
+    if (times == NULL) {
+        return utimensat(AT_FDCWD, path, NULL, 0);
+    }
+    ts[0].tv_sec = times->actime;
+    ts[0].tv_nsec = 0L;
+    ts[1].tv_sec = times->modtime;
+    ts[1].tv_nsec = 0L;
+    return utimensat(AT_FDCWD, path, ts, 0);
 }

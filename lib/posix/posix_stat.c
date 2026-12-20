@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "lib/runtime/memory.h"
@@ -316,4 +317,24 @@ int futimens(int fd, const struct timespec times[2])
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
+}
+
+int utimes(const char *path, const struct timeval times[2])
+{
+    struct timespec ts[2];
+
+    if (times == NULL) {
+        return utimensat(AT_FDCWD, path, NULL, 0);
+    }
+    if (
+        times[0].tv_usec < 0 || times[0].tv_usec >= 1000000L
+        || times[1].tv_usec < 0 || times[1].tv_usec >= 1000000L
+    ) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    ts[0].tv_sec = times[0].tv_sec;
+    ts[0].tv_nsec = (long)times[0].tv_usec * 1000L;
+    ts[1].tv_sec = times[1].tv_sec;
+    ts[1].tv_nsec = (long)times[1].tv_usec * 1000L;
+    return utimensat(AT_FDCWD, path, ts, 0);
 }
