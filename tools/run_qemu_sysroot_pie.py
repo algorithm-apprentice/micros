@@ -73,9 +73,11 @@ PROBE_C = r"""
 #include <sys/queue.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <sysexits.h>
 #include <unistd.h>
+#include <utime.h>
 
 _Static_assert(__BITS(63, 0) == ~0ULL, "__BITS(63, 0) must be all ones");
 _Static_assert(roundup2(0x100000005ULL, 16U) == 0x100000010ULL, "roundup2 64-bit mask");
@@ -181,6 +183,32 @@ int main(int argc, char **argv)
     posix_spawnattr_t spattr;
     if (posix_spawnattr_init(&spattr) != 0 || posix_spawnattr_destroy(&spattr) != 0) {
         errx(6, "posix_spawnattr failed");
+    }
+
+    /* Exercise utimes() (including EINVAL on invalid tv_usec) and utime(). */
+    {
+        int tfd = open("/tmp/ut_probe", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        if (tfd < 0) {
+            err(6, "open ut_probe");
+        }
+        (void)close(tfd);
+        struct timeval bad_tv[2] = {{1700000000, 1000000}, {1700000000, 0}};
+        errno = 0;
+        if (utimes("/tmp/ut_probe", bad_tv) != -1 || errno != EINVAL) {
+            errx(6, "utimes invalid tv_usec did not return EINVAL");
+        }
+        struct timeval good_tv[2] = {{1700000100, 500000}, {1700000200, 250000}};
+        struct stat ust;
+        if (utimes("/tmp/ut_probe", good_tv) != 0 || stat("/tmp/ut_probe", &ust) != 0
+            || ust.st_mtime != 1700000200) {
+            errx(6, "utimes failed to update mtime");
+        }
+        struct utimbuf tb = {.actime = 1700000300, .modtime = 1700000400};
+        if (utime("/tmp/ut_probe", &tb) != 0 || stat("/tmp/ut_probe", &ust) != 0
+            || ust.st_mtime != 1700000400) {
+            errx(6, "utime failed to update mtime");
+        }
+        (void)unlink("/tmp/ut_probe");
     }
 
     void *h = dlopen("/lib/libcalc.so", RTLD_NOW);

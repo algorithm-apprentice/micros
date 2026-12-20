@@ -851,7 +851,7 @@ Status: **Complete**.
 
 ### Milestone 21: Clang/LLD RV64 sysroot, NetBSD userland reuse, and self-authored userland retirement
 
-Status: **In progress (M21.1 Clang/LLD RV64 `--sysroot` + BSD compatibility layer + `test-qemu-sysroot-pie` delivered; M21.2-M21.4 remaining per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
+Status: **In progress (M21.1 Clang/LLD RV64 `--sysroot` + BSD compat layer and M21.2 unmodified upstream `zlib 1.3.1` / `Lua 5.4.7` / `SQLite 3.49.1` on `ext2` root delivered; M21.3-M21.4 remaining per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
 
 #### Deliverables
 

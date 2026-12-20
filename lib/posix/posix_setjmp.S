@@ -5,8 +5,11 @@
 .section .text.setjmp, "ax", @progbits
 .balign 4
 .globl setjmp
+.globl _setjmp
 .type setjmp, @function
+.type _setjmp, @function
 setjmp:
+_setjmp:
     sd ra,    0(a0)
     sd sp,    8(a0)
     sd s0,   16(a0)
@@ -26,12 +29,16 @@ setjmp:
     li a0, 0
     ret
 .size setjmp, . - setjmp
+.size _setjmp, . - _setjmp
 
 .section .text.longjmp, "ax", @progbits
 .balign 4
 .globl longjmp
+.globl _longjmp
 .type longjmp, @function
+.type _longjmp, @function
 longjmp:
+_longjmp:
     ld ra,    0(a0)
     ld sp,    8(a0)
     ld s0,   16(a0)
@@ -50,6 +57,7 @@ longjmp:
     add a0, a1, t0
     ret
 .size longjmp, . - longjmp
+.size _longjmp, . - _longjmp
 
 .section .text.sigsetjmp, "ax", @progbits
 .balign 4

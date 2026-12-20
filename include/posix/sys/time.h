@@ -24,5 +24,6 @@ int setitimer(
     struct itimerval *restrict old_value
 );
 int getitimer(int which, struct itimerval *curr_value);
+int utimes(const char *path, const struct timeval times[2]);
 
 #endif

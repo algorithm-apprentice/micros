@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include "include/bsd/err.h"
 #include "include/bsd/fts.h"
@@ -540,6 +541,16 @@ static bool test_fts_traversal_and_cycle(void)
             (void)unlink(fpath);
         }
         (void)rmdir(sdir);
+    }
+
+    /* utime updates mtime cleanly via utimensat. */
+    {
+        struct utimbuf tb = {.actime = 1700000100, .modtime = 1700000200};
+        struct stat ust;
+
+        CHECK(utime(p2, &tb) == 0);
+        CHECK(stat(p2, &ust) == 0 && ust.st_mtime == 1700000200);
+        CHECK(utime(p2, NULL) == 0);
     }
 
     (void)unlink(plink);

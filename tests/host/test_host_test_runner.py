@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FAST_MODULES = (
     "test_check_docs", "test_check_elf_sections", "test_check_no_libcalls",
     "test_check_posix_conformance",
-    "test_embed_ramfs_seed", "test_package_board_image", "test_run_qemu_os_full",
+    "test_embed_ramfs_seed", "test_fetch_upstream", "test_package_board_image",
+    "test_run_qemu_os_full",
     "test_python_host_runtime", "test_validation_evidence", "test_source_snapshot",
     "test_host_test_runner",
 )
