@@ -1199,6 +1199,11 @@
       "targets": ["test-qemu-sysroot-pie"]
     },
     {
+      "name": "test-qemu-upstream-pkgs",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-upstream-pkgs"]
+    },
+    {
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
       "targets": ["test-qemu-vm-fault"]
@@ -2204,6 +2209,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-sysroot-pie" }
+      ]
+    },
+    {
+      "name": "test-qemu-upstream-pkgs",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-upstream-pkgs" }
       ]
     },
     {
