@@ -99,6 +99,7 @@ struct nvme_mmio_ops {
     void (*write64)(void *context, uintptr_t base, uint32_t offset, uint64_t value);
     void (*fence)(void *context);
     uint64_t (*virt_to_phys)(void *context, const void *ptr);
+    uint64_t (*now_ms)(void *context);
 };
 
 struct nvme_device {

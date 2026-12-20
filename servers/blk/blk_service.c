@@ -377,6 +377,15 @@ static void blk_nvme_mmio_write64(void *context, uintptr_t base, uint32_t offset
     *(volatile uint64_t *)(base + (uintptr_t)offset) = value;
 }
 
+static uint64_t blk_nvme_now_ms(void *ctx)
+{
+    uint64_t ms = 0U;
+
+    (void)ctx;
+    (void)micros_runtime_device_clock_ms(&ms);
+    return ms;
+}
+
 static bool blk_hw_probe_nvme(
     const struct device_slot_snapshot *snap,
     struct blk_device_info *info_out
@@ -472,6 +481,7 @@ static bool blk_hw_probe_nvme(
         .write64 = blk_nvme_mmio_write64,
         .fence = virtio_user_fence,
         .virt_to_phys = virtio_user_virt_to_phys,
+        .now_ms = blk_nvme_now_ms,
     };
     if (
         nvme_init(

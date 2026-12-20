@@ -230,7 +230,10 @@ struct mock_nvme_ctrl {
     bool inject_io_error;
     bool inject_cid_mismatch;
     bool inject_io_cfs;
+    bool inject_io_hang;
     bool inject_fatal;
+    uint64_t fake_clock_ms;
+    uint64_t clock_step_ms;
     struct nvme_dma *dma;
     uint64_t page_pas[NVME_DMA_PAGE_COUNT];
     uint8_t disk[MOCK_NVME_DISK_BYTES];
@@ -381,6 +384,9 @@ static void mock_nvme_process_io(struct mock_nvme_ctrl *c, uint16_t new_tail)
             c->csts |= NVME_CSTS_CFS;
             continue;
         }
+        if (c->inject_io_hang) {
+            continue;
+        }
         if (c->inject_io_error) {
             st = 0x80U;
         } else if (sqe->opcode == NVME_CMD_FLUSH) {
@@ -477,6 +483,14 @@ static void mock_nvme_fence(void *ctx)
 {
     (void)ctx;
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
+static uint64_t mock_nvme_now_ms(void *ctx)
+{
+    struct mock_nvme_ctrl *c = ctx;
+
+    c->fake_clock_ms += c->clock_step_ms;
+    return c->fake_clock_ms;
 }
 
 static bool run_nvme_suite(uint32_t lba_size)
@@ -598,6 +612,17 @@ static bool run_nvme_suite(uint32_t lba_size)
     CHECK(!nvme_read(&dev, &ops, 0U, 1U, rd));
     CHECK(!dev.initialized && ctrl.cc == 0U);
     ctrl.inject_cid_mismatch = false;
+
+    /* Wall-clock timeout via ops->now_ms fails closed deterministically on hung I/O. */
+    ops.now_ms = mock_nvme_now_ms;
+    ctrl.fake_clock_ms = 100U;
+    ctrl.clock_step_ms = 2500U;
+    CHECK(nvme_init(&dev, &dma, &ops, 0x40000000U, 0x4000U, 33U, false));
+    ctrl.inject_io_hang = true;
+    CHECK(!nvme_read(&dev, &ops, 0U, 1U, rd));
+    CHECK(!dev.initialized && ctrl.cc == 0U);
+    ctrl.inject_io_hang = false;
+    ops.now_ms = NULL;
 
     /* Missing CAP.CSS NVM command set bit rejects init cleanly. */
     ctrl.cap_omit_nvm_css = true;
