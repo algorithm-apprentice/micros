@@ -26,4 +26,56 @@ int setitimer(
 int getitimer(int which, struct itimerval *curr_value);
 int utimes(const char *path, const struct timeval times[2]);
 
+#define timerisset(tvp) ((tvp)->tv_sec != 0 || (tvp)->tv_usec != 0)
+#define timerclear(tvp) ((tvp)->tv_sec = (tvp)->tv_usec = 0)
+#define timercmp(tvp, uvp, cmp) \
+    (((tvp)->tv_sec == (uvp)->tv_sec) \
+        ? ((tvp)->tv_usec cmp (uvp)->tv_usec) \
+        : ((tvp)->tv_sec cmp (uvp)->tv_sec))
+#define timeradd(tvp, uvp, vvp) \
+    do { \
+        (vvp)->tv_sec = (tvp)->tv_sec + (uvp)->tv_sec; \
+        (vvp)->tv_usec = (tvp)->tv_usec + (uvp)->tv_usec; \
+        if ((vvp)->tv_usec >= 1000000L) { \
+            (vvp)->tv_sec++; \
+            (vvp)->tv_usec -= 1000000L; \
+        } \
+    } while (0)
+#define timersub(tvp, uvp, vvp) \
+    do { \
+        (vvp)->tv_sec = (tvp)->tv_sec - (uvp)->tv_sec; \
+        (vvp)->tv_usec = (tvp)->tv_usec - (uvp)->tv_usec; \
+        if ((vvp)->tv_usec < 0) { \
+            (vvp)->tv_sec--; \
+            (vvp)->tv_usec += 1000000L; \
+        } \
+    } while (0)
+
+#ifndef timespeccmp
+#define timespecisset(tsp) ((tsp)->tv_sec != 0 || (tsp)->tv_nsec != 0)
+#define timespecclear(tsp) ((tsp)->tv_sec = (tsp)->tv_nsec = 0)
+#define timespeccmp(tsp, usp, cmp) \
+    (((tsp)->tv_sec == (usp)->tv_sec) \
+        ? ((tsp)->tv_nsec cmp (usp)->tv_nsec) \
+        : ((tsp)->tv_sec cmp (usp)->tv_sec))
+#define timespecadd(tsp, usp, vsp) \
+    do { \
+        (vsp)->tv_sec = (tsp)->tv_sec + (usp)->tv_sec; \
+        (vsp)->tv_nsec = (tsp)->tv_nsec + (usp)->tv_nsec; \
+        if ((vsp)->tv_nsec >= 1000000000L) { \
+            (vsp)->tv_sec++; \
+            (vsp)->tv_nsec -= 1000000000L; \
+        } \
+    } while (0)
+#define timespecsub(tsp, usp, vsp) \
+    do { \
+        (vsp)->tv_sec = (tsp)->tv_sec - (usp)->tv_sec; \
+        (vsp)->tv_nsec = (tsp)->tv_nsec - (usp)->tv_nsec; \
+        if ((vsp)->tv_nsec < 0) { \
+            (vsp)->tv_sec--; \
+            (vsp)->tv_nsec += 1000000000L; \
+        } \
+    } while (0)
+#endif
+
 #endif

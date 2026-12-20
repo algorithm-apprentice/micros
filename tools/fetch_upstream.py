@@ -40,7 +40,17 @@ class ArchivePackage:
     top_dir: str
 
 
-PackageSpec = SubmodulePackage | ArchivePackage
+@dataclass(frozen=True)
+class GitSparsePackage:
+    name: str
+    version: str
+    license_name: str
+    url: str
+    commit: str
+    sparse_paths: tuple[str, ...]
+
+
+PackageSpec = SubmodulePackage | ArchivePackage | GitSparsePackage
 
 
 def sha256_file(path: Path) -> str:
@@ -88,6 +98,38 @@ def parse_manifest(manifest_path: Path) -> dict[str, PackageSpec]:
                 urls=urls,
                 sha256=digest,
                 top_dir=str(entry["top_dir"]),
+            )
+        elif kind == "git_sparse":
+            url = str(entry["url"])
+            if not url.startswith("https://"):
+                raise ValueError(f"package {name!r} git URL must use https://: {url!r}")
+            commit = str(entry["commit"]).lower()
+            if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+                raise ValueError(f"package {name!r} has invalid git commit SHA: {commit!r}")
+            raw_paths = entry.get("sparse_paths")
+            if not isinstance(raw_paths, list) or not raw_paths:
+                raise ValueError(f"package {name!r} requires non-empty sparse_paths")
+            sparse_paths: list[str] = []
+            for p in raw_paths:
+                raw_p = str(p)
+                if (
+                    not raw_p
+                    or raw_p.startswith("!")
+                    or any(ch in raw_p for ch in ("\\", "\n", "\r", "*", "?", "[", "]"))
+                ):
+                    raise ValueError(f"package {name!r} has unsafe sparse path: {p!r}")
+                sp = raw_p.strip("/")
+                segs = sp.split("/") if sp else []
+                if not segs or any(seg in ("", ".", "..", ".git") for seg in segs):
+                    raise ValueError(f"package {name!r} has unsafe sparse path: {p!r}")
+                sparse_paths.append(sp)
+            specs[name] = GitSparsePackage(
+                name=name,
+                version=str(entry["version"]),
+                license_name=str(entry["license"]),
+                url=url,
+                commit=commit,
+                sparse_paths=tuple(sparse_paths),
             )
         else:
             raise ValueError(f"unsupported package kind {kind!r} for {name!r}")
@@ -264,6 +306,121 @@ def fetch_archive_package(pkg: ArchivePackage, cache_dir: Path, extract_root: Pa
     return top_path
 
 
+def _sparse_fingerprint(pkg: GitSparsePackage) -> str:
+    payload = f"{pkg.commit}\n" + "\n".join(pkg.sparse_paths) + "\n"
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
+def _rmtree_force(path: Path) -> None:
+    def _onexc(_func: object, target: str, _exc: BaseException) -> None:
+        os.chmod(target, 0o700)
+        if os.path.isdir(target):
+            os.rmdir(target)
+        else:
+            os.unlink(target)
+
+    shutil.rmtree(path, onexc=_onexc)
+
+
+def _is_clean_sparse_checkout(
+    git: str,
+    cand: Path,
+    pkg: GitSparsePackage,
+    stamp_name: str,
+    fp: str,
+) -> bool:
+    stamp = cand / stamp_name
+    if not (cand / ".git").is_dir() or not stamp.is_file():
+        return False
+    try:
+        if stamp.read_text(encoding="ascii").strip() != fp:
+            return False
+    except (OSError, UnicodeDecodeError):
+        return False
+    head = subprocess.run(
+        [git, "-C", str(cand), "rev-parse", "HEAD"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if head.returncode != 0 or head.stdout.strip().lower() != pkg.commit:
+        return False
+    status = subprocess.run(
+        [git, "-C", str(cand), "status", "--porcelain", "--untracked-files=all"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if status.returncode != 0:
+        return False
+    expected_untracked = f"?? {stamp_name}"
+    for line in status.stdout.splitlines():
+        if line and line != expected_untracked:
+            return False
+    for rel in pkg.sparse_paths:
+        if not (cand / rel).is_dir():
+            return False
+    return True
+
+
+def fetch_git_sparse_package(pkg: GitSparsePackage, cache_dir: Path, extract_root: Path) -> Path:
+    git = shutil.which("git")
+    if git is None:
+        raise FileNotFoundError("git is required to fetch git_sparse upstream packages")
+    env = _clean_tls_env()
+    fp = _sparse_fingerprint(pkg)
+
+    cached_repo = cache_dir / f"{pkg.name}-{pkg.commit[:12]}"
+    target = extract_root / pkg.name
+    stamp_name = ".micros-git-sparse.sha256"
+
+    for cand in (target, cached_repo):
+        if _is_clean_sparse_checkout(git, cand, pkg, stamp_name, fp):
+            return cand
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(dir=cache_dir, prefix=f".{pkg.name}-"))
+    try:
+        subprocess.run([git, "-C", str(tmp_dir), "init", "--quiet"], check=True)
+        subprocess.run([git, "-C", str(tmp_dir), "remote", "add", "origin", pkg.url], check=True)
+        subprocess.run([git, "-C", str(tmp_dir), "config", "core.sparseCheckout", "true"], check=True)
+        subprocess.run([git, "-C", str(tmp_dir), "config", "core.sparseCheckoutCone", "true"], check=True)
+        sparse_lines = ["/*", "!/*/", *(f"/{p}/" for p in pkg.sparse_paths)]
+        (tmp_dir / ".git" / "info" / "sparse-checkout").write_text(
+            "\n".join(sparse_lines) + "\n", encoding="ascii"
+        )
+        subprocess.run(
+            [git, "-C", str(tmp_dir), "fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", pkg.commit],
+            env=env,
+            check=True,
+        )
+        subprocess.run([git, "-C", str(tmp_dir), "checkout", "--quiet", "FETCH_HEAD"], env=env, check=True)
+        head_out = subprocess.run(
+            [git, "-C", str(tmp_dir), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout.strip().lower()
+        if head_out != pkg.commit:
+            raise RuntimeError(f"git commit mismatch for {pkg.name}: expected {pkg.commit}, got {head_out}")
+        for rel in pkg.sparse_paths:
+            if not (tmp_dir / rel).is_dir():
+                raise RuntimeError(f"expected sparse path missing after checkout: {pkg.name}/{rel}")
+        (tmp_dir / stamp_name).write_text(fp + "\n", encoding="ascii")
+        if not _is_clean_sparse_checkout(git, tmp_dir, pkg, stamp_name, fp):
+            raise RuntimeError(f"fresh git_sparse checkout failed cleanliness check for {pkg.name}")
+        if cached_repo.exists():
+            _rmtree_force(cached_repo)
+        os.replace(tmp_dir, cached_repo)
+    except Exception:
+        if tmp_dir.exists():
+            _rmtree_force(tmp_dir)
+        raise
+    return cached_repo
+
+
 def ensure_package(
     repo_root: Path,
     manifest_path: Path,
@@ -277,6 +434,8 @@ def ensure_package(
     spec = specs[package_name]
     if isinstance(spec, SubmodulePackage):
         return verify_submodule_package(repo_root, spec)
+    if isinstance(spec, GitSparsePackage):
+        return fetch_git_sparse_package(spec, cache_dir, extract_root)
     return fetch_archive_package(spec, cache_dir, extract_root)
 
 

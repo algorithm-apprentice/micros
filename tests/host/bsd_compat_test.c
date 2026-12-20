@@ -18,7 +18,9 @@
 #include "include/bsd/getopt.h"
 #include "include/bsd/paths.h"
 #include "include/bsd/sys/queue.h"
+#include "include/bsd/sys/sysctl.h"
 #include "include/bsd/sysexits.h"
+#include "include/bsd/util.h"
 
 extern const char *getprogname(void);
 extern void setprogname(const char *progname);
@@ -38,6 +40,12 @@ extern int heapsort(
 extern unsigned int arc4random(void);
 extern void arc4random_buf(void *buf, size_t nbytes);
 extern unsigned int arc4random_uniform(unsigned int upper_bound);
+extern void *setmode(const char *mode_str);
+extern mode_t getmode(const void *set, mode_t mode);
+extern int signalnumber(const char *name);
+extern const char *signalname(int sig);
+extern int signalnext(int sig);
+extern void setproctitle(const char *fmt, ...);
 
 #define CHECK(expr) \
     do { \
@@ -561,6 +569,102 @@ static bool test_fts_traversal_and_cycle(void)
     return true;
 }
 
+static bool test_setmode_signals_and_util(void)
+{
+    mode_t saved_umask = umask(0022);
+    void *s = setmode("0755");
+    CHECK(s != NULL && getmode(s, 0600) == 0755);
+    free(s);
+
+    s = setmode("u=rwx,g=rx,o=r");
+    CHECK(s != NULL && getmode(s, 0) == 0754);
+    free(s);
+
+    s = setmode("a+X");
+    CHECK(s != NULL);
+    CHECK(getmode(s, 0644) == 0644);
+    CHECK(getmode(s, 0744) == 0755);
+    CHECK(getmode(s, S_IFDIR | 0644) == 0755);
+    free(s);
+
+    s = setmode("g=u,o-rwx");
+    CHECK(s != NULL && getmode(s, 0707) == 0770);
+    free(s);
+
+    /* Omitted who with '=' must clear all bits first, then set only bits allowed by ~umask. */
+    s = setmode("=rx");
+    CHECK(s != NULL && getmode(s, 0777) == 0555);
+    free(s);
+    s = setmode("=rwx");
+    CHECK(s != NULL && getmode(s, 0777) == 0755);
+    free(s);
+    s = setmode("=");
+    CHECK(s != NULL && getmode(s, 0777) == 0000);
+    free(s);
+
+    /* Copy bits under omitted who must respect ~umask. */
+    s = setmode("+u");
+    CHECK(s != NULL && getmode(s, 0700) == 0755);
+    free(s);
+
+    /* 'o' must not own or clear S_ISVTX. */
+    s = setmode("o=rx");
+    CHECK(s != NULL && getmode(s, 01777) == 01775);
+    free(s);
+    s = setmode("o+t");
+    CHECK(s != NULL && getmode(s, 0755) == 0755);
+    free(s);
+
+    /* Special bits 's' and 't' must remain unaffected by restrictive umask(0077). */
+    (void)umask(0077);
+    s = setmode("+t");
+    CHECK(s != NULL && getmode(s, 0700) == 01700);
+    free(s);
+    s = setmode("-t");
+    CHECK(s != NULL && getmode(s, 01700) == 0700);
+    free(s);
+    s = setmode("+s");
+    CHECK(s != NULL && getmode(s, 0700) == 06700);
+    free(s);
+    (void)umask(saved_umask);
+
+    CHECK(setmode("") == NULL && errno == EINVAL);
+    CHECK(setmode("999") == NULL && errno == EINVAL);
+    CHECK(setmode("u=z") == NULL && errno == EINVAL);
+
+    /* NetBSD signalnumber(3) returns 0 on unknown/numeric strings so kill -9 parses digits. */
+    CHECK(signalnumber("TERM") == SIGTERM && signalnumber("sigint") == SIGINT);
+    CHECK(signalnumber("HUP") == SIGHUP && signalnumber("NO_SUCH") == 0);
+    CHECK(signalnumber("9") == 0 && signalnumber("") == 0 && signalnumber(NULL) == 0);
+    CHECK(signalnumber("RTMIN") == 32 && signalnumber("RTMAX") == 63);
+    CHECK(signalnumber("RTMIN+1") == 33 && signalnumber("RTMAX-1") == 62);
+    CHECK(strcmp(signalname(SIGTERM), "TERM") == 0 && signalname(0) == NULL);
+    CHECK(strcmp(signalname(32), "RTMIN") == 0 && strcmp(signalname(63), "RTMAX") == 0);
+    CHECK(signalnext(0) == SIGHUP && signalnext(SIGHUP) == SIGINT);
+    CHECK(signalnext(31) == 32 && signalnext(63) == 0 && signalnext(99) == -1);
+
+    int mib[2] = {CTL_USER, USER_CS_PATH};
+    size_t plen = 0U;
+    char pbuf[64] = {0};
+    CHECK(sysctl(mib, 2U, NULL, &plen, NULL, 0U) == 0 && plen > 1U && plen <= sizeof(pbuf));
+    CHECK(sysctl(mib, 2U, pbuf, &plen, NULL, 0U) == 0 && strstr(pbuf, "/bin") != NULL);
+
+    char *dup = estrdup("netbsd");
+    CHECK(strcmp(dup, "netbsd") == 0);
+    free(dup);
+    void *mem = ecalloc(4U, 16U);
+    CHECK(mem != NULL);
+    free(mem);
+    /* Zero-sized ecalloc with huge peer must clamp both to 1 and not OOM. */
+    void *z1 = ecalloc(0U, SIZE_MAX);
+    void *z2 = ecalloc(SIZE_MAX, 0U);
+    CHECK(z1 != NULL && z2 != NULL);
+    free(z1);
+    free(z2);
+    setproctitle("bsd-test %d", 1);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -569,6 +673,7 @@ int main(void)
         || !test_fgetln_and_err_warn()
         || !test_getopt_long()
         || !test_fts_traversal_and_cycle()
+        || !test_setmode_signals_and_util()
     ) {
         return EXIT_FAILURE;
     }

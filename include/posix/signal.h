@@ -6,6 +6,7 @@
 
 typedef int sig_atomic_t;
 typedef uint64_t sigset_t;
+typedef void (*sig_t)(int);
 
 #define SIGHUP 1
 #define SIGINT 2
@@ -122,6 +123,7 @@ int sigaction(
     struct sigaction *restrict oldact
 );
 void (*signal(int signum, void (*handler)(int)))(int);
+int siginterrupt(int sig, int flag);
 int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
 int sigpending(sigset_t *set);
 int sigsuspend(const sigset_t *mask);
@@ -142,5 +144,10 @@ int sig2str(int signum, char *str);
 int str2sig(const char *restrict str, int *restrict pnum);
 void psignal(int signum, const char *message);
 void psiginfo(const siginfo_t *pinfo, const char *message);
+
+extern const char *const sys_signame[];
+int signalnumber(const char *name);
+const char *signalname(int sig);
+int signalnext(int sig);
 
 #endif

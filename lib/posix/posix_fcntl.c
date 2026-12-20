@@ -179,6 +179,26 @@ int fcntl(int fd, int cmd, ...)
     enum micros_application_client_error err;
     int arg = 0;
 
+    if (cmd == F_MAXFD) {
+        int max_fd = -1;
+
+        for (int i = SPAWN_DESCRIPTOR_CAPACITY - 1; i >= 0; --i) {
+            struct micros_application_vfs_result probe = {0};
+
+            if (
+                micros_application_fcntl((uint32_t)i, VFS_FCNTL_GETFD, 0U, &probe)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && probe.result == VFS_RESULT_OK
+            ) {
+                max_fd = i;
+                break;
+            }
+        }
+        if (max_fd < 0) {
+            return micros_posix_set_errno(EBADF);
+        }
+        return max_fd;
+    }
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }

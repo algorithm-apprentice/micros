@@ -234,4 +234,5 @@ jobs:
             cmake --build build/riscv64-os-full-test --target test-qemu-nvme-ext2-root
             cmake --build build/riscv64-os-full-test --target test-qemu-sysroot-pie
             cmake --build build/riscv64-os-full-test --target test-qemu-upstream-pkgs
+            cmake --build build/riscv64-os-full-test --target test-qemu-netbsd-userland
           fi

@@ -24,6 +24,7 @@ extern char *optarg;
 extern int optind;
 extern int opterr;
 extern int optopt;
+extern int optreset;
 
 #define POSIX_CLOSE_RESTART 0
 
@@ -117,6 +118,9 @@ int pause(void);
 int nice(int incr);
 
 int getopt(int argc, char *const argv[], const char *optstring);
+pid_t vfork(void);
+void *setmode(const char *mode_str);
+mode_t getmode(const void *set, mode_t mode);
 
 #define _POSIX_VERSION 202405L
 #define _POSIX2_VERSION 202405L

@@ -71,6 +71,7 @@ char *optarg;
 int optind = 1;
 int opterr = 1;
 int optopt;
+int optreset;
 static int sym_getopt_subind;
 static int sym_getopt_last_optind;
 static const char *sym_getopt_last_arg;
@@ -203,6 +204,8 @@ int isgraph(int c) { return c > 0x20 && c <= 0x7e; }
 int ispunct(int c) { return isgraph(c) && !isalnum(c); }
 int tolower(int c) { return isupper(c) ? c + ('a' - 'A') : c; }
 int toupper(int c) { return islower(c) ? c - ('a' - 'A') : c; }
+int isascii(int c) { return (c & ~0x7f) == 0; }
+int toascii(int c) { return c & 0x7f; }
 
 /* Memory & string operations (memcpy/memset provided by lib/runtime/memory_symbols.c) */
 void *memmove(void *dst, const void *src, size_t n)
@@ -845,6 +848,15 @@ int putenv(char *string)
 /* getopt */
 int getopt(int argc, char *const argv[], const char *optstring)
 {
+    if (optreset != 0) {
+        optreset = 0;
+        sym_getopt_subind = 0;
+        sym_getopt_last_optind = 0;
+        sym_getopt_last_arg = NULL;
+        if (optind <= 0) {
+            optind = 1;
+        }
+    }
     struct micros_posix_getopt_state st = {
         .optarg = optarg,
         .optind = optind,

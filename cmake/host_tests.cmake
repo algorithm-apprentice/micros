@@ -2284,9 +2284,11 @@ add_executable(
     lib/bsd/bsd_compat.c
     lib/bsd/bsd_getopt_long.c
     lib/bsd/bsd_fts.c
+    lib/bsd/bsd_setmode.c
+    lib/bsd/bsd_util.c
     tests/host/bsd_compat_test.c
 )
-target_compile_definitions(bsd_compat_test PRIVATE MICROS_BSD_HOST_TEST=1 _POSIX_C_SOURCE=200809L)
+target_compile_definitions(bsd_compat_test PRIVATE MICROS_BSD_HOST_TEST=1 _XOPEN_SOURCE=700)
 add_executable(
     net_control_test
     lib/virtio/virtio_net.c

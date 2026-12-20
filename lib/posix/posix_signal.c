@@ -312,6 +312,21 @@ void (*signal(int signum, void (*handler)(int)))(int)
     return oldact.sa_handler;
 }
 
+int siginterrupt(int sig, int flag)
+{
+    struct sigaction act;
+
+    if (sigaction(sig, NULL, &act) != 0) {
+        return -1;
+    }
+    if (flag == 0) {
+        /* SA_RESTART is intentionally unsupported per ADR-0164. */
+        return micros_posix_set_errno(ENOTSUP);
+    }
+    act.sa_flags &= ~SA_RESTART;
+    return sigaction(sig, &act, NULL);
+}
+
 int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
 {
     if (micros_posix_pthread_hooks != NULL) {

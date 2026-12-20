@@ -31,6 +31,49 @@
       ],
       "sha256": "6cebd1d8403fc58c30e93939b246f3e6e58d0765a5cd50546f16c00fd805d2c3",
       "top_dir": "sqlite-amalgamation-3490100"
+    },
+    "bmake": {
+      "version": "20260912",
+      "license": "BSD-3-Clause",
+      "kind": "archive",
+      "format": "tar.gz",
+      "filename": "bmake-20260912.tar.gz",
+      "urls": [
+        "https://www.crufty.net/ftp/pub/sjg/bmake-20260912.tar.gz"
+      ],
+      "sha256": "b6bd32964cbe451be2838822c9d200b7c7e76a2a5947c03feb71dc6bd72988bd",
+      "top_dir": "bmake"
+    },
+    "netbsd": {
+      "version": "netbsd-10",
+      "license": "BSD-3-Clause",
+      "kind": "git_sparse",
+      "url": "https://github.com/NetBSD/src.git",
+      "commit": "867ccd5d6198a56fff172ae3740f72868d1972ce",
+      "sparse_paths": [
+        "bin/sh",
+        "bin/cat",
+        "bin/echo",
+        "bin/kill",
+        "bin/ln",
+        "bin/mkdir",
+        "bin/pwd",
+        "bin/rmdir",
+        "bin/sync",
+        "bin/test",
+        "usr.bin/basename",
+        "usr.bin/cmp",
+        "usr.bin/cut",
+        "usr.bin/dirname",
+        "usr.bin/head",
+        "usr.bin/printf",
+        "usr.bin/sed",
+        "usr.bin/tee",
+        "usr.bin/tr",
+        "usr.bin/uniq",
+        "usr.bin/wc",
+        "usr.bin/xargs"
+      ]
     }
   }
 }
