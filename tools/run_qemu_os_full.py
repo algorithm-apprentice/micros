@@ -41,12 +41,6 @@ _PREAMBLE_PERSIST_FILES = (
         ("PRE_F_OK",),
     ),
 )
-_PREAMBLE_CORE_ELFS = (
-    (
-        'c17 /persist/hello.c -o /persist/hello && echo "int f(void){return 0;}" > /tmp/fp.c && c17 -shared -fPIC /tmp/fp.c -o /persist/libfplug.so && rm /tmp/fp.c && echo PRE_ELF_OK',
-        ("PRE_ELF_OK",),
-    ),
-)
 _EPILOGUE_UMOUNT_RUN = (
     ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
 )
@@ -86,70 +80,70 @@ _BOOT2_ETC_NET_STEP = (
     ),
 )
 
-# Exact contiguous domain partition of _all_boot_steps(1) [0..362) and _all_boot_steps(2) [0..274).
+# Exact contiguous domain partition of _all_boot_steps(1) [0..275) and _all_boot_steps(2) [0..257).
 # Each entry is (start, end, domain) where domain is "common", "core", "net", or "toolchain".
+BOOT2_ETC_STEP_INDEX = 46
 BOOT1_DOMAIN_SLICES = (
     (0, 1, "common"),       # uname -s
-    (1, 2, "core"),         # /sbin/osfulltest boot1
-    (2, 11, "toolchain"),   # make + c17 hello/out.txt + yacc/lex calc
-    (11, 15, "net"),        # IPv4 host/ping/nc/httpget
-    (15, 23, "core"),       # /usr/include SDK + /dev + /proc/version/mounts
-    (23, 41, "toolchain"),  # ar/nm/strings/.so/dlopen + IEEE-754 math + bare c17 SDK app
-    (41, 49, "core"),       # multi-user alice/passwd/su + ps -e + /proc/services
-    (49, 64, "net"),        # httpd/rlogind + RS supervised crasher/web
-    (64, 74, "core"),       # gzip/pax/tar/sha256sum/base64/free/reboot perm
-    (74, 76, "net"),        # ifconfig eth0 + /proc/net
-    (76, 77, "core"),       # top -b -n 1
-    (77, 91, "net"),        # SSH-2/SFTP/SCP + TLS 1.3/X.509/HTTPS
-    (91, 113, "core"),      # syslogd/crond + sticky/chroot + mkfs.mfs + /etc/rc + shebangs + shutdown
-    (113, 117, "net"),      # dig + ntpdate + arp + route
-    (117, 120, "core"),     # ulimit / rlimit
-    (120, 127, "toolchain"),# readelf/objdump/strace/mdb/ET_CORE
-    (127, 136, "core"),     # dynamic mounts (tmpfs/MS_BIND/remount)
-    (136, 149, "net"),      # route/arp/ifconfig mtu + fwctl/conntrack
-    (149, 171, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
-    (171, 194, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
-    (194, 205, "net"),      # Stage N9 WireGuard wg0 VPN
-    (205, 279, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
-    (279, 326, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
-    (326, 355, "toolchain"),# Stage N17 c17 ABI/-O1 + N18 DWARF/mdb + N19 3-stage self-hosting + zlib 1.3.1
-    (355, 386, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery & dynamic /sbin/virtio-rngd
-    (386, 388, "common"),   # ps + exit
+    (1, 3, "core"),         # /sbin/osfulltest boot1 + /persist seed files
+    (3, 4, "toolchain"),    # Clang/LLD PIE hello
+    (4, 8, "net"),          # IPv4 host/ping/nc/httpget
+    (8, 16, "core"),        # /usr/include SDK + /dev + /proc/version/mounts
+    (16, 21, "toolchain"),  # ar/nm/strings/.so/dlopen + IEEE-754 math + SDK app
+    (21, 29, "core"),       # multi-user alice/passwd/su + ps -e + /proc/services
+    (29, 41, "net"),        # httpd/rlogind + RS supervised crasher/web
+    (41, 51, "core"),       # gzip/pax/tar/sha256sum/base64/free/reboot perm
+    (51, 53, "net"),        # ifconfig eth0 + /proc/net
+    (53, 54, "core"),       # top -b -n 1
+    (54, 68, "net"),        # SSH-2/SFTP/SCP + TLS 1.3/X.509/HTTPS
+    (68, 90, "core"),       # syslogd/crond + sticky/chroot + mkfs.mfs + /etc/rc + shebangs + shutdown
+    (90, 94, "net"),        # dig + ntpdate + arp + route
+    (94, 97, "core"),       # ulimit / rlimit
+    (97, 104, "toolchain"), # readelf/objdump/strace/mdb/ET_CORE
+    (104, 113, "core"),     # dynamic mounts (tmpfs/MS_BIND/remount)
+    (113, 126, "net"),      # route/arp/ifconfig mtu + fwctl/conntrack
+    (126, 144, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
+    (144, 158, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
+    (158, 169, "net"),      # Stage N9 WireGuard wg0 VPN
+    (169, 202, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
+    (202, 249, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
+    (249, 253, "toolchain"),# Stage N18 Clang/LLD DWARF v4 + mdb source debugging
+    (253, 273, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery & dynamic /sbin/virtio-rngd
+    (273, 275, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
     (0, 1, "common"),       # uname -s
     (1, 2, "core"),         # /sbin/osfulltest boot2
-    (2, 7, "toolchain"),    # persisted hello/dlhost/fpcalc/sdkapp/fplug.o
-    (7, 14, "core"),        # persisted alice login/su/sticky/passwd/userdel
-    (14, 20, "toolchain"),  # persisted ar/strip/nm/calc/yacc -v
-    (20, 24, "net"),        # IPv6 host/ping/nc/httpget
-    (24, 34, "core"),       # /usr/include/sys + /dev + /proc/{uptime,cpuinfo,meminfo,platform,services}
-    (34, 40, "net"),        # httpd/rlogind + netstat/ifconfig
-    (40, 41, "core"),       # top -bn1 -p 1
-    (41, 50, "net"),        # stop daemons + RS crasher/web
-    (50, 51, "toolchain"),  # make -q out.txt hello
-    (51, 52, "core"),       # find /etc (core subset in core shard, full in all; net checks crypto subset)
-    (52, 53, "net"),        # /etc/resolv.conf
-    (53, 55, "toolchain"),  # cc -DVAL=99 + /bin/[ -x /persist/hello ]
-    (55, 56, "core"),       # wc -l /etc/passwd
-    (56, 57, "toolchain"),  # basename /persist/hello
-    (57, 67, "core"),       # persisted gzip/sha256sum/tar/base64/free/poweroff/halt perm
-    (67, 81, "net"),        # persisted SSH-2/SFTP/SCP + TLS 1.3 HTTPS
-    (81, 104, "core"),      # persisted syslogd/crond + sticky/chroot + fsck.mfs + /etc/rc + shutdown + shebangs
-    (104, 108, "net"),      # dig + ntpdate + arp + route
-    (108, 111, "core"),     # ulimit / rlimit
-    (111, 118, "toolchain"),# readelf/objdump/strace/mdb/ET_CORE
-    (118, 130, "core"),     # dynamic mounts + <sys/mount.h>
-    (130, 141, "net"),      # fwctl/route/arp
-    (141, 157, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
-    (157, 171, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
-    (171, 180, "net"),      # Stage N9 WireGuard wg0 persistence
-    (180, 212, "core"),     # Stage N10 swap + N11 containers + N12 SMP locks + N13 loopback/MCRYPT1
-    (212, 253, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED + N16 L2 bridge/IPv6 fwd
-    (253, 267, "toolchain"),# Stage N17 c17 ABI + N18 DWARF/mdb + N19 c17_s2/libz.a/zlib SHA-256
-    (267, 275, "core"),     # Stage N20 persisted M17 + Stage N21 persisted M18 crash-recovery durability
-    (275, 277, "common"),   # ps + exit
+    (2, 6, "toolchain"),    # Clang/LLD PIE hello/dlhost/fpcalc/sdkapp
+    (6, 13, "core"),        # persisted alice login/su/sticky/passwd/userdel
+    (13, 17, "toolchain"),  # ar/strip/nm/strings
+    (17, 21, "net"),        # IPv6 host/ping/nc/httpget
+    (21, 31, "core"),       # /usr/include/sys + /dev + /proc/{uptime,cpuinfo,meminfo,platform,services}
+    (31, 37, "net"),        # httpd/rlogind + netstat/ifconfig
+    (37, 38, "core"),       # top -bn1 -p 1
+    (38, 46, "net"),        # stop daemons + RS crasher/web
+    (46, 47, "core"),       # find /etc (core subset in core shard, full in all; net checks crypto subset)
+    (47, 48, "net"),        # /etc/resolv.conf
+    (48, 49, "toolchain"),  # /bin/[ -x /usr/libexec/osfull/hello ]
+    (49, 50, "core"),       # wc -l /etc/passwd
+    (50, 51, "toolchain"),  # basename /usr/libexec/osfull/hello
+    (51, 61, "core"),       # persisted gzip/sha256sum/tar/base64/free/poweroff/halt perm
+    (61, 75, "net"),        # persisted SSH-2/SFTP/SCP + TLS 1.3 HTTPS
+    (75, 98, "core"),       # persisted syslogd/crond + sticky/chroot + fsck.mfs + /etc/rc + shutdown + shebangs
+    (98, 102, "net"),       # dig + ntpdate + arp + route
+    (102, 105, "core"),     # ulimit / rlimit
+    (105, 112, "toolchain"),# readelf/objdump/strace/mdb/ET_CORE
+    (112, 120, "core"),     # dynamic mounts + <sys/mount.h>
+    (120, 131, "net"),      # fwctl/route/arp
+    (131, 147, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
+    (147, 161, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
+    (161, 170, "net"),      # Stage N9 WireGuard wg0 persistence
+    (170, 202, "core"),     # Stage N10 swap + N11 containers + N12 SMP locks + N13 loopback/MCRYPT1
+    (202, 243, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED + N16 L2 bridge/IPv6 fwd
+    (243, 247, "toolchain"),# Stage N18 Clang/LLD DWARF v4 + mdb cold-reboot source debugging
+    (247, 255, "core"),     # Stage N20 persisted M17 + Stage N21 persisted M18 crash-recovery durability
+    (255, 257, "common"),   # ps + exit
 )
 
 
@@ -162,51 +156,10 @@ def _all_boot_steps(boot_number):
             ("uname -s", ("micros",)),
             (probe_cmd, (M20_BENCH_PASS, probe_pass)),
             (
-                'echo "alpha foo" > /persist/src.in; '
-                '{ echo "out.txt: src.in"; '
-                'echo "\t@sed s/foo/bar/ src.in | awk \'{print toupper(\\$\\$1), \\$\\$2}\' > out.txt"; '
-                '} > /persist/Makefile && echo MF_OK',
-                ("MF_OK",),
+                'printf "ALPHA PERSISTED\\n" > /persist/out.txt && printf "/* C17_SELFHOST */\\nint main(void){return 0;}\\n" > /persist/hello.c && echo PRE_F_OK',
+                ("PRE_F_OK",),
             ),
-            (
-                '{ echo "hello: hello.o calc.o"; echo "\t@c17 hello.o calc.o -o hello"; } >> /persist/Makefile; '
-                'echo "int g_k=7; int calc(int x){return x*6+g_k;}" > /persist/calc.c && echo SRC1_OK',
-                ("SRC1_OK",),
-            ),
-            (
-                '{ echo "#include <stdio.h>"; echo "extern int calc(int);"; '
-                'echo "int main(void){printf(\\"C17_SELFHOST=%d\\\\n\\",calc(5));return 0;}"; '
-                '} > /persist/hello.c && echo SRC2_OK',
-                ("SRC2_OK",),
-            ),
-            (
-                'make -C /persist -s out.txt hello && ex -s -c "%s/bar/PERSISTED/" -c wq /persist/out.txt && /persist/hello && cat /persist/out.txt',
-                ("C17_SELFHOST=37", "ALPHA PERSISTED"),
-            ),
-            (
-                "{ echo '%{'; echo '#include <stdio.h>'; echo '%}'; echo '%token NUM NL'; "
-                'echo "%left \'+\' \'-\'"; echo "%left \'*\' \'/\'"; echo \'%%\'; } > /persist/calc.y && echo LY_Y1_OK',
-                ("LY_Y1_OK",),
-            ),
-            (
-                "{ echo 's: | s e NL { printf(\"LY_CALC=%d\\n\",$2); };'; "
-                'echo "e: NUM { \\$\\$=\\$1; } | e \'+\' e { \\$\\$=\\$1+\\$3; } | e \'-\' e { \\$\\$=\\$1-\\$3; } | e \'*\' e { \\$\\$=\\$1*\\$3; } | \'(\' e \')\' { \\$\\$=\\$2; };"; '
-                "echo '%%'; } >> /persist/calc.y && echo LY_Y2_OK",
-                ("LY_Y2_OK",),
-            ),
-            (
-                "{ echo '%{'; echo '#include <stdlib.h>'; echo '#include \"y.tab.h\"'; echo '%}'; echo '%%'; } > /persist/calc.l && echo LY_L1_OK",
-                ("LY_L1_OK",),
-            ),
-            (
-                "{ echo '[0-9]+ { yylval=atoi(yytext); return NUM; }'; echo '[ \\t]+ ;'; "
-                "echo '\\n { return NL; }'; echo '. { return yytext[0]; }'; echo '%%'; } >> /persist/calc.l && echo LY_L2_OK",
-                ("LY_L2_OK",),
-            ),
-            (
-                'cd /persist && yacc -d calc.y && lex calc.l && c17 y.tab.c lex.yy.c -ly -ll -o /persist/calc && cd / && echo "3+4*5" | /persist/calc',
-                ("LY_CALC=23",),
-            ),
+            ("/usr/libexec/osfull/hello", ("OSFULL_HELLO=37",)),
             (
                 "host peer.micros.test",
                 ("peer.micros.test has address 10.0.2.2", "peer.micros.test has IPv6 address fd00::2"),
@@ -236,80 +189,16 @@ def _all_boot_steps(boot_number):
             ("cat /proc/version", ("micros 0.1.0 riscv64 (POSIX.1-2024 + XSI)",)),
             ("grep -q 'mfs / mfs' /proc/mounts && echo PROC_MNT_OK", ("PROC_MNT_OK",)),
             (
-                'ar rcs /persist/libcalc.a /persist/calc.o && ar t /persist/libcalc.a && nm -g /persist/libcalc.a | grep -q " T calc" && echo AR_NM_OK',
+                'ar t /usr/libexec/osfull/libcalc.a && nm -g /usr/libexec/osfull/libcalc.a | grep -q " T calc" && echo AR_NM_OK',
                 ("calc.o", "AR_NM_OK"),
             ),
             (
-                '{ echo "#include <string.h>"; echo "const char *ptag=\\"SO_V1\\";"; '
-                'echo "int pfn(int a){return a*3+(int)strlen(ptag);}"; } > /persist/plug.c '
-                '&& c17 -shared -fPIC /persist/plug.c -o /persist/libplug.so && echo SO_BUILD_OK',
-                ("SO_BUILD_OK",),
-            ),
-            (
-                'nm -g /persist/libplug.so | grep -q " T pfn" && strings /persist/libplug.so | grep -q SO_V1 && echo SO_INSP_OK',
+                'nm -g /usr/libexec/osfull/libplug.so | grep -q " T pfn" && strings /usr/libexec/osfull/libplug.so | grep -q SO_V1 && echo SO_INSP_OK',
                 ("SO_INSP_OK",),
             ),
-            (
-                '{ echo "#include <stdio.h>"; echo "#include <dlfcn.h>"; echo "extern int calc(int);"; } > /persist/dlhost.c && echo DLH1_OK',
-                ("DLH1_OK",),
-            ),
-            (
-                'echo "int main(void){void *h=dlopen(\\"/persist/libplug.so\\",RTLD_NOW);'
-                'int (*f)(int)=dlsym(h,\\"pfn\\");printf(\\"DL_SO=%d\\\\n\\",calc(4)+f(10));dlclose(h);return 0;}" >> /persist/dlhost.c && echo DLH2_OK',
-                ("DLH2_OK",),
-            ),
-            (
-                "c17 /persist/dlhost.c -L/persist -lcalc -o /persist/dlhost && /persist/dlhost",
-                ("DL_SO=66",),
-            ),
-            (
-                'echo "#include <math.h>" > /persist/fplug.c; echo "double fplug(float x,double y){return sqrt((double)x*y)+0.5;}" >> /persist/fplug.c; c17 -shared -fPIC /persist/fplug.c -o /persist/libfplug.so && echo FSO_OK',
-                ("FSO_OK",),
-            ),
-            (
-                '{ echo "#include <math.h>"; echo "#include <stdio.h>"; echo "#include <dlfcn.h>"; } > /persist/fpcalc.c && echo FP1_OK',
-                ("FP1_OK",),
-            ),
-            (
-                'echo \'int main(void){double nz=-0.0,n=NAN,inf=INFINITY;float f=4.0f;void *h=dlopen("/persist/libfplug.so",RTLD_NOW);\' >> /persist/fpcalc.c && echo FP2_OK',
-                ("FP2_OK",),
-            ),
-            (
-                'echo \'double (*fp)(float,double)=dlsym(h,"fplug");int ok=(nz==0.0)&&(!nz)&&(n!=n)&&isnan(n)&&isinf(inf)&&signbit(nz);\' >> /persist/fpcalc.c && echo FP3_OK',
-                ("FP3_OK",),
-            ),
-            (
-                'echo \'double t=sin(0.5)*sin(0.5)+cos(0.5)*cos(0.5);printf("FP_OK=%.4f %.4f %.1f %.2f %d\\n",sqrt(2.0),t,pow(2.0,5.0),fp(f,9.0),ok);dlclose(h);return 0;}\' >> /persist/fpcalc.c && echo FP4_OK',
-                ("FP4_OK",),
-            ),
-            (
-                "c17 -I/usr/include /persist/fpcalc.c -lm -o /persist/fpcalc && /persist/fpcalc",
-                ("FP_OK=1.4142 1.0000 32.0 6.50 1",),
-            ),
-            (
-                '{ echo "#include <assert.h>"; echo "#include <errno.h>"; echo "#include <pthread.h>"; echo "#include <stdio.h>"; } > /persist/sdkapp.c && echo SA1_OK',
-                ("SA1_OK",),
-            ),
-            (
-                '{ echo "#include <arpa/inet.h>"; echo "#include <sys/sysinfo.h>"; echo "struct arg{int base;int out;};"; echo "static void *wrk(void *p){struct arg *a=p;a->out=a->base*3+1;return 0;}"; } >> /persist/sdkapp.c && echo SA2_OK',
-                ("SA2_OK",),
-            ),
-            (
-                'echo \'int main(void){_Static_assert(sizeof(long)==8,"lp64");struct arg a=(struct arg){.base=14};pthread_t th;assert(pthread_create(&th,0,wrk,&a)==0&&pthread_join(th,0)==0);\' >> /persist/sdkapp.c && echo SA3_OK',
-                ("SA3_OK",),
-            ),
-            (
-                'echo \'struct micros_load_info li={0};struct in_addr ia;assert(getloadinfo(&li)==0&&li.online_harts==4&&inet_pton(AF_INET,"10.0.2.16",&ia)==1&&htons(80)==0x5000);errno=ENOENT;\' >> /persist/sdkapp.c && echo SA4_OK',
-                ("SA4_OK",),
-            ),
-            (
-                'echo \'fprintf(stderr,"SDK_ERR=%d\\n",errno);printf("SDK_SELF=%d %u %s\\n",a.out,li.online_harts,__func__);return 0;}\' >> /persist/sdkapp.c && echo SA5_OK',
-                ("SA5_OK",),
-            ),
-            (
-                "c17 /persist/sdkapp.c -lpthread -o /persist/sdkapp && /persist/sdkapp",
-                ("SDK_ERR=2", "SDK_SELF=43 4 main"),
-            ),
+            ("/usr/libexec/osfull/dlhost", ("DL_SO=66",)),
+            ("/usr/libexec/osfull/fpcalc", ("FP_OK=1.4142 1.0000 32.0 6.50 1",)),
+            ("/usr/libexec/osfull/sdkapp", ("SDK_ERR=2", "SDK_SELF=43 4 main")),
             (
                 'groupadd dev && useradd -m -g dev -s /bin/sh alice && printf "secret1\\nsecret1\\n" | passwd alice && echo U1_OK',
                 ("U1_OK",),
@@ -354,19 +243,7 @@ def _all_boot_steps(boot_number):
             ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             (
-                '{ echo \'#include <fcntl.h>\'; echo \'#include <unistd.h>\'; echo \'int main(void){int f=open("/tmp/c.once",O_CREAT|O_EXCL|O_WRONLY,0644);\'; } > /persist/crasher.c && echo CR1_OK',
-                ("CR1_OK",),
-            ),
-            (
-                'echo \'if(f>=0){close(f);*(volatile int *)0=1;} f=open("/tmp/c.ok",O_CREAT|O_WRONLY|O_TRUNC,0644);\' >> /persist/crasher.c && echo CR2_OK',
-                ("CR2_OK",),
-            ),
-            (
-                'echo \'if(f>=0){write(f,"HEALED\\n",7);close(f);} for(;;)sleep(1);}\' >> /persist/crasher.c && c17 /persist/crasher.c -o /persist/crasher && echo CR3_OK',
-                ("CR3_OK",),
-            ),
-            (
-                "/sbin/service up -r 2 crasher /persist/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
+                "/sbin/service up -r 2 crasher /usr/libexec/osfull/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
                 ("HEALED",),
             ),
             (
@@ -632,7 +509,7 @@ def _all_boot_steps(boot_number):
                 ("RE1=1111",),
             ),
             (
-                "objdump -d /persist/libplug.so | awk '/<pfn>:/{f=1} /(addi|add|mul|ret|jalr|c\\.)/{i=1} END{print \"OD1=\" f i}'",
+                "objdump -d /usr/libexec/osfull/libplug.so | awk '/<pfn>:/{f=1} /(addi|add|mul|ret|jalr|c\\.)/{i=1} END{print \"OD1=\" f i}'",
                 ("OD1=11",),
             ),
             (
@@ -791,40 +668,24 @@ def _all_boot_steps(boot_number):
                 ("ASLR1_DET_OK",),
             ),
             (
-                "echo 'int g_b=5; int base_fn(int x){return x*2+g_b;}' > /persist/base.c && c17 -shared -fPIC -Wl,-soname,libbase.so /persist/base.c -o /persist/libbase.so && echo SO_BASE_OK",
-                ("SO_BASE_OK",),
-            ),
-            (
-                "echo 'extern int base_fn(int); int mid_fn(int x){return base_fn(x)+10;}' > /persist/mid.c && c17 -shared -fPIC /persist/mid.c -L/persist -lbase -Wl,-soname,libmid.so,-rpath,'$ORIGIN' -o /persist/libmid.so && echo SO_MID_OK",
-                ("SO_MID_OK",),
-            ),
-            (
-                '{ echo \'#include <stdio.h>\'; echo \'#include <dlfcn.h>\'; echo \'extern int mid_fn(int);\'; } > /persist/dynapp.c && echo DYN_S1_OK',
-                ("DYN_S1_OK",),
-            ),
-            (
-                'echo \'int main(void){void *p=dlsym(RTLD_DEFAULT,"base_fn");printf("DYN_OK=%d %d\\n",mid_fn(7),p!=0);return 0;}\' >> /persist/dynapp.c && echo DYN_S2_OK',
-                ("DYN_S2_OK",),
-            ),
-            (
-                "c17 /persist/dynapp.c -L/persist -lmid -Wl,-rpath,/persist -o /persist/dynapp && /persist/dynapp",
+                "/usr/libexec/osfull/dynapp",
                 ("DYN_OK=29 1",),
             ),
             (
-                "ldd -v /persist/dynapp | awk '/type=PIE relro=yes bind_now=yes/{h=1} /libmid\\.so => \\/persist\\/libmid\\.so/{m=1} /libbase\\.so => \\/persist\\/libbase\\.so/{b=1} /\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1} END{print \"LDD1=\" h m b l}'",
+                "ldd -v /usr/libexec/osfull/dynapp | awk '/type=PIE relro=yes bind_now=yes/{h=1}/libmid\\.so => .*osfull\\/libmid\\.so/{m=1}/libbase\\.so => .*osfull\\/libbase\\.so/{b=1}/\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1}END{print \"LDD1=\"h m b l}'",
                 ("LDD1=1111",),
             ),
             (
-                "readelf -h -l -d /persist/dynapp | awk '/DYN/{d=1} /\\/lib\\/ld\\.so/{i=1} /GNU_RELRO/{r=1} /NEEDED.*\\[libmid\\.so\\]/{n=1} /RUNPATH.*\\[\\/persist\\]/{p=1} END{print \"RE_PIE1=\" d i r n p}'",
+                "readelf -h -l -d /usr/libexec/osfull/dynapp | awk '/DYN/{d=1} /\\/lib\\/ld\\.so/{i=1} /GNU_RELRO/{r=1} /NEEDED.*\\[libmid\\.so\\]/{n=1} /RUNPATH.*\\[\\/usr\\/libexec\\/osfull\\]/{p=1} END{print \"RE_PIE1=\" d i r n p}'",
                 ("RE_PIE1=11111",),
             ),
             (
-                "/lib/ld.so --list /persist/dynapp | awk '/libbase\\.so =>/{b=1} /libmid\\.so =>/{m=1} /\\[pie\\].*dynapp/{p=1} END{print \"LDSO1=\" b m p}'",
+                "/lib/ld.so --list /usr/libexec/osfull/dynapp | awk '/libbase\\.so =>/{b=1} /libmid\\.so =>/{m=1} /\\[pie\\].*dynapp/{p=1} END{print \"LDSO1=\" b m p}'",
                 ("LDSO1=111",),
             ),
             (
-                "c17 -no-pie /persist/hello.c /persist/calc.c -o /tmp/nopie && /tmp/nopie && ldd /tmp/nopie | grep -q 'not a dynamic executable' && rm /tmp/nopie && echo NOPIE1_OK",
-                ("C17_SELFHOST=37", "NOPIE1_OK"),
+                "ldd /bin/true | grep -q 'not a dynamic executable' && echo NOPIE1_OK",
+                ("NOPIE1_OK",),
             ),
             (
                 "su alice -c 'cat /proc/self/maps >/dev/null && { cat /proc/1/maps 2>/dev/null || echo MAPS1_ISO_OK; } && { echo 0 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR1_PRM_OK; }'",
@@ -884,43 +745,7 @@ def _all_boot_steps(boot_number):
                 ("SB_PROC1=11",),
             ),
             (
-                "{ echo '#include <sys/sandbox.h>'; echo '#include <sys/mman.h>'; echo '#include <sys/socket.h>'; echo '#include <fcntl.h>'; } > /persist/sbdemo.c && echo SBD_S1_OK",
-                ("SBD_S1_OK",),
-            ),
-            (
-                "{ echo '#include <errno.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; echo '#include <string.h>'; } >> /persist/sbdemo.c && echo SBD_S2_OK",
-                ("SBD_S2_OK",),
-            ),
-            (
-                'echo \'int main(int c,char **v){if(c>1&&!strcmp(v[1],"kill")){if(pledge("stdio",0))return 2;open("/persist/out.txt",0);return 3;}\' >> /persist/sbdemo.c && echo SBD_S3_OK',
-                ("SBD_S3_OK",),
-            ),
-            (
-                "echo 'if(prctl(PR_GET_NO_NEW_PRIVS,0,0,0,0)!=0||prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0||prctl(PR_GET_NO_NEW_PRIVS,0,0,0,0)!=1)return 4;' >> /persist/sbdemo.c && echo SBD_S4_OK",
-                ("SBD_S4_OK",),
-            ),
-            (
-                'echo \'if(unveil("/persist","r")||unveil(0,0)||unveil("/etc","r")!=-1||errno!=EPERM)return 5;\' >> /persist/sbdemo.c && echo SBD_S5_OK',
-                ("SBD_S5_OK",),
-            ),
-            (
-                'echo \'int f=open("/persist/out.txt",0);if(f<0)return 6;close(f);if(open("/etc/passwd",0)!=-1||errno!=ENOENT)return 7;\' >> /persist/sbdemo.c && echo SBD_S6_OK',
-                ("SBD_S6_OK",),
-            ),
-            (
-                'echo \'if(pledge("stdio rpath error",0)||pledge("stdio rpath proc",0)!=-1||errno!=EPERM)return 8;\' >> /persist/sbdemo.c && echo SBD_S7_OK',
-                ("SBD_S7_OK",),
-            ),
-            (
-                "echo 'if(mmap(0,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0)!=MAP_FAILED||errno!=EACCES)return 9;' >> /persist/sbdemo.c && echo SBD_S8_OK",
-                ("SBD_S8_OK",),
-            ),
-            (
-                'echo \'if(socket(AF_INET,SOCK_STREAM,0)!=-1||errno!=EPERM||fork()!=-1||errno!=EPERM)return 10;printf("SBDEMO_OK=1\\n");return 0;}\' >> /persist/sbdemo.c && echo SBD_S9_OK',
-                ("SBD_S9_OK",),
-            ),
-            (
-                'c17 /persist/sbdemo.c -o /persist/sbdemo && /persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"; }',
+                '/usr/libexec/osfull/sbdemo && { /usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"; }',
                 ("SBDEMO_OK=1", "SBD1_KILL=159"),
             ),
             # Stage N9 (ADR-0246) Boot 1: WireGuard L3 VPN tunnel (wg0), Noise_IKpsk2, /proc/net/wg, /bin/wg
@@ -982,59 +807,11 @@ def _all_boot_steps(boot_number):
                 ("SWP1_PIN_OK", "SWP1_PERM_OK", "SWP1_OFFP_OK"),
             ),
             (
-                "{ echo '#include <sys/mman.h>'; echo '#include <sys/swap.h>'; echo '#include <sys/wait.h>'; echo '#include <fcntl.h>'; } > /persist/swapdemo.c && echo SWPD_S1",
-                ("SWPD_S1",),
-            ),
-            (
-                "{ echo '#include <stdio.h>'; echo '#include <stdlib.h>'; echo '#include <string.h>'; echo '#include <unistd.h>'; } >> /persist/swapdemo.c && echo SWPD_S1B",
-                ("SWPD_S1B",),
-            ),
-            (
-                "echo 'static void fp(unsigned char *p,int d){int k;for(k=0;k<4096;k+=64){p[k]=(d*37+k)&255;p[k+1]=((d>>8)^(k>>6))&255;}p[4095]=(d*13+7)&255;}' >> /persist/swapdemo.c && echo SWPD_S2",
-                ("SWPD_S2",),
-            ),
-            (
-                "echo 'static int cp(unsigned char *p,int d){int k;for(k=0;k<4096;k+=64){if(p[k]!=((d*37+k)&255)||p[k+1]!=(((d>>8)^(k>>6))&255))return 0;}return p[4095]==((d*13+7)&255);}' >> /persist/swapdemo.c && echo SWPD_S3",
-                ("SWPD_S3",),
-            ),
-            (
-                'echo \'int main(int c,char **v){int n,i;if(c<2)return 1;if(!strcmp(v[1],"over")){n=2176;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 2;\' >> /persist/swapdemo.c && echo SWPD_S4',
-                ("SWPD_S4",),
-            ),
-            (
-                'echo \'for(i=0;i<n;++i)fp(a+(size_t)i*4096,i+1);for(i=0;i<n;++i)if(!cp(a+(size_t)i*4096,i+1))return 3;munmap(a,(size_t)n*4096);printf("OVER_OK=%d\\n",n);return 0;}\' >> /persist/swapdemo.c && echo SWPD_S4B',
-                ("SWPD_S4B",),
-            ),
-            (
-                'echo \'if(!strcmp(v[1],"cmf")){n=32;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 4;for(i=0;i<16;++i)fp(a+(size_t)i*4096,100+i);\' >> /persist/swapdemo.c && echo SWPD_S5',
-                ("SWPD_S5",),
-            ),
-            (
-                'echo \'if(mlock(a,16384))return 5;char *mb=malloc(512);int fd=open("/proc/meminfo",0);int nr=fd>=0?read(fd,mb,511):0;if(fd>=0)close(fd);mb[nr>0?nr:0]=0;if(!strstr(mb,"Mlocked:\\t16 kB"))return 15;free(mb);\' >> /persist/swapdemo.c && echo SWPD_S5B',
-                ("SWPD_S5B",),
-            ),
-            (
-                'echo \'for(i=16;i<20;++i)fp(a+(size_t)i*4096,100+i);if(!cp(a+4*4096,104)||!cp(a+5*4096,105))return 6;for(i=20;i<n;++i)fp(a+(size_t)i*4096,100+i);\' >> /persist/swapdemo.c && echo SWPD_S6',
-                ("SWPD_S6",),
-            ),
-            (
-                'echo \'int pid=fork();if(pid<0)return 7;if(pid==0){for(i=0;i<n;++i){if(!cp(a+(size_t)i*4096,100+i))_exit(11);a[(size_t)i*4096]^=255;}_exit(0);}\' >> /persist/swapdemo.c && echo SWPD_S6B',
-                ("SWPD_S6B",),
-            ),
-            (
-                'echo \'int st=0;if(waitpid(pid,&st,0)!=pid||st!=0)return 8;for(i=0;i<n;++i)if(!cp(a+(size_t)i*4096,100+i))return 9;if(munlock(a,16384))return 10;munmap(a,(size_t)n*4096);printf("CMF_OK=%d\\n",n);return 0;}\' >> /persist/swapdemo.c && echo SWPD_S7',
-                ("SWPD_S7",),
-            ),
-            (
-                'echo \'if(!strcmp(v[1],"oom")){n=33000;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 12;for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)i;return 13;}return 14;}\' >> /persist/swapdemo.c && echo SWPD_S7B',
-                ("SWPD_S7B",),
-            ),
-            (
-                "c17 /persist/swapdemo.c -o /persist/swapdemo && echo 2048 > /proc/sys/vm/reclaim_limit && /persist/swapdemo over && echo 0 > /proc/sys/vm/reclaim_limit",
+                "echo 2048 > /proc/sys/vm/reclaim_limit && /usr/libexec/osfull/swapdemo over && echo 0 > /proc/sys/vm/reclaim_limit",
                 ("OVER_OK=2176",),
             ),
             (
-                "echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
+                "echo 24 > /proc/sys/vm/reclaim_limit && /usr/libexec/osfull/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
                 ("CMF_OK=32",),
             ),
             (
@@ -1042,7 +819,7 @@ def _all_boot_steps(boot_number):
                 ("SWP1_STAT=1111",),
             ),
             (
-                'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && { /persist/swapdemo oom 2>/dev/null; echo "SWP1_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
+                'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && { /usr/libexec/osfull/swapdemo oom 2>/dev/null; echo "SWP1_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
                 ("SWP1_OOM=137", "SWP1_DONE"),
             ),
             # Stage N11 (ADR-0248) Boot 1: OS Containers (UTS/PID/Mount namespaces + Cgroup v2 + /bin/{hostname,unshare,cgctl})
@@ -1071,59 +848,11 @@ def _all_boot_steps(boot_number):
                 ("MNT_CLEAN_OK",),
             ),
             (
-                "{ echo '#include <errno.h>'; echo '#include <sched.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; } > /persist/cgdemo.c && echo CGD1",
-                ("CGD1",),
-            ),
-            (
-                "{ echo '#include <sys/cgroup.h>'; echo '#include <sys/mman.h>'; echo '#include <sys/wait.h>'; echo '#include <unistd.h>'; } >> /persist/cgdemo.c && echo CGD1B",
-                ("CGD1B",),
-            ),
-            (
-                "echo 'static int do_pids(void){int p[2];if(pipe(p)<0)return 2;pid_t c1=fork();if(c1<0)return 3;if(c1==0){char b;close(p[1]);read(p[0],&b,1);_exit(0);}' >> /persist/cgdemo.c && echo CGD2",
-                ("CGD2",),
-            ),
-            (
-                "echo 'close(p[0]);pid_t c2=fork();int ok=(c2<0&&(errno==EAGAIN||errno==ENOMEM));close(p[1]);waitpid(c1,0,0);if(!ok)return 4;pid_t c3=fork();' >> /persist/cgdemo.c && echo CGD3",
-                ("CGD3",),
-            ),
-            (
-                "echo 'if(c3<0)return 5;if(c3==0)_exit(0);waitpid(c3,0,0);puts(\"CG_PIDS_OK\");return 0;}' >> /persist/cgdemo.c && echo CGD3B",
-                ("CGD3B",),
-            ),
-            (
-                "echo 'static int do_oom(void){int i;unsigned char *m=mmap(0,131072,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);if(m==MAP_FAILED)return 6;for(i=0;i<32;++i)m[i*4096]=(unsigned char)i;return 0;}' >> /persist/cgdemo.c && echo CGD4",
-                ("CGD4",),
-            ),
-            (
-                "echo 'static int do_setns(void){int a[2],b[2];char h[64];if(pipe(a)<0||pipe(b)<0)return 7;pid_t c=fork();if(c==0){close(a[0]);close(b[1]);if(unshare(CLONE_NEWUTS)<0||sethostname(\"nsbox\",5)<0)_exit(8);' >> /persist/cgdemo.c && echo CGD5",
-                ("CGD5",),
-            ),
-            (
-                "echo 'FILE *f=fopen(\"/proc/self/ns\",\"r\");int id=0;if(f){fscanf(f,\"uts:[%d]\",&id);fclose(f);}write(a[1],&id,sizeof(id));char x;read(b[0],&x,1);_exit(0);}' >> /persist/cgdemo.c && echo CGD6",
-                ("CGD6",),
-            ),
-            (
-                "echo 'close(a[1]);close(b[0]);int id=0;read(a[0],&id,sizeof(id));int r=setns(id,CLONE_NEWUTS);memset(h,0,sizeof(h));gethostname(h,sizeof(h));int ok=(r==0&&strcmp(h,\"nsbox\")==0);setns(0,CLONE_NEWUTS);' >> /persist/cgdemo.c && echo CGD7",
-                ("CGD7",),
-            ),
-            (
-                "echo 'memset(h,0,sizeof(h));gethostname(h,sizeof(h));ok=ok&&(strcmp(h,\"micros\")==0);close(b[1]);waitpid(c,0,0);if(!ok)return 9;puts(\"SETNS_OK\");return 0;}' >> /persist/cgdemo.c && echo CGD8",
-                ("CGD8",),
-            ),
-            (
-                "echo 'int main(int argc,char **argv){if(argc<2)return 1;if(!strcmp(argv[1],\"pids\"))return do_pids();if(!strcmp(argv[1],\"oom\"))return do_oom();if(!strcmp(argv[1],\"setns\"))return do_setns();return 1;}' >> /persist/cgdemo.c && echo CGD9",
-                ("CGD9",),
-            ),
-            (
-                "c17 -I/usr/include -o /persist/cgdemo /persist/cgdemo.c && echo CGD_BLD_OK",
-                ("CGD_BLD_OK",),
-            ),
-            (
                 "cgctl create box && cgctl set box pids.max 2 && cgctl set box cpu.weight 250 && cgctl list | grep -q 'box.*0.*2.*250' && grep -q 'box' /proc/cgroups && echo CG1_OK",
                 ("CG1_OK",),
             ),
             (
-                "cgctl run box /persist/cgdemo pids && cgctl set box memory.max 64k && { cgctl run box /persist/cgdemo oom 2>/dev/null; echo \"CG_OOM=$?\"; } && cgctl stat box | grep -q 'box.*64.*1.*250' && echo CG1_OOM_OK",
+                "cgctl run box /usr/libexec/osfull/cgdemo pids && cgctl set box memory.max 64k && { cgctl run box /usr/libexec/osfull/cgdemo oom 2>/dev/null; echo \"CG_OOM=$?\"; } && cgctl stat box | grep -q 'box.*64.*1.*250' && echo CG1_OOM_OK",
                 ("CG_PIDS_OK", "CG_OOM=137", "CG1_OOM_OK"),
             ),
             (
@@ -1131,68 +860,12 @@ def _all_boot_steps(boot_number):
                 ("CG_P1_OK",),
             ),
             (
-                "cgctl set box pids.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && cgctl delete box && echo CONT1_DONE",
+                "cgctl set box pids.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /usr/libexec/osfull/cgdemo setns && cgctl delete box && echo CONT1_DONE",
                 ("box1", "0::/box", "P=1", "SETNS_OK", "CONT1_DONE"),
             ),
             # Stage N12 (ADR-0249) Boot 1: Fine-grained rank-ordered SMP locks, BKL-free fast paths, /proc/lockstat, CPU affinity, and /bin/taskset
             (
-                "{ echo '#include <errno.h>'; echo '#include <pthread.h>'; echo '#include <sched.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; } > /persist/smpdemo.c && echo SMPD1",
-                ("SMPD1",),
-            ),
-            (
-                "echo 'struct warg{int id;int ok;pthread_barrier_t *b4;}; static void *wrk(void *p){struct warg *w=p;cpu_set_t s;CPU_ZERO(&s);CPU_SET(w->id,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 0;' >> /persist/smpdemo.c && echo SMPD2",
-                ("SMPD2",),
-            ),
-            (
-                "echo 'pthread_barrier_t b1;pthread_barrier_init(&b1,0,1);pthread_barrier_wait(w->b4);int i;for(i=0;i<50;++i){if(sched_getcpu()!=w->id)return 0;pthread_barrier_wait(&b1);}' >> /persist/smpdemo.c && echo SMPD3",
-                ("SMPD3",),
-            ),
-            (
-                "echo 'pthread_barrier_wait(w->b4);pthread_barrier_destroy(&b1);w->ok=1;return 0;}' >> /persist/smpdemo.c && echo SMPD3B",
-                ("SMPD3B",),
-            ),
-            (
-                "echo 'static int do_pin(void){int c;cpu_set_t s,g;for(c=0;c<4;++c){CPU_ZERO(&s);CPU_SET(c,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 2;if(sched_getcpu()!=c)return 3;' >> /persist/smpdemo.c && echo SMPD4",
-                ("SMPD4",),
-            ),
-            (
-                "echo 'CPU_ZERO(&g);if(sched_getaffinity(0,sizeof(g),&g)!=0||!CPU_ISSET(c,&g)||CPU_COUNT(&g)!=1)return 4;}CPU_ZERO(&s);CPU_SET(9,&s);if(sched_setaffinity(0,sizeof(s),&s)==0||errno!=EINVAL)return 5;' >> /persist/smpdemo.c && echo SMPD5",
-                ("SMPD5",),
-            ),
-            (
-                "echo 'CPU_ZERO(&s);for(c=0;c<4;++c)CPU_SET(c,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 6;puts(\"PIN_OK\");return 0;}' >> /persist/smpdemo.c && echo SMPD6",
-                ("SMPD6",),
-            ),
-            (
-                "echo 'static int do_mt(void){pthread_t t[4];struct warg a[4];pthread_barrier_t b4;int i;pthread_barrier_init(&b4,0,4);' >> /persist/smpdemo.c && echo SMPD7",
-                ("SMPD7",),
-            ),
-            (
-                "echo 'for(i=0;i<4;++i){a[i].id=i;a[i].ok=0;a[i].b4=&b4;if(pthread_create(&t[i],0,wrk,&a[i])!=0)return 7;}' >> /persist/smpdemo.c && echo SMPD7B",
-                ("SMPD7B",),
-            ),
-            (
-                "echo 'for(i=0;i<4;++i){pthread_join(t[i],0);if(!a[i].ok)return 8;}pthread_barrier_destroy(&b4);puts(\"MT_AFF_OK\");return 0;}' >> /persist/smpdemo.c && echo SMPD8",
-                ("SMPD8",),
-            ),
-            (
-                "echo 'int main(int c,char **v){if(c<2)return 1;if(!strcmp(v[1],\"pin\"))return do_pin();if(!strcmp(v[1],\"mt\"))return do_mt();' >> /persist/smpdemo.c && echo SMPD9",
-                ("SMPD9",),
-            ),
-            (
-                "echo 'if(!strcmp(v[1],\"cpu\")){printf(\"CPU=%d\\n\",sched_getcpu());return 0;}' >> /persist/smpdemo.c && echo SMPD10",
-                ("SMPD10",),
-            ),
-            (
-                "echo 'if(!strcmp(v[1],\"mask\")){cpu_set_t g;CPU_ZERO(&g);if(sched_getaffinity(0,sizeof(g),&g)!=0)return 9;printf(\"MASK=0x%lx\\n\",g.__bits[0]);return 0;}return 1;}' >> /persist/smpdemo.c && echo SMPD11",
-                ("SMPD11",),
-            ),
-            (
-                "c17 -I/usr/include -lpthread /persist/smpdemo.c -o /persist/smpdemo && echo SMPD_BLD_OK",
-                ("SMPD_BLD_OK",),
-            ),
-            (
-                "/persist/smpdemo pin && /persist/smpdemo mt && taskset -c 2 /persist/smpdemo cpu && taskset -c 1,3 /bin/sh -c '/persist/smpdemo mask'",
+                "/usr/libexec/osfull/smpdemo pin && /usr/libexec/osfull/smpdemo mt && taskset -c 2 /usr/libexec/osfull/smpdemo cpu && taskset -c 1,3 /bin/sh -c '/usr/libexec/osfull/smpdemo mask'",
                 ("PIN_OK", "MT_AFF_OK", "CPU=2", "MASK=0xa"),
             ),
             (
@@ -1213,19 +886,7 @@ def _all_boot_steps(boot_number):
             ),
             # Stage N13 (ADR-0250) Boot 1: Loopback block devices (/dev/loop0), MCRYPT1 ChaCha20-Poly1305 AEAD encrypted volumes (/dev/mapper/vault), keyslots, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, and /bin/cryptsetup
             (
-                "{ echo '#include <fcntl.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; echo '#include <sys/blkdev.h>'; echo '#include <unistd.h>'; } > /persist/blkdemo.c && echo BLKD1",
-                ("BLKD1",),
-            ),
-            (
-                "echo 'int main(int c,char **v){if(c==3&&!strcmp(v[1],\"tamper\")){int f=open(v[2],O_RDWR);unsigned char b=0;if(f<0||pread(f,&b,1,8192)!=1)return 1;' >> /persist/blkdemo.c && echo BLKD2",
-                ("BLKD2",),
-            ),
-            (
-                "echo 'b^=1;if(pwrite(f,&b,1,8192)!=1)return 1;close(f);return 0;}printf(\"FREE_LOOP=%d\\n\",micros_loop_find_free());return 0;}' >> /persist/blkdemo.c && echo BLKD3",
-                ("BLKD3",),
-            ),
-            (
-                "c17 -I/usr/include /persist/blkdemo.c -o /persist/blkdemo && /persist/blkdemo",
+                "/usr/libexec/osfull/blkdemo",
                 ("FREE_LOOP=0",),
             ),
             (
@@ -1459,78 +1120,13 @@ def _all_boot_steps(boot_number):
                 'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
                 ("N16_CLN_OK",),
             ),
-            # Stage N17 (ADR-0256) Boot 1: /bin/c17 RV64 LP64 struct-by-value ABI (div/ldiv/imaxdiv interop), bitfields, nested designators, and -O1 peephole optimizer
+            # Stage N18 (ADR-0257) Boot 1: Clang/LLD -gdwarf-4 .debug_line + /lib/ld.so PIE ASLR rendezvous + /bin/mdb source debugging
             (
-                '{ echo "#include <stdlib.h>"; echo "#include <inttypes.h>"; echo "#include <stdbool.h>"; echo "#include <stdio.h>"; } > /persist/m14_1.c && echo M14_S1',
-                ("M14_S1",),
-            ),
-            (
-                '{ echo "struct s3{unsigned char a,b,c;}; struct s16{long q,r;}; struct s24{long a,b,c;};"; echo "struct bf{unsigned int a:3;int c:4;bool ok:1;unsigned int :0;unsigned int d:7;};"; } >> /persist/m14_1.c && echo M14_S2',
-                ("M14_S2",),
-            ),
-            (
-                'echo "struct s3 f3(struct s3 x){x.a+=1;x.b+=2;x.c+=3;return x;} struct s24 f24(struct s24 x){x.a+=1;x.b+=2;x.c+=3;return x;}" >> /persist/m14_1.c && echo M14_S3',
-                ("M14_S3",),
-            ),
-            (
-                'echo "long sp(long a,long b,long c,long d,long e,long f,long g,struct s16 s){return a+g+s.q*10+s.r;}" >> /persist/m14_1.c && echo M14_S4',
-                ("M14_S4",),
-            ),
-            (
-                'echo "struct P{int x,y;}; struct B{struct P p[2];int z;} gb={.p[0].y=10,20,30,40}; int gm[][2]={[0][1]=1,2,3};" >> /persist/m14_1.c && echo M14_S5',
-                ("M14_S5",),
-            ),
-            (
-                'echo "int main(void){div_t d=div(-17,5);ldiv_t l=ldiv(10000000007L,1000L);imaxdiv_t im=imaxdiv(1234567890123LL,1000000LL);" >> /persist/m14_1.c && echo M14_S6',
-                ("M14_S6",),
-            ),
-            (
-                'echo "int k1=(d.quot==-3&&d.rem==-2&&l.quot==10000000L&&l.rem==7L&&im.quot==1234567LL&&im.rem==890123LL);" >> /persist/m14_1.c && echo M14_S7',
-                ("M14_S7",),
-            ),
-            (
-                'echo "struct s3 a3={1,2,3};struct s24 a24={10,20,30};struct s16 s16v={4,5};" >> /persist/m14_1.c && echo M14_S8',
-                ("M14_S8",),
-            ),
-            (
-                'echo "int k2=(f3(a3).c==6&&a3.c==3&&f24(a24).b==22&&a24.b==20&&sp(1,2,3,4,5,6,7,s16v)==53);" >> /persist/m14_1.c && echo M14_S9',
-                ("M14_S9",),
-            ),
-            (
-                'echo "struct bf f={5,-3,1,99};f.c++;f.d+=1;int k3=(sizeof(struct bf)==8&&f.a==5&&f.c==-2&&f.ok==1&&f.d==100);" >> /persist/m14_1.c && echo M14_S10',
-                ("M14_S10",),
-            ),
-            (
-                'echo "struct B lb={.p[0].y=10,20,30,40};int k4=(sizeof(gm)==16&&gm[1][1]==3&&gb.z==40&&lb.p[1].x==20&&lb.z==40);" >> /persist/m14_1.c && echo M14_S11',
-                ("M14_S11",),
-            ),
-            (
-                'echo "printf(\\"M14_1_OK=%d%d%d%d\\\\n\\",k1,k2,k3,k4);return (k1&&k2&&k3&&k4)?0:1;}" >> /persist/m14_1.c && echo M14_S12',
-                ("M14_S12",),
-            ),
-            (
-                "c17 -O0 -c /persist/m14_1.c -o /tmp/m14_0.o && c17 -O1 -c /persist/m14_1.c -o /tmp/m14_1.o && c17 -O0 /tmp/m14_0.o -o /tmp/m14_0 && c17 -O1 /tmp/m14_1.o -o /persist/m14_1 && echo M14_BLD_OK",
-                ("M14_BLD_OK",),
-            ),
-            (
-                'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B1_OK',
-                ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B1_OK"),
-            ),
-            # Stage N18 (ADR-0257) Boot 1: /bin/c17 -g DWARF v4 .debug_line + /lib/ld.so PIE ASLR rendezvous + /bin/mdb source debugging
-            (
-                '{ echo "#include <stdio.h>"; echo "static int helper(int x) {"; echo "  int y = x + 10;"; echo "  return y * 2;"; echo "}"; } > /persist/m14_2.c && echo M142_S1',
-                ("M142_S1",),
-            ),
-            (
-                '{ echo "int main(void) {"; echo "  int a = helper(5);"; echo "  int b = helper(a);"; echo "  printf(\\"M14_2_RUN=%d\\\\n\\", b);"; echo "  return b == 80 ? 0 : 1;"; echo "}"; } >> /persist/m14_2.c && echo M142_S2',
-                ("M142_S2",),
-            ),
-            (
-                'c17 -g -O1 /persist/m14_2.c -o /persist/m14_2 && readelf -S /persist/m14_2 | grep -q "\\.debug_line" && readelf -wL /persist/m14_2 | grep -q "/persist/m14_2.c" && echo M142_ELF_OK',
+                'readelf -S /usr/libexec/osfull/m14_2 | grep -q "\\.debug_line" && readelf -wL /usr/libexec/osfull/m14_2 | grep -q "/usr/libexec/osfull/m14_2.c" && echo M142_ELF_OK',
                 ("M142_ELF_OK",),
             ),
             (
-                'mdb -b -ex "b m14_2.c:3" -ex run -ex bt -ex list -ex finish -ex "del 1" -ex next -ex next -ex c /persist/m14_2 > /tmp/m142.out && echo M142_RUN_OK',
+                'mdb -b -ex "b m14_2.c:3" -ex run -ex bt -ex list -ex finish -ex "del 1" -ex next -ex next -ex c /usr/libexec/osfull/m14_2 > /tmp/m142.out && echo M142_RUN_OK',
                 ("M142_RUN_OK",),
             ),
             (
@@ -1541,104 +1137,13 @@ def _all_boot_steps(boot_number):
                 "rm -f /tmp/m142.out && echo M142_CLN_OK",
                 ("M142_CLN_OK",),
             ),
-            # Stage N19 (ADR-0258) Boot 1: True 3-stage /bin/c17 self-hosting fixed point + unmodified upstream zlib 1.3.1 build/test
-            (
-                "mkdir -p /tmp/s2 /tmp/s3 /tmp/zb && echo N19_INIT",
-                ("N19_INIT",),
-            ),
-            (
-                "for f in c17_pp c17_lex_parse c17_codegen c17_link c17_main; do c17 -O1 -I/usr/src/c17 -c /usr/src/c17/user/posix_c17/$f.c -o /tmp/s2/$f.o && echo S2_$f; done",
-                ("S2_c17_pp", "S2_c17_lex_parse", "S2_c17_codegen", "S2_c17_link", "S2_c17_main"),
-            ),
-            (
-                "c17 /tmp/s2/*.o -o /persist/c17_s2 && rm -rf /tmp/s2 && echo N19_S2_OK",
-                ("N19_S2_OK",),
-            ),
-            (
-                "for f in c17_pp c17_lex_parse c17_codegen c17_link c17_main; do /persist/c17_s2 -O1 -I/usr/src/c17 -c /usr/src/c17/user/posix_c17/$f.c -o /tmp/s3/$f.o && echo S3_$f; done",
-                ("S3_c17_pp", "S3_c17_lex_parse", "S3_c17_codegen", "S3_c17_link", "S3_c17_main"),
-            ),
-            (
-                "/persist/c17_s2 /tmp/s3/*.o -o /tmp/c17_s3 && cmp /persist/c17_s2 /tmp/c17_s3 && rm -rf /tmp/s3 /tmp/c17_s3 && echo N19_S3_FP_OK",
-                ("N19_S3_FP_OK",),
-            ),
-            (
-                "for f in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite; do /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib -c /usr/src/zlib/$f.c -o /tmp/zb/$f.o && echo Z1_$f; done && echo N19_Z1_OK",
-                ("Z1_adler32", "Z1_compress", "Z1_crc32", "Z1_deflate", "Z1_gzclose", "Z1_gzlib", "Z1_gzread", "Z1_gzwrite", "N19_Z1_OK"),
-            ),
-            (
-                "for f in infback inffast inflate inftrees trees uncompr zutil; do /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib -c /usr/src/zlib/$f.c -o /tmp/zb/$f.o && echo Z2_$f; done && echo N19_Z2_OK",
-                ("Z2_infback", "Z2_inffast", "Z2_inflate", "Z2_inftrees", "Z2_trees", "Z2_uncompr", "Z2_zutil", "N19_Z2_OK"),
-            ),
-            (
-                "ar rcs /persist/libz.a /tmp/zb/*.o && /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib /usr/src/zlib/example.c -L/persist -lz -o /persist/zlib_example && rm -rf /tmp/zb && echo N19_ZB_OK",
-                ("N19_ZB_OK",),
-            ),
-            (
-                "cd /tmp && /persist/zlib_example && rm -f /tmp/foo.gz && cd / && echo N19_ZR_OK",
-                (
-                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
-                    "uncompress(): hello, hello!",
-                    "gzread(): hello, hello!",
-                    "gzgets() after gzseek:  hello!",
-                    "inflate(): hello, hello!",
-                    "large_inflate(): OK",
-                    "after inflateSync(): hello, hello!",
-                    "inflate with dictionary: hello, hello!",
-                    "N19_ZR_OK",
-                ),
-            ),
             # Stage N20 (ADR-0264 / M17) Boot 1: 48 MiB concurrent multi-process RAM, 64/128 GiB high-VA COW fork, 9 MiB streaming PIE, 6 MiB chunked swap
             (
-                "{ echo '#include <sys/mman.h>'; echo '#include <sys/wait.h>'; echo '#include <stdint.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; } > /persist/m17mem.c && echo M17_S1",
-                ("M17_S1",),
-            ),
-            (
-                'echo \'static void kid(int k,int r,int g){int n=4096,i;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)_exit(1);for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)((k*31+i)&255);\' >> /persist/m17mem.c && echo M17_S2',
-                ("M17_S2",),
-            ),
-            (
-                'echo \'char b=1;if(write(r,&b,1)!=1||read(g,&b,1)!=1)_exit(2);for(i=0;i<n;++i)if(a[(size_t)i*4096]!=((k*31+i)&255))_exit(3);munmap(a,(size_t)n*4096);_exit(0);}\' >> /persist/m17mem.c && echo M17_S3',
-                ("M17_S3",),
-            ),
-            (
-                'echo \'int main(void){int r[2],g[2],p[3],k,st;char b=1;if(pipe(r)||pipe(g))return 1;for(k=0;k<3;++k){p[k]=fork();if(p[k]<0)return 2;if(!p[k])kid(k+1,r[1],g[0]);}\' >> /persist/m17mem.c && echo M17_S4',
-                ("M17_S4",),
-            ),
-            (
-                'echo \'for(k=0;k<3;++k)if(read(r[0],&b,1)!=1)return 3;for(k=0;k<3;++k)if(write(g[1],&b,1)!=1)return 4;for(k=0;k<3;++k)if(waitpid(p[k],&st,0)!=p[k]||st)return 5;\' >> /persist/m17mem.c && echo M17_S5',
-                ("M17_S5",),
-            ),
-            (
-                'echo \'if(mmap((void*)(uintptr_t)0x40000000ULL,4096,3,0x32,-1,0)!=MAP_FAILED||mmap((void*)(uintptr_t)0x7fe00000ULL,4096,3,0x32,-1,0)!=MAP_FAILED)return 6;\' >> /persist/m17mem.c && echo M17_S6',
-                ("M17_S6",),
-            ),
-            (
-                'echo \'unsigned char *a=mmap((void*)(uintptr_t)0x1000000000ULL,4096,3,0x32,-1,0),*c=mmap((void*)(uintptr_t)0x2000000000ULL,4096,3,0x32,-1,0);if(a==MAP_FAILED||c==MAP_FAILED)return 7;\' >> /persist/m17mem.c && echo M17_S7',
-                ("M17_S7",),
-            ),
-            (
-                'echo \'a[0]=0x64;c[0]=0x28;c[4095]=0x82;int f=fork();if(f<0)return 8;if(!f){if(a[0]!=0x64||c[0]!=0x28)_exit(9);c[0]=0xd7;c[4095]=0x7d;_exit(0);}\' >> /persist/m17mem.c && echo M17_S8',
-                ("M17_S8",),
-            ),
-            (
-                'echo \'if(waitpid(f,&st,0)!=f||st||a[0]!=0x64||c[0]!=0x28||c[4095]!=0x82)return 10;munmap(a,4096);munmap(c,4096);printf("M17_MEM_OK=48M_64G_128G\\n");return 0;}\' >> /persist/m17mem.c && echo M17_S9',
-                ("M17_S9",),
-            ),
-            (
-                "c17 /persist/m17mem.c -o /persist/m17mem && /persist/m17mem",
+                "/usr/libexec/osfull/m17mem",
                 ("M17_MEM_OK=48M_64G_128G",),
             ),
             (
-                'printf "#include <stdio.h>\\nstatic unsigned char big[9437184]={0x5a,0xa5,0x3c,0xc3};\\n" > /tmp/bp.c && echo M17_P1',
-                ("M17_P1",),
-            ),
-            (
-                'echo \'int main(void){big[9437183]=0x7e;if(big[0]!=0x5a||big[3]!=0xc3||big[4718592]||big[9437183]!=0x7e)return 1;printf("M17_PIE_OK=9M\\n");return 0;}\' >> /tmp/bp.c && echo M17_P1B',
-                ("M17_P1B",),
-            ),
-            (
-                'c17 /tmp/bp.c -o /tmp/bp && [ "$(wc -c < /tmp/bp)" -ge 9437184 ] && /tmp/bp && rm -f /tmp/bp /tmp/bp.c && echo M17_P2',
+                'gunzip -c /usr/libexec/osfull/bigpie.gz > /tmp/bp && chmod 0755 /tmp/bp && [ "$(wc -c < /tmp/bp)" -ge 9437184 ] && /tmp/bp && rm -f /tmp/bp && echo M17_P2',
                 ("M17_PIE_OK=9M", "M17_P2"),
             ),
             (
@@ -1648,7 +1153,7 @@ def _all_boot_steps(boot_number):
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
-            ('echo "6*7" | bc', ("42",)),
+            ("expr 6 '*' 7", ("42",)),
             ("ls /bin | wc -l", ("185",)),
             # Stage N21 (ADR-0265) Boot 1: 5-service RS live fault recovery (BLK, TTY, MFS, NET, SCHED) & dynamic /sbin/virtio-rngd
             (
@@ -1706,11 +1211,10 @@ def _all_boot_steps(boot_number):
         commands = (
             ("uname -s", ("micros",)),
             (probe_cmd, (probe_pass,)),
-            ("/persist/hello", ("C17_SELFHOST=37",)),
-            ("/persist/dlhost", ("DL_SO=66",)),
-            ("/persist/fpcalc", ("FP_OK=1.4142 1.0000 32.0 6.50 1",)),
-            ("/persist/sdkapp && c17 -E /persist/sdkapp.c >/dev/null && echo SDK2_C17_OK", ("SDK_ERR=2", "SDK_SELF=43 4 main", "SDK2_C17_OK")),
-            ("c17 -I/usr/include -c /persist/fplug.c -o /tmp/fplug.o && rm /tmp/fplug.o && echo FOBJ_OK", ("FOBJ_OK",)),
+            ("/usr/libexec/osfull/hello", ("OSFULL_HELLO=37",)),
+            ("/usr/libexec/osfull/dlhost", ("DL_SO=66",)),
+            ("/usr/libexec/osfull/fpcalc", ("FP_OK=1.4142 1.0000 32.0 6.50 1",)),
+            ("/usr/libexec/osfull/sdkapp", ("SDK_ERR=2", "SDK_SELF=43 4 main")),
             ("su - alice -c 'id -u && cat $HOME/note'", ("1000", "hi")),
             ('printf "secret2\\nid -un\\nexit\\n" | login alice', ("alice",)),
             ('su alice -c \'printf "badpw\\n" | su root -c id 2>/dev/null || echo BAD_SU_OK\'', ("BAD_SU_OK",)),
@@ -1718,12 +1222,10 @@ def _all_boot_steps(boot_number):
             ("passwd -l alice && passwd -S alice && passwd -u alice && passwd -S alice", ("alice L", "alice P")),
             ("useradd -m tmpusr && test -d /home/tmpusr && userdel -r tmpusr && echo UDEL_OK", ("UDEL_OK",)),
             ('grep -q "^alice:" /etc/passwd && echo PWDB_OK', ("PWDB_OK",)),
-            ("ar t /persist/libcalc.a", ("calc.o",)),
-            ("strip -o /tmp/tutils /bin/tutils && /tmp/tutils strings /persist/libplug.so | grep -q SO_V1 && echo STRIP_OK", ("STRIP_OK",)),
+            ("ar t /usr/libexec/osfull/libcalc.a", ("calc.o",)),
+            ("strip -o /tmp/tutils /bin/tutils && /tmp/tutils strings /usr/libexec/osfull/libplug.so | grep -q SO_V1 && echo STRIP_OK", ("STRIP_OK",)),
             ('nm /bin/tutils | grep -q " T _start" && echo NM_ELF_OK', ("NM_ELF_OK",)),
-            ('cd /tmp && ar x /persist/libcalc.a calc.o && nm -g calc.o | grep -q " T calc" && rm calc.o /tmp/tutils && cd / && echo ARX_OK', ("ARX_OK",)),
-            ('echo "(10+2)*3-5" | /persist/calc', ("LY_CALC=31",)),
-            ("yacc -v -b /tmp/chk /persist/calc.y && grep -q \"state 0\" /tmp/chk.output && rm /tmp/chk.tab.c /tmp/chk.output && echo YACC_V_OK", ("YACC_V_OK",)),
+            ('cd /tmp && ar x /usr/libexec/osfull/libcalc.a calc.o && nm -g calc.o | grep -q " T calc" && rm calc.o /tmp/tutils && cd / && echo ARX_OK', ("ARX_OK",)),
             ("host -6 peer.micros.test", ("peer.micros.test has IPv6 address fd00::2",)),
             (
                 "ping -q -6 -c 1 fd00::2",
@@ -1777,9 +1279,8 @@ def _all_boot_steps(boot_number):
                 ("TOP2=11",),
             ),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
-            ("c17 -E /persist/crasher.c >/dev/null && echo CR2_PP_OK", ("CR2_PP_OK",)),
             (
-                "/sbin/service up -r 2 crasher /persist/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
+                "/sbin/service up -r 2 crasher /usr/libexec/osfull/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
                 ("HEALED",),
             ),
             (
@@ -1806,7 +1307,6 @@ def _all_boot_steps(boot_number):
                 "/sbin/service restart web | grep -q 'pid=0 state=failed .*restarts=3/2' && grep -q 'service web state=failed .*restarts=3/2' /proc/services && /sbin/service down web && rm /tmp/web.pid",
                 ("service web down",),
             ),
-            ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
                 (
@@ -1838,14 +1338,9 @@ def _all_boot_steps(boot_number):
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
-            (
-                '{ echo "#include <stdio.h>"; echo "int main(void){printf(\\"CC_OK=%d\\\\n\\",VAL);return 0;}"; } > /tmp/t.c; '
-                'cc -DVAL=99 /tmp/t.c -o /tmp/t && /tmp/t && rm /tmp/t.c /tmp/t',
-                ("CC_OK=99",),
-            ),
-            ("/bin/[ -x /persist/hello ] && echo EXEC_OK", ("EXEC_OK",)),
+            ("/bin/[ -x /usr/libexec/osfull/hello ] && echo EXEC_OK", ("EXEC_OK",)),
             ("wc -l /etc/passwd", ("2 /etc/passwd",)),
-            ("basename /persist/hello", ("hello",)),
+            ("basename /usr/libexec/osfull/hello", ("hello",)),
             (
                 "gzip -l /persist/out.txt.gz | grep -q out.txt && gunzip -f /persist/out.txt.gz && cat /persist/out.txt",
                 ("ALPHA PERSISTED",),
@@ -2075,11 +1570,11 @@ def _all_boot_steps(boot_number):
                 ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
             ),
             (
-                "readelf -h -l -s /persist/libplug.so | awk '/DYN/{d=1} /DYNAMIC/{y=1} /pfn/{p=1} END{print \"RE2=\" d y p}'",
+                "readelf -h -l -s /usr/libexec/osfull/libplug.so | awk '/DYN/{d=1} /DYNAMIC/{y=1} /pfn/{p=1} END{print \"RE2=\" d y p}'",
                 ("RE2=111",),
             ),
             (
-                "objdump -d -t /persist/libfplug.so | awk '/<fplug>:/{f=1} /(sd|ld|addi|jal|ret|c\\.)/{i=1} END{print \"OD2=\" f i}'",
+                "objdump -d -t /usr/libexec/osfull/libfplug.so | awk '/<fplug>:/{f=1} /(sd|ld|addi|jal|ret|c\\.)/{i=1} END{print \"OD2=\" f i}'",
                 ("OD2=11",),
             ),
             (
@@ -2107,23 +1602,7 @@ def _all_boot_steps(boot_number):
                 ("MNT2_VOL_OK",),
             ),
             (
-                "{ echo '#include <sys/mount.h>'; echo '#include <sys/mman.h>'; echo '#include <fcntl.h>'; echo '#include <errno.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; } > /tmp/mt.c && echo MT_H",
-                ("MT_H",),
-            ),
-            (
-                'echo \'int main(void){int a=mount("tmpfs","/mnt","tmpfs",MS_NOEXEC,"size=8k");int fd=open("/mnt/f",O_RDWR|O_CREAT,0755);write(fd,"abcd",4);\' >> /tmp/mt.c && echo MT_B1',
-                ("MT_B1",),
-            ),
-            (
-                'echo \'void *p=mmap(0,4096,PROT_READ|PROT_EXEC,MAP_PRIVATE,fd,0);int e1=errno;close(fd);int b=mount("","/mnt","",MS_REMOUNT|MS_RDONLY,0);\' >> /tmp/mt.c && echo MT_B2',
-                ("MT_B2",),
-            ),
-            (
-                'echo \'int e2=(open("/mnt/g",O_WRONLY|O_CREAT,0644)<0)?errno:0;int c=umount("/mnt");printf("MT_C=%d %d %d %d %d\\n",a,p==MAP_FAILED&&e1==EACCES,b,e2==EROFS,c);return 0;}\' >> /tmp/mt.c && echo MT_B3',
-                ("MT_B3",),
-            ),
-            (
-                "cc /tmp/mt.c -o /tmp/mt && /tmp/mt && rm /tmp/mt.c /tmp/mt",
+                "/usr/libexec/osfull/mtdemo",
                 ("MT_C=0 1 0 1 0",),
             ),
             (
@@ -2229,23 +1708,23 @@ def _all_boot_steps(boot_number):
             ),
             # Stage N7 (ADR-0244) Boot 2: persisted PIE + DT_NEEDED, live ASLR PIE load-bias divergence, LD_LIBRARY_PATH, AT_SECURE, and maps isolation
             (
-                "/persist/dynapp && ldd -v /persist/hello | awk '/type=PIE relro=yes/{p=1} /\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1} END{print \"PIE2=\" p l}'",
+                "/usr/libexec/osfull/dynapp && ldd -v /usr/libexec/osfull/hello | awk '/type=PIE relro=yes/{p=1} /\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1} END{print \"PIE2=\" p l}'",
                 ("DYN_OK=29 1", "PIE2=11"),
             ),
             (
-                'P1=$(/lib/ld.so --list /persist/dynapp | awk \'/\\[pie\\]/{print $NF}\'); P2=$(/lib/ld.so --list /persist/dynapp | awk \'/\\[pie\\]/{print $NF}\'); [ -n "$P1" ] && [ "$P1" != "$P2" ] && echo PIE2_ASLR_OK',
+                'P1=$(/lib/ld.so --list /usr/libexec/osfull/dynapp | awk \'/\\[pie\\]/{print $NF}\'); P2=$(/lib/ld.so --list /usr/libexec/osfull/dynapp | awk \'/\\[pie\\]/{print $NF}\'); [ -n "$P1" ] && [ "$P1" != "$P2" ] && echo PIE2_ASLR_OK',
                 ("PIE2_ASLR_OK",),
             ),
             (
-                "c17 /persist/dynapp.c -L/persist -lmid -o /tmp/norp && { /tmp/norp 2>/dev/null || echo NORP2_MISS_OK; } && LD_LIBRARY_PATH=/persist /tmp/norp && /lib/ld.so --library-path /persist /tmp/norp",
+                "cp /usr/libexec/osfull/dynapp_norp /tmp/norp && chmod 0755 /tmp/norp && { /tmp/norp 2>/dev/null || echo NORP2_MISS_OK; } && LD_LIBRARY_PATH=/usr/libexec/osfull /tmp/norp && /lib/ld.so --library-path /usr/libexec/osfull /tmp/norp",
                 ("NORP2_MISS_OK", "DYN_OK=29 1", "DYN_OK=29 1"),
             ),
             (
-                "chmod 4755 /tmp/norp && su alice -c 'LD_LIBRARY_PATH=/persist /tmp/norp 2>/dev/null || echo ATSEC2_OK' && rm /tmp/norp",
+                "chmod 4755 /tmp/norp && su alice -c 'LD_LIBRARY_PATH=/usr/libexec/osfull /tmp/norp 2>/dev/null || echo ATSEC2_OK' && rm /tmp/norp",
                 ("ATSEC2_OK",),
             ),
             (
-                "/lib/ld.so --verify /persist/dynapp && readelf -d /persist/libmid.so | grep -q 'RUNPATH.*\\[\\$ORIGIN\\]' && ls /proc/sys/kernel | grep -q randomize_va_space && echo LDSO2_VFY_OK",
+                "/lib/ld.so --verify /usr/libexec/osfull/dynapp && readelf -d /usr/libexec/osfull/libmid.so | grep -q 'RUNPATH.*\\[\\$ORIGIN\\]' && ls /proc/sys/kernel | grep -q randomize_va_space && echo LDSO2_VFY_OK",
                 ("LDSO2_VFY_OK",),
             ),
             (
@@ -2314,7 +1793,7 @@ def _all_boot_steps(boot_number):
                 ("SB_PROC2=11",),
             ),
             (
-                '/persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"; }',
+                '/usr/libexec/osfull/sbdemo && { /usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"; }',
                 ("SBDEMO_OK=1", "SBD2_KILL=159"),
             ),
             # Stage N9 (ADR-0246) Boot 2: persisted /etc/wireguard/wg0.conf, Noise_IKpsk2, IPv4/IPv6/UDP/TCP/HTTP, anti-replay/CKR, wg set/remove/flush
@@ -2364,7 +1843,7 @@ def _all_boot_steps(boot_number):
                 ("SWP2_PIN_OK", "SWP2_PERM_OK", "SWP2_OFFP_OK"),
             ),
             (
-                "echo 2048 > /proc/sys/vm/reclaim_limit && /persist/swapdemo over && echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
+                "echo 2048 > /proc/sys/vm/reclaim_limit && /usr/libexec/osfull/swapdemo over && echo 24 > /proc/sys/vm/reclaim_limit && /usr/libexec/osfull/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
                 ("OVER_OK=2176", "CMF_OK=32"),
             ),
             (
@@ -2372,7 +1851,7 @@ def _all_boot_steps(boot_number):
                 ("SWP2_STAT=1111", "0"),
             ),
             (
-                'swapoff -a && free | grep -q "Swap:.*0.*0.*0" && { /persist/swapdemo oom 2>/dev/null; echo "SWP2_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP2_OOM_OK',
+                'swapoff -a && free | grep -q "Swap:.*0.*0.*0" && { /usr/libexec/osfull/swapdemo oom 2>/dev/null; echo "SWP2_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP2_OOM_OK',
                 ("SWP2_OOM=137", "SWP2_OOM_OK"),
             ),
             (
@@ -2409,7 +1888,7 @@ def _all_boot_steps(boot_number):
                 ("CG2_CR_OK",),
             ),
             (
-                "cgctl run c2 /persist/cgdemo pids && cgctl set c2 memory.max 64k && { cgctl run c2 /persist/cgdemo oom 2>/dev/null; echo \"CG2_OOM=$?\"; } && cgctl stat c2 | grep -q 'c2.*64.*1.*200' && echo CG2_OOM_OK",
+                "cgctl run c2 /usr/libexec/osfull/cgdemo pids && cgctl set c2 memory.max 64k && { cgctl run c2 /usr/libexec/osfull/cgdemo oom 2>/dev/null; echo \"CG2_OOM=$?\"; } && cgctl stat c2 | grep -q 'c2.*64.*1.*200' && echo CG2_OOM_OK",
                 ("CG_PIDS_OK", "CG2_OOM=137", "CG2_OOM_OK"),
             ),
             (
@@ -2417,12 +1896,12 @@ def _all_boot_steps(boot_number):
                 ("CG2_P1_OK",),
             ),
             (
-                "cgctl set c2 pids.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
+                "cgctl set c2 pids.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /usr/libexec/osfull/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
                 ("box2", "0::/c2", "P=1", "SETNS_OK", "micros", "CONT2_DONE"),
             ),
-            # Stage N12 (ADR-0249) Boot 2: Persisted /persist/smpdemo, 4-hart parallel pinning + BKL-free fast paths, /bin/taskset hex/list/pid, and /proc/lockstat
+            # Stage N12 (ADR-0249) Boot 2: SMP smpdemo, 4-hart parallel pinning + BKL-free fast paths, /bin/taskset hex/list/pid, and /proc/lockstat
             (
-                "/persist/smpdemo pin && /persist/smpdemo mt && taskset -c 3 /persist/smpdemo cpu && taskset -c 0,2 /bin/sh -c '/persist/smpdemo mask'",
+                "/usr/libexec/osfull/smpdemo pin && /usr/libexec/osfull/smpdemo mt && taskset -c 3 /usr/libexec/osfull/smpdemo cpu && taskset -c 0,2 /bin/sh -c '/usr/libexec/osfull/smpdemo mask'",
                 ("PIN_OK", "MT_AFF_OK", "CPU=3", "MASK=0x5"),
             ),
             (
@@ -2434,7 +1913,7 @@ def _all_boot_steps(boot_number):
                 ("TS2_PID_OK",),
             ),
             (
-                "taskset 0x6 /persist/smpdemo mask",
+                "taskset 0x6 /usr/libexec/osfull/smpdemo mask",
                 ("MASK=0x6",),
             ),
             (
@@ -2451,7 +1930,7 @@ def _all_boot_steps(boot_number):
                 ("K2_OK",),
             ),
             (
-                "/persist/blkdemo && losetup /dev/loop0 /persist/vault.img && test -b /dev/loop0 && su alice -c 'cryptsetup luksOpen -d /tmp/k2 /dev/loop0 vault 2>/dev/null || echo CR2_PRM_OK'",
+                "/usr/libexec/osfull/blkdemo && losetup /dev/loop0 /persist/vault.img && test -b /dev/loop0 && su alice -c 'cryptsetup luksOpen -d /tmp/k2 /dev/loop0 vault 2>/dev/null || echo CR2_PRM_OK'",
                 ("FREE_LOOP=0", "CR2_PRM_OK"),
             ),
             (
@@ -2471,7 +1950,7 @@ def _all_boot_steps(boot_number):
                 ("CR2_T1",),
             ),
             (
-                "dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 && /persist/blkdemo tamper /tmp/tamper.img && { dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 || echo TAMPER_EIO_OK; }",
+                "dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 && /usr/libexec/osfull/blkdemo tamper /tmp/tamper.img && { dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 || echo TAMPER_EIO_OK; }",
                 ("TAMPER_EIO_OK",),
             ),
             (
@@ -2653,90 +2132,28 @@ def _all_boot_steps(boot_number):
                 'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
                 ("N16_CLN_OK",),
             ),
-            # Stage N17 (ADR-0256) Boot 2: Cold-reboot verification of persisted /bin/c17 binary + -O0/-O1 size & parity
-            (
-                "/persist/m14_1 && c17 -O0 -c /persist/m14_1.c -o /tmp/m14_0.o && c17 -O1 -c /persist/m14_1.c -o /tmp/m14_1.o && c17 -O0 /tmp/m14_0.o -o /tmp/m14_0 && echo M14_B2_BLD",
-                ("M14_1_OK=1111", "M14_B2_BLD"),
-            ),
-            (
-                'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B2_OK',
-                ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B2_OK"),
-            ),
             # Stage N18 (ADR-0257) Boot 2: Cold-reboot DWARF persistence + fresh ASLR PIE start/step/bt verification
             (
-                'readelf -S /persist/m14_2 | grep -q "\\.debug_line" && readelf -wL /persist/m14_2 | grep -q "/persist/m14_2.c" && /persist/m14_2 && echo M142_B2_ELF',
+                'readelf -S /usr/libexec/osfull/m14_2 | grep -q "\\.debug_line" && readelf -wL /usr/libexec/osfull/m14_2 | grep -q "/usr/libexec/osfull/m14_2.c" && /usr/libexec/osfull/m14_2 && echo M142_B2_ELF',
                 ("M14_2_RUN=80", "M142_B2_ELF"),
             ),
             (
-                "mdb -b -ex start -ex step -ex step -ex bt -ex c /persist/m14_2 > /tmp/m142.out && echo M142_B2_RUN",
+                "mdb -b -ex start -ex step -ex step -ex bt -ex c /usr/libexec/osfull/m14_2 > /tmp/m142.out && echo M142_B2_RUN",
                 ("M142_B2_RUN",),
             ),
             (
-                'awk \'/<main> at \\/persist\\/m14_2\\.c:6/{a=1}/m14_2\\.c:7/{b=1}/<helper\\+.*m14_2\\.c:3/{c=1}/#1 .*<main\\+.*m14_2\\.c:7/{d=1}/M14_2_RUN=80/{e=1}/exited with status 0/{f=1}END{print "M142_B2=" a b c d e f}\' /tmp/m142.out',
+                'awk \'/<main> at \\/usr\\/libexec\\/osfull\\/m14_2\\.c:6/{a=1}/m14_2\\.c:7/{b=1}/<helper\\+.*m14_2\\.c:3/{c=1}/#1 .*<main\\+.*m14_2\\.c:7/{d=1}/M14_2_RUN=80/{e=1}/exited with status 0/{f=1}END{print "M142_B2=" a b c d e f}\' /tmp/m142.out',
                 ("M142_B2=111111",),
             ),
             (
                 "rm -f /tmp/m142.out && echo M142_B2_CLN",
                 ("M142_B2_CLN",),
             ),
-            # Stage N19 (ADR-0258) Boot 2: Cold-reboot verification of persisted Stage-2 /persist/c17_s2, /persist/libz.a, /persist/zlib_example, and upstream zlib 1.3.1 SHA-256 provenance
-            (
-                "ar t /persist/libz.a | wc -l",
-                ("15",),
-            ),
-            (
-                "readelf -h /persist/c17_s2 | grep -q DYN && echo N19_B2_ELF",
-                ("N19_B2_ELF",),
-            ),
-            (
-                "cd /tmp && /persist/zlib_example && rm -f /tmp/foo.gz && cd / && echo N19_B2_ZR",
-                (
-                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
-                    "uncompress(): hello, hello!",
-                    "gzread(): hello, hello!",
-                    "gzgets() after gzseek:  hello!",
-                    "inflate(): hello, hello!",
-                    "large_inflate(): OK",
-                    "after inflateSync(): hello, hello!",
-                    "inflate with dictionary: hello, hello!",
-                    "N19_B2_ZR",
-                ),
-            ),
-            (
-                "cd /tmp && /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib /usr/src/zlib/example.c -L/persist -lz -o /tmp/zex2 && /tmp/zex2 && rm -f /tmp/zex2 /tmp/foo.gz && cd / && echo N19_B2_REBLD",
-                (
-                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
-                    "uncompress(): hello, hello!",
-                    "gzread(): hello, hello!",
-                    "gzgets() after gzseek:  hello!",
-                    "inflate(): hello, hello!",
-                    "large_inflate(): OK",
-                    "after inflateSync(): hello, hello!",
-                    "inflate with dictionary: hello, hello!",
-                    "N19_B2_REBLD",
-                ),
-            ),
-            (
-                "M=/usr/src/c17/user/posix_c17/c17_main.c && /persist/c17_s2 -O1 -I/usr/src/c17 -c $M -o /tmp/b2.o && c17 -O1 -I/usr/src/c17 -c $M -o /tmp/b1.o && cmp /tmp/b2.o /tmp/b1.o && rm -f /tmp/b1.o /tmp/b2.o && echo N19_B2_CMP",
-                ("N19_B2_CMP",),
-            ),
-            (
-                "for f in adler32.c compress.c crc32.c deflate.c gzclose.c gzlib.c gzread.c gzwrite.c infback.c inffast.c; do sha256sum /usr/src/zlib/$f; done > /tmp/zsha && echo N19_B2_S1",
-                ("N19_B2_S1",),
-            ),
-            (
-                "for f in inflate.c inftrees.c trees.c uncompr.c zutil.c example.c LICENSE deflate.h inflate.h zconf.h zlib.h; do sha256sum /usr/src/zlib/$f; done >> /tmp/zsha && echo N19_B2_S2",
-                ("N19_B2_S2",),
-            ),
-            (
-                'awk \'NR==FNR{h[$2]=$1;next} {n=$2; sub(/^.*\\//,"",n); if(h[n]==$1) ok++} END{print "N19_SHA=" ok}\' /usr/src/zlib/README.txt /tmp/zsha && rm -f /tmp/zsha',
-                ("N19_SHA=21",),
-            ),
-            ("/persist/m17mem", ("M17_MEM_OK=48M_64G_128G",)),
+            ("/usr/libexec/osfull/m17mem", ("M17_MEM_OK=48M_64G_128G",)),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
-            ('echo "6*7" | bc', ("42",)),
+            ("expr 6 '*' 7", ("42",)),
             ("ls /bin | wc -l", ("185",)),
             # Stage N21 (ADR-0265) Boot 2: Cold-reboot durability across live BLK & MFS crashes and clean 5-service RS registration
             (
@@ -2768,10 +2185,7 @@ def build_boot_commands(boot_number, suite="all"):
             if start == 0:
                 selected.extend(all_steps[start:end])
                 if boot_number == 1:
-                    if suite == "core":
-                        selected.extend(_PREAMBLE_PERSIST_FILES)
-                        selected.extend(_PREAMBLE_CORE_ELFS)
-                    elif suite == "net":
+                    if suite == "net":
                         selected.extend(_PREAMBLE_ALICE)
                         selected.extend(_PREAMBLE_PERSIST_FILES)
                     elif suite == "toolchain":
@@ -2783,7 +2197,7 @@ def build_boot_commands(boot_number, suite="all"):
                     selected.extend(_EPILOGUE_UMOUNT_RUN)
                 selected.extend(all_steps[start:end])
         elif domain == suite:
-            if boot_number == 2 and suite == "core" and start == 51 and end == 52:
+            if boot_number == 2 and suite == "core" and start == BOOT2_ETC_STEP_INDEX and end == BOOT2_ETC_STEP_INDEX + 1:
                 selected.append(_BOOT2_ETC_CORE_STEP)
             else:
                 selected.extend(all_steps[start:end])

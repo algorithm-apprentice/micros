@@ -51,7 +51,7 @@ class RunQemuOsFullShardingTest(unittest.TestCase):
 
     def test_etc_inventory_union_matches_full_suite(self):
         boot2_all = os_full._all_boot_steps(2)
-        all_etc = set(boot2_all[51][1])
+        all_etc = set(boot2_all[os_full.BOOT2_ETC_STEP_INDEX][1])
         core_etc = set(os_full._BOOT2_ETC_CORE_STEP[1])
         net_etc = set(os_full._BOOT2_ETC_NET_STEP[1])
         self.assertEqual(core_etc | net_etc, all_etc)
@@ -66,7 +66,11 @@ class RunQemuOsFullShardingTest(unittest.TestCase):
                 for suite in os_full.SHARD_SUITES
             }
             for start, end, domain in slices:
-                if boot_number == 2 and start == 51 and end == 52:
+                if (
+                    boot_number == 2
+                    and start == os_full.BOOT2_ETC_STEP_INDEX
+                    and end == os_full.BOOT2_ETC_STEP_INDEX + 1
+                ):
                     continue
                 if domain == "common":
                     for suite in os_full.SHARD_SUITES:
@@ -78,7 +82,7 @@ class RunQemuOsFullShardingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             os_full.build_boot_commands(1, "unknown")
 
-    def test_every_suite_unmounts_run_before_exit_and_core_seeds_abi_check_elfs(self):
+    def test_every_suite_unmounts_run_before_exit_and_uses_sysroot_probes(self):
         for suite in os_full.SUITE_NAMES:
             for boot_number in (1, 2):
                 cmds = [cmd for cmd, _ in os_full.build_boot_commands(boot_number, suite)]
@@ -86,9 +90,10 @@ class RunQemuOsFullShardingTest(unittest.TestCase):
                     any("umount /run" in cmd for cmd in cmds[:-2]),
                     f"suite={suite} boot={boot_number} must unmount /run before baseline check",
                 )
-        core_b1 = "\n".join(cmd for cmd, _ in os_full.build_boot_commands(1, "core"))
-        self.assertIn("-o /persist/hello", core_b1)
-        self.assertIn("-o /persist/libfplug.so", core_b1)
+        for suite in os_full.SHARD_SUITES:
+            b1 = "\n".join(cmd for cmd, _ in os_full.build_boot_commands(1, suite))
+            self.assertIn("/usr/libexec/osfull/", b1)
+            self.assertNotIn("c17 ", b1)
 
 
 if __name__ == "__main__":

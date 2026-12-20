@@ -709,8 +709,13 @@ if(
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd"
             )
             target_compile_options(micros_ldso PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
-            add_custom_target(
-                micros_sysroot
+            set(MICROS_SYSROOT_CC "${CMAKE_BINARY_DIR}/sysroot/bin/micros-rv64-cc")
+            file(GLOB_RECURSE MICROS_SYSROOT_HEADERS CONFIGURE_DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/include/posix/*.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd/*.h"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_SYSROOT_CC}"
                 COMMAND
                     "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sysroot.py"
@@ -723,12 +728,15 @@ if(
                 DEPENDS
                     micros_ldso
                     "${MICROS_LIBC_STUB_ASM}"
+                    ${MICROS_SYSROOT_HEADERS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
                     "${CMAKE_CURRENT_SOURCE_DIR}/lib/bsd/crt0_pie.c"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sysroot.py"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/micros-rv64-cc"
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 VERBATIM
             )
+            add_custom_target(micros_sysroot DEPENDS "${MICROS_SYSROOT_CC}")
             micros_add_posix_application(
                 micros_posix_lex_yacc
                 lyutils
@@ -1214,10 +1222,50 @@ if(
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/httpd"
                 )
                 if(MICROS_BUILD_SHELL_TEST)
+                    set(MICROS_OSFULL_PROBES_DIR "${CMAKE_BINARY_DIR}/osfull-probes")
+                    set(MICROS_OSFULL_PROBE_BINS
+                        hello dlhost fpcalc sdkapp dynapp dynapp_norp
+                        m14_2 crasher sbdemo swapdemo cgdemo smpdemo blkdemo mtdemo m17mem
+                    )
+                    set(MICROS_OSFULL_PROBE_SHLIBS libplug.so libfplug.so libbase.so libmid.so)
+                    set(MICROS_OSFULL_PROBE_DATA libcalc.a m14_2.c bigpie.gz)
+                    set(MICROS_OSFULL_PROBE_OUTPUTS "${MICROS_OSFULL_PROBES_DIR}/stamp")
+                    foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_BINS MICROS_OSFULL_PROBE_SHLIBS MICROS_OSFULL_PROBE_DATA)
+                        list(APPEND MICROS_OSFULL_PROBE_OUTPUTS "${MICROS_OSFULL_PROBES_DIR}/${MICROS_PROBE_FILE}")
+                    endforeach()
+                    add_custom_command(
+                        OUTPUT ${MICROS_OSFULL_PROBE_OUTPUTS}
+                        COMMAND
+                            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_os_full_probes.py"
+                            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+                            --out-dir "${MICROS_OSFULL_PROBES_DIR}"
+                        DEPENDS
+                            "${MICROS_SYSROOT_CC}"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_os_full_probes.py"
+                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                        VERBATIM
+                    )
                     list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                         --add-elf "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>"
+                        --add-dir /usr/libexec
+                        --add-dir /usr/libexec/osfull
                     )
-                    list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS micros_os_full_probe)
+                    foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_BINS MICROS_OSFULL_PROBE_SHLIBS)
+                        list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
+                            --add-file "/usr/libexec/osfull/${MICROS_PROBE_FILE}=${MICROS_OSFULL_PROBES_DIR}/${MICROS_PROBE_FILE}"
+                            --set-mode "/usr/libexec/osfull/${MICROS_PROBE_FILE}=0755"
+                        )
+                    endforeach()
+                    foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_DATA)
+                        list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
+                            --add-file "/usr/libexec/osfull/${MICROS_PROBE_FILE}=${MICROS_OSFULL_PROBES_DIR}/${MICROS_PROBE_FILE}"
+                        )
+                    endforeach()
+                    list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS
+                        micros_os_full_probe
+                        ${MICROS_OSFULL_PROBE_OUTPUTS}
+                    )
                 endif()
                 add_custom_command(
                     OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
