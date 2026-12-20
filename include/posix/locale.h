@@ -24,6 +24,7 @@
 typedef struct __micros_locale *locale_t;
 #endif
 #define LC_GLOBAL_LOCALE ((locale_t)-1)
+#define LC_C_LOCALE ((locale_t)-2)
 
 struct lconv {
     char *decimal_point;

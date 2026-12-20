@@ -35,6 +35,7 @@ typedef void (*sig_t)(int);
 #define SIGVTALRM 26
 #define SIGPROF 27
 #define SIGWINCH 28
+#define SIGINFO 29
 #define SIGSYS 31
 #define SIGRTMIN 32
 #define SIGRTMAX 63

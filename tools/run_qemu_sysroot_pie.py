@@ -61,6 +61,8 @@ PROBE_C = r"""
 #include <fenv.h>
 #include <fts.h>
 #include <getopt.h>
+#include <langinfo.h>
+#include <locale.h>
 #include <math.h>
 #include <paths.h>
 #include <pthread.h>
@@ -246,6 +248,61 @@ int main(int argc, char **argv)
         if (sysctl(mib, 2U, cspath, &cslen, NULL, 0U) != 0 || strstr(cspath, "/bin") == NULL) {
             errx(6, "sysctl(USER_CS_PATH) failed");
         }
+    }
+
+    /* Exercise M21.4a fixes: LC_C_LOCALE, SIGINFO default-ignore/sig2str, atomic lchmod. */
+    {
+        if (setlocale(LC_ALL, "C.UTF-8") == NULL || strcmp(nl_langinfo(CODESET), "UTF-8") != 0) {
+            errx(6, "setlocale(C.UTF-8) failed");
+        }
+        if (strcmp(nl_langinfo_l(CODESET, LC_C_LOCALE), "US-ASCII") != 0) {
+            errx(6, "nl_langinfo_l(CODESET, LC_C_LOCALE) did not return US-ASCII");
+        }
+        locale_t dup_c = duplocale(LC_C_LOCALE);
+        if (dup_c == (locale_t)0 || strcmp(nl_langinfo_l(CODESET, dup_c), "US-ASCII") != 0) {
+            errx(6, "duplocale(LC_C_LOCALE) failed");
+        }
+        locale_t prev_loc = uselocale(LC_C_LOCALE);
+        if (prev_loc == (locale_t)0 || strcmp(nl_langinfo(CODESET), "US-ASCII") != 0) {
+            errx(6, "uselocale(LC_C_LOCALE) failed");
+        }
+        if (uselocale(prev_loc) == (locale_t)0 || strcmp(nl_langinfo(CODESET), "UTF-8") != 0) {
+            errx(6, "uselocale(prev_loc) restore failed");
+        }
+        freelocale(dup_c);
+        (void)setlocale(LC_ALL, "C");
+
+        char sname[32] = {0};
+        int snum = 0;
+        if (sig2str(SIGINFO, sname) != 0 || strcmp(sname, "INFO") != 0
+            || str2sig("INFO", &snum) != 0 || snum != SIGINFO) {
+            errx(6, "sig2str/str2sig SIGINFO mismatch");
+        }
+        if (kill(getpid(), SIGINFO) != 0) {
+            errx(6, "kill(SIGINFO) failed");
+        }
+
+        int lfd = open("/tmp/lch_tgt", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        if (lfd < 0) {
+            err(6, "open lch_tgt");
+        }
+        (void)close(lfd);
+        (void)unlink("/tmp/lch_lnk");
+        if (symlink("/tmp/lch_tgt", "/tmp/lch_lnk") != 0) {
+            err(6, "symlink lch_lnk");
+        }
+        errno = 0;
+        struct stat lst;
+        if (lchmod("/tmp/lch_lnk", 0600) != -1 || errno != EOPNOTSUPP
+            || stat("/tmp/lch_tgt", &lst) != 0 || (lst.st_mode & 0777) != 0644) {
+            errx(6, "lchmod on symlink must fail with EOPNOTSUPP and preserve target mode");
+        }
+        if (lchmod("/tmp/lch_tgt", 0640) != 0 || stat("/tmp/lch_tgt", &lst) != 0
+            || (lst.st_mode & 0777) != 0640) {
+            errx(6, "lchmod on regular file failed");
+        }
+        (void)unlink("/tmp/lch_lnk");
+        (void)unlink("/tmp/lch_tgt");
     }
 
     void *h = dlopen("/lib/libcalc.so", RTLD_NOW);

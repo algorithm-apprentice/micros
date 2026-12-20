@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Cross-compile unmodified NetBSD 10 sh, 21 core utilities, and NetBSD bmake via micros --sysroot."""
+"""Cross-compile unmodified NetBSD 10 sh, 45 core utilities, and NetBSD bmake via micros --sysroot."""
 
 from __future__ import annotations
 
@@ -75,29 +75,80 @@ NETBSD_SH_SOURCES = (
     "usr.bin/printf/printf.c",
 )
 
-# Unmodified NetBSD 10 core utilities: (name, relative source files).
-NETBSD_COREUTILS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("cat", ("bin/cat/cat.c",)),
-    ("echo", ("bin/echo/echo.c",)),
-    ("kill", ("bin/kill/kill.c",)),
-    ("ln", ("bin/ln/ln.c",)),
-    ("mkdir", ("bin/mkdir/mkdir.c",)),
-    ("pwd", ("bin/pwd/pwd.c",)),
-    ("rmdir", ("bin/rmdir/rmdir.c",)),
-    ("sync", ("bin/sync/sync.c",)),
-    ("test", ("bin/test/test.c",)),
-    ("basename", ("usr.bin/basename/basename.c",)),
-    ("cmp", ("usr.bin/cmp/cmp.c", "usr.bin/cmp/misc.c", "usr.bin/cmp/regular.c", "usr.bin/cmp/special.c")),
-    ("cut", ("usr.bin/cut/cut.c",)),
-    ("dirname", ("usr.bin/dirname/dirname.c",)),
-    ("head", ("usr.bin/head/head.c",)),
-    ("printf", ("usr.bin/printf/printf.c",)),
-    ("sed", ("usr.bin/sed/compile.c", "usr.bin/sed/main.c", "usr.bin/sed/misc.c", "usr.bin/sed/process.c")),
-    ("tee", ("usr.bin/tee/tee.c",)),
-    ("tr", ("usr.bin/tr/tr.c", "usr.bin/tr/str.c")),
-    ("uniq", ("usr.bin/uniq/uniq.c",)),
-    ("wc", ("usr.bin/wc/wc.c",)),
-    ("xargs", ("usr.bin/xargs/xargs.c", "usr.bin/xargs/strnsubst.c")),
+# Unmodified NetBSD 10 core utilities: (name, relative source files, extra cflags).
+NETBSD_COREUTILS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("cat", ("bin/cat/cat.c",), ()),
+    ("chmod", ("bin/chmod/chmod.c",), ()),
+    ("echo", ("bin/echo/echo.c",), ()),
+    (
+        "ed",
+        (
+            "bin/ed/buf.c",
+            "bin/ed/cbc.c",
+            "bin/ed/glbl.c",
+            "bin/ed/io.c",
+            "bin/ed/main.c",
+            "bin/ed/re.c",
+            "bin/ed/sub.c",
+            "bin/ed/undo.c",
+        ),
+        ("-include", "limits.h"),
+    ),
+    ("hostname", ("bin/hostname/hostname.c",), ()),
+    ("kill", ("bin/kill/kill.c",), ()),
+    ("ln", ("bin/ln/ln.c",), ()),
+    ("mkdir", ("bin/mkdir/mkdir.c",), ()),
+    ("pwd", ("bin/pwd/pwd.c",), ()),
+    ("rm", ("bin/rm/rm.c",), ()),
+    ("rmdir", ("bin/rmdir/rmdir.c",), ()),
+    ("sleep", ("bin/sleep/sleep.c",), ()),
+    ("sync", ("bin/sync/sync.c",), ()),
+    ("test", ("bin/test/test.c",), ()),
+    ("basename", ("usr.bin/basename/basename.c",), ()),
+    ("cmp", ("usr.bin/cmp/cmp.c", "usr.bin/cmp/misc.c", "usr.bin/cmp/regular.c", "usr.bin/cmp/special.c"), ()),
+    ("comm", ("usr.bin/comm/comm.c",), ()),
+    ("cut", ("usr.bin/cut/cut.c",), ()),
+    ("dirname", ("usr.bin/dirname/dirname.c",), ()),
+    ("env", ("usr.bin/env/env.c",), ()),
+    ("expand", ("usr.bin/expand/expand.c",), ()),
+    ("fold", ("usr.bin/fold/fold.c",), ()),
+    ("head", ("usr.bin/head/head.c",), ()),
+    ("id", ("usr.bin/id/id.c",), ()),
+    ("join", ("usr.bin/join/join.c",), ()),
+    ("logname", ("usr.bin/logname/logname.c",), ()),
+    ("mkfifo", ("usr.bin/mkfifo/mkfifo.c",), ()),
+    ("mktemp", ("usr.bin/mktemp/mktemp.c",), ()),
+    ("nl", ("usr.bin/nl/nl.c",), ()),
+    ("paste", ("usr.bin/paste/paste.c",), ()),
+    ("printenv", ("usr.bin/printenv/printenv.c",), ()),
+    ("printf", ("usr.bin/printf/printf.c",), ()),
+    ("sed", ("usr.bin/sed/compile.c", "usr.bin/sed/main.c", "usr.bin/sed/misc.c", "usr.bin/sed/process.c"), ()),
+    ("seq", ("usr.bin/seq/seq.c",), ()),
+    (
+        "sort",
+        (
+            "usr.bin/sort/append.c",
+            "usr.bin/sort/fields.c",
+            "usr.bin/sort/files.c",
+            "usr.bin/sort/fsort.c",
+            "usr.bin/sort/init.c",
+            "usr.bin/sort/msort.c",
+            "usr.bin/sort/radix_sort.c",
+            "usr.bin/sort/sort.c",
+            "usr.bin/sort/tmp.c",
+        ),
+        (),
+    ),
+    ("split", ("usr.bin/split/split.c",), ()),
+    ("tee", ("usr.bin/tee/tee.c",), ()),
+    ("tr", ("usr.bin/tr/tr.c", "usr.bin/tr/str.c"), ()),
+    ("tty", ("usr.bin/tty/tty.c",), ()),
+    ("uname", ("usr.bin/uname/uname.c",), ()),
+    ("unexpand", ("usr.bin/unexpand/unexpand.c",), ()),
+    ("uniq", ("usr.bin/uniq/uniq.c",), ()),
+    ("wc", ("usr.bin/wc/wc.c",), ()),
+    ("xargs", ("usr.bin/xargs/xargs.c", "usr.bin/xargs/strnsubst.c"), ()),
+    ("yes", ("usr.bin/yes/yes.c",), ()),
 )
 
 # Build-time opaque typedef stub for NetBSD bin/sh -DSMALL (input.c/histedit.c include myhistedit.h
@@ -240,13 +291,13 @@ def _build_netbsd_coreutils(
     compile_cmds: list[list[str]] = []
     link_specs: list[tuple[Path, list[Path]]] = []
 
-    for name, rel_files in NETBSD_COREUTILS:
+    for name, rel_files, extra_cflags in NETBSD_COREUTILS:
         util_objs: list[Path] = []
         for idx, rel in enumerate(rel_files):
             src = nb_src / rel
             obj = obj_dir / f"{name}_{idx}_{src.stem}.o"
             util_objs.append(obj)
-            compile_cmds.append([str(cc), "-O2", "-c", str(src), "-o", str(obj)])
+            compile_cmds.append([str(cc), "-O2", *extra_cflags, "-c", str(src), "-o", str(obj)])
         link_specs.append((rootfs / "bin" / name, util_objs))
 
     _compile_parallel(compile_cmds, jobs)

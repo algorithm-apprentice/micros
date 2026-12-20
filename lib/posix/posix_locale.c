@@ -144,6 +144,9 @@ uint8_t plibc_locale_mask(void)
 
 uint8_t plibc_locale_obj_mask(struct __micros_locale *loc)
 {
+    if (loc == LC_C_LOCALE) {
+        return 0U;
+    }
     return plc_valid_obj(loc) ? loc->mask : plc_global_mask;
 }
 
@@ -234,7 +237,9 @@ locale_t newlocale(int category_mask, const char *locale, locale_t base)
         errno = EINVAL;
         return (locale_t)0;
     }
-    if (base != (locale_t)0) {
+    if (base == LC_C_LOCALE) {
+        mask = 0U;
+    } else if (base != (locale_t)0) {
         if (!plc_valid_obj(base)) {
             errno = EINVAL;
             return (locale_t)0;
@@ -272,6 +277,9 @@ locale_t duplocale(locale_t locobj)
     if (locobj == LC_GLOBAL_LOCALE) {
         return plc_loc_for_mask(plc_global_mask);
     }
+    if (locobj == LC_C_LOCALE) {
+        return plc_loc_for_mask(0U);
+    }
     if (!plc_valid_obj(locobj)) {
         errno = EINVAL;
         return (locale_t)0;
@@ -297,6 +305,9 @@ locale_t uselocale(locale_t newloc)
     }
     if (newloc == (locale_t)0) {
         return prev;
+    }
+    if (newloc == LC_C_LOCALE) {
+        newloc = plc_loc_for_mask(0U);
     }
     if (newloc != LC_GLOBAL_LOCALE && !plc_valid_obj(newloc)) {
         errno = EINVAL;

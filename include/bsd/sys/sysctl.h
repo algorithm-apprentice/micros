@@ -9,6 +9,7 @@
 #define CTL_HW 6
 #define CTL_USER 8
 
+#define HW_MACHINE_ARCH 2
 #define USER_CS_PATH 1
 
 int sysctl(

@@ -69,6 +69,7 @@
 #define ATEXIT_MAX 32
 #define _POSIX2_LINE_MAX 2048
 #define LINE_MAX 2048
+#define NL_TEXTMAX 2048
 #define LOGIN_NAME_MAX 64
 #define HOST_NAME_MAX 255
 #define TTY_NAME_MAX 64

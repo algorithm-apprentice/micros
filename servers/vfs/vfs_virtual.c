@@ -321,6 +321,9 @@ static uint16_t match_chardev_name(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "full")) return VFS_DEV_FULL;
     if (bytes_eq_lit(comp, clen, "urandom")) return VFS_DEV_URANDOM;
     if (bytes_eq_lit(comp, clen, "random")) return VFS_DEV_RANDOM;
+    if (bytes_eq_lit(comp, clen, "stdin")) return VFS_DEV_STDIN;
+    if (bytes_eq_lit(comp, clen, "stdout")) return VFS_DEV_STDOUT;
+    if (bytes_eq_lit(comp, clen, "stderr")) return VFS_DEV_STDERR;
     return 0;
 }
 
@@ -1191,6 +1194,9 @@ bool vfs_virtual_canonicalize_path(
         case VFS_DEV_FULL: lit = "/dev/full"; break;
         case VFS_DEV_URANDOM: lit = "/dev/urandom"; break;
         case VFS_DEV_RANDOM: lit = "/dev/random"; break;
+        case VFS_DEV_STDIN: lit = "/dev/stdin"; break;
+        case VFS_DEV_STDOUT: lit = "/dev/stdout"; break;
+        case VFS_DEV_STDERR: lit = "/dev/stderr"; break;
         default: return false;
         }
         pos = vfs_virt_append_str(out, cap - 1U, 0U, lit);
@@ -1715,6 +1721,33 @@ void vfs_virtual_open(
         }
         if ((flags & VFS_OPEN_DIRECTORY) != 0) {
             vfs_prepare_result(request, VFS_RESULT_NOT_DIRECTORY, action);
+            return;
+        }
+        if (vp.special >= VFS_DEV_STDIN && vp.special <= VFS_DEV_STDERR) {
+            size_t src_fd = (size_t)(vp.special - VFS_DEV_STDIN);
+            uint16_t src_ref = process->descriptors[src_fd];
+
+            if (src_ref == 0U || src_ref > VFS_OPEN_FILE_CAPACITY) {
+                vfs_prepare_result(request, VFS_RESULT_DESCRIPTOR, action);
+                return;
+            }
+            struct vfs_open_file *src = &state->open_files[src_ref - 1U];
+            uint32_t want_access = flags & (VFS_ACCESS_READ | VFS_ACCESS_WRITE);
+
+            if ((want_access & (uint32_t)src->access) != want_access) {
+                vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
+                return;
+            }
+            if (src->reference_count == UINT32_MAX) {
+                vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
+                return;
+            }
+            ++src->reference_count;
+            process->descriptors[descriptor] = src_ref;
+            process->descriptor_flags[descriptor] = vfs_open_flags_to_fd_flags(flags);
+            vfs_prepare_result(request, VFS_RESULT_OK, action);
+            action->descriptor = (uint32_t)descriptor;
+            action->mode = virtual_mode(vp.kind, vp.virt_subkind, vp.special);
             return;
         }
         state->open_files[open_file_slot] = (struct vfs_open_file){
@@ -2335,6 +2368,9 @@ static bool get_virtual_dirent(
         {"ptmx", VFS_MODE_CHAR | UINT32_C(0666), 0}, /* filled with ptmx_ino */
         {"pts", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000002)},
         {"mapper", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000003)},
+        {"stdin", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001006)},
+        {"stdout", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001007)},
+        {"stderr", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001008)},
     };
     static const struct {
         const char *name;
@@ -2487,7 +2523,9 @@ static bool get_virtual_dirent(
         size_t static_n = sizeof(dev_entries) / sizeof(dev_entries[0]);
 
         if (index < static_n) {
-            *ino_out = index == 1 ? root_ino : (index == 9 ? ptmx_ino : dev_entries[index].ino);
+            *ino_out = dev_entries[index].ino != 0U
+                ? dev_entries[index].ino
+                : (index == 1U ? root_ino : ptmx_ino);
             *mode_out = dev_entries[index].mode;
             *name_len_out = vfs_virt_append_str(name_out, VFS_BLK_NAME_MAX, 0, dev_entries[index].name);
             return true;

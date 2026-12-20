@@ -698,17 +698,17 @@ if(
                 VERBATIM
             )
             micros_add_posix_application(
-                micros_c17_crt0
+                micros_ldso
                 crt0
-                user/posix_c17/c17_crt0.c
+                lib/ldso/ldso_main.c
                 ${MICROS_BSD_COMPAT_SOURCES}
                 "${MICROS_LDSO_EXPORTS_C}"
             )
             target_include_directories(
-                micros_c17_crt0 SYSTEM PRIVATE
+                micros_ldso SYSTEM PRIVATE
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd"
             )
-            target_compile_options(micros_c17_crt0 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            target_compile_options(micros_ldso PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             add_custom_target(
                 micros_sysroot
                 COMMAND
@@ -719,9 +719,9 @@ if(
                     --clang "${CMAKE_C_COMPILER}"
                     --lld "${MICROS_LD_LLD}"
                     --stub-asm "${MICROS_LIBC_STUB_ASM}"
-                    --ldso "$<TARGET_FILE:micros_c17_crt0>"
+                    --ldso "$<TARGET_FILE:micros_ldso>"
                 DEPENDS
-                    micros_c17_crt0
+                    micros_ldso
                     "${MICROS_LIBC_STUB_ASM}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/lib/bsd/crt0_pie.c"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sysroot.py"
@@ -1161,7 +1161,7 @@ if(
                     --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
                     --add-elf "/sbin/virtio-rngd=$<TARGET_FILE:micros_virtio_rngd>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
-                    --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
+                    --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_ldso>"
                     --add-hardlink "/lib/ld.so=/lib/crt0.elf"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
@@ -1204,7 +1204,7 @@ if(
                     micros_service_ctl
                     micros_virtio_rngd
                     micros_posix_c17
-                    micros_c17_crt0
+                    micros_ldso
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.conf"
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.shutdown"

@@ -12,6 +12,7 @@
 #define S_IFREG 0100000U
 #define S_IFLNK 0120000U
 #define S_IFSOCK 0140000U
+#define S_IFWHT 0160000U
 
 #define S_ISFIFO(m) (((m) & S_IFMT) == S_IFIFO)
 #define S_ISCHR(m) (((m) & S_IFMT) == S_IFCHR)
@@ -20,6 +21,7 @@
 #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
 #define S_ISLNK(m) (((m) & S_IFMT) == S_IFLNK)
 #define S_ISSOCK(m) (((m) & S_IFMT) == S_IFSOCK)
+#define S_ISWHT(m) (((m) & S_IFMT) == S_IFWHT)
 
 #define S_TYPEISMQ(buf) ((void)(buf), 0)
 #define S_TYPEISSEM(buf) ((void)(buf), 0)
@@ -77,6 +79,7 @@ int lstat(const char *restrict path, struct stat *restrict buf);
 int fstat(int fd, struct stat *buf);
 int fstatat(int fd, const char *restrict path, struct stat *restrict buf, int flag);
 int chmod(const char *path, mode_t mode);
+int lchmod(const char *path, mode_t mode);
 int fchmod(int fd, mode_t mode);
 int fchmodat(int fd, const char *path, mode_t mode, int flag);
 mode_t umask(mode_t mask);

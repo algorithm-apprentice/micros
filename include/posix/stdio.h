@@ -111,5 +111,6 @@ int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath);
 
 char *fgetln(FILE *stream, size_t *len);
 void setlinebuf(FILE *stream);
+void setbuffer(FILE *stream, char *buf, size_t size);
 
 #endif
