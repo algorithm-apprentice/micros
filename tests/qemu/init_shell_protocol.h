@@ -69,12 +69,8 @@ enum {
     INIT_SHELL_FINAL_PID = 14,
 #elif defined(MICROS_BUILD_AIO_TEST)
     INIT_SHELL_FINAL_PID = 5,
-#elif defined(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
-    INIT_SHELL_FINAL_PID = 18,
 #elif defined(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
     INIT_SHELL_FINAL_PID = 44,
-#elif defined(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
-    INIT_SHELL_FINAL_PID = 25,
 #else
     INIT_SHELL_FINAL_PID = 6,
 #endif
@@ -172,15 +168,9 @@ enum {
 #elif defined(MICROS_BUILD_AIO_TEST)
 #define INIT_SHELL_PASS \
     "MICROS_AIO_TEST_PASS init=production shell=foreground resources=baseline\n"
-#elif defined(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
-#define INIT_SHELL_PASS \
-    "MICROS_POSIX_LANG_UTILS_TEST_PASS init=production shell=foreground resources=baseline\n"
 #elif defined(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
 #define INIT_SHELL_PASS \
     "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline\n"
-#elif defined(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
-#define INIT_SHELL_PASS \
-    "MICROS_POSIX_DEV_UTILS_TEST_PASS init=production shell=foreground resources=baseline\n"
 #else
 #define INIT_SHELL_PASS \
     "MICROS_SHELL_TEST_PASS init=production shell=foreground " \

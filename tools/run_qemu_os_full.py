@@ -1154,7 +1154,7 @@ def _all_boot_steps(boot_number):
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ("expr 6 '*' 7", ("42",)),
-            ("ls /bin | wc -l", ("185",)),
+            ("ls /bin | wc -l", ("167",)),
             # Stage N21 (ADR-0265) Boot 1: 5-service RS live fault recovery (BLK, TTY, MFS, NET, SCHED) & dynamic /sbin/virtio-rngd
             (
                 'awk \'/^service (blk|tty|mfs|net|sched) state=running /{c++} END{print "N21_REG=" c}\' /proc/services',
@@ -2138,7 +2138,7 @@ def _all_boot_steps(boot_number):
                 ("M14_2_RUN=80", "M142_B2_ELF"),
             ),
             (
-                "mdb -b -ex start -ex step -ex step -ex bt -ex c /usr/libexec/osfull/m14_2 > /tmp/m142.out && echo M142_B2_RUN",
+                "mdb -b -ex start -ex step -ex step -ex step -ex bt -ex c /usr/libexec/osfull/m14_2 > /tmp/m142.out && echo M142_B2_RUN",
                 ("M142_B2_RUN",),
             ),
             (
@@ -2154,7 +2154,7 @@ def _all_boot_steps(boot_number):
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ("expr 6 '*' 7", ("42",)),
-            ("ls /bin | wc -l", ("185",)),
+            ("ls /bin | wc -l", ("167",)),
             # Stage N21 (ADR-0265) Boot 2: Cold-reboot durability across live BLK & MFS crashes and clean 5-service RS registration
             (
                 'awk \'/^N21_PRE_BLK$/{a=1}/^N21_POST_BLK$/{b=1}/^N21_POST_MFS$/{c=1}END{print "N21_B2=" a b c}\' /persist/n21.txt && rm -f /persist/n21.txt && echo N21_B2_OK',

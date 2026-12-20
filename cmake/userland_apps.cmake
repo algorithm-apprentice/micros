@@ -317,7 +317,7 @@ if(
             user/init/init.c
             user/init/init_policy.c
         )
-        if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
+        if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_shell
                 sh
@@ -336,7 +336,7 @@ if(
             set_property(SOURCE user/posix_sh/psh_arith.c user/posix_sh/psh_lexer.c
                 user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c user/posix_sh/psh_edit.c
                 APPEND PROPERTY COMPILE_OPTIONS -Oz)
-            if(MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
+            if(MICROS_BUILD_FULL_OS)
                 target_compile_options(micros_shell PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             endif()
         else()
@@ -514,7 +514,7 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --storage-elf "$<TARGET_FILE:micros_storage_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_storage_probe)
         endif()
-        if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST)
+        if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
                 DISCARD_LOCAL_SYMBOLS
@@ -569,31 +569,6 @@ if(
             )
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_ext_utils micros_posix_ext_utils_probe)
         endif()
-        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST OR MICROS_BUILD_FULL_OS)
-            micros_add_posix_application(
-                micros_posix_lang_utils
-                lutils
-                user/posix_lang_utils/lu_main.c
-                user/posix_lang_utils/lu_ed.c
-                user/posix_lang_utils/lu_bc.c
-                user/posix_lang_utils/lu_m4.c
-                user/posix_lang_utils/lu_msg.c
-            )
-            target_compile_options(micros_posix_lang_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
-        endif()
-        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
-            micros_discard_local_symbols(micros_init)
-            micros_add_posix_application(
-                micros_posix_lang_utils_probe
-                lutilstest
-                tests/qemu/posix_lang_utils_probe.c
-            )
-            list(APPEND MICROS_USERLAND_SEED_OPTIONS
-                --posix-lang-utils-elf "$<TARGET_FILE:micros_posix_lang_utils>"
-                --posix-lang-utils-probe-elf "$<TARGET_FILE:micros_posix_lang_utils_probe>"
-            )
-            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_lang_utils micros_posix_lang_utils_probe)
-        endif()
         if(MICROS_BUILD_POSIX_BASE_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_posix_base_utils
@@ -620,27 +595,7 @@ if(
             )
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_base_utils micros_posix_base_utils_probe)
         endif()
-        if(MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
-            micros_add_posix_application(
-                micros_posix_dev_utils
-                dutils
-                user/posix_dev_utils/du_main.c
-                user/posix_dev_utils/du_make.c
-                user/posix_dev_utils/du_vi.c
-            )
-            target_compile_options(micros_posix_dev_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
-        endif()
         if(MICROS_BUILD_FULL_OS)
-            micros_add_posix_application(
-                micros_posix_c17
-                c17
-                user/posix_c17/c17_pp.c
-                user/posix_c17/c17_lex_parse.c
-                user/posix_c17/c17_codegen.c
-                user/posix_c17/c17_link.c
-                user/posix_c17/c17_main.c
-            )
-            target_compile_options(micros_posix_c17 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             if(NOT _MICROS_LLVM_NM)
                 message(FATAL_ERROR "llvm-nm is required to generate /lib/ld.so and sysroot exports")
             endif()
@@ -699,7 +654,7 @@ if(
             )
             micros_add_posix_application(
                 micros_ldso
-                crt0
+                ldso
                 lib/ldso/ldso_main.c
                 ${MICROS_BSD_COMPAT_SOURCES}
                 "${MICROS_LDSO_EXPORTS_C}"
@@ -737,14 +692,6 @@ if(
                 VERBATIM
             )
             add_custom_target(micros_sysroot DEPENDS "${MICROS_SYSROOT_CC}")
-            micros_add_posix_application(
-                micros_posix_lex_yacc
-                lyutils
-                user/posix_lex_yacc/ly_main.c
-                user/posix_lex_yacc/ly_lex.c
-                user/posix_lex_yacc/ly_yacc.c
-            )
-            target_compile_options(micros_posix_lex_yacc PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
                 micros_posix_net_utils
                 nutils
@@ -848,12 +795,6 @@ if(
                 user/drivers/virtio_rngd.c
             )
             target_compile_options(micros_virtio_rngd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
-        endif()
-        if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
-            list(APPEND MICROS_USERLAND_SEED_OPTIONS
-                --posix-dev-utils-elf "$<TARGET_FILE:micros_posix_dev_utils>"
-            )
-            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_dev_utils)
         endif()
         if(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
             micros_discard_local_symbols(micros_init)
@@ -1031,10 +972,10 @@ if(
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_FULL_OS)
-            # Retain ps (full OS gets /bin/sh and all 185 /bin utilities via MFS hardlinks).
+            # Retain ps (full OS gets /bin/sh and /bin utilities via MFS hardlinks).
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST AND NOT MICROS_BUILD_STORAGE_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST AND NOT MICROS_BUILD_STORAGE_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -1068,45 +1009,6 @@ if(
                 file(GLOB_RECURSE MICROS_POSIX_SDK_HEADERS CONFIGURE_DEPENDS
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/posix/*.h"
                 )
-                if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/zlib.h")
-                    message(FATAL_ERROR
-                        "third_party/zlib submodule is not initialized. "
-                        "Run: git submodule update --init --recursive"
-                    )
-                endif()
-                set(MICROS_ZLIB_ROOT_FILES
-                    LICENSE
-                    adler32.c compress.c crc32.c deflate.c gzclose.c gzlib.c
-                    gzread.c gzwrite.c infback.c inffast.c inflate.c inftrees.c
-                    trees.c uncompr.c zutil.c
-                    crc32.h deflate.h gzguts.h inffast.h inffixed.h inflate.h
-                    inftrees.h trees.h zconf.h zlib.h zutil.h
-                )
-                set(MICROS_ZLIB_SOURCES
-                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/test/example.c"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-manifest.txt"
-                )
-                set(MICROS_ZLIB_IMAGE_ARGS
-                    --add-dir /usr/src/zlib
-                    --add-file "/usr/src/zlib/example.c=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/test/example.c"
-                    --add-file "/usr/src/zlib/README.txt=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-manifest.txt"
-                )
-                foreach(MICROS_ZLIB_FILE IN LISTS MICROS_ZLIB_ROOT_FILES)
-                    list(APPEND MICROS_ZLIB_SOURCES
-                        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/${MICROS_ZLIB_FILE}"
-                    )
-                    list(APPEND MICROS_ZLIB_IMAGE_ARGS
-                        --add-file "/usr/src/zlib/${MICROS_ZLIB_FILE}=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/${MICROS_ZLIB_FILE}"
-                    )
-                endforeach()
-                set(MICROS_C17_SELFHOST_SOURCES
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_core.h"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_pp.c"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_lex_parse.c"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_codegen.c"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_link.c"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
-                )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                     --disk-blocks 8192
                     --add-dir /dev
@@ -1121,10 +1023,6 @@ if(
                     --add-dir /run
                     --add-dir /tmp
                     --add-dir /usr/bin
-                    --add-dir /usr/src
-                    --add-dir /usr/src/c17
-                    --add-dir /usr/src/c17/user
-                    --add-dir /usr/src/c17/user/posix_c17
                     --add-dir /var/log
                     --add-dir /var/run
                     --add-dir /var/spool/cron/crontabs
@@ -1132,13 +1030,6 @@ if(
                     --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
                     --add-dir /usr/include/micros
                     --add-file "/usr/include/micros/load_info.h=${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_core.h=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_core.h"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_pp.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_pp.c"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_lex_parse.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_lex_parse.c"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_codegen.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_codegen.c"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_link.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_link.c"
-                    --add-file "/usr/src/c17/user/posix_c17/c17_main.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
-                    ${MICROS_ZLIB_IMAGE_ARGS}
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
@@ -1158,9 +1049,6 @@ if(
                     --add-elf "/bin/putils=$<TARGET_FILE:micros_posix_utils>"
                     --add-elf "/bin/xutils=$<TARGET_FILE:micros_posix_ext_utils>"
                     --add-elf "/bin/butils=$<TARGET_FILE:micros_posix_base_utils>"
-                    --add-elf "/bin/lutils=$<TARGET_FILE:micros_posix_lang_utils>"
-                    --add-elf "/bin/dutils=$<TARGET_FILE:micros_posix_dev_utils>"
-                    --add-elf "/bin/lyutils=$<TARGET_FILE:micros_posix_lex_yacc>"
                     --add-elf "/bin/nutils=$<TARGET_FILE:micros_posix_net_utils>"
                     --add-elf "/bin/tutils=$<TARGET_FILE:micros_posix_tool_utils>"
                     --add-elf "/bin/autils=$<TARGET_FILE:micros_posix_auth_utils>"
@@ -1168,11 +1056,7 @@ if(
                     --add-elf "/bin/dbgutils=$<TARGET_FILE:micros_posix_dbg_utils>"
                     --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
                     --add-elf "/sbin/virtio-rngd=$<TARGET_FILE:micros_virtio_rngd>"
-                    --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
-                    --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_ldso>"
-                    --add-hardlink "/lib/ld.so=/lib/crt0.elf"
-                    --add-hardlink "/bin/cc=/bin/c17"
-                    --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
+                    --add-elf "/lib/ld.so=$<TARGET_FILE:micros_ldso>"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg,/bin/ip"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/mkfs.vfat,/bin/mkfs.ext2,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/nsenter,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
@@ -1194,16 +1078,11 @@ if(
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
                     --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
                     --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx,/bin/mount,/bin/umount"
-                    --add-hardlinks "/bin/lutils=/bin/ed,/bin/bc,/bin/m4,/bin/gencat,/bin/msgfmt,/bin/xgettext,/bin/gettext,/bin/ngettext"
-                    --add-hardlinks "/bin/dutils=/bin/make,/bin/vi,/bin/ex"
                 )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS
                     micros_posix_utils
                     micros_posix_ext_utils
                     micros_posix_base_utils
-                    micros_posix_lang_utils
-                    micros_posix_dev_utils
-                    micros_posix_lex_yacc
                     micros_posix_net_utils
                     micros_posix_tool_utils
                     micros_posix_auth_utils
@@ -1211,7 +1090,6 @@ if(
                     micros_posix_dbg_utils
                     micros_service_ctl
                     micros_virtio_rngd
-                    micros_posix_c17
                     micros_ldso
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.conf"
@@ -1279,8 +1157,6 @@ if(
                         "${MICROS_USERLAND_SEED_IMAGE}"
                         ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
                         ${MICROS_POSIX_SDK_HEADERS}
-                        ${MICROS_C17_SELFHOST_SOURCES}
-                        ${MICROS_ZLIB_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
                         ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"

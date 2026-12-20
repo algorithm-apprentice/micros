@@ -84,10 +84,10 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
-    "test-qemu-posix-lang-utils",
     "test-qemu-posix-base-utils",
-    "test-qemu-posix-dev-utils",
     "test-qemu-posix-conformance",
+    "test-qemu-sysroot-pie",
+    "test-qemu-netbsd-userland",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -1606,7 +1606,6 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/posix_shell_test.c',
  'tests/host/posix_utils_test.c',
  'tests/host/posix_ext_utils_test.c',
- 'tests/host/posix_lang_utils_test.c',
  'tests/host/posix_base_utils_test.c',
  'tests/host/bounded_sort_test.c',
  'tests/host/init_shell_user_test.c',
@@ -1716,10 +1715,10 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
-    "test-qemu-posix-lang-utils",
     "test-qemu-posix-base-utils",
-    "test-qemu-posix-dev-utils",
     "test-qemu-posix-conformance",
+    "test-qemu-sysroot-pie",
+    "test-qemu-netbsd-userland",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -2794,16 +2793,28 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "user/posix_utils/",
     "user/posix_ext_utils/",
     "user/posix_base_utils/",
-    "user/posix_lang_utils/",
-    "user/posix_dev_utils/",
-    "user/posix_c17/",
-    "user/posix_lex_yacc/",
     "user/posix_net_utils/",
     "user/posix_tool_utils/",
     "user/posix_auth_utils/",
+    "lib/ldso/",
+    "lib/bsd/",
+    "include/bsd/",
+    "tools/build_os_full_probes.py",
     "tools/qemu_smoke_net_peer.py",
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_os_full.py",
+)
+GATE_INPUTS["test-qemu-sysroot-pie"] = GATE_INPUTS["test-qemu-os-full"] + (
+    "tools/build_sysroot.py",
+    "tools/gen_sysroot_exports.py",
+    "tools/micros-rv64-cc",
+    "tools/run_qemu_sysroot_pie.py",
+)
+GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
+    "ports/upstream.json",
+    "tools/fetch_upstream.py",
+    "tools/build_netbsd_userland.py",
+    "tools/run_qemu_netbsd_userland.py",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",
@@ -2829,24 +2840,11 @@ GATE_INPUTS["test-qemu-posix-ext-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "lib/posix/",
     "user/posix_ext_utils/",
 )
-GATE_INPUTS["test-qemu-posix-lang-utils"] = GATE_INPUTS["test-qemu-shell"] + (
-    "tests/qemu/posix_lang_utils_probe.c",
-    "include/posix/",
-    "lib/posix/",
-    "user/posix_lang_utils/",
-)
 GATE_INPUTS["test-qemu-posix-base-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_base_utils_probe.c",
     "include/posix/",
     "lib/posix/",
     "user/posix_base_utils/",
-)
-GATE_INPUTS["test-qemu-posix-dev-utils"] = GATE_INPUTS["test-qemu-shell"] + (
-    "tests/qemu/posix_shell_unlink.c",
-    "include/posix/",
-    "lib/posix/",
-    "user/posix_sh/",
-    "user/posix_dev_utils/",
 )
 GATE_INPUTS["test-qemu-posix-conformance"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_conformance_workload.c",
