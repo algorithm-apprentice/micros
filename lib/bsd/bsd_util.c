@@ -1,5 +1,6 @@
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <locale.h>
 #include <pwd.h>
@@ -307,6 +308,9 @@ void setproctitle(const char *fmt, ...)
 
 int lchmod(const char *path, mode_t mode)
 {
+#ifndef MICROS_BSD_HOST_TEST
+    return fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW);
+#else
     struct stat st;
 
     if (lstat(path, &st) != 0) {
@@ -317,6 +321,7 @@ int lchmod(const char *path, mode_t mode)
         return -1;
     }
     return chmod(path, mode);
+#endif
 }
 
 int undelete(const char *path)
@@ -432,6 +437,7 @@ int reallocarr(void *ptrp, size_t number, size_t size)
         errno = saved_errno;
         return EOVERFLOW;
     }
+    errno = 0;
     nptr = realloc(optr, number * size);
     if (nptr == NULL) {
         int err_val = (errno != 0) ? errno : ENOMEM;

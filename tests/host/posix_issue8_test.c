@@ -205,6 +205,7 @@ static bool test_strings_signals_and_qsort_r(void)
     CHECK(plibc_sig2str_core(15, sbuf) == 0 && strcmp(sbuf, "TERM") == 0);
     CHECK(plibc_sig2str_core(24, sbuf) == 0 && strcmp(sbuf, "XCPU") == 0);
     CHECK(plibc_sig2str_core(25, sbuf) == 0 && strcmp(sbuf, "XFSZ") == 0);
+    CHECK(plibc_sig2str_core(29, sbuf) == 0 && strcmp(sbuf, "INFO") == 0);
     CHECK(plibc_sig2str_core(32, sbuf) == 0 && strcmp(sbuf, "RTMIN") == 0);
     CHECK(plibc_sig2str_core(35, sbuf) == 0 && strcmp(sbuf, "RTMIN+3") == 0);
     CHECK(plibc_sig2str_core(62, sbuf) == 0 && strcmp(sbuf, "RTMAX-1") == 0);
@@ -214,6 +215,8 @@ static bool test_strings_signals_and_qsort_r(void)
     CHECK(plibc_str2sig_core("TERM", &sig) == 0 && sig == 15);
     CHECK(plibc_str2sig_core("XCPU", &sig) == 0 && sig == 24);
     CHECK(plibc_str2sig_core("XFSZ", &sig) == 0 && sig == 25);
+    CHECK(plibc_str2sig_core("INFO", &sig) == 0 && sig == 29);
+    CHECK(plibc_str2sig_core("29", &sig) == 0 && sig == 29);
     CHECK(plibc_str2sig_core("RTMIN", &sig) == 0 && sig == 32);
     CHECK(plibc_str2sig_core("RTMIN+3", &sig) == 0 && sig == 35);
     CHECK(plibc_str2sig_core("RTMAX-1", &sig) == 0 && sig == 62);
@@ -223,6 +226,7 @@ static bool test_strings_signals_and_qsort_r(void)
     CHECK(strcmp(plibc_strsignal_core(15, sbuf, sizeof(sbuf)), "Terminated") == 0);
     CHECK(strcmp(plibc_strsignal_core(24, sbuf, sizeof(sbuf)), "CPU time limit exceeded") == 0);
     CHECK(strcmp(plibc_strsignal_core(25, sbuf, sizeof(sbuf)), "File size limit exceeded") == 0);
+    CHECK(strcmp(plibc_strsignal_core(29, sbuf, sizeof(sbuf)), "Information request") == 0);
     CHECK(strcmp(plibc_strsignal_core(34, sbuf, sizeof(sbuf)), "Real-time signal 2") == 0);
     CHECK(strcmp(plibc_strsignal_core(999, sbuf, sizeof(sbuf)), "Unknown signal") == 0);
     return true;

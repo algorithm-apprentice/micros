@@ -1029,6 +1029,7 @@ static const struct sig_desc sig_table[] = {
     {26, "VTALRM", "Virtual timer expired"},
     {27, "PROF", "Profiling timer expired"},
     {28, "WINCH", "Window changed"},
+    {29, "INFO", "Information request"},
     {31, "SYS", "Bad system call"},
 };
 

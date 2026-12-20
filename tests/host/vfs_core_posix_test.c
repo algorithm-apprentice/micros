@@ -5702,17 +5702,50 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     {
         uint32_t dup_in = 0, dup_out = 0;
 
-        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/dev/stdin", VFS_OPEN_READ, 0);
+        req = vfs_core_test_path_request(
+            context, VFS_MESSAGE_OPEN, "/dev/stdin", VFS_OPEN_READ | VFS_OPEN_CLOEXEC, 0
+        );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         dup_in = act.descriptor;
         CHECK(dup_in != 0U);
+        /* O_CLOEXEC on /dev/stdin applies only to dup_in, leaving fd 0 flags untouched. */
+        req = vfs_core_test_request(context, VFS_MESSAGE_FCNTL);
+        req.descriptor = dup_in;
+        req.command = VFS_FCNTL_GETFD;
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
+              && (act.descriptor & VFS_FD_CLOEXEC) != 0U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_FCNTL);
+        req.descriptor = 0U;
+        req.command = VFS_FCNTL_GETFD;
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
+              && (act.descriptor & VFS_FD_CLOEXEC) == 0U);
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dup_in, VFS_RESULT_OK));
+
+        /* Opening /dev/stdin with O_DIRECTORY fails with ENOTDIR. */
+        req = vfs_core_test_path_request(
+            context, VFS_MESSAGE_OPEN, "/dev/stdin", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_NOT_DIRECTORY);
 
         /* Opening read-only fd 0 via /dev/stdin with write access must fail with EACCES. */
         req = vfs_core_test_path_request(
             context, VFS_MESSAGE_OPEN, "/dev/stdin", VFS_OPEN_READ | VFS_OPEN_WRITE, 0
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
+
+        /* Opening /dev/stdin when fd 0 is closed fails with EBADF; restore fd 0 afterward. */
+        req = vfs_core_test_request(context, VFS_MESSAGE_DUP);
+        req.descriptor = 0U;
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        dup_in = act.descriptor;
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, 0U, VFS_RESULT_OK));
+        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/dev/stdin", VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_DESCRIPTOR);
+        req = vfs_core_test_request(context, VFS_MESSAGE_DUP2);
+        req.descriptor = dup_in;
+        req.target_descriptor = 0U;
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dup_in, VFS_RESULT_OK));
 
         req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/dev/stdout", VFS_OPEN_WRITE, 0);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);

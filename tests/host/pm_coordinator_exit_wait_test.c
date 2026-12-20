@@ -1379,7 +1379,25 @@ static bool coordinator_job_control_edge_cases(void)
     );
 
     /* 2b. PTY BG_TTIN, console & PTY BG_TTOU (stop, ignored/blocked REPLY_ALLOW even if orphaned,
-     * NOT_BG REPLY_ALLOW, orphaned REPLY_IO), and SIGWINCH (console + PTY, default ignore vs caught). */
+     * NOT_BG REPLY_ALLOW, orphaned REPLY_IO), SIGINFO (default ignore), and SIGWINCH. */
+    /* KSIGINFO: default action must ignore (never terminate) while leaving process running. */
+    COORDINATOR_EXPECT(signal_default_action(KSIGINFO) == SIGNAL_DEFAULT_IGNORE);
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = PM_MESSAGE_KILL;
+    msg.reply_token = 2997;
+    write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], KSIGINFO);
+    write_u64_sig(&msg.payload[8], 2);
+    ctx.stage_count = 0;
+    COORDINATOR_EXPECT(
+        pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == PM_COORDINATOR_OK
+        && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
+        && ctx.stage_count == 0
+        && fixture.table.records[1].state == PM_PROCESS_RUNNING
+    );
     /* Console SIGWINCH: default ignore on p2 leaves stage_count == 0; installing handler delivers it. */
     ctx.stage_count = 0;
     COORDINATOR_EXPECT(

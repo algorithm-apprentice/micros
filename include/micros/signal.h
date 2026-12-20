@@ -35,6 +35,7 @@ enum {
     KSIGVTALRM = 26,
     KSIGPROF = 27,
     KSIGWINCH = 28,
+    KSIGINFO = 29,
     KSIGSYS = 31,
     KSIGRTMIN = 32,
     KSIGRTMAX = 63,
@@ -171,7 +172,7 @@ _Static_assert(
 
 #define signal_default_action(signo) \
     (((uint32_t)(signo) == KSIGCHLD || (uint32_t)(signo) == KSIGURG \
-      || (uint32_t)(signo) == KSIGWINCH) \
+      || (uint32_t)(signo) == KSIGWINCH || (uint32_t)(signo) == KSIGINFO) \
          ? SIGNAL_DEFAULT_IGNORE \
          : (((uint32_t)(signo) == KSIGSTOP || (uint32_t)(signo) == KSIGTSTP \
              || (uint32_t)(signo) == KSIGTTIN || (uint32_t)(signo) == KSIGTTOU) \

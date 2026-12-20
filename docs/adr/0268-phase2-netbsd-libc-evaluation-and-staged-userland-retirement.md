@@ -35,10 +35,10 @@ Direct measurement of the live repository (`main` + Milestone 21.4a) shows:
 | Dimension | Current `lib/posix/` + `lib/bsd/` + `lib/ldso/` | Porting NetBSD `src/lib/libc` |
 | --- | --- | --- |
 | Codebase footprint | `106` files / `62,011` LOC (`lib/posix/`), `6` files / `2,464` LOC (`lib/bsd/`), `1` file / `337` LOC (`lib/ldso/`) | `~350,000+` LOC across `src/lib/libc`, `src/lib/libm`, `src/lib/libpthread`, `src/lib/libutil` |
-| Microkernel IPC coupling | `635` direct `app_*` (`PM`/`VFS`/`VM`) calls; zero kernel syscall ABI translation shim | Requires a full BSD `syscall(2)` compatibility shim translating `kevent`, `sysctl` MIB trees, `ioctl`, `statvfs`, `fcntl`, `sigaltstack`, `lwp_*`, and NetBSD `ucontext_t` into `PM`/`VFS`/`VM` IPC |
-| Native host sanitizer coverage | `42` portable `*_core.{c,h}` modules (`23,978` LOC) verified directly under host Clang ASan/UBSan (`122/122` CTests) | Would require either dropping host ASan/UBSan core unit tests or maintaining a parallel NetBSD host build harness |
-| Runtime binary budget | `/lib/ld.so` (`crt0.elf`) holds the entire POSIX.1-2024 + XSI + BSD runtime (`~1,243` exports) in `~107/127` pages (`< 430 KiB`) with `0` forbidden implicit RV64 memory libcalls | NetBSD `libc` + `libm` + `libpthread` + `jemalloc` + `rpc`/`yp`/`hesiod`/`nsdispatch` significantly exceeds the current static `crt0.elf` image ceiling and introduces `soft-fp` / TLS / `r_debug` coupling |
-| Empirical BSD compat cost to boot 47 unmodified NetBSD binaries + zlib/Lua/SQLite | `2,464` LOC in `lib/bsd/` + small standard additions in `include/posix/` (100% ASan/UBSan tested) | Multi-month port and ongoing upstream merge burden before unlocking any additional kernel or driver capability |
+| Microkernel IPC coupling | `635` `app_*` references (`211` direct `PM`/`VFS`/`VM` IPC calls); zero kernel syscall ABI translation shim | Requires a full BSD `syscall(2)` compatibility shim translating `kevent`, `sysctl` MIB trees, `ioctl`, `statvfs`, `fcntl`, `sigaltstack`, `lwp_*`, and NetBSD `ucontext_t` into `PM`/`VFS`/`VM` IPC |
+| Native host sanitizer coverage | `42` portable `*_core.{c,h}` modules (`23,978` LOC) verified directly under host Clang ASan/UBSan (`122/122` CTests: `116` fast + `6` slow model) | Would require either dropping host ASan/UBSan core unit tests or maintaining a parallel NetBSD host build harness |
+| Runtime binary budget | `/lib/ld.so` (`crt0.elf`) holds the entire POSIX.1-2024 + XSI + BSD runtime (`~1,243` exports) in `~107/127` pages (`< 430 KiB`) | NetBSD `libc` + `libm` + `libpthread` + `jemalloc` + `rpc`/`yp`/`hesiod`/`nsdispatch` significantly exceeds the current static `crt0.elf` image ceiling and introduces `soft-fp` / TLS / `r_debug` coupling |
+| Empirical BSD compat cost to boot 46 unmodified NetBSD 10 binaries + `bmake-20260912` + zlib/Lua/SQLite | `2,464` LOC in `lib/bsd/` + small standard additions in `include/posix/` (100% ASan/UBSan tested) | Multi-month port and ongoing upstream merge burden before unlocking any additional kernel or driver capability |
 
 ### Empirical Audit of Frozen `user/posix_*` Suites
 
@@ -120,15 +120,17 @@ library, subject to two quantitative revisit triggers:
 ## Consequences
 
 - **Positive**:
-  - Preserves `122/122` fast host ASan/UBSan CTests, `0` implicit RV64 memory
-    libcalls, `< 430 KiB` `/lib/ld.so` footprint, and direct `PM`/`VFS`/`VM`
-    IPC simplicity without absorbing `350k+` LOC of monolithic BSD `libc` code.
+  - Preserves `122/122` host ASan/UBSan CTests (`116` fast + `6` slow model),
+    `< 430 KiB` `/lib/ld.so` footprint, `0` forbidden implicit RV64 memory
+    libcalls in audited `arch/`/`kernel/`/`servers/`/`lib/virtio/` objects, and
+    direct `PM`/`VFS`/`VM` IPC simplicity without absorbing `350k+` LOC of
+    monolithic BSD `libc` code.
   - Removes `30,787` LOC of dead custom compiler/lex/yacc/make/ed code in
     Stage 1 while increasing QEMU test fidelity (real Clang/LLD PIEs in
     `test-qemu-os-full`) and cutting QEMU test wall-clock time.
-  - Keeps 47 unmodified NetBSD 10 binaries (`/bin/sh`, 45 coreutils, `bmake`)
-    plus unmodified `zlib 1.3.1`, `Lua 5.4.7`, and `SQLite 3.49.1` continuously
-    verified in GitHub Actions CI on 4-hart QEMU `ext2` root.
+  - Keeps 46 unmodified NetBSD 10 binaries (`/bin/sh` + 45 coreutils) plus
+    `bmake-20260912`, `zlib 1.3.1`, `Lua 5.4.7`, and `SQLite 3.49.1`
+    continuously verified in GitHub Actions CI on 4-hart QEMU `ext2` root.
 - **Trade-offs**:
   - `micros` continues maintaining `lib/posix/` (`62k` LOC) and bounded
     `lib/bsd/` helpers (`2.5k` LOC) as new upstream ports expose minor BSD
@@ -144,7 +146,8 @@ library, subject to two quantitative revisit triggers:
 - `bsd-compat` host ASan/UBSan CTest exercises all added `lib/bsd/` helpers
   (`lchmod`, `undelete`, `strmode`, `reallocarr`, `setbuffer`, `user_from_uid`,
   `group_from_gid`, `getgrouplist`, `sysctl(CTL_HW, HW_MACHINE_ARCH)`).
-- Two-boot 4-hart QEMU `test-qemu-netbsd-userland` compiles and verifies all 47
-  unmodified NetBSD 10 binaries (`/bin/sh`, 45 coreutils, `bmake-20260912`) on
-  native `ext2` root with `e2fsck -fn` (0 errors) and `resources=baseline`.
+- Two-boot 4-hart QEMU `test-qemu-netbsd-userland` compiles and verifies 46
+  unmodified NetBSD 10 binaries (`/bin/sh` + 45 coreutils) plus
+  `bmake-20260912` on native `ext2` root with `e2fsck -fn` (0 errors) and
+  `resources=baseline`.
 - `tools/check_no_libcalls.py` reports `0` forbidden implicit memory libcalls.
