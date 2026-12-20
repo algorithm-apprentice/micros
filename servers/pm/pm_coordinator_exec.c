@@ -334,7 +334,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
             exec_token, 0, reservation_token, rejection, response
         );
     }
-    uint64_t expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    uint64_t expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
 
     if (
         step != PM_COORDINATOR_ADVANCED

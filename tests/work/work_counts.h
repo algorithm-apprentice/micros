@@ -19,7 +19,7 @@ enum micros_test_work_status {
 };
 
 #define MICROS_TEST_WORK_OWNER_MASK \
-    ((UINT32_C(1) << MICROS_WORK_OWNER_COUNT) - 1)
+    ((UINT32_C(1) << WORK_OWNER_COUNT) - 1)
 
 struct micros_test_work_snapshot {
     uint32_t version;
@@ -28,7 +28,7 @@ struct micros_test_work_snapshot {
     uint64_t capture_label;
     uint32_t owner_mask;
     uint32_t reserved1;
-    uint64_t counts[MICROS_WORK_OWNER_COUNT][MICROS_WORK_KIND_COUNT];
+    uint64_t counts[WORK_OWNER_COUNT][WORK_KIND_COUNT];
 };
 
 _Static_assert(

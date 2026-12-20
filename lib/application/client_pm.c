@@ -206,7 +206,7 @@ enum micros_application_client_error micros_application_spawn(
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    build_error = micros_spawn_request_build(
+    build_error = spawn_request_build(
         client->page,
         sizeof(client->page),
         path,
@@ -247,7 +247,7 @@ enum micros_application_client_error micros_application_exec(
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    build_error = micros_spawn_request_build(
+    build_error = spawn_request_build(
         client->page,
         sizeof(client->page),
         path,
@@ -288,7 +288,7 @@ enum micros_application_client_error micros_application_fexec(
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    build_error = micros_spawn_request_build(
+    build_error = spawn_request_build(
         client->page,
         sizeof(client->page),
         "/fexecve",

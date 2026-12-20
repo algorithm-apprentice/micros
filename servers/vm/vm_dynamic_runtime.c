@@ -579,7 +579,7 @@ static void rt_query_static_maps(
         uint64_t va = me->virtual_address;
         uint64_t va_end = va + (uint64_t)VM_DYNAMIC_PAGE_SIZE;
         uint32_t prot = sv39_perms_to_vm_prot(me->permissions);
-        uint32_t kind = (va >= MICROS_APPLICATION_STACK_BASE && va < MICROS_APPLICATION_STACK_TOP)
+        uint32_t kind = (va >= SPAWN_APP_STACK_BASE && va < SPAWN_APP_STACK_TOP)
             ? VM_MAP_ENTRY_KIND_STACK
             : VM_MAP_ENTRY_KIND_IMAGE;
 
@@ -597,7 +597,7 @@ static void rt_query_static_maps(
             .start = va,
             .end = va_end,
             .offset = kind == VM_MAP_ENTRY_KIND_IMAGE
-                ? (va - MICROS_APPLICATION_ENTRY) : 0U,
+                ? (va - SPAWN_APP_ENTRY) : 0U,
             .prot = prot,
             .flags = VM_MAP_PRIVATE,
             .kind = kind,

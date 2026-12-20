@@ -1216,8 +1216,8 @@ static bool pty_group_change_and_orphan_signals(void)
     request = exit_wait_test_message(leader->endpoint, PM_MESSAGE_SIGACTION, 3501, 0);
     write_u32_sig(&request.payload[4], KSIGTSTP);
     write_u32_sig(&request.payload[12], KSIG_CATCH);
-    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
-    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    write_u64_sig(&request.payload[16], SPAWN_APP_ENTRY + 16);
+    write_u64_sig(&request.payload[24], SPAWN_APP_ENTRY + 32);
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
     ctx.pty_signals = TTY_EVENT_SIGTSTP;
@@ -1234,8 +1234,8 @@ static bool pty_group_change_and_orphan_signals(void)
     request = exit_wait_test_message(peer, PM_MESSAGE_SIGACTION, 3502, 0);
     write_u32_sig(&request.payload[4], KSIGUSR1);
     write_u32_sig(&request.payload[12], KSIG_CATCH);
-    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
-    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    write_u64_sig(&request.payload[16], SPAWN_APP_ENTRY + 16);
+    write_u64_sig(&request.payload[24], SPAWN_APP_ENTRY + 32);
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
     fixture.table.records[background.slot].signals.pending = SIGNAL_BIT(KSIGUSR1);
@@ -2974,9 +2974,9 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     );
 
     /* p3 hits ebreak (cause=3 -> SIGTRAP) -> stops for p2 without dying! */
-    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x40;
+    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x40;
     ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].a0 = 0x1111;
-    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 128;
+    ctx.mock_regs[som26_ep_slot(ep3) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 128;
     COORDINATOR_EXPECT(
         pm_coordinator_fault_exit(&fixture.coordinator, &backend, &ctx, ep3, 3)
             == PM_COORDINATOR_OK
@@ -3019,10 +3019,10 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
-        && ctx.grant_regs_buf.sepc == MICROS_APPLICATION_ENTRY + 0x40
+        && ctx.grant_regs_buf.sepc == SPAWN_APP_ENTRY + 0x40
         && ctx.grant_regs_buf.a0 == 0x1111
     );
-    ctx.grant_regs_buf.sepc = MICROS_APPLICATION_ENTRY + 0x44;
+    ctx.grant_regs_buf.sepc = SPAWN_APP_ENTRY + 0x44;
     ctx.grant_regs_buf.a0 = 0x2222;
     write_u32_sig(&msg.payload[4], PM_PTRACE_SETREGS);
     msg.reply_token = 6006;
@@ -3040,7 +3040,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_PTRACE_PEEKDATA);
     write_u64_sig(&msg.payload[8], 3);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3267,8 +3267,8 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     ctx.mock_rusage[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY] = (struct pm_rusage_snapshot){
         .utime_ns = 12000000, .stime_ns = 3000000, .maxrss_kib = 64, .minflt = 5, .nvcsw = 8, .nivcsw = 2,
     };
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x88;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 256;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x88;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 256;
     ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].a0 = 0x4242;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
@@ -3318,8 +3318,8 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGVTALRM);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3427,8 +3427,8 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGUSR1);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3630,8 +3630,8 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     );
     /* Also verify L4: unaligned crashing sp produces 8-byte aligned PT_LOAD p_vaddr! */
     fixture.table.ext[p4.slot].rlim_core_cur = 4096;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x40;
-    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 253;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sepc = SPAWN_APP_ENTRY + 0x40;
+    ctx.mock_regs[som26_ep_slot(ep4) % PM_PROCESS_CAPACITY].sp = SPAWN_APP_STACK_TOP - 253;
     ctx.fail_rusage_grant = true;
     ctx.base.reply_count = 0;
     {
@@ -3771,8 +3771,8 @@ static bool coordinator_production_shutdown_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGTERM);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -3871,8 +3871,8 @@ static bool coordinator_production_shutdown_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGTERM);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4110,8 +4110,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGRTMIN);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4277,8 +4277,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGUSR1);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4318,8 +4318,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], KSIGCONT);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4422,15 +4422,15 @@ static bool coordinator_priority_lifecycle(void)
 
     /* Monotonic nice-to-kernel-priority mapping across full [-20, 19] band strictly below server prio 8. */
     COORDINATOR_EXPECT(
-        pm_nice_to_kernel_priority(0) == MICROS_APPLICATION_SCHEDULER_PRIORITY
-        && pm_nice_to_kernel_priority(-20) == MICROS_APPLICATION_PRIORITY_MIN
-        && pm_nice_to_kernel_priority(19) == MICROS_APPLICATION_PRIORITY_MAX
+        pm_nice_to_kernel_priority(0) == SPAWN_APP_SCHEDULER_PRIORITY
+        && pm_nice_to_kernel_priority(-20) == SPAWN_APP_PRIORITY_MIN
+        && pm_nice_to_kernel_priority(19) == SPAWN_APP_PRIORITY_MAX
     );
     for (int n = -20; n <= 19; ++n) {
         uint8_t kp = pm_nice_to_kernel_priority((int8_t)n);
         COORDINATOR_EXPECT(
-            kp >= MICROS_APPLICATION_PRIORITY_MIN
-            && kp <= MICROS_APPLICATION_PRIORITY_MAX
+            kp >= SPAWN_APP_PRIORITY_MIN
+            && kp <= SPAWN_APP_PRIORITY_MAX
             && kp >= prev_kprio
         );
         prev_kprio = kp;
@@ -4581,7 +4581,7 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_NOT_FOUND
     );
 
-    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio MICROS_APPLICATION_PRIORITY_MIN. */
+    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio SPAWN_APP_PRIORITY_MIN. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = PM_MESSAGE_PRIORITY;
@@ -4597,7 +4597,7 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && fixture.table.records[1].nice_value == -20
         && ctx.set_count == 3
-        && ctx.last_priority == MICROS_APPLICATION_PRIORITY_MIN
+        && ctx.last_priority == SPAWN_APP_PRIORITY_MIN
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4982,8 +4982,8 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
     write_u32_sig(&msg.payload[4], KSIGXCPU);
     write_u32_sig(&msg.payload[8], KSA_NODEFER);
     write_u32_sig(&msg.payload[12], KSIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], SPAWN_APP_ENTRY + 0x200);
     write_u64_sig(&msg.payload[32], 0);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)

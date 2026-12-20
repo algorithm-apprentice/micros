@@ -692,22 +692,22 @@ static bool test_transactional_exec_lifecycle(
     vm_load_begin_commit_prevalidated(&context->vm, &vm_begin);
 
     staged_entries[0] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_ENTRY,
+        .virtual_address = SPAWN_APP_ENTRY,
         .physical_address = staging_base,
         .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE,
     };
     staged_entries[1] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+        .virtual_address = SPAWN_APP_ENTRY + SV39_PAGE_SIZE,
         .physical_address = staging_base + SV39_PAGE_SIZE,
         .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ,
     };
     staged_entries[2] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
+        .virtual_address = SPAWN_APP_ENTRY + 2 * SV39_PAGE_SIZE,
         .physical_address = staging_base + 2 * SV39_PAGE_SIZE,
         .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
     };
     staged_entries[3] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_STACK_BASE,
+        .virtual_address = SPAWN_APP_STACK_BASE,
         .physical_address = staging_base + 3 * SV39_PAGE_SIZE,
         .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
     };
@@ -743,8 +743,8 @@ static bool test_transactional_exec_lifecycle(
     freeze_req.version = VM_LOAD_FREEZE_PLAN_VERSION;
     freeze_req.size = VM_LOAD_FREEZE_PLAN_SIZE;
     freeze_req.load_token = vm_begin.load_token;
-    freeze_req.entry = MICROS_APPLICATION_ENTRY;
-    freeze_req.stack_pointer = MICROS_APPLICATION_STACK_TOP - 80;
+    freeze_req.entry = SPAWN_APP_ENTRY;
+    freeze_req.stack_pointer = SPAWN_APP_STACK_TOP - 80;
     freeze_req.image_page_count = 3;
     freeze_req.data_page_count = 4;
     for (i = 0; i < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++i) {
@@ -895,8 +895,8 @@ static bool test_transactional_exec_lifecycle(
         && context->objects.threads[thread.slot].runtime_flags
             == (stop_on_entry ? THREAD_RTS_SIGNAL_STOP : 0U)
         && context->objects.threads[thread.slot].ready_linked == !stop_on_entry
-        && context->objects.threads[thread.slot].user_context.sepc == MICROS_APPLICATION_ENTRY
-        && context->objects.threads[thread.slot].user_context.sp == MICROS_APPLICATION_STACK_TOP - 80
+        && context->objects.threads[thread.slot].user_context.sepc == SPAWN_APP_ENTRY
+        && context->objects.threads[thread.slot].user_context.sp == SPAWN_APP_STACK_TOP - 80
         && context->objects.threads[thread.slot].user_context.sstatus == saved_sstatus
         && context->objects.threads[thread.slot].user_context.a0 == 0
         && context->objects.threads[thread.slot].user_context.ra == 0
@@ -955,12 +955,12 @@ static bool test_fork_prepare_activate_and_abort(
     parent_endpoint = pm_control_execution_test_process_endpoint(parent);
 
     /* Give parent distinctive user registers while waiting in canonical RTS_IPC_REPLY on PM. */
-    context->objects.threads[parent_thread.slot].user_context.sepc = MICROS_APPLICATION_ENTRY + 0x100;
-    context->objects.threads[parent_thread.slot].user_context.sp = MICROS_APPLICATION_STACK_TOP - 128;
+    context->objects.threads[parent_thread.slot].user_context.sepc = SPAWN_APP_ENTRY + 0x100;
+    context->objects.threads[parent_thread.slot].user_context.sp = SPAWN_APP_STACK_TOP - 128;
     context->objects.threads[parent_thread.slot].user_context.ra = UINT64_C(0x40000240);
     context->objects.threads[parent_thread.slot].user_context.s0 = UINT64_C(0x1122334455667788);
     context->objects.threads[parent_thread.slot].user_context.a0 = UINT64_C(0x999);
-    context->objects.threads[parent_thread.slot].ipc_receive_buffer = MICROS_APPLICATION_STACK_TOP - 64;
+    context->objects.threads[parent_thread.slot].ipc_receive_buffer = SPAWN_APP_STACK_TOP - 64;
 
     /* Reserve child process and fork-clone static mappings. */
     EXPECT_TRUE(
@@ -1022,9 +1022,9 @@ static bool test_fork_prepare_activate_and_abort(
             parent_endpoint, 9, &fork_prepare
         ) == PM_CONTROL_OK
         && fork_prepare.fork_parent_endpoint == parent_endpoint
-        && fork_prepare.fork_receive_buffer == MICROS_APPLICATION_STACK_TOP - 64
-        && fork_prepare.initial_context.sepc == MICROS_APPLICATION_ENTRY + 0x100
-        && fork_prepare.initial_context.sp == MICROS_APPLICATION_STACK_TOP - 128
+        && fork_prepare.fork_receive_buffer == SPAWN_APP_STACK_TOP - 64
+        && fork_prepare.initial_context.sepc == SPAWN_APP_ENTRY + 0x100
+        && fork_prepare.initial_context.sp == SPAWN_APP_STACK_TOP - 128
         && fork_prepare.initial_context.ra == UINT64_C(0x40000240)
         && fork_prepare.initial_context.s0 == UINT64_C(0x1122334455667788)
         && fork_prepare.initial_context.a0 == SYSCALL_ABI_OK
@@ -1038,8 +1038,8 @@ static bool test_fork_prepare_activate_and_abort(
 
     fork_binding.thread = fork_prepare.thread;
     fork_binding.hart = (struct hart_handle){
-        MICROS_APPLICATION_SCHEDULER_HART,
-        context->objects.harts[MICROS_APPLICATION_SCHEDULER_HART].generation,
+        SPAWN_APP_SCHEDULER_HART,
+        context->objects.harts[SPAWN_APP_SCHEDULER_HART].generation,
     };
     fork_binding.kernel_stack_bottom = UINT64_C(0x80200000);
     fork_binding.kernel_stack_top = UINT64_C(0x80204000);
@@ -1124,8 +1124,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     struct pm_signal_delivery delivery = {
         .signo = KSIGUSR1,
         .flags = KSA_NODEFER,
-        .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
-        .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
+        .handler_pc = SPAWN_APP_ENTRY + 0x40,
+        .restorer_pc = SPAWN_APP_ENTRY + 0x80,
         .saved_mask = SIGNAL_BIT(KSIGUSR2),
     };
     struct signal_frame frame;
@@ -1196,8 +1196,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     frame.version = SIGNAL_FRAME_VERSION;
     frame.signo = KSIGUSR1;
     frame.saved_mask = SIGNAL_BIT(KSIGTERM);
-    frame.saved_context.sepc = MICROS_APPLICATION_ENTRY + 0x120;
-    frame.saved_context.sp = MICROS_APPLICATION_STACK_TOP - 256;
+    frame.saved_context.sepc = SPAWN_APP_ENTRY + 0x120;
+    frame.saved_context.sp = SPAWN_APP_STACK_TOP - 256;
     frame.saved_context.a0 = UINT64_C(0xdeadbeef);
     frame.saved_context.sstatus = UINT64_C(0xffffffff); /* attempted privilege escalation must be sanitized! */
     EXPECT_TRUE(
@@ -1222,7 +1222,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         && context->objects.threads[child_thread.slot].ready_linked
         && context->objects.threads[child_thread.slot].ipc_reply_token == 0
         && context->objects.threads[child_thread.slot].user_context.sepc
-            == MICROS_APPLICATION_ENTRY + 0x120
+            == SPAWN_APP_ENTRY + 0x120
         && context->objects.threads[child_thread.slot].user_context.a0 == UINT64_C(0xdeadbeef)
     );
 
@@ -1305,24 +1305,24 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         EXPECT_TRUE(
             pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MIN
+                true, child_endpoint, SPAWN_APP_PRIORITY_MIN
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].scheduler_priority
-                == MICROS_APPLICATION_PRIORITY_MIN
+                == SPAWN_APP_PRIORITY_MIN
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MIN - 1
+                true, child_endpoint, SPAWN_APP_PRIORITY_MIN - 1
             ) == PM_CONTROL_ERROR_ARGUMENT
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, context->control.endpoint, MICROS_APPLICATION_PRIORITY_MAX
+                true, context->control.endpoint, SPAWN_APP_PRIORITY_MAX
             ) == PM_CONTROL_ERROR_STATE
         );
         context->vm.faults[child.slot].state = VM_FAULT_STATE_KILLED;
         EXPECT_TRUE(
             pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MAX
+                true, child_endpoint, SPAWN_APP_PRIORITY_MAX
             ) == PM_CONTROL_ERROR_STATE
         );
         context->vm.faults[child.slot] = (struct vm_fault_record){0};
@@ -1334,16 +1334,16 @@ static bool test_signal_stage_return_stop_and_kill_begin(
             ) == KERNEL_OBJECT_OK
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MAX
+                true, child_endpoint, SPAWN_APP_PRIORITY_MAX
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].scheduler_priority
-                == MICROS_APPLICATION_PRIORITY_MAX
+                == SPAWN_APP_PRIORITY_MAX
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, child_endpoint, MICROS_APPLICATION_SCHEDULER_PRIORITY
+                true, child_endpoint, SPAWN_APP_SCHEDULER_PRIORITY
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].scheduler_priority
-                == MICROS_APPLICATION_SCHEDULER_PRIORITY
+                == SPAWN_APP_SCHEDULER_PRIORITY
             && scheduler_core_validate(&context->objects) == KERNEL_OBJECT_OK
         );
     }
@@ -1449,7 +1449,7 @@ static bool test_trace_and_rusage_lifecycle(
         ) == PM_CONTROL_ERROR_STATE
         && pm_control_trace_mem_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
-            child_endpoint, false, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+            child_endpoint, false, SPAWN_APP_ENTRY, 8, &mem_plan
         ) == PM_CONTROL_ERROR_STATE
         && pm_control_trace_resume_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1473,12 +1473,12 @@ static bool test_trace_and_rusage_lifecycle(
         ) == PM_CONTROL_OK
         && pm_control_trace_mem_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
-            child_endpoint, true, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+            child_endpoint, true, SPAWN_APP_ENTRY, 8, &mem_plan
         ) == PM_CONTROL_OK
     );
     patched = regs_plan.context;
     patched.a0 = UINT64_C(0x13579bdf);
-    patched.sepc = MICROS_APPLICATION_ENTRY + 4;
+    patched.sepc = SPAWN_APP_ENTRY + 4;
     patched.sstatus = UINT64_MAX; /* attempt privilege escalation -> must be canonicalized */
     EXPECT_TRUE(
         pm_control_trace_regs_preflight(
@@ -1492,10 +1492,10 @@ static bool test_trace_and_rusage_lifecycle(
     EXPECT_TRUE(
         context->objects.threads[child_thread.slot].user_context.a0 == UINT64_C(0x13579bdf)
         && context->objects.threads[child_thread.slot].user_context.sepc
-            == MICROS_APPLICATION_ENTRY + 4
+            == SPAWN_APP_ENTRY + 4
     );
     /* Non-canonical / unaligned sepc must be rejected! */
-    patched.sepc = MICROS_APPLICATION_ENTRY + 1;
+    patched.sepc = SPAWN_APP_ENTRY + 1;
     EXPECT_TRUE(
         pm_control_trace_regs_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1571,8 +1571,8 @@ static bool test_trace_and_rusage_lifecycle(
         struct pm_signal_delivery delivery = {
             .signo = KSIGUSR1,
             .flags = KSA_NODEFER,
-            .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
-            .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
+            .handler_pc = SPAWN_APP_ENTRY + 0x40,
+            .restorer_pc = SPAWN_APP_ENTRY + 0x80,
             .saved_mask = 0,
         };
 
@@ -1764,11 +1764,11 @@ static bool test_trace_and_rusage_lifecycle(
         ) == PM_CONTROL_ERROR_STATE
         && pm_control_trace_mem_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
-            child_endpoint, false, MICROS_APPLICATION_ENTRY, 64, &mem_plan
+            child_endpoint, false, SPAWN_APP_ENTRY, 64, &mem_plan
         ) == PM_CONTROL_OK
         && pm_control_trace_mem_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
-            child_endpoint, true, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+            child_endpoint, true, SPAWN_APP_ENTRY, 8, &mem_plan
         ) == PM_CONTROL_ERROR_STATE
     );
 

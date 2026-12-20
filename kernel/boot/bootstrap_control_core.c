@@ -563,8 +563,8 @@ enum bootstrap_error bootstrap_control_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-control", MICROS_WORK_OWNER_KERNEL_BOOT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-control", WORK_OWNER_KERNEL_BOOT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     size_t index;
 

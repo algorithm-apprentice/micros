@@ -166,8 +166,8 @@ user_address_space_inspect_bootstrap_tty_uart(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-uart-point", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_RANGE_VISIT, 1);
+    TEST_WORK_HIT("boot02-uart-point", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_RANGE_VISIT, 1);
 #endif
     const struct frame_ownership *ledger;
     const struct kernel_objects *objects;
@@ -269,8 +269,8 @@ user_address_space_prepare_tty_uart_mapping(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-uart-prepare", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-uart-prepare", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     const struct frame_ownership *ledger;
     const struct kernel_objects *objects;
@@ -394,8 +394,8 @@ user_address_space_validate_tty_uart_mapping(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-uart-full", MICROS_WORK_OWNER_KERNEL_MEMORY,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-uart-full", WORK_OWNER_KERNEL_MEMORY,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     const struct frame_ownership *ledger;
     const struct kernel_objects *objects;

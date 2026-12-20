@@ -189,8 +189,8 @@ enum endpoint_error endpoint_registry_validate(
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
-    MICROS_TEST_WORK_HIT("ipc01-target-registry", MICROS_WORK_OWNER_KERNEL_ENDPOINT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("ipc01-target-registry", WORK_OWNER_KERNEL_ENDPOINT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     enum endpoint_error error = endpoint_require_initialized(registry);
 
@@ -412,8 +412,8 @@ endpoint_registry_validate_objects_with_filter(
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
-    MICROS_TEST_WORK_HIT("ipc01-target-endpoints", MICROS_WORK_OWNER_KERNEL_ENDPOINT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("ipc01-target-endpoints", WORK_OWNER_KERNEL_ENDPOINT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     enum endpoint_error endpoint_error;
     bool queued_threads[THREAD_CAPACITY];

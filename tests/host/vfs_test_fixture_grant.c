@@ -155,7 +155,7 @@ vfs_test_fixture_backend_grant_create(
                 && (
                     permission != GRANT_PERMISSION_READ
                     || length
-                        > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+                        > SPAWN_APP_EXECUTABLE_SIZE_MAX
                 )
             )
             || (

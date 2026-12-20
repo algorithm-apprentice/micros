@@ -67,7 +67,7 @@ static bool complete_sequence_and_work(void)
 
     DIAGNOSTIC_EXPECT(matches_stream(&history, stream, 0));
     DIAGNOSTIC_EXPECT(micros_test_work_begin(
-        1, 1, UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
+        1, 1, UINT32_C(1) << WORK_OWNER_KERNEL_DIAGNOSTIC
     ) == MICROS_TEST_WORK_OK);
     for (count = 0; count < sizeof(stream); ++count) {
         stream[count] = (uint8_t)(1 + (count * 37) % 255);
@@ -80,11 +80,11 @@ static bool complete_sequence_and_work(void)
     DIAGNOSTIC_EXPECT(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
     expected = UINT64_C(2) * sizeof(stream)
         + UINT64_C(1999) * (sizeof(stream) - 1998);
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             uint64_t value = (
-                owner == MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
-                && (kind == MICROS_WORK_KIND_COPY_UNIT || kind == MICROS_WORK_KIND_COPIED_BYTE)
+                owner == WORK_OWNER_KERNEL_DIAGNOSTIC
+                && (kind == WORK_KIND_COPY_UNIT || kind == WORK_KIND_COPIED_BYTE)
             ) ? expected : 0;
 
             DIAGNOSTIC_EXPECT(snapshot.counts[owner][kind] == value);
@@ -103,7 +103,7 @@ static bool zero_and_invalid_metadata_preserve_state(void)
     unsigned kind;
 
     DIAGNOSTIC_EXPECT(micros_test_work_begin(
-        1, 2, UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
+        1, 2, UINT32_C(1) << WORK_OWNER_KERNEL_DIAGNOSTIC
     ) == MICROS_TEST_WORK_OK);
     before = history;
     DIAGNOSTIC_EXPECT(!diagnostic_append(&history, 0));
@@ -123,8 +123,8 @@ static bool zero_and_invalid_metadata_preserve_state(void)
         DIAGNOSTIC_EXPECT(memcmp(&history, &before, sizeof(history)) == 0);
     }
     DIAGNOSTIC_EXPECT(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             DIAGNOSTIC_EXPECT(snapshot.counts[owner][kind] == 0);
         }
     }

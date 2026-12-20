@@ -449,8 +449,8 @@ static micros_runtime_result_t mock_call(
             }
             wr_u64(&rep.payload[16], ++env->next_tx);
             wr_u64(&rep.payload[24], ++env->next_tx);
-            wr_u64(&rep.payload[32], MICROS_APPLICATION_ENTRY);
-            wr_u64(&rep.payload[40], MICROS_APPLICATION_STACK_TOP - lay.occupied_size);
+            wr_u64(&rep.payload[32], SPAWN_APP_ENTRY);
+            wr_u64(&rep.payload[40], SPAWN_APP_STACK_TOP - lay.occupied_size);
         }
         *msg = rep;
         return SYSCALL_ABI_OK;

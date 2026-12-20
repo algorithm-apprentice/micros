@@ -420,7 +420,7 @@ enum pm_control_error pm_control_activate_preflight(
     if (
         scheduler_core_preflight_queue_endpoints(
             objects, &objects->harts[state->prepared.hart.slot],
-            MICROS_APPLICATION_SCHEDULER_PRIORITY
+            SPAWN_APP_SCHEDULER_PRIORITY
         ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
@@ -445,9 +445,9 @@ void pm_control_activate_commit_prevalidated(
     struct thread *thread = &objects->threads[plan->thread.slot];
     struct hart *hart = &objects->harts[plan->hart.slot];
     struct thread_handle *head =
-        &hart->ready_head[MICROS_APPLICATION_SCHEDULER_PRIORITY];
+        &hart->ready_head[SPAWN_APP_SCHEDULER_PRIORITY];
     struct thread_handle *tail =
-        &hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY];
+        &hart->ready_tail[SPAWN_APP_SCHEDULER_PRIORITY];
 
     registry->endpoints[plan->process.slot].state = ENDPOINT_STATE_ACTIVE;
     __atomic_store_n(

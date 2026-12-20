@@ -168,7 +168,7 @@ struct vm_state {
     uint32_t free_page_cache_count;
     uint32_t free_page_cache[VM_FREE_PAGE_CACHE_CAPACITY];
     uint8_t executable_header[VM_ELF_HEADER_STORAGE_SIZE];
-    uint8_t executable_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t executable_page[SPAWN_APP_STACK_PAGE_SIZE];
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     struct vm_elf_plan scratch_elf_plan;
     uint64_t scratch_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
@@ -363,7 +363,7 @@ _Static_assert(
 );
 _Static_assert(
     sizeof(struct vm_state)
-        <= 68 * MICROS_APPLICATION_STACK_PAGE_SIZE,
+        <= 68 * SPAWN_APP_STACK_PAGE_SIZE,
     "VM portable state exceeds its streaming resident-memory budget"
 );
 

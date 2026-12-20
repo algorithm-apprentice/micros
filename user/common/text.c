@@ -264,7 +264,7 @@ bool user_runtime_metadata_valid(bool init)
                 : micros_application_pid > 1
         )
         && micros_application_page_size
-            == MICROS_APPLICATION_STACK_PAGE_SIZE
+            == SPAWN_APP_STACK_PAGE_SIZE
         && user_endpoint_is_concrete(
             micros_application_pm_endpoint
         )

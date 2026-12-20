@@ -48,7 +48,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         || micros_application_pm_endpoint != pm_endpoint
         || micros_application_vfs_endpoint != metadata_peer
         || micros_application_pid != PM_TEST_APPLICATION_PID
-        || micros_application_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || micros_application_page_size != SPAWN_APP_STACK_PAGE_SIZE
         || gp != 0 || tp != 0
         || initialized_data != UINT64_C(0x41505052554e544d)
         || zero_data != 0

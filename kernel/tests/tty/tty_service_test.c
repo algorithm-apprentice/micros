@@ -482,7 +482,7 @@ _Noreturn void tty_service_test_handle_trap(
         test_failure(hart, frame, "tty-service-test-uart-drain");
     }
     diagnostic_test_finish();
-    MICROS_TEST_STACK_REPORT(); if (!BOOT02_REPORT()) {
+    TEST_STACK_REPORT(); if (!BOOT02_REPORT()) {
         test_failure(hart, frame, "bootstrap-command-work");
     }
     (void)sbi_system_reset(

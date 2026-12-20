@@ -422,8 +422,8 @@ enum micros_application_client_error micros_posix_fork_call(
     __asm__ volatile("mv %0, sp" : "=r"(cur_sp));
     if (
         crt_static_fork_sp != 0
-        && (cur_sp < (uintptr_t)MICROS_APPLICATION_STACK_BASE
-            || cur_sp > (uintptr_t)MICROS_APPLICATION_STACK_TOP)
+        && (cur_sp < (uintptr_t)SPAWN_APP_STACK_BASE
+            || cur_sp > (uintptr_t)SPAWN_APP_STACK_TOP)
     ) {
         enum micros_application_client_error err;
 
@@ -485,8 +485,8 @@ int micros_application_main(int argc, char *argv[], char *envp[])
      * stack page as the private fork() trampoline. */
     __asm__ volatile("mv %0, sp" : "=r"(cur_sp));
     if (
-        cur_sp >= (uintptr_t)MICROS_APPLICATION_STACK_BASE + 512U
-        && cur_sp <= (uintptr_t)MICROS_APPLICATION_STACK_TOP
+        cur_sp >= (uintptr_t)SPAWN_APP_STACK_BASE + 512U
+        && cur_sp <= (uintptr_t)SPAWN_APP_STACK_TOP
     ) {
         bool mapped_stack = false;
         for (int attempt = 0; attempt < 2 && !mapped_stack; ++attempt) {

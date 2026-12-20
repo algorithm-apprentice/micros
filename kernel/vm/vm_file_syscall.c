@@ -13,10 +13,10 @@
 
 _Static_assert(VM_FILE_PAGE_SIZE == SV39_PAGE_SIZE, "file page size");
 _Static_assert(VM_FILE_ADDRESS % SV39_PAGE_SIZE == 0, "file page alignment");
-_Static_assert(VM_FILE_ADDRESS >= MICROS_APPLICATION_ENTRY
-        + MICROS_APPLICATION_IMAGE_PAGE_MAX * (uint64_t)SV39_PAGE_SIZE,
+_Static_assert(VM_FILE_ADDRESS >= SPAWN_APP_ENTRY
+        + SPAWN_APP_IMAGE_PAGE_MAX * (uint64_t)SV39_PAGE_SIZE,
     "file page must not overlap the ELF image");
-_Static_assert((VM_FILE_ADDRESS >> 21) == (MICROS_APPLICATION_ENTRY >> 21),
+_Static_assert((VM_FILE_ADDRESS >> 21) == (SPAWN_APP_ENTRY >> 21),
     "file page must use the ELF level-zero table");
 
 static bool file_page_target_is_stopped(

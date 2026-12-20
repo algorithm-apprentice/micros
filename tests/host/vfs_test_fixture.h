@@ -10,7 +10,7 @@
 enum {
     VFS_TEST_APPLICATION_GRANT_CAPACITY = 64,
     VFS_TEST_NODE_DATA_CAPACITY =
-        MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1,
+        SPAWN_APP_EXECUTABLE_SIZE_MAX + 1,
 };
 
 struct vfs_test_application_grant {

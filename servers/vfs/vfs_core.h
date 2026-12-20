@@ -1133,7 +1133,7 @@ struct vfs_state {
         spawn_request_bytes[SPAWN_REQUEST_SIZE_MAX];
     _Alignas(4096) uint8_t
         spawn_executable_bytes[
-            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            SPAWN_APP_EXECUTABLE_SIZE_MAX
         ];
 };
 

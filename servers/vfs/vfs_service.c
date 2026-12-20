@@ -588,7 +588,7 @@ static enum vfs_backend_grant_result backend_grant_create(
             && (
                 permission != GRANT_PERMISSION_READ
                 || length
-                    > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+                    > SPAWN_APP_EXECUTABLE_SIZE_MAX
             )
         )
         || (

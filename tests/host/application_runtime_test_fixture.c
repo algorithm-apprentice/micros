@@ -96,13 +96,13 @@ bool application_test_decode_fixture(
         && startup.argument_count == argument_count
         && startup.environment_count == environment_count
         && startup.arguments_address
-            == MICROS_APPLICATION_STACK_BASE + fixture->plan.arguments_offset
+            == SPAWN_APP_STACK_BASE + fixture->plan.arguments_offset
         && startup.environment_address
-            == MICROS_APPLICATION_STACK_BASE + fixture->plan.environment_offset
+            == SPAWN_APP_STACK_BASE + fixture->plan.environment_offset
         && startup.pm_endpoint == fixture->values.pm_endpoint
         && startup.vfs_endpoint == fixture->values.vfs_endpoint
         && startup.pid == fixture->values.pid
-        && startup.page_size == MICROS_APPLICATION_STACK_PAGE_SIZE
+        && startup.page_size == SPAWN_APP_STACK_PAGE_SIZE
         && memcmp(fixture->page, preserved, sizeof(preserved)) == 0
     );
     return true;

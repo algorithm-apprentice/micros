@@ -751,7 +751,7 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         *result = VFS_CONTROL_RESULT_ACCESS;
     } else if (interp_lookup.file_size == 0U) {
         *result = VFS_CONTROL_RESULT_EXECUTABLE;
-    } else if (interp_lookup.file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
+    } else if (interp_lookup.file_size > SPAWN_APP_EXECUTABLE_SIZE_MAX) {
         *result = VFS_CONTROL_RESULT_TOO_BIG;
     } else {
         error = read_spawn_executable(
@@ -819,7 +819,7 @@ static enum vfs_core_error transfer_spawn_executable(
 )
 {
     enum vfs_core_error error;
-    bool oversized = lookup->file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX;
+    bool oversized = lookup->file_size > SPAWN_APP_EXECUTABLE_SIZE_MAX;
 
     *written_bytes = 0;
     *effective_exec_size = oversized
@@ -830,7 +830,7 @@ static enum vfs_core_error transfer_spawn_executable(
     if (*result == VFS_CONTROL_RESULT_OK) {
         /*
          * Static ELF images transferred directly to VM are bounded by
-         * MICROS_APPLICATION_EXECUTABLE_SIZE_MAX. For larger files, read only
+         * SPAWN_APP_EXECUTABLE_SIZE_MAX. For larger files, read only
          * the leading page to probe for a PT_INTERP dynamic PIE (loaded by
          * /lib/ld.so up to MICROS_DL_MAX_IMAGE_SIZE) before returning TOO_BIG.
          */

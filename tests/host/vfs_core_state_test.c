@@ -203,7 +203,7 @@ bool vfs_core_state_corruption_run(
     );
     context->state = context->snapshot;
     context->state.spawn.phase = VFS_SPAWN_IMAGE_PREPARED;
-    context->state.spawn.executable_size = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1;
+    context->state.spawn.executable_size = SPAWN_APP_EXECUTABLE_SIZE_MAX + 1;
     EXPECT_TRUE(
         vfs_handle_request(
             &context->state, &selected, &context->fixture.io, &action

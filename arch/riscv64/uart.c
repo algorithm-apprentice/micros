@@ -146,8 +146,8 @@ static void uart_write_character(char character)
         }
         uart_sifive_write(SIFIVE_UART_TXDATA, (uint32_t)(uint8_t)character);
     } else {
-        while (MICROS_TEST_WORK_COMPARE(
-            "terminal-thre-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
+        while (TEST_WORK_COMPARE(
+            "terminal-thre-poll", WORK_OWNER_KERNEL_DIAGNOSTIC,
             (TERMINAL_TEST_LSR(
                  PANIC_TRACE_TEST_LSR((uint8_t)uart_ns_read(UART_LSR)), false
              ) & UART_LSR_THR_EMPTY) == 0
@@ -373,8 +373,8 @@ void uart_flush(void)
         }
         return;
     }
-    while (MICROS_TEST_WORK_COMPARE(
-        "terminal-temt-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
+    while (TEST_WORK_COMPARE(
+        "terminal-temt-poll", WORK_OWNER_KERNEL_DIAGNOSTIC,
         (TERMINAL_TEST_LSR((uint8_t)uart_ns_read(UART_LSR), true)
             & UART_LSR_TRANSMITTER_EMPTY) == 0
     )) {

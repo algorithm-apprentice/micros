@@ -21,7 +21,7 @@ struct vfs_spawn_test_context {
     endpoint_t tty_endpoint;
     endpoint_t parent_endpoint;
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
-    uint8_t executable_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1];
+    uint8_t executable_bytes[SPAWN_APP_EXECUTABLE_SIZE_MAX + 1];
 };
 
 void vfs_spawn_test_context_initialize(struct vfs_spawn_test_context *context);

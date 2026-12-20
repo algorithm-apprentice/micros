@@ -401,7 +401,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     }
     pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
     if (
-        micros_spawn_request_build(
+        spawn_request_build(
             coordinator->request_bytes,
             sizeof(coordinator->request_bytes),
             path,
@@ -454,7 +454,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     spawn.parent_endpoint = reaper_rec->endpoint;
     spawn.parent_reply_token = 1U;
     spawn.request_size = spawn_size;
-    spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    spawn.expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
 
     m_err = pm_begin_spawn_named(
         coordinator->table, reaper, 1U, &command, &spawn.child, &spawn.pid

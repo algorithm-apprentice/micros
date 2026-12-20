@@ -553,7 +553,7 @@ enum user_address_space_error user_address_space_validate_pm_execution_mapping(
     enum user_address_space_error error;
     uintptr_t saved_status;
 
-    if (mapping == NULL || mapping->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+    if (mapping == NULL || mapping->entry_count < SPAWN_APP_IMAGE_PAGE_MIN + 1
         || mapping->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }

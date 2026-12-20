@@ -55,10 +55,10 @@ static bool freeze_request_fields_are_valid(
         || request->size != VM_LOAD_FREEZE_PLAN_SIZE
         || request->reserved[0] != 0U
         || request->reserved[1] != 0U
-        || request->entry != MICROS_APPLICATION_ENTRY
+        || request->entry != SPAWN_APP_ENTRY
         || !vm_handoff_stack_pointer_is_valid(request->stack_pointer)
-        || request->image_page_count < MICROS_APPLICATION_IMAGE_PAGE_MIN
-        || request->image_page_count > MICROS_APPLICATION_IMAGE_PAGE_MAX
+        || request->image_page_count < SPAWN_APP_IMAGE_PAGE_MIN
+        || request->image_page_count > SPAWN_APP_IMAGE_PAGE_MAX
         || request->data_page_count != request->image_page_count + 1U
     ) {
         return false;
@@ -412,7 +412,7 @@ static bool fork_clone_request_fields_are_valid(
         || request->parent_endpoint == ENDPOINT_ANY
         || request->parent_load_token == 0U
         || request->child_load_token == 0U
-        || request->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1U
+        || request->entry_count < SPAWN_APP_IMAGE_PAGE_MIN + 1U
         || request->entry_count > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return false;

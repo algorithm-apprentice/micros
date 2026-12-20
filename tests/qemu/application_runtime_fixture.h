@@ -19,7 +19,7 @@ struct micros_application_test_segment {
 struct micros_application_test_image {
     uint64_t entry;
     struct micros_application_test_segment
-        segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
+        segments[SPAWN_APP_ELF_SEGMENT_COUNT];
     const uint8_t *request_bytes;
     size_t request_size;
 };

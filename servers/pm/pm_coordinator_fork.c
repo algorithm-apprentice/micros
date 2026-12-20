@@ -429,7 +429,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
         uint8_t child_prio = pm_container_effective_priority(
             coordinator->table, child_handle.slot
         );
-        if (child_prio != MICROS_APPLICATION_SCHEDULER_PRIORITY && backend->set_priority != NULL) {
+        if (child_prio != SPAWN_APP_SCHEDULER_PRIORITY && backend->set_priority != NULL) {
             (void)backend->set_priority(backend_context, child_endpoint, child_prio);
         }
     }

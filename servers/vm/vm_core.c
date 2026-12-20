@@ -167,7 +167,7 @@ bool vm_core_record_header_is_valid(const struct vm_state *state, size_t slot)
         && vm_load_token_slot(record->load_token) == slot
         && record->process_slot == slot && record->process_generation != 0
         && record->process_generation <= PROCESS_GENERATION_MAX
-        && record->entry_count >= VM_PAGE_TABLE_FRAME_COUNT + MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        && record->entry_count >= VM_PAGE_TABLE_FRAME_COUNT + SPAWN_APP_IMAGE_PAGE_MIN + 1
         && record->entry_count <= VM_MAPPING_ENTRY_CAPACITY
         && record->phase >= VM_MAPPING_RECORD_LOADING
         && record->phase <= VM_MAPPING_RECORD_EXIT_RELEASING
@@ -303,7 +303,7 @@ uint64_t vm_core_load_page_digest(
         uint64_t virtual_address = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].virtual_address
-            : MICROS_APPLICATION_STACK_BASE;
+            : SPAWN_APP_STACK_BASE;
         uint32_t permissions = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].permissions

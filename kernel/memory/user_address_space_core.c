@@ -297,7 +297,7 @@ static enum user_address_space_error prepare_image_leaf(
     struct vm_mapping_indices indices
 )
 {
-    if (mapping->virtual_address != MICROS_APPLICATION_ENTRY + mapping_index * SV39_PAGE_SIZE
+    if (mapping->virtual_address != SPAWN_APP_ENTRY + mapping_index * SV39_PAGE_SIZE
         || group < 0 || (mapping_index == 0U && group != 0)
         || (mapping_index != 0U
             && (group < builder->prior_permission_group
@@ -325,7 +325,7 @@ static enum user_address_space_error prepare_stack_leaf(
     struct vm_mapping_indices indices
 )
 {
-    if (mapping->virtual_address != MICROS_APPLICATION_STACK_BASE || group != 2
+    if (mapping->virtual_address != SPAWN_APP_STACK_BASE || group != 2
         || builder->prior_permission_group != 2 || !builder->saw_read_only || !builder->saw_writable
         || indices.middle == builder->candidate.image_middle_index) {
         return USER_ADDRESS_SPACE_ERROR_PERMISSION;
@@ -387,7 +387,7 @@ enum user_address_space_error user_address_space_prepare_vm_table_plan(
     enum user_address_space_error error;
 
     if (table_frames == NULL || mappings == NULL || plan == NULL || !process_is_valid(process)
-        || mapping_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1U
+        || mapping_count < SPAWN_APP_IMAGE_PAGE_MIN + 1U
         || mapping_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }

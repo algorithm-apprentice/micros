@@ -286,7 +286,7 @@ enum kernel_object_error thread_attach_execution_context(
     thread->kernel_stack_bottom = kernel_stack_bottom;
     thread->kernel_stack_top = kernel_stack_top;
     kernel_object_copy_user_context(&thread->user_context, context);
-    MICROS_TEST_STACK_ATTACHED(objects, thread_handle);
+    TEST_STACK_ATTACHED(objects, thread_handle);
     return KERNEL_OBJECT_OK;
 }
 
@@ -386,7 +386,7 @@ enum kernel_object_error thread_detach_execution_context(
             return KERNEL_OBJECT_ERROR_STATE;
         }
     }
-    MICROS_TEST_STACK_DETACHING(objects, thread_handle);
+    TEST_STACK_DETACHING(objects, thread_handle);
     thread->context_attached = false;
     thread->kernel_stack_bottom = 0U;
     thread->kernel_stack_top = 0U;

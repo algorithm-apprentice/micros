@@ -104,9 +104,9 @@ static enum pm_model_error allocate_record(
         table->ext[slot].rlim_nofile_cur = SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_nofile_max = SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_stack_cur =
-            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+            (uint32_t)(SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE);
         table->ext[slot].rlim_stack_max =
-            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+            (uint32_t)(SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE);
         table->ext[slot].rlim_as_cur =
             VM_DYNAMIC_LIMIT - USER_VIRTUAL_BASE;
         table->ext[slot].rlim_as_max =

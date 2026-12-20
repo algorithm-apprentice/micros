@@ -109,7 +109,7 @@ static void expected_vm_record(
             size_t page = index - 4;
 
             entry->virtual_address = page < 3
-                ? MICROS_APPLICATION_ENTRY + page * UINT64_C(4096) : MICROS_APPLICATION_STACK_BASE;
+                ? SPAWN_APP_ENTRY + page * UINT64_C(4096) : SPAWN_APP_STACK_BASE;
             entry->permissions = expected_page_permissions(page);
             entry->role = VM_MAPPING_ENTRY_USER_PAGE;
         }

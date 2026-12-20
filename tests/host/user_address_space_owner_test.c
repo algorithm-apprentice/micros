@@ -265,7 +265,7 @@ static bool ordinary_wired_leaf_remains_regular(struct scratch_leaf_fixture *fix
         USER_ADDRESS_SPACE_OK,
         user_address_space_classify_managed_leaf(
             FRAME_OWNERSHIP_PHASE_HANDED_OFF, fixture->process, fixture->root,
-            MICROS_APPLICATION_ENTRY, &fixture->leaf,
+            SPAWN_APP_ENTRY, &fixture->leaf,
             owner(FRAME_OWNER_VM_WIRED, fixture->process.slot, fixture->process.generation),
             &fixture->authority, &fixture->classification));
     EXPECT_TRUE(fixture->classification == USER_ADDRESS_SPACE_LEAF_REGULAR);
@@ -362,7 +362,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         user_address_space_classify_managed_leaf(
             FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_APPLICATION_ENTRY, &ro_leaf, shared_owner, NULL, &classification
+            SPAWN_APP_ENTRY, &ro_leaf, shared_owner, NULL, &classification
         )
     );
     EXPECT_ADDRESS_ERROR(
@@ -410,7 +410,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
             USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
             user_address_space_classify_managed_leaf(
                 FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-                MICROS_APPLICATION_ENTRY, &rw_leaf, rw_owner, NULL, &classification
+                SPAWN_APP_ENTRY, &rw_leaf, rw_owner, NULL, &classification
             )
         );
         EXPECT_ADDRESS_ERROR(

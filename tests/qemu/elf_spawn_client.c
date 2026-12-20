@@ -162,7 +162,7 @@ bool elf_spawn_client_startup(int argc, char *argv[], char *envp[], bool init)
         || argv[argc] != NULL
         || micros_application_pid != (uint64_t)(init ? ELF_SPAWN_INIT_PID
                                                     : ELF_SPAWN_CHILD_PID)
-        || micros_application_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || micros_application_page_size != SPAWN_APP_STACK_PAGE_SIZE
         || micros_application_pm_endpoint == micros_application_vfs_endpoint
     ) {
         return false;

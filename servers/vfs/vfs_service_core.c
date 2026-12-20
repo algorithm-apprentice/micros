@@ -1553,8 +1553,8 @@ static bool pm_control_result_fields_are_zero(
 static bool rewritten_stack_is_valid(uint64_t sp)
 {
     return sp == 0U
-        || (sp < MICROS_APPLICATION_STACK_TOP
-            && sp >= MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX
+        || (sp < SPAWN_APP_STACK_TOP
+            && sp >= SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX
             && (sp & 15U) == 0U);
 }
 
@@ -1578,7 +1578,7 @@ static bool pm_control_result_is_canonical(
             && result->executable_grant != GRANT_NONE
             && result->executable_size != 0
             && result->executable_size
-                <= MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+                <= SPAWN_APP_EXECUTABLE_SIZE_MAX
             && result->request_grant != 0
             && result->request_grant != GRANT_NONE
             && result->request_grant

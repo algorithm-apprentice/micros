@@ -131,11 +131,11 @@ bool bootstrap_runtime_is_active_controller(
 enum bootstrap_error bootstrap_runtime_validate(void)
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-runtime", WORK_OWNER_KERNEL_BOOT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    VM01_WORK_HIT("vm01-bootstrap-runtime", WORK_OWNER_KERNEL_BOOT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct endpoint_registry *registry =

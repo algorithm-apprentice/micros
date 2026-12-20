@@ -476,8 +476,8 @@ enum kernel_object_error kernel_objects_validate(
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
-    MICROS_TEST_WORK_HIT("ipc01-target-objects", MICROS_WORK_OWNER_KERNEL_OBJECTS,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("ipc01-target-objects", WORK_OWNER_KERNEL_OBJECTS,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     return scheduler_core_validate(objects);
 }

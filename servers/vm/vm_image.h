@@ -69,9 +69,9 @@ struct vm_elf_plan {
     uint32_t segment_count;
     uint32_t page_count;
     struct vm_elf_segment
-        segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
+        segments[SPAWN_APP_ELF_SEGMENT_COUNT];
     struct vm_image_page
-        pages[MICROS_APPLICATION_IMAGE_PAGE_MAX];
+        pages[SPAWN_APP_IMAGE_PAGE_MAX];
 };
 
 enum application_stack_error application_stack_plan(

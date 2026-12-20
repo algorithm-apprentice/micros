@@ -53,8 +53,8 @@ struct grant_registry *grant_runtime_authoritative_registry(void)
 enum grant_error grant_runtime_validate(void)
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-grant-runtime", MICROS_WORK_OWNER_KERNEL_GRANT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-grant-runtime", WORK_OWNER_KERNEL_GRANT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     const struct endpoint_registry *endpoint_registry;
     const struct kernel_objects *objects;

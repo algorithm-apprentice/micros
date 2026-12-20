@@ -62,9 +62,9 @@ static void initialize_vm_plan_fixture(struct vm_plan_fixture *fixture) {
                 UINT64_C(0x00203000),
             },
     };
-    for (index = 0; index < MICROS_APPLICATION_IMAGE_PAGE_MAX; ++index) {
+    for (index = 0; index < SPAWN_APP_IMAGE_PAGE_MAX; ++index) {
         fixture->mappings[index].virtual_address =
-            MICROS_APPLICATION_ENTRY + index * SV39_PAGE_SIZE;
+            SPAWN_APP_ENTRY + index * SV39_PAGE_SIZE;
         fixture->mappings[index].physical_address =
             UINT64_C(0x00300000) + index * SV39_PAGE_SIZE;
         fixture->mappings[index].permissions =
@@ -74,9 +74,9 @@ static void initialize_vm_plan_fixture(struct vm_plan_fixture *fixture) {
                          : SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
                                SV39_PERMISSION_USER;
     }
-    fixture->mappings[MICROS_APPLICATION_IMAGE_PAGE_MAX] =
+    fixture->mappings[SPAWN_APP_IMAGE_PAGE_MAX] =
         (struct user_address_space_vm_mapping){
-            .virtual_address = MICROS_APPLICATION_STACK_BASE,
+            .virtual_address = SPAWN_APP_STACK_BASE,
             .physical_address = UINT64_C(0x00400000),
             .permissions = SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
                            SV39_PERMISSION_USER,

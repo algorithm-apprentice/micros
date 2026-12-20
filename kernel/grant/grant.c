@@ -484,8 +484,8 @@ enum grant_error grant_registry_validate(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-grant-registry", MICROS_WORK_OWNER_KERNEL_GRANT,
-                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    TEST_WORK_HIT("boot02-grant-registry", WORK_OWNER_KERNEL_GRANT,
+                         WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     size_t active_count = 0U;
 

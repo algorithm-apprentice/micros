@@ -5,7 +5,7 @@
 #include "tests/host/spawn_abi_test_internal.h"
 
 struct application_runtime_fixture {
-    uint8_t page[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t page[SPAWN_APP_STACK_PAGE_SIZE];
     struct application_stack_plan plan;
     struct application_stack_values values;
 };

@@ -108,10 +108,10 @@ static uint64_t pm_test_page_plan_digest(
     static const uint64_t virtual_addresses[
         PM_TEST_DATA_FRAME_COUNT
     ] = {
-        MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
-        MICROS_APPLICATION_STACK_BASE,
+        SPAWN_APP_ENTRY,
+        SPAWN_APP_ENTRY + SV39_PAGE_SIZE,
+        SPAWN_APP_ENTRY + 2 * SV39_PAGE_SIZE,
+        SPAWN_APP_STACK_BASE,
     };
     uint64_t digest = PM_TEST_PAGE_DIGEST_OFFSET;
     size_t index;
@@ -157,10 +157,10 @@ static bool pm_test_initialize_pages(
     static const uint64_t virtual_addresses[
         PM_TEST_DATA_FRAME_COUNT
     ] = {
-        MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
-        MICROS_APPLICATION_STACK_BASE,
+        SPAWN_APP_ENTRY,
+        SPAWN_APP_ENTRY + SV39_PAGE_SIZE,
+        SPAWN_APP_ENTRY + 2 * SV39_PAGE_SIZE,
+        SPAWN_APP_STACK_BASE,
     };
     volatile uint8_t *scratch =
         (volatile uint8_t *)(uintptr_t)VM_SCRATCH_VIRTUAL_ADDRESS;
@@ -222,7 +222,7 @@ static bool pm_test_build_freeze_plan(
         plan->table_frames[index] =
             frames[PM_TEST_DATA_FRAME_COUNT + index];
     }
-    plan->entry = MICROS_APPLICATION_ENTRY;
+    plan->entry = SPAWN_APP_ENTRY;
     plan->stack_pointer = stack_pointer;
     plan->image_page_count = 3;
     plan->data_page_count = PM_TEST_DATA_FRAME_COUNT;

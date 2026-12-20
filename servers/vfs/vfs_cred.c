@@ -1134,7 +1134,7 @@ void vfs_rlimit_init_defaults(
 )
 {
     struct vfs_rlimit_pair *lim = state->process_rlimits[process_slot];
-    uint64_t stack_max = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
+    uint64_t stack_max = SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE;
     uint64_t as_max = VM_DYNAMIC_LIMIT - USER_VIRTUAL_BASE;
 
     lim[PM_RLIMIT_CORE] = (struct vfs_rlimit_pair){

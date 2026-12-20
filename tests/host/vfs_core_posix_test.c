@@ -5232,7 +5232,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         struct vfs_control_request ctrl;
         struct vfs_control_result_action cact;
 
-        CHECK(micros_spawn_request_build(
+        CHECK(spawn_request_build(
             sreq, sizeof(sreq), "/fexecve", argv, 1, NULL, 0, NULL, 0, &sreq_size
         ) == SPAWN_REQUEST_BUILD_OK);
 
@@ -7693,7 +7693,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
                 {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
                 {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
             };
-            CHECK(micros_spawn_request_build(
+            CHECK(spawn_request_build(
                 sreq_bytes, sizeof(sreq_bytes),
                 "/bind/suid_bin", sargv, 1U, NULL, 0U, sacts, 3U, &sreq_size
             ) == SPAWN_REQUEST_BUILD_OK);

@@ -115,7 +115,7 @@ bool test_vm_service_expected_load_rejection(struct vm_core_test_context *contex
             VM_SERVICE_EXPECT(vm_core_test_initialize_boot_info(context, TEST_FIRST_FREE_FRAME + 7));
             VM_SERVICE_EXPECT(vm_core_test_initialize_state(context) == VM_CORE_OK);
         } else if (scenario == 2) {
-            fixture.executable_size = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1;
+            fixture.executable_size = SPAWN_APP_EXECUTABLE_SIZE_MAX + 1;
         } else if (scenario == 3) {
             context->request[0] = 0;
         } else {

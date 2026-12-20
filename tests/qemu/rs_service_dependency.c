@@ -146,7 +146,7 @@ static bool dep_prepare_worker_grants(
     }
     ds_test_clear(dep_request_buf, sizeof(dep_request_buf));
     if (
-        micros_spawn_request_build(
+        spawn_request_build(
             dep_request_buf,
             sizeof(dep_request_buf),
             "/bin/rs-worker",

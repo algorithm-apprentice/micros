@@ -21,7 +21,7 @@ static unsigned evaluations;
 
 static uint32_t runtime_mask(void)
 {
-    return UINT32_C(1) << MICROS_WORK_OWNER_RUNTIME;
+    return UINT32_C(1) << WORK_OWNER_RUNTIME;
 }
 
 static enum micros_test_work_status begin(uint32_t mask)
@@ -48,21 +48,21 @@ static bool records_primitive_work(void)
         fprintf(stderr, "valid capture begin returned %u\n", (unsigned)status);
         return false;
     }
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_RECORD_VISIT,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_RECORD_VISIT,
         1
     );
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_RECORD_VISIT,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_RECORD_VISIT,
         1
     );
     status = micros_test_work_finish(&snapshot);
     if (
         status != MICROS_TEST_WORK_OK
-        || snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-            [MICROS_WORK_KIND_RECORD_VISIT] != 2
+        || snapshot.counts[WORK_OWNER_RUNTIME]
+            [WORK_KIND_RECORD_VISIT] != 2
     ) {
         fprintf(stderr, "two primitive visits were not captured\n");
         return false;
@@ -72,11 +72,11 @@ static bool records_primitive_work(void)
     REQUIRE(snapshot.producer_label == 1);
     REQUIRE(snapshot.capture_label == capture_label);
     REQUIRE(snapshot.owner_mask == runtime_mask());
-    for (owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        for (kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+    for (owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        for (kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             uint64_t expected = (
-                owner == MICROS_WORK_OWNER_RUNTIME
-                && kind == MICROS_WORK_KIND_RECORD_VISIT
+                owner == WORK_OWNER_RUNTIME
+                && kind == WORK_KIND_RECORD_VISIT
             ) ? 2 : 0;
 
             REQUIRE(snapshot.counts[owner][kind] == expected);
@@ -117,28 +117,28 @@ static bool overlap_invalidates_capture(void)
 static bool unknown_dimensions_fail_without_indexing(void)
 {
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        (enum micros_work_owner)-1,
-        MICROS_WORK_KIND_RECORD_VISIT,
+    test_work_record(
+        (enum work_owner)-1,
+        WORK_KIND_RECORD_VISIT,
         0
     );
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        (enum micros_work_kind)-1,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        (enum work_kind)-1,
         0
     );
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_OWNER));
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COUNT,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COUNT,
         0
     );
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_KIND));
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        MICROS_WORK_OWNER_KERNEL_MEMORY,
-        MICROS_WORK_KIND_RECORD_VISIT,
+    test_work_record(
+        WORK_OWNER_KERNEL_MEMORY,
+        WORK_KIND_RECORD_VISIT,
         1
     );
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_OWNER));
@@ -148,34 +148,34 @@ static bool unknown_dimensions_fail_without_indexing(void)
 static bool overflow_never_exports_wrapped_counts(void)
 {
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPIED_BYTE,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPIED_BYTE,
         UINT64_MAX
     );
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPIED_BYTE,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPIED_BYTE,
         1
     );
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_OVERFLOW));
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPIED_BYTE,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPIED_BYTE,
         UINT64_MAX
     );
     REQUIRE(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-        [MICROS_WORK_KIND_COPIED_BYTE] == UINT64_MAX);
+    REQUIRE(snapshot.counts[WORK_OWNER_RUNTIME]
+        [WORK_KIND_COPIED_BYTE] == UINT64_MAX);
     return true;
 }
 
 static bool inactive_and_null_finish_do_not_publish(void)
 {
-    micros_test_work_record(
-        MICROS_WORK_OWNER_COUNT,
-        MICROS_WORK_KIND_COUNT,
+    test_work_record(
+        WORK_OWNER_COUNT,
+        WORK_KIND_COUNT,
         UINT64_MAX
     );
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_STATE));
@@ -183,14 +183,14 @@ static bool inactive_and_null_finish_do_not_publish(void)
     REQUIRE(micros_test_work_finish(NULL) == MICROS_TEST_WORK_ARGUMENT);
     REQUIRE(failure_preserves_output(MICROS_TEST_WORK_STATE));
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    micros_test_work_record(
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPIED_BYTE,
+    test_work_record(
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPIED_BYTE,
         0
     );
     REQUIRE(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-        [MICROS_WORK_KIND_COPIED_BYTE] == 0);
+    REQUIRE(snapshot.counts[WORK_OWNER_RUNTIME]
+        [WORK_KIND_COPIED_BYTE] == 0);
     return true;
 }
 
@@ -204,15 +204,15 @@ static bool comparison_evaluates_once(void)
 {
     evaluations = 0;
     REQUIRE(begin(runtime_mask()) == MICROS_TEST_WORK_OK);
-    REQUIRE(MICROS_TEST_WORK_COMPARE(
+    REQUIRE(TEST_WORK_COMPARE(
         "single-evaluation",
-        MICROS_WORK_OWNER_RUNTIME,
+        WORK_OWNER_RUNTIME,
         next_value() == 1
     ));
     REQUIRE(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
     REQUIRE(evaluations == 1);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-        [MICROS_WORK_KIND_COMPARISON] == 1);
+    REQUIRE(snapshot.counts[WORK_OWNER_RUNTIME]
+        [WORK_KIND_COMPARISON] == 1);
     return true;
 }
 
@@ -233,7 +233,7 @@ static bool fixture_case(size_t count, unsigned order, unsigned selection)
         : count;
     size_t index;
     uint32_t mask = runtime_mask()
-        | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_MEMORY);
+        | (UINT32_C(1) << WORK_OWNER_KERNEL_MEMORY);
 
     for (index = 0; index < count; ++index) {
         values[index] = order == 2 ? 7 :
@@ -243,14 +243,14 @@ static bool fixture_case(size_t count, unsigned order, unsigned selection)
     REQUIRE(work_counts_fixture_search(values, count, target, &output) == found);
     REQUIRE(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
     REQUIRE(output == (found ? target : 0xa5));
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_KERNEL_MEMORY]
-        [MICROS_WORK_KIND_RECORD_VISIT] == visits);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_KERNEL_MEMORY]
-        [MICROS_WORK_KIND_COMPARISON] == visits);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-        [MICROS_WORK_KIND_COPY_UNIT] == (uint64_t)found);
-    REQUIRE(snapshot.counts[MICROS_WORK_OWNER_RUNTIME]
-        [MICROS_WORK_KIND_COPIED_BYTE] == (uint64_t)found);
+    REQUIRE(snapshot.counts[WORK_OWNER_KERNEL_MEMORY]
+        [WORK_KIND_RECORD_VISIT] == visits);
+    REQUIRE(snapshot.counts[WORK_OWNER_KERNEL_MEMORY]
+        [WORK_KIND_COMPARISON] == visits);
+    REQUIRE(snapshot.counts[WORK_OWNER_RUNTIME]
+        [WORK_KIND_COPY_UNIT] == (uint64_t)found);
+    REQUIRE(snapshot.counts[WORK_OWNER_RUNTIME]
+        [WORK_KIND_COPIED_BYTE] == (uint64_t)found);
     return true;
 }
 

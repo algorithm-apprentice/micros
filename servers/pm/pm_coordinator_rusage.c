@@ -271,7 +271,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
         } else if (request.time_arg0 == PM_RLIMIT_STACK) {
             cur = ext->rlim_stack_cur;
             max = ext->rlim_stack_max;
-            ceiling = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
+            ceiling = SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_BASE;
         } else if (request.time_arg0 == PM_RLIMIT_AS) {
             cur = ext->rlim_as_cur;
             max = ext->rlim_as_max;
@@ -390,20 +390,20 @@ uint8_t pm_nice_to_kernel_priority(int8_t nice_value)
         v = PM_NICE_MAX;
     }
     if (v == 0) {
-        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY;
+        prio = SPAWN_APP_SCHEDULER_PRIORITY;
     } else if (v < 0) {
-        int32_t delta = ((-v) * (MICROS_APPLICATION_SCHEDULER_PRIORITY - MICROS_APPLICATION_PRIORITY_MIN)
+        int32_t delta = ((-v) * (SPAWN_APP_SCHEDULER_PRIORITY - SPAWN_APP_PRIORITY_MIN)
             + (-PM_NICE_MIN - 1)) / (-PM_NICE_MIN);
-        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY - delta;
+        prio = SPAWN_APP_SCHEDULER_PRIORITY - delta;
     } else {
-        int32_t delta = (v * (MICROS_APPLICATION_PRIORITY_MAX - MICROS_APPLICATION_SCHEDULER_PRIORITY)
+        int32_t delta = (v * (SPAWN_APP_PRIORITY_MAX - SPAWN_APP_SCHEDULER_PRIORITY)
             + (PM_NICE_MAX - 1)) / PM_NICE_MAX;
-        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY + delta;
+        prio = SPAWN_APP_SCHEDULER_PRIORITY + delta;
     }
-    if (prio < MICROS_APPLICATION_PRIORITY_MIN) {
-        prio = MICROS_APPLICATION_PRIORITY_MIN;
-    } else if (prio > MICROS_APPLICATION_PRIORITY_MAX) {
-        prio = MICROS_APPLICATION_PRIORITY_MAX;
+    if (prio < SPAWN_APP_PRIORITY_MIN) {
+        prio = SPAWN_APP_PRIORITY_MIN;
+    } else if (prio > SPAWN_APP_PRIORITY_MAX) {
+        prio = SPAWN_APP_PRIORITY_MAX;
     }
     return (uint8_t)prio;
 }

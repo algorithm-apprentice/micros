@@ -57,8 +57,8 @@ _Noreturn void micros_application_start_from_page(
 _Noreturn void micros_application_start(uint64_t stack_pointer)
 {
     micros_application_start_from_page(
-        (const uint8_t *)(uintptr_t)MICROS_APPLICATION_STACK_BASE,
-        MICROS_APPLICATION_STACK_PAGE_SIZE,
+        (const uint8_t *)(uintptr_t)SPAWN_APP_STACK_BASE,
+        SPAWN_APP_STACK_PAGE_SIZE,
         stack_pointer
     );
 }

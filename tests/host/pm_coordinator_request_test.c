@@ -443,7 +443,7 @@ static micros_runtime_result_t exec_mock_call(
             if (env->vm_load_result == VM_CONTROL_RESULT_OK) {
                 exec_mock_write_u64(&reply.payload[16], UINT64_C(0x7708));
                 exec_mock_write_u64(&reply.payload[24], UINT64_C(0x8801));
-                exec_mock_write_u64(&reply.payload[32], MICROS_APPLICATION_ENTRY);
+                exec_mock_write_u64(&reply.payload[32], SPAWN_APP_ENTRY);
                 exec_mock_write_u64(&reply.payload[40], env->expected_stack);
             }
         } else if (command == VM_CONTROL_EXEC_COMMIT) {
@@ -505,7 +505,7 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
         && pm_spawn_commit_hidden(&env->table, init_handle, 5) == PM_MODEL_OK
         && pm_spawn_activate(&env->table, init_handle, UINT32_C(0x00001007), &reply_token)
             == PM_MODEL_OK
-        && micros_spawn_request_build(
+        && spawn_request_build(
             env->request_bytes, sizeof(env->request_bytes), path, args, 1, NULL, 0, NULL, 0,
             &env->request_size
         ) == SPAWN_REQUEST_BUILD_OK
@@ -513,7 +513,7 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
             == SPAWN_REQUEST_OK
         && spawn_stack_layout_plan(&decoded, &layout) == SPAWN_STACK_LAYOUT_OK
     );
-    env->expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    env->expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
     return true;
 }
 

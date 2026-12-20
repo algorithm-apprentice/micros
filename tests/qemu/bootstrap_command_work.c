@@ -71,16 +71,16 @@ static void begin_capture(
     ++observer.label;
     if (micros_test_work_begin(
         producer(), observer.label,
-        (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_MEMORY)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_OBJECTS)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_SCHEDULER)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_ENDPOINT)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_IPC)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_GRANT)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_EXECUTION)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_BOOT)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_VM)
-            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_TTY)
+        (UINT32_C(1) << WORK_OWNER_KERNEL_MEMORY)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_OBJECTS)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_SCHEDULER)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_ENDPOINT)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_IPC)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_GRANT)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_EXECUTION)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_BOOT)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_VM)
+            | (UINT32_C(1) << WORK_OWNER_KERNEL_TTY)
     ) != MICROS_TEST_WORK_OK) {
         observer.invalid = true;
         return;
@@ -99,8 +99,8 @@ static void finish_capture(enum syscall_return kind, uint64_t result)
         observer.invalid = true;
         return;
     }
-    for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-        uint64_t count = observer.current.work.counts[owner][MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL];
+    for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+        uint64_t count = observer.current.work.counts[owner][WORK_KIND_COMPLETE_VALIDATOR_CALL];
 
         if (UINT64_MAX - observer.audits < count) {
             observer.invalid = true;
@@ -135,8 +135,8 @@ static void finish_capture(enum syscall_return kind, uint64_t result)
         capture->work.capture_label = observer.current.work.capture_label;
         capture->work.owner_mask = observer.current.work.owner_mask;
         capture->work.reserved1 = observer.current.work.reserved1;
-        for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
-            for (size_t dimension = 0; dimension < MICROS_WORK_KIND_COUNT; ++dimension) {
+        for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
+            for (size_t dimension = 0; dimension < WORK_KIND_COUNT; ++dimension) {
                 capture->work.counts[owner][dimension] = observer.current.work.counts[owner][dimension];
             }
         }
@@ -173,7 +173,7 @@ static void report_capture(size_t index, const struct boot02_capture *capture)
         "validator", "copy", "copied", "clear", "cleared", "range", "hash",
     };
 
-    _Static_assert(sizeof(dimensions) / sizeof(dimensions[0]) == MICROS_WORK_KIND_COUNT,
+    _Static_assert(sizeof(dimensions) / sizeof(dimensions[0]) == WORK_KIND_COUNT,
                    "Bootstrap publishes every shared work dimension");
     uart_write("MICROS_BOOT02_CAPTURE");
     field("index", index);
@@ -191,11 +191,11 @@ static void report_capture(size_t index, const struct boot02_capture *capture)
     field("return_kind", capture->return_kind);
     field("result", capture->result);
     uart_write("\n");
-    for (size_t owner = 0; owner < MICROS_WORK_OWNER_COUNT; ++owner) {
+    for (size_t owner = 0; owner < WORK_OWNER_COUNT; ++owner) {
         uart_write("MICROS_BOOT02_CAPTURE_COUNTS");
         field("capture", capture->work.capture_label);
         field("owner", owner);
-        for (size_t kind = 0; kind < MICROS_WORK_KIND_COUNT; ++kind) {
+        for (size_t kind = 0; kind < WORK_KIND_COUNT; ++kind) {
             field(dimensions[kind], capture->work.counts[owner][kind]);
         }
         uart_write("\n");

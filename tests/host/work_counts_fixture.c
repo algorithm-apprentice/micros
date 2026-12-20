@@ -5,16 +5,16 @@
 static void copy_result(uint8_t value, uint8_t *output)
 {
     *output = value;
-    MICROS_TEST_WORK_HIT(
+    TEST_WORK_HIT(
         "result-copy",
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPY_UNIT,
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPY_UNIT,
         1
     );
-    MICROS_TEST_WORK_HIT(
+    TEST_WORK_HIT(
         "result-byte",
-        MICROS_WORK_OWNER_RUNTIME,
-        MICROS_WORK_KIND_COPIED_BYTE,
+        WORK_OWNER_RUNTIME,
+        WORK_KIND_COPIED_BYTE,
         1
     );
 }
@@ -31,16 +31,16 @@ bool work_counts_fixture_search(
 
     for (index = 0; index < count; ++index) {
         value = values[index];
-        MICROS_TEST_WORK_HIT(
+        TEST_WORK_HIT(
             "record-read",
-            MICROS_WORK_OWNER_KERNEL_MEMORY,
-            MICROS_WORK_KIND_RECORD_VISIT,
+            WORK_OWNER_KERNEL_MEMORY,
+            WORK_KIND_RECORD_VISIT,
             1
         );
         if (
-            MICROS_TEST_WORK_COMPARE(
+            TEST_WORK_COMPARE(
                 "key-comparison",
-                MICROS_WORK_OWNER_KERNEL_MEMORY,
+                WORK_OWNER_KERNEL_MEMORY,
                 value == target
             )
         ) {

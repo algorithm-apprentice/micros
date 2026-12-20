@@ -407,7 +407,7 @@ enum pm_coordinator_error pm_coordinator_spawn_init(
     spawn.init = true;
     spawn.parent_endpoint = ENDPOINT_NONE;
     spawn.request_size = request_size;
-    spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    spawn.expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
     model_error = pm_begin_init_named(
         coordinator->table, &command, &spawn.child, &spawn.pid
     );
@@ -669,6 +669,6 @@ enum pm_coordinator_error pm_coordinator_spawn_request(
     if (step != PM_COORDINATOR_ADVANCED) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+    spawn.expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
     return reserve_public_child(&spawn, &request, parent, response);
 }

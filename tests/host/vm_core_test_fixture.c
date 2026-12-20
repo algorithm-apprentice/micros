@@ -310,7 +310,7 @@ size_t vm_core_test_build_elf(
         rodata_pages,
         data_pages,
     };
-    uint64_t virtual_address = MICROS_APPLICATION_ENTRY;
+    uint64_t virtual_address = SPAWN_APP_ENTRY;
     size_t index;
 
     memset(context->executable, 0, sizeof(context->executable));
@@ -324,7 +324,7 @@ size_t vm_core_test_build_elf(
     vm_core_test_write_u16_le(&context->executable[16], 2);
     vm_core_test_write_u16_le(&context->executable[18], 243);
     vm_core_test_write_u32_le(&context->executable[20], 1);
-    vm_core_test_write_u64_le(&context->executable[24], MICROS_APPLICATION_ENTRY);
+    vm_core_test_write_u64_le(&context->executable[24], SPAWN_APP_ENTRY);
     vm_core_test_write_u64_le(&context->executable[32], 64);
     vm_core_test_write_u16_le(&context->executable[52], 64);
     vm_core_test_write_u16_le(&context->executable[54], 56);
@@ -438,7 +438,7 @@ uint64_t vm_core_test_expected_page_digest(
         uint64_t virtual_address = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].virtual_address
-            : MICROS_APPLICATION_STACK_BASE;
+            : SPAWN_APP_STACK_BASE;
         uint32_t permissions = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].permissions

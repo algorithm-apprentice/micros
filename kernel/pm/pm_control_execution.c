@@ -116,12 +116,12 @@ static bool prepare_runtime_resources_are_valid(
         state->last_prepared_token == UINT64_MAX
         || objects->registered_hart_count == 0
         || objects->harts[
-            MICROS_APPLICATION_SCHEDULER_HART
+            SPAWN_APP_SCHEDULER_HART
         ].slot_state != KERNEL_OBJECT_SLOT_LIVE
         || scheduler_core_preflight_hart(
             objects, (struct hart_handle){
-                MICROS_APPLICATION_SCHEDULER_HART,
-                objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
+                SPAWN_APP_SCHEDULER_HART,
+                objects->harts[SPAWN_APP_SCHEDULER_HART].generation
             }, &hart
         ) != KERNEL_OBJECT_OK
     ) {
@@ -323,12 +323,12 @@ void pm_control_prepare_commit_prevalidated(
     thread->scheduler_assigned = true;
     thread->scheduler_preemptible = true;
     thread->scheduler_priority =
-        MICROS_APPLICATION_SCHEDULER_PRIORITY;
+        SPAWN_APP_SCHEDULER_PRIORITY;
     thread->scheduler_hart = binding->hart;
     thread->quantum_counter_ticks =
-        MICROS_APPLICATION_SCHEDULER_QUANTUM;
+        SPAWN_APP_SCHEDULER_QUANTUM;
     thread->remaining_counter_ticks =
-        MICROS_APPLICATION_SCHEDULER_QUANTUM;
+        SPAWN_APP_SCHEDULER_QUANTUM;
     ++process->live_thread_count;
     ++objects->live_thread_count;
     process->sole_thread = plan->thread;
@@ -356,7 +356,7 @@ void pm_control_prepare_commit_prevalidated(
     state->prepared.thread = plan->thread;
     state->prepared.hart = binding->hart;
     state->prepared.endpoint = plan->endpoint;
-    state->prepared.fork_parent_endpoint = plan->fork_parent_endpoint; MICROS_TEST_STACK_ATTACHED(objects, plan->thread);
+    state->prepared.fork_parent_endpoint = plan->fork_parent_endpoint; TEST_STACK_ATTACHED(objects, plan->thread);
 }
 
 static void write_u32_le(uint8_t *bytes, uint32_t value)
@@ -588,7 +588,7 @@ void pm_control_abort_prepared_commit_prevalidated(
         &objects->processes[plan->process.slot];
     struct thread *thread =
         &objects->threads[plan->thread.slot];
-    uint32_t generation = thread->generation; MICROS_TEST_STACK_DETACHING(objects, plan->thread);
+    uint32_t generation = thread->generation; TEST_STACK_DETACHING(objects, plan->thread);
 
     pm_control_clear_bytes(thread, sizeof(*thread));
     thread->slot_state = plan->quarantine_thread

@@ -128,7 +128,7 @@ static bool append_child_pages(
         append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_ENTRY,
+            SPAWN_APP_ENTRY,
             data_frames[0],
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -137,7 +137,7 @@ static bool append_child_pages(
         && append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+            SPAWN_APP_ENTRY + SV39_PAGE_SIZE,
             data_frames[1],
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -145,7 +145,7 @@ static bool append_child_pages(
         && append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
+            SPAWN_APP_ENTRY + 2 * SV39_PAGE_SIZE,
             data_frames[2],
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -154,7 +154,7 @@ static bool append_child_pages(
         && append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_STACK_BASE,
+            SPAWN_APP_STACK_BASE,
             data_frames[3],
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -179,8 +179,8 @@ static bool freeze_child(
             table_base + 2 * SV39_PAGE_SIZE,
             table_base + 3 * SV39_PAGE_SIZE,
         },
-        .entry = MICROS_APPLICATION_ENTRY,
-        .stack_pointer = MICROS_APPLICATION_STACK_TOP - 16,
+        .entry = SPAWN_APP_ENTRY,
+        .stack_pointer = SPAWN_APP_STACK_TOP - 16,
         .image_page_count = 3,
         .data_page_count = 4,
     };
@@ -453,10 +453,10 @@ pm_control_execution_test_binding(
         (uintptr_t)&context->kernel_stack[0];
     binding.kernel_stack_top =
         binding.kernel_stack_bottom + sizeof(context->kernel_stack);
-    binding.context.sp = MICROS_APPLICATION_STACK_TOP - 16;
+    binding.context.sp = SPAWN_APP_STACK_TOP - 16;
     binding.context.sstatus =
         (UINT64_C(2) << 32) | RISCV_SSTATUS_SPIE;
-    binding.context.sepc = MICROS_APPLICATION_ENTRY;
+    binding.context.sepc = SPAWN_APP_ENTRY;
     return binding;
 }
 
@@ -552,24 +552,24 @@ bool pm_control_execution_test_block_child_in_exit_call(
     if (
         !thread->ready_linked
         || hart->ready_head[
-            MICROS_APPLICATION_SCHEDULER_PRIORITY
+            SPAWN_APP_SCHEDULER_PRIORITY
         ].slot != thread_handle.slot
         || hart->ready_tail[
-            MICROS_APPLICATION_SCHEDULER_PRIORITY
+            SPAWN_APP_SCHEDULER_PRIORITY
         ].slot != thread_handle.slot
     ) {
         return false;
     }
-    hart->ready_head[MICROS_APPLICATION_SCHEDULER_PRIORITY] =
+    hart->ready_head[SPAWN_APP_SCHEDULER_PRIORITY] =
         (struct thread_handle){0, 0};
-    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] =
+    hart->ready_tail[SPAWN_APP_SCHEDULER_PRIORITY] =
         (struct thread_handle){0, 0};
     thread->ready_linked = false;
     if (hart->ready_count > 0) {
         --hart->ready_count;
     }
     thread->runtime_flags = THREAD_RTS_IPC_REPLY;
-    thread->ipc_receive_buffer = MICROS_APPLICATION_STACK_BASE;
+    thread->ipc_receive_buffer = SPAWN_APP_STACK_BASE;
     thread->ipc_reply_token = ipc_fixture_next_token(context->endpoints.last_reply_token, thread_handle.slot);
     thread->ipc_reply_callee = context->pm_endpoint;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;

@@ -41,7 +41,7 @@ bool vm_handoff_test_test_load_transaction_lifecycle(void)
         && freeze.result.size == VM_LOAD_FREEZE_RESULT_SIZE
         && freeze.result.mapping_generation == freeze.mapping_generation
         && freeze.action.process.slot == process.slot
-        && freeze.action.entry == MICROS_APPLICATION_ENTRY
+        && freeze.action.entry == SPAWN_APP_ENTRY
         && freeze.action.stack_pointer == request.stack_pointer
         && freeze.action.entry_count == 4
         && request.page_plan_digest == UINT64_C(0x8bc20d9c24364308)
@@ -225,7 +225,7 @@ bool vm_handoff_test_test_freeze_stack_boundaries(void)
     EXPECT_TRUE(vm_handoff_test_begin_and_fill_load(&state, UINT64_C(0x90)));
     request = vm_handoff_test_valid_freeze_plan(&state);
     request.stack_pointer =
-        MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX;
+        SPAWN_APP_STACK_TOP - SPAWN_APP_STACK_OCCUPIED_MAX;
     EXPECT_TRUE(
         vm_load_freeze_preflight(&state, &vm_handoff_test_memory_get()->ownership, &request, &freeze)
             == VM_HANDOFF_OK
@@ -342,19 +342,19 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
     );
     vm_load_begin_commit_prevalidated(&state, &begin);
     EXPECT_TRUE(
-        vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY, base_pa,
+        vm_handoff_test_append_page(&state, SPAWN_APP_ENTRY, base_pa,
             SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE)
-        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + FRAME_SIZE,
+        && vm_handoff_test_append_page(&state, SPAWN_APP_ENTRY + FRAME_SIZE,
             base_pa + FRAME_SIZE, SV39_PERMISSION_USER | SV39_PERMISSION_READ)
-        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + 2 * FRAME_SIZE,
+        && vm_handoff_test_append_page(&state, SPAWN_APP_ENTRY + 2 * FRAME_SIZE,
             base_pa + 2 * FRAME_SIZE,
             SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE)
-        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_STACK_BASE,
+        && vm_handoff_test_append_page(&state, SPAWN_APP_STACK_BASE,
             base_pa + 3 * FRAME_SIZE,
             SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE)
     );
     request = vm_handoff_test_valid_freeze_plan(&state);
-    request.stack_pointer = MICROS_APPLICATION_STACK_TOP - 64;
+    request.stack_pointer = SPAWN_APP_STACK_TOP - 64;
     for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         request.table_frames[index] = base_pa + (4 + index) * FRAME_SIZE;
     }
@@ -414,7 +414,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         && state.mappings[caller.slot].process.generation == caller.generation
         && state.mappings[caller.slot].load_token == swap.final_load_token
         && state.mappings[caller.slot].mapping_generation == staging_generation
-        && state.mappings[caller.slot].stack_pointer == MICROS_APPLICATION_STACK_TOP - 64
+        && state.mappings[caller.slot].stack_pointer == SPAWN_APP_STACK_TOP - 64
         && state.mappings[caller.slot].root_physical_address == base_pa + 4 * FRAME_SIZE
         && vm_handoff_state_validate(&state) == VM_HANDOFF_OK
     );

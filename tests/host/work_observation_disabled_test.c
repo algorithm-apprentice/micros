@@ -19,7 +19,7 @@ int main(void)
     size_t count_index;
     size_t index;
 
-    MICROS_TEST_WORK_HIT(
+    TEST_WORK_HIT(
         "discarded-arguments",
         undeclared_owner,
         undeclared_kind,
@@ -30,7 +30,7 @@ int main(void)
         return 1;
     }
     if (
-        !MICROS_TEST_WORK_COMPARE(
+        !TEST_WORK_COMPARE(
             "single-evaluation",
             undeclared_owner,
             next_value() == 1

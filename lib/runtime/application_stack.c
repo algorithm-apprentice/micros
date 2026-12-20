@@ -14,7 +14,7 @@ static bool read_word(const uint8_t *page, size_t offset, uint64_t *value)
     uint64_t decoded = 0;
     size_t index;
 
-    if (offset > MICROS_APPLICATION_STACK_PAGE_SIZE - sizeof(uint64_t)) {
+    if (offset > SPAWN_APP_STACK_PAGE_SIZE - sizeof(uint64_t)) {
         return false;
     }
     for (index = 0; index < sizeof(uint64_t); ++index) {
@@ -79,14 +79,14 @@ static bool decode_vectors(
     layout->auxiliary_offset = (offset + 15) & ~(size_t)15;
     if (
         layout->auxiliary_offset
-            > MICROS_APPLICATION_STACK_PAGE_SIZE
-                - MICROS_APPLICATION_AUXV_COUNT * 2 * sizeof(uint64_t)
+            > SPAWN_APP_STACK_PAGE_SIZE
+                - SPAWN_APP_AUXV_COUNT * 2 * sizeof(uint64_t)
         || !zero_range(page, offset, layout->auxiliary_offset)
     ) {
         return false;
     }
     layout->strings_offset = layout->auxiliary_offset
-        + MICROS_APPLICATION_AUXV_COUNT * 2 * sizeof(uint64_t);
+        + SPAWN_APP_AUXV_COUNT * 2 * sizeof(uint64_t);
     return true;
 }
 
@@ -110,18 +110,18 @@ static bool decode_auxiliary(
     struct micros_application_startup *startup
 )
 {
-    static const uint64_t types[MICROS_APPLICATION_AUXV_COUNT] = {
-        MICROS_AT_PM_ENDPOINT,
-        MICROS_AT_VFS_ENDPOINT,
-        MICROS_AT_PID,
-        MICROS_AT_PAGE_SIZE,
-        MICROS_AT_VM_ENDPOINT,
-        MICROS_AT_NULL,
+    static const uint64_t types[SPAWN_APP_AUXV_COUNT] = {
+        SPAWN_AT_PM_ENDPOINT,
+        SPAWN_AT_VFS_ENDPOINT,
+        SPAWN_AT_PID,
+        SPAWN_AT_PAGE_SIZE,
+        SPAWN_AT_VM_ENDPOINT,
+        SPAWN_AT_NULL,
     };
-    uint64_t values[MICROS_APPLICATION_AUXV_COUNT];
+    uint64_t values[SPAWN_APP_AUXV_COUNT];
     size_t index;
 
-    for (index = 0; index < MICROS_APPLICATION_AUXV_COUNT; ++index) {
+    for (index = 0; index < SPAWN_APP_AUXV_COUNT; ++index) {
         uint64_t type;
         size_t entry = offset + index * 2 * sizeof(uint64_t);
 
@@ -137,7 +137,7 @@ static bool decode_auxiliary(
         !endpoint_value_is_valid(values[0])
         || !endpoint_value_is_valid(values[1])
         || values[2] == 0
-        || values[3] != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || values[3] != SPAWN_APP_STACK_PAGE_SIZE
         || !endpoint_value_is_valid(values[4])
         || values[5] != 0
     ) {
@@ -153,7 +153,7 @@ static bool decode_auxiliary(
 
 static bool consume_string(const uint8_t *page, size_t *cursor)
 {
-    size_t remaining = MICROS_APPLICATION_STACK_PAGE_SIZE - *cursor;
+    size_t remaining = SPAWN_APP_STACK_PAGE_SIZE - *cursor;
     size_t index;
 
     if (remaining > SPAWN_STRING_SIZE_MAX) {
@@ -182,7 +182,7 @@ static bool consume_vector_strings(
 
         if (
             !read_word(page, vector_offset + index * sizeof(uint64_t), &pointer)
-            || pointer != MICROS_APPLICATION_STACK_BASE + *cursor
+            || pointer != SPAWN_APP_STACK_BASE + *cursor
             || !consume_string(page, cursor)
         ) {
             return false;
@@ -205,17 +205,17 @@ enum micros_application_startup_error micros_application_startup_decode(
     if (
         page == NULL
         || startup == NULL
-        || page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || page_size != SPAWN_APP_STACK_PAGE_SIZE
         || stack_pointer % 16 != 0
-        || stack_pointer < MICROS_APPLICATION_STACK_TOP
-            - MICROS_APPLICATION_STACK_OCCUPIED_MAX
-        || stack_pointer >= MICROS_APPLICATION_STACK_TOP
+        || stack_pointer < SPAWN_APP_STACK_TOP
+            - SPAWN_APP_STACK_OCCUPIED_MAX
+        || stack_pointer >= SPAWN_APP_STACK_TOP
     ) {
         return MICROS_APPLICATION_STARTUP_ERROR_ARGUMENT;
     }
     if (
         !decode_vectors(
-            page, (size_t)(stack_pointer - MICROS_APPLICATION_STACK_BASE),
+            page, (size_t)(stack_pointer - SPAWN_APP_STACK_BASE),
             &layout, &candidate
         )
         || !decode_auxiliary(page, layout.auxiliary_offset, &candidate)
@@ -230,15 +230,15 @@ enum micros_application_startup_error micros_application_startup_decode(
         || !consume_vector_strings(
             page, layout.environment_offset, candidate.environment_count, &cursor
         )
-        || MICROS_APPLICATION_STACK_PAGE_SIZE - cursor >= 16
-        || !zero_range(page, cursor, MICROS_APPLICATION_STACK_PAGE_SIZE)
+        || SPAWN_APP_STACK_PAGE_SIZE - cursor >= 16
+        || !zero_range(page, cursor, SPAWN_APP_STACK_PAGE_SIZE)
     ) {
         return MICROS_APPLICATION_STARTUP_ERROR_MALFORMED;
     }
     candidate.arguments_address =
-        MICROS_APPLICATION_STACK_BASE + layout.arguments_offset;
+        SPAWN_APP_STACK_BASE + layout.arguments_offset;
     candidate.environment_address =
-        MICROS_APPLICATION_STACK_BASE + layout.environment_offset;
+        SPAWN_APP_STACK_BASE + layout.environment_offset;
     *startup = candidate;
     return MICROS_APPLICATION_STARTUP_OK;
 }

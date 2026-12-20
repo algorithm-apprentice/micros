@@ -361,7 +361,7 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         uint8_t child_prio = pm_container_effective_priority(
             spawn->coordinator->table, spawn->child.slot
         );
-        if (child_prio != MICROS_APPLICATION_SCHEDULER_PRIORITY
+        if (child_prio != SPAWN_APP_SCHEDULER_PRIORITY
             && spawn->backend->set_priority != NULL) {
             (void)spawn->backend->set_priority(spawn->context, plan.endpoint, child_prio);
         }

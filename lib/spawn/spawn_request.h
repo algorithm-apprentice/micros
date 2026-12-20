@@ -52,7 +52,7 @@ struct spawn_stack_layout {
     uint32_t strings_offset;
 };
 
-enum spawn_request_build_error micros_spawn_request_build(
+enum spawn_request_build_error spawn_request_build(
     uint8_t *bytes,
     size_t capacity,
     const char *path,

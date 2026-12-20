@@ -152,7 +152,7 @@ static void report_scheduler_success(void)
         "user=cause9-scheduled supervisor=cause9-direct "
         "idle=cause9-selected\n"
     );
-    uart_flush(); MICROS_TEST_STACK_REPORT();
+    uart_flush(); TEST_STACK_REPORT();
     (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE

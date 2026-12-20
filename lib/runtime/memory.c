@@ -26,8 +26,8 @@ void *micros_runtime_memcpy(
     if (((uintptr_t)target & 7U) != ((uintptr_t)input & 7U)) {
         while (remaining != 0) {
             *(volatile unsigned char *)target = *(const volatile unsigned char *)input;
-            MICROS_TEST_WORK_HIT("copy-unaligned-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPY_UNIT, 1);
-            MICROS_TEST_WORK_HIT("copy-unaligned-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPIED_BYTE, 1);
+            TEST_WORK_HIT("copy-unaligned-unit", WORK_OWNER_RUNTIME, WORK_KIND_COPY_UNIT, 1);
+            TEST_WORK_HIT("copy-unaligned-byte", WORK_OWNER_RUNTIME, WORK_KIND_COPIED_BYTE, 1);
             ++target;
             ++input;
             --remaining;
@@ -36,8 +36,8 @@ void *micros_runtime_memcpy(
     }
     while (remaining != 0 && ((uintptr_t)target & 7U) != 0) {
         *(volatile unsigned char *)target = *(const volatile unsigned char *)input;
-        MICROS_TEST_WORK_HIT("copy-prefix-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPY_UNIT, 1);
-        MICROS_TEST_WORK_HIT("copy-prefix-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPIED_BYTE, 1);
+        TEST_WORK_HIT("copy-prefix-unit", WORK_OWNER_RUNTIME, WORK_KIND_COPY_UNIT, 1);
+        TEST_WORK_HIT("copy-prefix-byte", WORK_OWNER_RUNTIME, WORK_KIND_COPIED_BYTE, 1);
         ++target;
         ++input;
         --remaining;
@@ -47,16 +47,16 @@ void *micros_runtime_memcpy(
             (uint64_t *)__builtin_assume_aligned(target, 8),
             (const uint64_t *)__builtin_assume_aligned(input, 8), 8
         );
-        MICROS_TEST_WORK_HIT("copy-word-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPY_UNIT, 1);
-        MICROS_TEST_WORK_HIT("copy-word-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPIED_BYTE, 8);
+        TEST_WORK_HIT("copy-word-unit", WORK_OWNER_RUNTIME, WORK_KIND_COPY_UNIT, 1);
+        TEST_WORK_HIT("copy-word-byte", WORK_OWNER_RUNTIME, WORK_KIND_COPIED_BYTE, 8);
         target += 8;
         input += 8;
         remaining -= 8;
     }
     while (remaining != 0) {
         *(volatile unsigned char *)target = *(const volatile unsigned char *)input;
-        MICROS_TEST_WORK_HIT("copy-tail-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPY_UNIT, 1);
-        MICROS_TEST_WORK_HIT("copy-tail-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_COPIED_BYTE, 1);
+        TEST_WORK_HIT("copy-tail-unit", WORK_OWNER_RUNTIME, WORK_KIND_COPY_UNIT, 1);
+        TEST_WORK_HIT("copy-tail-byte", WORK_OWNER_RUNTIME, WORK_KIND_COPIED_BYTE, 1);
         ++target;
         ++input;
         --remaining;
@@ -82,8 +82,8 @@ void *micros_runtime_memset(
     if (remaining < 12) {
         while (remaining != 0) {
             *(volatile unsigned char *)target = value;
-            MICROS_TEST_WORK_HIT("fill-short-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEAR_UNIT, 1);
-            MICROS_TEST_WORK_HIT("fill-short-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEARED_BYTE, 1);
+            TEST_WORK_HIT("fill-short-unit", WORK_OWNER_RUNTIME, WORK_KIND_CLEAR_UNIT, 1);
+            TEST_WORK_HIT("fill-short-byte", WORK_OWNER_RUNTIME, WORK_KIND_CLEARED_BYTE, 1);
             ++target;
             --remaining;
         }
@@ -94,22 +94,22 @@ void *micros_runtime_memset(
     pattern |= pattern << 16;
     while (((uintptr_t)target & 3U) != 0) {
         *(volatile unsigned char *)target = value;
-        MICROS_TEST_WORK_HIT("fill-prefix-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEAR_UNIT, 1);
-        MICROS_TEST_WORK_HIT("fill-prefix-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEARED_BYTE, 1);
+        TEST_WORK_HIT("fill-prefix-unit", WORK_OWNER_RUNTIME, WORK_KIND_CLEAR_UNIT, 1);
+        TEST_WORK_HIT("fill-prefix-byte", WORK_OWNER_RUNTIME, WORK_KIND_CLEARED_BYTE, 1);
         ++target;
         --remaining;
     }
     while (remaining >= 4) {
         __builtin_memcpy_inline((uint32_t *)__builtin_assume_aligned(target, 4), &pattern, 4);
-        MICROS_TEST_WORK_HIT("fill-word-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEAR_UNIT, 1);
-        MICROS_TEST_WORK_HIT("fill-word-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEARED_BYTE, 4);
+        TEST_WORK_HIT("fill-word-unit", WORK_OWNER_RUNTIME, WORK_KIND_CLEAR_UNIT, 1);
+        TEST_WORK_HIT("fill-word-byte", WORK_OWNER_RUNTIME, WORK_KIND_CLEARED_BYTE, 4);
         target += 4;
         remaining -= 4;
     }
     while (remaining != 0) {
         *(volatile unsigned char *)target = value;
-        MICROS_TEST_WORK_HIT("fill-tail-unit", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEAR_UNIT, 1);
-        MICROS_TEST_WORK_HIT("fill-tail-byte", MICROS_WORK_OWNER_RUNTIME, MICROS_WORK_KIND_CLEARED_BYTE, 1);
+        TEST_WORK_HIT("fill-tail-unit", WORK_OWNER_RUNTIME, WORK_KIND_CLEAR_UNIT, 1);
+        TEST_WORK_HIT("fill-tail-byte", WORK_OWNER_RUNTIME, WORK_KIND_CLEARED_BYTE, 1);
         ++target;
         --remaining;
     }

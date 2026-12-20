@@ -356,7 +356,7 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
             || state->spawn.request_size < SPAWN_REQUEST_SIZE_MIN
             || state->spawn.request_size > SPAWN_REQUEST_SIZE_MAX
             || state->spawn.executable_size == 0
-            || state->spawn.executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            || state->spawn.executable_size > SPAWN_APP_EXECUTABLE_SIZE_MAX
             || !vfs_reference_is_valid(
                 state->spawn.executable_vnode,
                 VFS_VNODE_CAPACITY
@@ -1748,7 +1748,7 @@ static enum vfs_core_error validate_spawn_stage_metadata(
         || spawn->request_size > SPAWN_REQUEST_SIZE_MAX
         || spawn->executable_size == 0
         || spawn->executable_size
-            > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            > SPAWN_APP_EXECUTABLE_SIZE_MAX
         || spawn_request_decode(
             state->spawn_request_bytes,
             spawn->request_size,

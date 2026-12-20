@@ -504,7 +504,7 @@ static bool vfs_test_all_services_are_ready(
 
 static _Noreturn void vfs_test_shutdown(void)
 {
-    MICROS_TEST_STACK_REPORT(); (void)sbi_system_reset(
+    TEST_STACK_REPORT(); (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE
     );

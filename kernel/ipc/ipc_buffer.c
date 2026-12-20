@@ -68,8 +68,8 @@ static enum ipc_buffer_error plan_buffer(
             return IPC_BUFFER_ERROR_MESSAGE_FAULT;
         }
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
-        MICROS_TEST_WORK_HIT("ipc01-target-buffer-lookup", MICROS_WORK_OWNER_KERNEL_IPC,
-                             MICROS_WORK_KIND_INDEX_PROBE, 1);
+        TEST_WORK_HIT("ipc01-target-buffer-lookup", WORK_OWNER_KERNEL_IPC,
+                             WORK_KIND_INDEX_PROBE, 1);
 #endif
         address_error = user_address_space_translate(
             process,

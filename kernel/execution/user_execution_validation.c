@@ -532,8 +532,8 @@ user_execution_validate_context(
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
-    MICROS_TEST_WORK_HIT("boot02-context", MICROS_WORK_OWNER_KERNEL_EXECUTION,
-                         MICROS_WORK_KIND_INDEX_PROBE, 1);
+    TEST_WORK_HIT("boot02-context", WORK_OWNER_KERNEL_EXECUTION,
+                         WORK_KIND_INDEX_PROBE, 1);
 #endif
     struct kernel_objects *objects;
     const struct thread *thread;

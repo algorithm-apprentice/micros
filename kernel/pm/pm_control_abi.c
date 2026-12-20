@@ -519,8 +519,8 @@ enum syscall_abi_result pm_control_decode(
             arguments->a1 > UINT32_MAX
             || arguments->a1 == ENDPOINT_NONE
             || arguments->a1 == ENDPOINT_ANY
-            || arguments->a2 < MICROS_APPLICATION_PRIORITY_MIN
-            || arguments->a2 > MICROS_APPLICATION_PRIORITY_MAX
+            || arguments->a2 < SPAWN_APP_PRIORITY_MIN
+            || arguments->a2 > SPAWN_APP_PRIORITY_MAX
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0

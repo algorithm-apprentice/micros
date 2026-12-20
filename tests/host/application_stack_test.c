@@ -10,8 +10,8 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
         .vm_endpoint = UINT32_C(0x00001001),
         .pid = 7,
     };
-    uint8_t stack_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
-    uint8_t page_sentinel[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t stack_page[SPAWN_APP_STACK_PAGE_SIZE];
+    uint8_t page_sentinel[SPAWN_APP_STACK_PAGE_SIZE];
     size_t request_size;
 
     EXPECT_TRUE(spawn_abi_test_build_occupancy_request(context, false, &request_size));
@@ -21,12 +21,12 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
             request_size,
             &plan
         ) == APPLICATION_STACK_OK
-        && plan.frame_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
-        && plan.occupied_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
+        && plan.frame_size == SPAWN_APP_STACK_OCCUPIED_MAX
+        && plan.occupied_size == SPAWN_APP_STACK_OCCUPIED_MAX
         && plan.stack_pointer
-            == MICROS_APPLICATION_STACK_TOP
-                - MICROS_APPLICATION_STACK_OCCUPIED_MAX
-        && plan.argc_offset == MICROS_APPLICATION_STACK_RESERVE_MIN
+            == SPAWN_APP_STACK_TOP
+                - SPAWN_APP_STACK_OCCUPIED_MAX
+        && plan.argc_offset == SPAWN_APP_STACK_RESERVE_MIN
     );
     memset(stack_page, 0xa5, sizeof(stack_page));
     EXPECT_TRUE(
@@ -40,7 +40,7 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
         ) == APPLICATION_STACK_OK
         && spawn_abi_test_bytes_are_zero(
             stack_page,
-            MICROS_APPLICATION_STACK_RESERVE_MIN
+            SPAWN_APP_STACK_RESERVE_MIN
         )
     );
 
@@ -94,7 +94,7 @@ struct application_stack_case {
     struct test_string environment[1];
     struct application_stack_values values;
     struct application_stack_plan plan;
-    uint8_t stack_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
+    uint8_t stack_page[SPAWN_APP_STACK_PAGE_SIZE];
     size_t request_size;
     uint64_t argv0;
     uint64_t argv1;
@@ -114,10 +114,10 @@ static bool check_stack_plan_pointers_and_strings(struct spawn_abi_test_context 
             &scenario->plan
         ) == APPLICATION_STACK_OK
         && scenario->plan.stack_pointer % 16 == 0
-        && scenario->plan.stack_pointer >= MICROS_APPLICATION_STACK_BASE
+        && scenario->plan.stack_pointer >= SPAWN_APP_STACK_BASE
         && scenario->plan.occupied_size
-            == MICROS_APPLICATION_STACK_TOP - scenario->plan.stack_pointer
-        && scenario->plan.occupied_size <= MICROS_APPLICATION_STACK_OCCUPIED_MAX
+            == SPAWN_APP_STACK_TOP - scenario->plan.stack_pointer
+        && scenario->plan.occupied_size <= SPAWN_APP_STACK_OCCUPIED_MAX
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.argc_offset]) == 2
     );
 
@@ -125,26 +125,26 @@ static bool check_stack_plan_pointers_and_strings(struct spawn_abi_test_context 
     scenario->argv1 = spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.arguments_offset + 8]);
     scenario->env0 = spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.environment_offset]);
     EXPECT_TRUE(
-        scenario->argv0 >= MICROS_APPLICATION_STACK_BASE
+        scenario->argv0 >= SPAWN_APP_STACK_BASE
         && scenario->argv1 > scenario->argv0
         && scenario->env0 > scenario->argv1
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.arguments_offset + 16]) == 0
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.environment_offset + 8]) == 0
         && strcmp(
             (const char *)&scenario->stack_page[
-                scenario->argv0 - MICROS_APPLICATION_STACK_BASE
+                scenario->argv0 - SPAWN_APP_STACK_BASE
             ],
             "app"
         ) == 0
         && strcmp(
             (const char *)&scenario->stack_page[
-                scenario->argv1 - MICROS_APPLICATION_STACK_BASE
+                scenario->argv1 - SPAWN_APP_STACK_BASE
             ],
             "one"
         ) == 0
         && strcmp(
             (const char *)&scenario->stack_page[
-                scenario->env0 - MICROS_APPLICATION_STACK_BASE
+                scenario->env0 - SPAWN_APP_STACK_BASE
             ],
             "A=B"
         ) == 0
@@ -156,27 +156,27 @@ static bool check_stack_auxiliary_values(struct application_stack_case *scenario
 {
     EXPECT_TRUE(
         spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset])
-            == MICROS_AT_PM_ENDPOINT
+            == SPAWN_AT_PM_ENDPOINT
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 8])
             == scenario->values.pm_endpoint
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 16])
-            == MICROS_AT_VFS_ENDPOINT
+            == SPAWN_AT_VFS_ENDPOINT
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 24])
             == scenario->values.vfs_endpoint
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 32])
-            == MICROS_AT_PID
+            == SPAWN_AT_PID
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 40])
             == scenario->values.pid
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 48])
-            == MICROS_AT_PAGE_SIZE
+            == SPAWN_AT_PAGE_SIZE
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 56])
-            == MICROS_APPLICATION_STACK_PAGE_SIZE
+            == SPAWN_APP_STACK_PAGE_SIZE
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 64])
-            == MICROS_AT_VM_ENDPOINT
+            == SPAWN_AT_VM_ENDPOINT
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 72])
             == scenario->values.vm_endpoint
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 80])
-            == MICROS_AT_NULL
+            == SPAWN_AT_NULL
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 88]) == 0
     );
     return true;
@@ -202,7 +202,7 @@ static bool check_stack_zero_gaps_and_tails(struct application_stack_case *scena
                 + scenario->arguments[0].size
                 + scenario->arguments[1].size
                 + scenario->environment[0].size],
-            MICROS_APPLICATION_STACK_PAGE_SIZE
+            SPAWN_APP_STACK_PAGE_SIZE
                 - (
                     scenario->plan.strings_offset
                     + scenario->arguments[0].size

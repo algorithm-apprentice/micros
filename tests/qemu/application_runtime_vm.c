@@ -11,18 +11,18 @@ bool vm_application_test_fill_page(
     endpoint_t vm_endpoint
 )
 {
-    static const uint32_t flags[MICROS_APPLICATION_ELF_SEGMENT_COUNT] = {5, 4, 6};
+    static const uint32_t flags[SPAWN_APP_ELF_SEGMENT_COUNT] = {5, 4, 6};
     const struct micros_application_test_image *image =
         &micros_application_runtime_test_image;
     size_t index;
 
     if (
-        page == NULL || page_index > MICROS_APPLICATION_ELF_SEGMENT_COUNT
-        || image->entry != MICROS_APPLICATION_ENTRY
+        page == NULL || page_index > SPAWN_APP_ELF_SEGMENT_COUNT
+        || image->entry != SPAWN_APP_ENTRY
     ) {
         return false;
     }
-    if (page_index == MICROS_APPLICATION_ELF_SEGMENT_COUNT) {
+    if (page_index == SPAWN_APP_ELF_SEGMENT_COUNT) {
         struct application_stack_values values = {
             .pm_endpoint = pm_endpoint,
             .vfs_endpoint = metadata_peer,
@@ -34,7 +34,7 @@ bool vm_application_test_fill_page(
         return (
             application_stack_build(
                 image->request_bytes, image->request_size, &values,
-                page, MICROS_APPLICATION_STACK_PAGE_SIZE, &plan
+                page, SPAWN_APP_STACK_PAGE_SIZE, &plan
             ) == APPLICATION_STACK_OK
         );
     }
@@ -44,14 +44,14 @@ bool vm_application_test_fill_page(
 
         if (
             segment->virtual_address
-                != MICROS_APPLICATION_ENTRY + page_index * MICROS_APPLICATION_STACK_PAGE_SIZE
-            || segment->memory_size != MICROS_APPLICATION_STACK_PAGE_SIZE
-            || segment->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE
+                != SPAWN_APP_ENTRY + page_index * SPAWN_APP_STACK_PAGE_SIZE
+            || segment->memory_size != SPAWN_APP_STACK_PAGE_SIZE
+            || segment->file_size > SPAWN_APP_STACK_PAGE_SIZE
             || segment->bytes == NULL || segment->elf_flags != flags[page_index]
         ) {
             return false;
         }
-        for (index = 0; index < MICROS_APPLICATION_STACK_PAGE_SIZE; ++index) {
+        for (index = 0; index < SPAWN_APP_STACK_PAGE_SIZE; ++index) {
             page[index] = 0;
         }
         for (index = 0; index < segment->file_size; ++index) {
