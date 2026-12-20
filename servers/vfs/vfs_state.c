@@ -399,7 +399,9 @@ bool vfs_filesystem_node_is_valid(const struct vfs_state *state, uint64_t node)
         return vfs_tmpfs_node_is_valid(state, node);
     }
     if (state->mfs_root) {
-        return (uint32_t)node < MFS_INODE_CAPACITY - 1 && (node >> 32) != 0;
+        uint32_t max_slot = state->ext2_root ? state->ext2_inode_count : (MFS_INODE_CAPACITY - 1U);
+
+        return (uint32_t)node < max_slot && (node >> 32) != 0 && (node & VFS_TMPFS_NODE_TAG) == 0;
     }
     return vfs_ramfs_handle_is_canonical(node);
 }
@@ -431,6 +433,9 @@ uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
 
 uint64_t vfs_directory_end(const struct vfs_state *state)
 {
+    if (state->ext2_root) {
+        return MFS_EXT2_CURSOR_END;
+    }
     return state->mfs_root ? MFS_DIRECTORY_SLOTS_MAX : RAMFS_DIRECTORY_CURSOR_END;
 }
 
@@ -1113,8 +1118,9 @@ static enum vfs_core_error validate_vnodes(
             || !vfs_filesystem_node_is_valid(state, vnode->node)
             || (
                 vnode_slot == 0
-                && (state->mfs_root ? (uint32_t)vnode->node != 0
-                                    : vnode->node != VFS_RAMFS_ROOT_NODE)
+                && (state->mfs_root
+                    ? (uint32_t)vnode->node != (state->ext2_root ? (EXT2_ROOT_INO - 1U) : 0U)
+                    : vnode->node != VFS_RAMFS_ROOT_NODE)
             )
             || !vfs_mode_is_canonical(vnode->mode)
             || vnode->backend_reference_count == 0

@@ -1179,6 +1179,11 @@
       "targets": ["test-qemu-os-full-toolchain"]
     },
     {
+      "name": "test-qemu-ext2-root",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-ext2-root"]
+    },
+    {
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
       "targets": ["test-qemu-vm-fault"]
@@ -2156,6 +2161,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-os-full-toolchain" }
+      ]
+    },
+    {
+      "name": "test-qemu-ext2-root",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-ext2-root" }
       ]
     },
     {

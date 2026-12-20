@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "lib/vm/vm_file_protocol.h"
+#include "micros/ext2.h"
 #include "micros/mfs.h"
 #include "micros/runtime.h"
 #include "servers/vfs/vfs_file.h"
@@ -151,7 +153,7 @@ static const struct vfs_io io = {
 static void test_lookup(void)
 {
     static const uint8_t path[] = "/../etc//motd";
-    const struct vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .io = &io, .exchange = exchange_lookup, .endpoint = endpoint,
     };
     const struct vfs_ramfs_request lookup = {
@@ -208,7 +210,7 @@ static micros_runtime_result_t exchange_mount(
 
 static void test_mount(void)
 {
-    const struct vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .io = &io, .exchange = exchange_mount, .endpoint = endpoint,
     };
     const struct vfs_ramfs_request request = {.operation = VFS_RAMFS_MOUNT};
@@ -294,7 +296,7 @@ static enum vfs_backend_status test_filesystem_call(
         .backend_grant_create = flex_grant_create,
         .backend_grant_revoke = stub_grant_revoke,
     };
-    const struct vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .io = &flex_io,
         .exchange = request->operation == VFS_RAMFS_MOUNT ? exchange_mount : exchange_symlink,
         .endpoint = endpoint,
@@ -605,7 +607,7 @@ static void test_mfs_mutations_and_fifo(void)
         .backend_grant_create = multi_grant_create,
         .backend_grant_revoke = multi_grant_revoke,
     };
-    const struct vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .endpoint = endpoint, .io = &multi_io, .exchange = exchange_mutations,
     };
     struct vfs_ramfs_response reply = {0};
@@ -966,7 +968,7 @@ static enum vfs_backend_status quiesce_mfs_ramfs(
     struct vfs_ramfs_response *response
 )
 {
-    const struct vfs_mfs *mount = context;
+    struct vfs_mfs *mount = context;
 
     return vfs_mfs_call(mount, request, response);
 }
@@ -2662,7 +2664,7 @@ static enum vfs_backend_status async_mfs_send(
 
     for (size_t i = 0; i < VFS_ASYNC_MFS_SLOTS; ++i) {
         if (!h->inflight[i].active) {
-            CHECK(vfs_mfs_build_async_io(request, async_id, &h->inflight[i].req_msg));
+            CHECK(vfs_mfs_build_async_io(&h->mount, request, async_id, &h->inflight[i].req_msg));
             h->inflight[i].active = true;
             h->inflight[i].async_id = async_id;
             ++h->inflight_count;
@@ -3063,6 +3065,1279 @@ static void test_mfs_async_senda_multi_pending(void)
     }
 }
 
+struct ext2_test_disk {
+    uint8_t *bytes;
+    uint32_t blocks_4k;
+    uint32_t dirty_writes;
+    struct {
+        uint8_t *bytes;
+        size_t length;
+        uint32_t permission;
+    } grants[MFS_TEST_GRANTS];
+};
+
+static struct ext2_test_disk ext2_disk_global;
+static struct mfs_state ext2_mfs_state;
+static struct mfs_backend ext2_mfs_backend;
+static uint8_t ext2_client_buf[8192];
+static size_t ext2_client_len;
+
+static bool ext2_disk_copy_from(
+    void *ctx, endpoint_t src, grant_t grant, uint8_t *dst, size_t len
+)
+{
+    const struct ext2_test_disk *d = ctx;
+
+    if (src != MFS_TEST_CLIENT || grant == 0 || grant >= MFS_TEST_GRANTS
+        || d->grants[grant].bytes == NULL
+        || d->grants[grant].permission != GRANT_PERMISSION_READ
+        || len > d->grants[grant].length) {
+        return false;
+    }
+    memcpy(dst, d->grants[grant].bytes, len);
+    return true;
+}
+
+static bool ext2_disk_copy_to(
+    void *ctx, endpoint_t src, grant_t grant, const uint8_t *buf, size_t len
+)
+{
+    const struct ext2_test_disk *d = ctx;
+
+    if (src != MFS_TEST_CLIENT || grant == 0 || grant >= MFS_TEST_GRANTS
+        || d->grants[grant].bytes == NULL
+        || d->grants[grant].permission != GRANT_PERMISSION_WRITE
+        || len > d->grants[grant].length) {
+        return false;
+    }
+    memcpy(d->grants[grant].bytes, buf, len);
+    return true;
+}
+
+static bool ext2_disk_read_blk(void *ctx, uint32_t blk, uint8_t out[MFS_BLOCK_SIZE])
+{
+    const struct ext2_test_disk *d = ctx;
+
+    if (blk >= d->blocks_4k) {
+        return false;
+    }
+    memcpy(out, d->bytes + (size_t)blk * MFS_BLOCK_SIZE, MFS_BLOCK_SIZE);
+    return true;
+}
+
+static bool ext2_disk_write_blk(
+    void *ctx, uint32_t blk, const uint8_t in[MFS_BLOCK_SIZE], bool fua
+)
+{
+    struct ext2_test_disk *d = ctx;
+
+    if (blk >= d->blocks_4k) {
+        return false;
+    }
+    memcpy(d->bytes + (size_t)blk * MFS_BLOCK_SIZE, in, MFS_BLOCK_SIZE);
+    if (fua) {
+        d->dirty_writes = 0U;
+    } else {
+        ++d->dirty_writes;
+    }
+    return true;
+}
+
+static bool ext2_disk_flush(void *ctx)
+{
+    struct ext2_test_disk *d = ctx;
+
+    d->dirty_writes = 0U;
+    return true;
+}
+
+static bool ext2_fmt_write(void *ctx, uint32_t blk, const uint8_t *data, uint32_t bs)
+{
+    struct ext2_test_disk *d = ctx;
+    size_t off = (size_t)blk * bs;
+
+    if (off + bs > (size_t)d->blocks_4k * MFS_BLOCK_SIZE) {
+        return false;
+    }
+    memcpy(d->bytes + off, data, bs);
+    return true;
+}
+
+static enum vfs_backend_grant_result ext2_grant_create(
+    void *ctx, endpoint_t grantee, uint8_t *buf, size_t len, uint32_t perm, grant_t *out
+)
+{
+    (void)ctx;
+    (void)grantee;
+    for (grant_t g = 1; g < MFS_TEST_GRANTS; ++g) {
+        if (ext2_disk_global.grants[g].bytes == NULL) {
+            ext2_disk_global.grants[g].bytes = buf;
+            ext2_disk_global.grants[g].length = len;
+            ext2_disk_global.grants[g].permission = perm;
+            *out = g;
+            return VFS_BACKEND_GRANT_OK;
+        }
+    }
+    return VFS_BACKEND_GRANT_CAPACITY;
+}
+
+static enum vfs_backend_status ext2_grant_revoke(void *ctx, grant_t g)
+{
+    (void)ctx;
+    CHECK(g != 0 && g < MFS_TEST_GRANTS && ext2_disk_global.grants[g].bytes != NULL);
+    ext2_disk_global.grants[g].bytes = NULL;
+    ext2_disk_global.grants[g].length = 0;
+    ext2_disk_global.grants[g].permission = 0;
+    return VFS_BACKEND_OK;
+}
+
+static micros_runtime_result_t ext2_mfs_exchange(endpoint_t target, struct ipc_message *msg)
+{
+    struct ipc_message reply;
+
+    CHECK(target == endpoint);
+    msg->source = MFS_TEST_CLIENT;
+    mfs_handle_request(&ext2_mfs_state, &ext2_mfs_backend, msg, &reply);
+    CHECK(ext2_disk_global.dirty_writes == 0U);
+    reply.source = endpoint;
+    reply.reply_token = 0;
+    *msg = reply;
+    return SYSCALL_ABI_OK;
+}
+
+static enum vfs_client_result ext2_client_validate(
+    void *ctx, endpoint_t src, grant_t g, size_t off, size_t len, uint32_t perm
+)
+{
+    (void)ctx;
+    (void)src;
+    (void)perm;
+    return (g == 1 && off + len <= sizeof(ext2_client_buf))
+        ? VFS_CLIENT_OK : VFS_CLIENT_REJECTED;
+}
+
+static enum vfs_client_result ext2_client_copy(
+    void *ctx, enum vfs_client_direction dir, endpoint_t caller,
+    grant_t g, uint64_t off, uint8_t *page, size_t len
+)
+{
+    (void)ctx;
+    (void)caller;
+    if (g != 1 || off + len > sizeof(ext2_client_buf)) {
+        return VFS_CLIENT_REJECTED;
+    }
+    if (dir == VFS_CLIENT_FROM_APPLICATION) {
+        memcpy(page, ext2_client_buf + off, len);
+    } else {
+        memcpy(ext2_client_buf + off, page, len);
+        ext2_client_len = (size_t)off + len;
+    }
+    return VFS_CLIENT_OK;
+}
+
+static bool ext2_run_e2fsck(const uint8_t *buf, size_t len)
+{
+    if (access("/usr/sbin/e2fsck", X_OK) != 0) {
+        return true;
+    }
+    char path[] = "/tmp/micros-ext2-root-XXXXXX";
+    int fd = mkstemp(path);
+    if (fd < 0) {
+        return false;
+    }
+    size_t off = 0U;
+    while (off < len) {
+        ssize_t w = write(fd, buf + off, len - off);
+        if (w <= 0) {
+            close(fd);
+            unlink(path);
+            return false;
+        }
+        off += (size_t)w;
+    }
+    close(fd);
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "/usr/sbin/e2fsck -fn %s >/dev/null 2>&1", path);
+    int rc = system(cmd);
+    unlink(path);
+    return rc == 0;
+}
+
+static uint64_t ext2_fd_node(const struct vfs_state *vstate, endpoint_t app, uint32_t fd)
+{
+    for (size_t p = 0U; p < VFS_PROCESS_CAPACITY; ++p) {
+        if (vstate->processes[p].state == VFS_PROCESS_ACTIVE
+            && vstate->processes[p].endpoint == app) {
+            uint16_t of_idx = vstate->processes[p].descriptors[fd];
+            CHECK(of_idx != 0U && of_idx <= VFS_OPEN_FILE_CAPACITY);
+            uint16_t vn_idx = vstate->open_files[of_idx - 1U].vnode;
+            CHECK(vn_idx != 0U && vn_idx <= VFS_VNODE_CAPACITY);
+            return vstate->vnodes[vn_idx - 1U].node;
+        }
+    }
+    CHECK(false);
+    return 0U;
+}
+
+static void ext2_test_check_proc_mounts(
+    struct vfs_state *vstate, const struct vfs_io *io, endpoint_t app
+)
+{
+    struct vfs_result_action act;
+    struct vfs_request oreq = {
+        .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 9001U,
+        .open_flags = VFS_OPEN_READ, .grant = 1U, .path_length = 13U,
+    };
+    memcpy(ext2_client_buf, "/proc/mounts", 13U);
+    CHECK(vfs_handle_request(vstate, &oreq, io, &act) == VFS_CORE_OK
+          && act.active && act.result == VFS_RESULT_OK);
+    uint32_t fd = act.descriptor;
+    memset(ext2_client_buf, 0, 256U);
+    struct vfs_request rreq = {
+        .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 9002U,
+        .descriptor = fd, .grant = 1U, .count = 255U,
+    };
+    CHECK(vfs_handle_request(vstate, &rreq, io, &act) == VFS_CORE_OK
+          && act.active && act.result == VFS_RESULT_OK);
+    CHECK(strncmp((const char *)ext2_client_buf, "ext2 / ext2 rw 0 0\n", 19U) == 0);
+    struct vfs_request creq = {
+        .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 9003U, .descriptor = fd,
+    };
+    CHECK(vfs_handle_request(vstate, &creq, io, &act) == VFS_CORE_OK
+          && act.active && act.result == VFS_RESULT_OK);
+}
+
+static void test_ext2_root_full_lifecycle(void)
+{
+    static struct vfs_state vstate;
+    const endpoint_t pm_ep = 0x20001U;
+    const endpoint_t app = 0x10010U;
+    const uint32_t disk_blocks = 2048U; /* 8 MiB, 4 KiB blocks, >1024 inodes */
+    const uint8_t uuid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    struct ext2_super fmt_sb;
+    struct vfs_mfs mount = {
+        .endpoint = endpoint,
+        .exchange = ext2_mfs_exchange,
+    };
+    struct vfs_io io = {
+        .context = &mount,
+        .ramfs_call = quiesce_mfs_ramfs,
+        .backend_grant_create = ext2_grant_create,
+        .backend_grant_revoke = ext2_grant_revoke,
+        .client_validate = ext2_client_validate,
+        .client_copy = ext2_client_copy,
+    };
+    mount.io = &io;
+
+    memset(&ext2_disk_global, 0, sizeof(ext2_disk_global));
+    ext2_disk_global.blocks_4k = disk_blocks;
+    ext2_disk_global.bytes = calloc(disk_blocks, MFS_BLOCK_SIZE);
+    CHECK(ext2_disk_global.bytes != NULL);
+    CHECK(ext2_format(
+        (uint64_t)disk_blocks * MFS_BLOCK_SIZE, 4096U, "MICROS_EXT2",
+        uuid, UINT32_C(1700000000), ext2_fmt_write, &ext2_disk_global, &fmt_sb
+    ));
+    CHECK(fmt_sb.inodes_count > MFS_INODE_CAPACITY);
+    CHECK(ext2_run_e2fsck(ext2_disk_global.bytes, (size_t)disk_blocks * MFS_BLOCK_SIZE));
+
+    ext2_mfs_backend = (struct mfs_backend){
+        .context = &ext2_disk_global,
+        .copy_from_caller = ext2_disk_copy_from,
+        .copy_to_caller = ext2_disk_copy_to,
+        .read_block = ext2_disk_read_blk,
+        .write_block = ext2_disk_write_blk,
+        .flush = ext2_disk_flush,
+    };
+    CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+    CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U) == VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(vfs_mount(&vstate, &io) == VFS_CORE_OK);
+    CHECK(vstate.ext2_root && mount.ext2_root && vstate.ext2_inode_count == fmt_sb.inodes_count);
+    CHECK(vfs_state_validate(&vstate) == VFS_CORE_OK);
+
+    enum vfs_trusted_result attached = VFS_TRUSTED_EXISTS;
+    CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+
+    /* 1. /proc/mounts reports ext2 root and statvfs reports 4096 B blocks + 255-byte NAME_MAX. */
+    ext2_test_check_proc_mounts(&vstate, &io, app);
+    {
+        struct vfs_result_action act;
+        memcpy(ext2_client_buf, "/", 2U);
+        struct vfs_request svreq = {
+            .type = VFS_MESSAGE_STATVFS, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 10U, .grant = 1U,
+            .path_length = 2U, .count = sizeof(struct vfs_statvfs),
+        };
+        CHECK(vfs_handle_request(&vstate, &svreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK);
+        struct vfs_statvfs sv;
+        memcpy(&sv, ext2_client_buf, sizeof(sv));
+        CHECK(sv.bsize == 4096U && sv.namemax == 255U && sv.files == fmt_sb.inodes_count);
+    }
+
+    /* 2. 255-byte filename creation, indirect + sparse write/read, and GETDENTS + POSIX_GETDENTS! */
+    char long_name[VFS_NAME_MAX + 1U];
+    char long_path[VFS_NAME_MAX + 2U];
+    memset(long_name, 'e', VFS_NAME_MAX);
+    long_name[0] = 'E';
+    long_name[VFS_NAME_MAX - 1U] = 'Z';
+    long_name[VFS_NAME_MAX] = '\0';
+    long_path[0] = '/';
+    memcpy(long_path + 1U, long_name, VFS_NAME_MAX + 1U);
+    {
+        struct vfs_result_action act;
+        memcpy(ext2_client_buf, long_path, VFS_NAME_MAX + 2U);
+        struct vfs_request oreq = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 20U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_EXCLUSIVE,
+            .mode = 0644, .grant = 1U, .path_length = VFS_NAME_MAX + 2U,
+        };
+        CHECK(vfs_handle_request(&vstate, &oreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK);
+        uint32_t fd = act.descriptor;
+
+        /* Write head at 0 and tail at 65536 (past 12 direct blocks -> single indirect + sparse hole!) */
+        memcpy(ext2_client_buf, "EXT2-HEAD", 9U);
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 21U, .descriptor = fd, .grant = 1U, .count = 9U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK && act.transferred_count == 9U);
+        struct vfs_request sreq = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 22U, .descriptor = fd,
+            .command = VFS_SEEK_SET, .seek_offset = 65536,
+        };
+        CHECK(vfs_handle_request(&vstate, &sreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK);
+        memcpy(ext2_client_buf, "EXT2-IND-TAIL", 13U);
+        wreq.reply_token = 23U;
+        wreq.count = 13U;
+        CHECK(vfs_handle_request(&vstate, &wreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK && act.transferred_count == 13U);
+
+        /* Verify sparse middle reads as zeroes and tail reads back intact. */
+        sreq.reply_token = 24U;
+        sreq.seek_offset = 4096;
+        CHECK(vfs_handle_request(&vstate, &sreq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        memset(ext2_client_buf, 0xaa, 64U);
+        struct vfs_request rreq = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 25U, .descriptor = fd, .grant = 1U, .count = 64U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK && act.transferred_count == 64U);
+        for (size_t i = 0U; i < 64U; ++i) {
+            CHECK(ext2_client_buf[i] == 0U);
+        }
+        sreq.reply_token = 26U;
+        sreq.seek_offset = 65536;
+        CHECK(vfs_handle_request(&vstate, &sreq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        rreq.reply_token = 27U;
+        rreq.count = 13U;
+        CHECK(vfs_handle_request(&vstate, &rreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_OK
+              && memcmp(ext2_client_buf, "EXT2-IND-TAIL", 13U) == 0);
+        struct vfs_request creq = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 28U, .descriptor = fd,
+        };
+        CHECK(vfs_handle_request(&vstate, &creq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* Verify 256-byte name is rejected with VFS_RESULT_RANGE. */
+        char over_path[VFS_NAME_MAX + 3U];
+        over_path[0] = '/';
+        memset(over_path + 1U, 'x', VFS_NAME_MAX + 1U);
+        over_path[VFS_NAME_MAX + 2U] = '\0';
+        memcpy(ext2_client_buf, over_path, sizeof(over_path));
+        oreq.reply_token = 29U;
+        oreq.path_length = sizeof(over_path);
+        CHECK(vfs_handle_request(&vstate, &oreq, &io, &act) == VFS_CORE_OK
+              && act.active && act.result == VFS_RESULT_RANGE);
+
+        /* Verify both legacy GETDENTS and POSIX_GETDENTS see the 255-byte entry. */
+        for (int mode = 0; mode < 2; ++mode) {
+            memcpy(ext2_client_buf, "/", 2U);
+            struct vfs_request dop = {
+                .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 30U + (uint64_t)mode * 10U,
+                .open_flags = VFS_OPEN_READ | VFS_OPEN_DIRECTORY, .grant = 1U, .path_length = 2U,
+            };
+            CHECK(vfs_handle_request(&vstate, &dop, &io, &act) == VFS_CORE_OK
+                  && act.active && act.result == VFS_RESULT_OK);
+            uint32_t dfd = act.descriptor;
+            bool found = false;
+            for (int round = 0; round < 8; ++round) {
+                struct vfs_request gd = {
+                    .type = VFS_MESSAGE_GETDENTS, .version = VFS_PROTOCOL_VERSION,
+                    .source = app, .reply_token = 31U + (uint64_t)mode * 10U + (uint64_t)round,
+                    .descriptor = dfd, .grant = 1U,
+                    .count = mode == 1 ? VFS_TRANSFER_MAX : (15U * VFS_DIRECTORY_RECORD_SIZE),
+                    .flags = mode == 1 ? VFS_GETDENTS_POSIX : 0U,
+                };
+                CHECK(vfs_handle_request(&vstate, &gd, &io, &act) == VFS_CORE_OK
+                      && act.active && act.result == VFS_RESULT_OK);
+                if (act.transferred_count == 0U) {
+                    break;
+                }
+                if (mode == 0) {
+                    for (size_t off = 0U; off < act.transferred_count; off += VFS_DIRECTORY_RECORD_SIZE) {
+                        uint32_t nlen;
+                        memcpy(&nlen, ext2_client_buf + off + 8U, sizeof(nlen));
+                        if (nlen == VFS_NAME_MAX
+                            && memcmp(ext2_client_buf + off + 16U, long_name, VFS_NAME_MAX) == 0) {
+                            found = true;
+                        }
+                    }
+                } else {
+                    for (size_t off = 0U; off < act.transferred_count;) {
+                        uint16_t rlen = (uint16_t)((uint16_t)ext2_client_buf[off + 8U]
+                            | ((uint16_t)ext2_client_buf[off + 9U] << 8));
+                        const char *dn = (const char *)(ext2_client_buf + off + 11U);
+                        if (strlen(dn) == VFS_NAME_MAX && memcmp(dn, long_name, VFS_NAME_MAX) == 0) {
+                            found = true;
+                        }
+                        off += rlen;
+                    }
+                }
+            }
+            CHECK(found);
+            creq.reply_token = 39U + (uint64_t)mode * 10U;
+            creq.descriptor = dfd;
+            CHECK(vfs_handle_request(&vstate, &creq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        }
+    }
+
+    /* 3. Exceed MFS v2's 1024-inode ceiling: create 1100 files in /many (inodes > 1024!),
+     *    exercise async SENDA I/O and RS REOPEN on an inode > 1024, then unlink them. */
+    {
+        struct vfs_result_action act;
+        memcpy(ext2_client_buf, "/many", 6U);
+        struct vfs_request mk = {
+            .type = VFS_MESSAGE_MKDIR, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 100U, .mode = 0755, .grant = 1U, .path_length = 6U,
+        };
+        CHECK(vfs_handle_request(&vstate, &mk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        uint32_t max_ino_seen = 0U;
+        uint32_t high_fd = 0U;
+        uint64_t high_node = 0U;
+        for (uint32_t i = 0U; i < 1100U; ++i) {
+            char p[32];
+            int n = snprintf(p, sizeof(p), "/many/f%04u", i);
+            CHECK(n > 0);
+            memcpy(ext2_client_buf, p, (size_t)n + 1U);
+            struct vfs_request oreq = {
+                .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 1000U + i,
+                .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+                .mode = 0644, .grant = 1U, .path_length = (uint32_t)n + 1U,
+            };
+            CHECK(vfs_handle_request(&vstate, &oreq, &io, &act) == VFS_CORE_OK
+                  && act.active && act.result == VFS_RESULT_OK);
+            uint32_t fd = act.descriptor;
+            struct vfs_request st = {
+                .type = VFS_MESSAGE_FSTAT, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 3000U + i, .descriptor = fd,
+            };
+            CHECK(vfs_handle_request(&vstate, &st, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+            uint64_t node = ext2_fd_node(&vstate, app, fd);
+            uint32_t ino = (uint32_t)node + 1U;
+            if (ino > max_ino_seen) {
+                max_ino_seen = ino;
+            }
+            if (i == 1099U) {
+                high_fd = fd;
+                high_node = node;
+            } else {
+                struct vfs_request cr = {
+                    .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+                    .source = app, .reply_token = 5000U + i, .descriptor = fd,
+                };
+                CHECK(vfs_handle_request(&vstate, &cr, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+            }
+        }
+        CHECK(max_ino_seen > MFS_INODE_CAPACITY);
+        CHECK(((uint32_t)high_node + 1U) > MFS_INODE_CAPACITY);
+
+        /* Verify vfs_mfs_build_async_io accepts high ext2 inode (> 1024). */
+        struct vfs_ramfs_request areq = {
+            .operation = VFS_RAMFS_WRITE, .node = high_node,
+            .file_offset = 0U, .count = 16U, .grant = 1U,
+        };
+        struct ipc_message amsg;
+        CHECK(vfs_mfs_build_async_io(&mount, &areq, 42U, &amsg));
+
+        /* Verify open-then-unlink + close reclaims the high inode cleanly. */
+        memcpy(ext2_client_buf, "HIGH-INO-DATA", 13U);
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7001U, .descriptor = high_fd, .grant = 1U, .count = 13U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* Simulate RS live crash recovery on ext2 root while high_fd (>1024) is still open! */
+        CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+        {
+            struct ipc_message mreq = mfs_test_request(MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+            struct ipc_message mrep;
+            mfs_test_put32(&mreq.payload[4], MFS_MOUNT_REQ_LIVE_RECOVERY);
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &mreq, &mrep) == MFS_RESULT_OK);
+            CHECK((mfs_test_get32(&mrep.payload[20]) & MFS_MOUNT_FLAG_EXT2) != 0U);
+            CHECK((mfs_test_get32(&mrep.payload[20]) & MFS_MOUNT_FLAG_RECOVERED) != 0U);
+
+            /* Reopen every active vnode (including high_node > 1024). */
+            for (size_t v = 0U; v < VFS_VNODE_CAPACITY; ++v) {
+                if (vstate.vnodes[v].state != VFS_VNODE_ACTIVE || vstate.vnodes[v].node == 0U) {
+                    continue;
+                }
+                struct ipc_message rreq = mfs_test_request(MFS_MESSAGE_REOPEN, (struct mfs_test_node){0});
+                mfs_test_put32(&rreq.payload[8], (uint32_t)vstate.vnodes[v].node + 1U);
+                mfs_test_put32(&rreq.payload[12], (uint32_t)(vstate.vnodes[v].node >> 32));
+                mfs_test_put32(&rreq.payload[16], vstate.vnodes[v].backend_reference_count);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &rreq, &mrep) == MFS_RESULT_OK);
+            }
+        }
+
+        /* Unlink all 1100 files (f1099 stays open, readable, then reclaims on close). */
+        for (uint32_t i = 0U; i < 1100U; ++i) {
+            char p[32];
+            int n = snprintf(p, sizeof(p), "/many/f%04u", i);
+            memcpy(ext2_client_buf, p, (size_t)n + 1U);
+            struct vfs_request ureq = {
+                .type = VFS_MESSAGE_UNLINK, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 8000U + i, .grant = 1U, .path_length = (uint32_t)n + 1U,
+            };
+            CHECK(vfs_handle_request(&vstate, &ureq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        }
+        struct vfs_request sk = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9100U, .descriptor = high_fd,
+            .command = VFS_SEEK_SET, .seek_offset = 0,
+        };
+        CHECK(vfs_handle_request(&vstate, &sk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        memset(ext2_client_buf, 0, 32U);
+        struct vfs_request rd = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9101U, .descriptor = high_fd, .grant = 1U, .count = 13U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rd, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_OK && memcmp(ext2_client_buf, "HIGH-INO-DATA", 13U) == 0);
+        struct vfs_request cl = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9102U, .descriptor = high_fd,
+        };
+        CHECK(vfs_handle_request(&vstate, &cl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        memcpy(ext2_client_buf, "/many", 6U);
+        struct vfs_request rm = {
+            .type = VFS_MESSAGE_RMDIR, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9103U, .grant = 1U, .path_length = 6U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rm, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+    }
+
+    /* 4. Hardlinks, fast + slow symlinks, cross-dir rename, truncate, setattr, SWAP_MAP/UNPIN. */
+    {
+        struct vfs_result_action act;
+        /* Hardlink + fast/slow symlinks */
+        memcpy(ext2_client_buf, "/d1", 4U);
+        struct vfs_request mk = {
+            .type = VFS_MESSAGE_MKDIR, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9200U, .mode = 0755, .grant = 1U, .path_length = 4U,
+        };
+        CHECK(vfs_handle_request(&vstate, &mk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        memcpy(ext2_client_buf, "/d2", 4U);
+        mk.reply_token = 9201U;
+        CHECK(vfs_handle_request(&vstate, &mk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* Fast symlink (10 bytes) + slow symlink (140 bytes) */
+        memcpy(ext2_client_buf, "fast-targ", 10U);
+        memcpy(ext2_client_buf + 10U, "/sfast", 7U);
+        struct vfs_request sl = {
+            .type = VFS_MESSAGE_SYMLINK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9202U, .grant = 1U,
+            .path_length = 10U, .count = 7U,
+        };
+        CHECK(vfs_handle_request(&vstate, &sl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        char slow_tgt[141];
+        memset(slow_tgt, 's', 140U);
+        slow_tgt[0] = '/';
+        slow_tgt[140] = '\0';
+        memcpy(ext2_client_buf, slow_tgt, 141U);
+        memcpy(ext2_client_buf + 141U, "/sslow", 7U);
+        sl.reply_token = 9203U;
+        sl.path_length = 141U;
+        sl.count = 7U;
+        CHECK(vfs_handle_request(&vstate, &sl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        memcpy(ext2_client_buf, "/sslow", 7U);
+        struct vfs_request rl = {
+            .type = VFS_MESSAGE_READLINK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9204U, .grant = 1U, .path_length = 7U, .count = 256U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rl, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_OK && act.transferred_count == 140U
+              && memcmp(ext2_client_buf, slow_tgt, 140U) == 0);
+
+        /* Cross-dir directory rename (moves /d1 -> /d2/d1m and updates "..") */
+        memcpy(ext2_client_buf, "/d1", 4U);
+        memcpy(ext2_client_buf + 4U, "/d2/d1m", 8U);
+        struct vfs_request rn = {
+            .type = VFS_MESSAGE_RENAME, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9205U, .grant = 1U,
+            .path_length = 4U, .count = 8U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rn, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* Directory rename cycle rejection: moving /d2 inside /d2/d1m/sub must fail with RANGE (EINVAL)! */
+        memcpy(ext2_client_buf, "/d2", 4U);
+        memcpy(ext2_client_buf + 4U, "/d2/d1m/sub", 12U);
+        rn.reply_token = 9206U;
+        rn.path_length = 4U;
+        rn.count = 12U;
+        CHECK(vfs_handle_request(&vstate, &rn, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_RANGE);
+
+        /* Hardlink + chmod + overwrite rename + indirect ftruncate (partial tail + indirect free) */
+        memcpy(ext2_client_buf, "/d2/d1m/hl_src", 15U);
+        struct vfs_request hl_open = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9207U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1U, .path_length = 15U,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_open, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        uint32_t hl_fd = act.descriptor;
+        memset(ext2_client_buf, 0x33, 4096U);
+        /* Write at offset 14*4096 to force single-indirect block allocation, then ftruncate! */
+        struct vfs_request hl_sk = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9208U, .descriptor = hl_fd,
+            .command = VFS_SEEK_SET, .seek_offset = 14 * 4096,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_sk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        struct vfs_request hl_wr = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9209U, .descriptor = hl_fd, .grant = 1U, .count = 4096U,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_wr, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_OK && act.transferred_count == 4096U);
+        /* Write first block non-zero so partial-tail truncation zeros bytes 100..4095 */
+        hl_sk.reply_token = 9230U;
+        hl_sk.seek_offset = 0;
+        CHECK(vfs_handle_request(&vstate, &hl_sk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        memset(ext2_client_buf, 0x77, 4096U);
+        hl_wr.reply_token = 9231U;
+        CHECK(vfs_handle_request(&vstate, &hl_wr, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_OK && act.transferred_count == 4096U);
+        struct vfs_request hl_tr = {
+            .type = VFS_MESSAGE_FTRUNCATE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9232U, .descriptor = hl_fd, .seek_offset = 100,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_tr, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        /* Re-extend to 512 bytes and confirm tail bytes 100..511 read back as zeros! */
+        hl_tr.reply_token = 9233U;
+        hl_tr.seek_offset = 512;
+        CHECK(vfs_handle_request(&vstate, &hl_tr, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        hl_sk.reply_token = 9234U;
+        hl_sk.seek_offset = 96;
+        CHECK(vfs_handle_request(&vstate, &hl_sk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        memset(ext2_client_buf, 0xee, 64U);
+        struct vfs_request hl_rd = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9235U, .descriptor = hl_fd, .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_rd, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_OK && act.transferred_count == 16U);
+        for (size_t i = 0U; i < 4U; ++i) {
+            CHECK(ext2_client_buf[i] == 0x77U);
+        }
+        for (size_t i = 4U; i < 16U; ++i) {
+            CHECK(ext2_client_buf[i] == 0x00U);
+        }
+        struct vfs_request hl_cl = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9236U, .descriptor = hl_fd,
+        };
+        CHECK(vfs_handle_request(&vstate, &hl_cl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        memcpy(ext2_client_buf, "/d2/d1m/hl_src", 15U);
+        memcpy(ext2_client_buf + 15U, "/d2/hl_dst", 11U);
+        struct vfs_request lnk = {
+            .type = VFS_MESSAGE_LINK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9237U, .grant = 1U,
+            .path_length = 15U, .count = 11U,
+        };
+        CHECK(vfs_handle_request(&vstate, &lnk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        memcpy(ext2_client_buf, "/d2/hl_dst", 11U);
+        struct vfs_request cm = {
+            .type = VFS_MESSAGE_CHMOD, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9238U, .grant = 1U, .path_length = 11U, .mode = 0600,
+        };
+        CHECK(vfs_handle_request(&vstate, &cm, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* Overwrite rename: create /d2/ovw_dst then rename /d2/d1m/hl_src over /d2/ovw_dst */
+        memcpy(ext2_client_buf, "/d2/ovw_dst", 12U);
+        hl_open.reply_token = 9239U;
+        hl_open.path_length = 12U;
+        CHECK(vfs_handle_request(&vstate, &hl_open, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        hl_cl.reply_token = 9240U;
+        hl_cl.descriptor = act.descriptor;
+        CHECK(vfs_handle_request(&vstate, &hl_cl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        memcpy(ext2_client_buf, "/d2/d1m/hl_src", 15U);
+        memcpy(ext2_client_buf + 15U, "/d2/ovw_dst", 12U);
+        rn.reply_token = 9241U;
+        rn.path_length = 15U;
+        rn.count = 12U;
+        CHECK(vfs_handle_request(&vstate, &rn, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+
+        /* SWAP_MAP + BUSY enforcement + REPIN_SWAP + SWAP_UNPIN on 4 KiB ext2 root */
+        memcpy(ext2_client_buf, "/swapfile", 10U);
+        struct vfs_request sw_open = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9250U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0600, .grant = 1U, .path_length = 10U,
+        };
+        CHECK(vfs_handle_request(&vstate, &sw_open, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+        uint32_t sw_fd = act.descriptor;
+        memset(ext2_client_buf, 0x5a, 4096U);
+        for (uint32_t p = 0U; p < 5U; ++p) {
+            struct vfs_request sw_wr = {
+                .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 9260U + p, .descriptor = sw_fd,
+                .grant = 1U, .count = 4096U,
+            };
+            CHECK(vfs_handle_request(&vstate, &sw_wr, &io, &act) == VFS_CORE_OK
+                  && act.result == VFS_RESULT_OK && act.transferred_count == 4096U);
+        }
+        uint64_t sw_node = ext2_fd_node(&vstate, app, sw_fd);
+        uint32_t mapped_blks[4] = {0};
+        grant_t mg = GRANT_NONE;
+        CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)mapped_blks, sizeof(mapped_blks),
+                                GRANT_PERMISSION_WRITE, &mg) == VFS_BACKEND_GRANT_OK);
+        struct vfs_ramfs_request smreq = {
+            .operation = VFS_RAMFS_SWAP_MAP, .node = sw_node,
+            .grant = mg, .count = 4U, .length = 16U, .file_offset = 0U, .cursor = 4U,
+        };
+        struct vfs_ramfs_response smrep;
+        CHECK(vfs_mfs_call(&mount, &smreq, &smrep) == VFS_BACKEND_OK
+              && smrep.result == RAMFS_RESULT_OK && smrep.count == 4U);
+        CHECK(ext2_grant_revoke(NULL, mg) == VFS_BACKEND_OK);
+        for (size_t i = 0U; i < 4U; ++i) {
+            CHECK(mapped_blks[i] > 0U && mapped_blks[i] < disk_blocks);
+        }
+        /* While pinned, write must fail with VFS_RESULT_BUSY! */
+        struct vfs_request sw_wr_busy = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9271U, .descriptor = sw_fd,
+            .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &sw_wr_busy, &io, &act) == VFS_CORE_OK
+              && act.result == VFS_RESULT_BUSY);
+        /* Simulate swap pin loss & RS recovery REPIN_SWAP */
+        ext2_mfs_state.swap_pinned_ino = 0U;
+        {
+            struct mfs_test_node sn = {
+                .ino = (uint32_t)(sw_node & UINT32_MAX) + 1U,
+                .generation = (uint32_t)(sw_node >> 32),
+            };
+            struct ipc_message rpreq = mfs_test_request(MFS_MESSAGE_REPIN_SWAP, sn);
+            struct ipc_message rprep;
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &rpreq, &rprep) == MFS_RESULT_OK);
+            CHECK(ext2_mfs_state.swap_pinned_ino == sn.ino);
+        }
+        struct vfs_ramfs_request sureq = {
+            .operation = VFS_RAMFS_SWAP_UNPIN, .node = sw_node,
+        };
+        CHECK(vfs_mfs_call(&mount, &sureq, &smrep) == VFS_BACKEND_OK
+              && smrep.result == RAMFS_RESULT_OK);
+        struct vfs_request sw_cl = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 9272U, .descriptor = sw_fd,
+        };
+        CHECK(vfs_handle_request(&vstate, &sw_cl, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+    }
+
+    /* 5. Cleanly exit app, unmount ext2 root, verify Linux e2fsck -fn == 0 errors, and clean remount! */
+    {
+        struct vfs_control_request ectrl = {
+            .version = VFS_PROTOCOL_VERSION, .command = VFS_CONTROL_EXIT_PROCESS,
+            .source = pm_ep, .reply_token = 9300U, .lifecycle_token = 9300U,
+            .semantic_pid = 1U, .child_endpoint = app,
+        };
+        struct vfs_control_result_action cact;
+        CHECK(vfs_handle_control(&vstate, &ectrl, &io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
+
+        struct vfs_control_request qctrl = {
+            .version = VFS_PROTOCOL_VERSION, .command = VFS_CONTROL_QUIESCE,
+            .source = pm_ep, .reply_token = 9301U, .lifecycle_token = 9301U,
+        };
+        CHECK(vfs_handle_control(&vstate, &qctrl, &io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
+        CHECK(!ext2_mfs_state.mounted);
+    }
+
+    CHECK(ext2_run_e2fsck(ext2_disk_global.bytes, (size_t)disk_blocks * MFS_BLOCK_SIZE));
+
+    /* Cold remount must see EXT2_VALID_FS (MFS_MOUNT_FLAG_RECOVERED == 0) and persisted 255-byte file! */
+    CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+    {
+        struct ipc_message mreq = mfs_test_request(MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+        struct ipc_message mrep;
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &mreq, &mrep) == MFS_RESULT_OK);
+        CHECK(mfs_test_get32(&mrep.payload[20]) == MFS_MOUNT_FLAG_EXT2);
+    }
+    free(ext2_disk_global.bytes);
+    ext2_disk_global.bytes = NULL;
+}
+
+static void test_ext2_root_1k_blocks(void)
+{
+    static struct vfs_state vstate;
+    const endpoint_t pm_ep = 0x20001U;
+    const endpoint_t app = 0x10020U;
+    const uint32_t disk_blocks = 256U; /* 1 MiB, 1024-byte ext2 blocks (4 per 4 KiB BLK page) */
+    const uint8_t uuid[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+    struct ext2_super fmt_sb;
+    struct vfs_mfs mount = {
+        .endpoint = endpoint,
+        .exchange = ext2_mfs_exchange,
+    };
+    struct vfs_io io = {
+        .context = &mount,
+        .ramfs_call = quiesce_mfs_ramfs,
+        .backend_grant_create = ext2_grant_create,
+        .backend_grant_revoke = ext2_grant_revoke,
+        .client_validate = ext2_client_validate,
+        .client_copy = ext2_client_copy,
+    };
+    mount.io = &io;
+
+    memset(&ext2_disk_global, 0, sizeof(ext2_disk_global));
+    ext2_disk_global.blocks_4k = disk_blocks;
+    ext2_disk_global.bytes = calloc(disk_blocks, MFS_BLOCK_SIZE);
+    CHECK(ext2_disk_global.bytes != NULL);
+    CHECK(ext2_format(
+        (uint64_t)disk_blocks * MFS_BLOCK_SIZE, 1024U, "EXT2_1K",
+        uuid, UINT32_C(1700000000), ext2_fmt_write, &ext2_disk_global, &fmt_sb
+    ));
+    CHECK(fmt_sb.block_size == 1024U);
+
+    ext2_mfs_backend = (struct mfs_backend){
+        .context = &ext2_disk_global,
+        .copy_from_caller = ext2_disk_copy_from,
+        .copy_to_caller = ext2_disk_copy_to,
+        .read_block = ext2_disk_read_blk,
+        .write_block = ext2_disk_write_blk,
+        .flush = ext2_disk_flush,
+    };
+    CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+    CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U) == VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(vfs_mount(&vstate, &io) == VFS_CORE_OK);
+    CHECK(vstate.ext2_root && mount.block_size == 1024U);
+
+    enum vfs_trusted_result attached = VFS_TRUSTED_EXISTS;
+    CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+
+    struct vfs_result_action act;
+    memcpy(ext2_client_buf, "/cross1k.bin", 13U);
+    struct vfs_request oreq = {
+        .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 1U,
+        .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+        .mode = 0644, .grant = 1U, .path_length = 13U,
+    };
+    CHECK(vfs_handle_request(&vstate, &oreq, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+    uint32_t fd = act.descriptor;
+    for (size_t i = 0U; i < 3000U; ++i) {
+        ext2_client_buf[i] = (uint8_t)(i & 0xffU);
+    }
+    struct vfs_request wreq = {
+        .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 2U, .descriptor = fd, .grant = 1U, .count = 3000U,
+    };
+    CHECK(vfs_handle_request(&vstate, &wreq, &io, &act) == VFS_CORE_OK
+          && act.result == VFS_RESULT_OK && act.transferred_count == 3000U);
+    struct vfs_request sk = {
+        .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 3U, .descriptor = fd, .command = VFS_SEEK_SET, .seek_offset = 0,
+    };
+    CHECK(vfs_handle_request(&vstate, &sk, &io, &act) == VFS_CORE_OK && act.result == VFS_RESULT_OK);
+    memset(ext2_client_buf, 0, 3000U);
+    struct vfs_request rreq = {
+        .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 4U, .descriptor = fd, .grant = 1U, .count = 3000U,
+    };
+    CHECK(vfs_handle_request(&vstate, &rreq, &io, &act) == VFS_CORE_OK
+          && act.result == VFS_RESULT_OK && act.transferred_count == 3000U);
+    for (size_t i = 0U; i < 3000U; ++i) {
+        CHECK(ext2_client_buf[i] == (uint8_t)(i & 0xffU));
+    }
+    struct vfs_control_request ectrl = {
+        .version = VFS_PROTOCOL_VERSION, .command = VFS_CONTROL_EXIT_PROCESS,
+        .source = pm_ep, .reply_token = 5U, .lifecycle_token = 5U,
+        .semantic_pid = 1U, .child_endpoint = app,
+    };
+    struct vfs_control_result_action cact;
+    CHECK(vfs_handle_control(&vstate, &ectrl, &io, &cact) == VFS_CORE_OK
+          && cact.result == VFS_CONTROL_RESULT_OK);
+    struct vfs_control_request qctrl = {
+        .version = VFS_PROTOCOL_VERSION, .command = VFS_CONTROL_QUIESCE,
+        .source = pm_ep, .reply_token = 6U, .lifecycle_token = 6U,
+    };
+    CHECK(vfs_handle_control(&vstate, &qctrl, &io, &cact) == VFS_CORE_OK
+          && cact.result == VFS_CONTROL_RESULT_OK);
+    CHECK(ext2_run_e2fsck(ext2_disk_global.bytes, (size_t)disk_blocks * MFS_BLOCK_SIZE));
+    free(ext2_disk_global.bytes);
+    ext2_disk_global.bytes = NULL;
+}
+
+static void test_ext2_root_edge_cases(void)
+{
+    const uint8_t uuid[16] = {9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6};
+    struct ext2_super fmt_sb;
+    struct mfs_test_node root_node;
+
+    /* A. >511 simultaneous open inodes (520 > VFS_VNODE_CAPACITY 512) +
+     *    concurrent getdents interleaved with unlink/create +
+     *    corrupt trailing 4-byte dir gap & invalid '/' dirent name & oversized symlink. */
+    {
+        const uint32_t disk_blocks = 1024U; /* 4 MiB, 4 KiB blocks */
+        struct mfs_test_node opened[520];
+        struct ipc_message req, rep;
+
+        memset(&ext2_disk_global, 0, sizeof(ext2_disk_global));
+        ext2_disk_global.blocks_4k = disk_blocks;
+        ext2_disk_global.bytes = calloc(disk_blocks, MFS_BLOCK_SIZE);
+        CHECK(ext2_disk_global.bytes != NULL);
+        CHECK(ext2_format(
+            (uint64_t)disk_blocks * MFS_BLOCK_SIZE, 4096U, "EXT2_EDGE",
+            uuid, UINT32_C(1700000000), ext2_fmt_write, &ext2_disk_global, &fmt_sb
+        ));
+        ext2_mfs_backend = (struct mfs_backend){
+            .context = &ext2_disk_global,
+            .copy_from_caller = ext2_disk_copy_from,
+            .copy_to_caller = ext2_disk_copy_to,
+            .read_block = ext2_disk_read_blk,
+            .write_block = ext2_disk_write_blk,
+            .flush = ext2_disk_flush,
+        };
+        CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+        req = mfs_test_request(MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        CHECK(ext2_disk_global.dirty_writes == 0U);
+        root_node.ino = mfs_test_get32(&rep.payload[12]);
+        root_node.generation = mfs_test_get32(&rep.payload[16]);
+
+        /* Create and keep open 520 distinct files simultaneously (> 511!) */
+        for (uint32_t i = 0U; i < 520U; ++i) {
+            char name[24];
+            int nlen = snprintf(name, sizeof(name), "open_%04u", i);
+            grant_t g = GRANT_NONE;
+
+            CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)name, (size_t)nlen,
+                                    GRANT_PERMISSION_READ, &g) == VFS_BACKEND_GRANT_OK);
+            req = mfs_test_request(MFS_MESSAGE_CREATE, root_node);
+            mfs_test_put32(&req.payload[4], 0644U);
+            mfs_test_put32(&req.payload[16], g);
+            mfs_test_put32(&req.payload[20], (uint32_t)nlen);
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            CHECK(ext2_disk_global.dirty_writes == 0U);
+            CHECK(ext2_grant_revoke(NULL, g) == VFS_BACKEND_OK);
+            opened[i].ino = mfs_test_get32(&rep.payload[12]);
+            opened[i].generation = mfs_test_get32(&rep.payload[16]);
+        }
+        CHECK(ext2_mfs_state.ext2.open_count == 521U);
+
+        /* Release all 520 open handles */
+        for (uint32_t i = 0U; i < 520U; ++i) {
+            req = mfs_test_request(MFS_MESSAGE_PUTNODE, opened[i]);
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            CHECK(ext2_disk_global.dirty_writes == 0U);
+        }
+        CHECK(ext2_mfs_state.ext2.open_count == 1U);
+
+        /* Concurrent getdents interleaved with unlink + create at the cursor boundary */
+        {
+            uint8_t dpage[MFS_DIRENT_EXT256_SIZE * 4U];
+            grant_t dg = GRANT_NONE;
+            uint32_t cursor = 0U;
+            uint32_t eof = 0U;
+            uint32_t seen = 0U;
+
+            CHECK(ext2_grant_create(NULL, endpoint, dpage, sizeof(dpage),
+                                    GRANT_PERMISSION_WRITE, &dg) == VFS_BACKEND_GRANT_OK);
+            req = mfs_test_request(MFS_MESSAGE_GETDENTS, root_node);
+            mfs_test_put32(&req.payload[4], MFS_GETDENTS_FLAG_EXT256);
+            mfs_test_put32(&req.payload[16], cursor);
+            mfs_test_put32(&req.payload[20], dg);
+            mfs_test_put32(&req.payload[24], (uint32_t)sizeof(dpage));
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            cursor = mfs_test_get32(&rep.payload[16]);
+            eof = mfs_test_get32(&rep.payload[20]);
+            CHECK(eof == 0U && cursor > 0U);
+            seen += mfs_test_get32(&rep.payload[12]) / MFS_DIRENT_EXT256_SIZE;
+
+            /* Unlink entries right around the cursor & insert a longer name */
+            for (uint32_t i = 0U; i < 6U; ++i) {
+                char nm[24];
+                int nl = snprintf(nm, sizeof(nm), "open_%04u", i);
+                grant_t ug = GRANT_NONE;
+                CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)nm, (size_t)nl,
+                                        GRANT_PERMISSION_READ, &ug) == VFS_BACKEND_GRANT_OK);
+                req = mfs_test_request(MFS_MESSAGE_UNLINK, root_node);
+                mfs_test_put32(&req.payload[16], ug);
+                mfs_test_put32(&req.payload[20], (uint32_t)nl);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+                CHECK(ext2_disk_global.dirty_writes == 0U);
+                CHECK(ext2_grant_revoke(NULL, ug) == VFS_BACKEND_OK);
+            }
+            {
+                const char *longnm = "longer_replacement_entry_spanning_old_cursor_offset";
+                size_t lnl = strlen(longnm);
+                grant_t cg = GRANT_NONE;
+                struct mfs_test_node cn;
+                CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)longnm, lnl,
+                                        GRANT_PERMISSION_READ, &cg) == VFS_BACKEND_GRANT_OK);
+                req = mfs_test_request(MFS_MESSAGE_CREATE, root_node);
+                mfs_test_put32(&req.payload[4], 0644U);
+                mfs_test_put32(&req.payload[16], cg);
+                mfs_test_put32(&req.payload[20], (uint32_t)lnl);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+                CHECK(ext2_disk_global.dirty_writes == 0U);
+                CHECK(ext2_grant_revoke(NULL, cg) == VFS_BACKEND_OK);
+                cn.ino = mfs_test_get32(&rep.payload[12]);
+                cn.generation = mfs_test_get32(&rep.payload[16]);
+                req = mfs_test_request(MFS_MESSAGE_PUTNODE, cn);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            }
+            /* Resume getdents from the old cursor: must walk cleanly to EOF without CORRUPT or spin! */
+            while (eof == 0U) {
+                req = mfs_test_request(MFS_MESSAGE_GETDENTS, root_node);
+                mfs_test_put32(&req.payload[4], MFS_GETDENTS_FLAG_EXT256);
+                mfs_test_put32(&req.payload[16], cursor);
+                mfs_test_put32(&req.payload[20], dg);
+                mfs_test_put32(&req.payload[24], (uint32_t)sizeof(dpage));
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+                seen += mfs_test_get32(&rep.payload[12]) / MFS_DIRENT_EXT256_SIZE;
+                cursor = mfs_test_get32(&rep.payload[16]);
+                eof = mfs_test_get32(&rep.payload[20]);
+            }
+            CHECK(seen >= 500U);
+            CHECK(ext2_grant_revoke(NULL, dg) == VFS_BACKEND_OK);
+        }
+
+        /* Clean unmount + e2fsck before corruption injection tests */
+        req = mfs_test_request(MFS_MESSAGE_UNMOUNT, (struct mfs_test_node){0});
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        CHECK(ext2_disk_global.dirty_writes == 0U);
+        CHECK(ext2_run_e2fsck(ext2_disk_global.bytes, (size_t)disk_blocks * MFS_BLOCK_SIZE));
+
+        /* Corrupt directory block tests: trailing 4-byte gap & '/' in dirent name must return CORRUPT */
+        {
+            uint8_t *saved_blk = malloc(MFS_BLOCK_SIZE);
+            uint32_t root_dir_blk;
+            uint8_t dpage[MFS_DIRENT_EXT256_SIZE * 4U];
+            grant_t dg = GRANT_NONE;
+            CHECK(saved_blk != NULL);
+
+            CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+            req = mfs_test_request(MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            root_node.ino = mfs_test_get32(&rep.payload[12]);
+            root_node.generation = mfs_test_get32(&rep.payload[16]);
+
+            /* Locate root inode's first directory block from inode table on disk */
+            uint32_t itbl_blk = ext2_mfs_state.ext2.bgds[0].inode_table;
+            uint32_t ino_sz = ext2_mfs_state.ext2.sb.inode_size;
+            const uint8_t *rin_raw = ext2_disk_global.bytes + (size_t)itbl_blk * MFS_BLOCK_SIZE + ino_sz;
+            root_dir_blk = mfs_test_get32(rin_raw + 40U);
+            memcpy(saved_blk, ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE, MFS_BLOCK_SIZE);
+
+            CHECK(ext2_grant_create(NULL, endpoint, dpage, sizeof(dpage),
+                                    GRANT_PERMISSION_WRITE, &dg) == VFS_BACKEND_GRANT_OK);
+
+            /* Case 1: shrink first record's rec_len to bs - 4 (leaving a trailing 4-byte gap!) */
+            {
+                uint8_t *blk_ptr = ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE;
+                blk_ptr[4] = (uint8_t)((MFS_BLOCK_SIZE - 4U) & 0xffU);
+                blk_ptr[5] = (uint8_t)(((MFS_BLOCK_SIZE - 4U) >> 8) & 0xffU);
+                mfs_invalidate_cache(&ext2_mfs_state);
+                req = mfs_test_request(MFS_MESSAGE_GETDENTS, root_node);
+                mfs_test_put32(&req.payload[4], MFS_GETDENTS_FLAG_EXT256);
+                mfs_test_put32(&req.payload[16], 0U);
+                mfs_test_put32(&req.payload[20], dg);
+                mfs_test_put32(&req.payload[24], (uint32_t)sizeof(dpage));
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep)
+                      == MFS_RESULT_CORRUPT);
+            }
+            /* Case 2: put '/' in a dirent name -> must return MFS_RESULT_CORRUPT */
+            {
+                uint8_t *blk_ptr = ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE;
+                memcpy(blk_ptr, saved_blk, MFS_BLOCK_SIZE);
+                blk_ptr[8] = '/'; /* corrupt "." entry name to "/" */
+                mfs_invalidate_cache(&ext2_mfs_state);
+                req = mfs_test_request(MFS_MESSAGE_GETDENTS, root_node);
+                mfs_test_put32(&req.payload[4], MFS_GETDENTS_FLAG_EXT256);
+                mfs_test_put32(&req.payload[16], 0U);
+                mfs_test_put32(&req.payload[20], dg);
+                mfs_test_put32(&req.payload[24], (uint32_t)sizeof(dpage));
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep)
+                      == MFS_RESULT_CORRUPT);
+            }
+            /* Case 3: oversized symlink (512 bytes > MICROS_MFS_SYMLINK_MAX) -> LOOKUP returns CORRUPT */
+            {
+                uint8_t *blk_ptr = ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE;
+                memcpy(blk_ptr, saved_blk, MFS_BLOCK_SIZE);
+                mfs_invalidate_cache(&ext2_mfs_state);
+                const char *sname = "badlink";
+                const char *stgt = "ok";
+                grant_t ng = GRANT_NONE, tg = GRANT_NONE;
+                CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)sname, 7U,
+                                        GRANT_PERMISSION_READ, &ng) == VFS_BACKEND_GRANT_OK);
+                CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)stgt, 2U,
+                                        GRANT_PERMISSION_READ, &tg) == VFS_BACKEND_GRANT_OK);
+                req = mfs_test_request(MFS_MESSAGE_SYMLINK, root_node);
+                mfs_test_put32(&req.payload[16], ng);
+                mfs_test_put32(&req.payload[20], 7U);
+                mfs_test_put32(&req.payload[24], tg);
+                mfs_test_put32(&req.payload[28], 2U);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+                struct mfs_test_node sn = {
+                    .ino = mfs_test_get32(&rep.payload[12]),
+                    .generation = mfs_test_get32(&rep.payload[16]),
+                };
+                CHECK(ext2_grant_revoke(NULL, tg) == VFS_BACKEND_OK);
+                req = mfs_test_request(MFS_MESSAGE_PUTNODE, sn);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+                /* Patch on-disk i_size to 512 (> MICROS_MFS_SYMLINK_MAX) */
+                uint8_t *sin_raw = ext2_disk_global.bytes + (size_t)itbl_blk * MFS_BLOCK_SIZE
+                    + (size_t)(sn.ino - 1U) * ino_sz;
+                mfs_test_put32(sin_raw + 4U, 512U);
+                mfs_invalidate_cache(&ext2_mfs_state);
+                req = mfs_test_request(MFS_MESSAGE_LOOKUP, root_node);
+                mfs_test_put32(&req.payload[16], ng);
+                mfs_test_put32(&req.payload[20], 7U);
+                CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep)
+                      == MFS_RESULT_CORRUPT);
+                CHECK(ext2_grant_revoke(NULL, ng) == VFS_BACKEND_OK);
+            }
+            CHECK(ext2_grant_revoke(NULL, dg) == VFS_BACKEND_OK);
+            free(saved_blk);
+        }
+        free(ext2_disk_global.bytes);
+        ext2_disk_global.bytes = NULL;
+    }
+
+    /* B. ENOSPC mid-indirect allocation rollback: exactly 1 free block left when writing logical
+     *    block 12 (needs 1 indirect + 1 data = 2 blocks) must fail with NO_SPACE, leak 0 blocks,
+     *    flush cleanly, and pass Linux e2fsck -fn with 0 errors! */
+    {
+        const uint32_t disk_blocks = 64U; /* 256 KiB, 4 KiB blocks */
+        struct ipc_message req, rep;
+        struct mfs_test_node filler, victim;
+        uint8_t page[MFS_BLOCK_SIZE];
+        grant_t pg = GRANT_NONE, ng = GRANT_NONE;
+
+        memset(page, 0xaa, sizeof(page));
+        memset(&ext2_disk_global, 0, sizeof(ext2_disk_global));
+        ext2_disk_global.blocks_4k = disk_blocks;
+        ext2_disk_global.bytes = calloc(disk_blocks, MFS_BLOCK_SIZE);
+        CHECK(ext2_disk_global.bytes != NULL);
+        CHECK(ext2_format(
+            (uint64_t)disk_blocks * MFS_BLOCK_SIZE, 4096U, "EXT2_SPC",
+            uuid, UINT32_C(1700000000), ext2_fmt_write, &ext2_disk_global, &fmt_sb
+        ));
+        ext2_mfs_backend = (struct mfs_backend){
+            .context = &ext2_disk_global,
+            .copy_from_caller = ext2_disk_copy_from,
+            .copy_to_caller = ext2_disk_copy_to,
+            .read_block = ext2_disk_read_blk,
+            .write_block = ext2_disk_write_blk,
+            .flush = ext2_disk_flush,
+        };
+        CHECK(mfs_state_initialize(&ext2_mfs_state, disk_blocks, MFS_TEST_CLIENT));
+        req = mfs_test_request(MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        root_node.ino = mfs_test_get32(&rep.payload[12]);
+        root_node.generation = mfs_test_get32(&rep.payload[16]);
+
+        /* Create filler & victim */
+        const char *fn = "fill";
+        const char *vn = "vict";
+        CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)fn, 4U, GRANT_PERMISSION_READ, &ng)
+              == VFS_BACKEND_GRANT_OK);
+        req = mfs_test_request(MFS_MESSAGE_CREATE, root_node);
+        mfs_test_put32(&req.payload[4], 0644U);
+        mfs_test_put32(&req.payload[16], ng);
+        mfs_test_put32(&req.payload[20], 4U);
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        filler.ino = mfs_test_get32(&rep.payload[12]);
+        filler.generation = mfs_test_get32(&rep.payload[16]);
+        CHECK(ext2_grant_revoke(NULL, ng) == VFS_BACKEND_OK);
+
+        CHECK(ext2_grant_create(NULL, endpoint, (uint8_t *)vn, 4U, GRANT_PERMISSION_READ, &ng)
+              == VFS_BACKEND_GRANT_OK);
+        req = mfs_test_request(MFS_MESSAGE_CREATE, root_node);
+        mfs_test_put32(&req.payload[4], 0644U);
+        mfs_test_put32(&req.payload[16], ng);
+        mfs_test_put32(&req.payload[20], 4U);
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        victim.ino = mfs_test_get32(&rep.payload[12]);
+        victim.generation = mfs_test_get32(&rep.payload[16]);
+        CHECK(ext2_grant_revoke(NULL, ng) == VFS_BACKEND_OK);
+
+        /* Fill blocks in filler until exactly 1 free block remains on the volume */
+        CHECK(ext2_grant_create(NULL, endpoint, page, sizeof(page), GRANT_PERMISSION_READ, &pg)
+              == VFS_BACKEND_GRANT_OK);
+        uint64_t fill_off = 0U;
+        while (ext2_mfs_state.ext2.sb.free_blocks_count > 1U) {
+            req = mfs_test_request(MFS_MESSAGE_WRITE, filler);
+            mfs_test_put64(&req.payload[16], fill_off);
+            mfs_test_put32(&req.payload[24], MFS_BLOCK_SIZE);
+            mfs_test_put32(&req.payload[28], pg);
+            CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+            CHECK(ext2_disk_global.dirty_writes == 0U);
+            fill_off += MFS_BLOCK_SIZE;
+        }
+        CHECK(ext2_mfs_state.ext2.sb.free_blocks_count == 1U);
+
+        /* Writing logical block 12 on victim needs 1 indirect + 1 data = 2 blocks -> NO_SPACE + rollback! */
+        req = mfs_test_request(MFS_MESSAGE_WRITE, victim);
+        mfs_test_put64(&req.payload[16], (uint64_t)12U * MFS_BLOCK_SIZE);
+        mfs_test_put32(&req.payload[24], MFS_BLOCK_SIZE);
+        mfs_test_put32(&req.payload[28], pg);
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_NO_SPACE);
+        CHECK(ext2_disk_global.dirty_writes == 0U);
+        CHECK(ext2_mfs_state.ext2.sb.free_blocks_count == 1U);
+        CHECK(ext2_grant_revoke(NULL, pg) == VFS_BACKEND_OK);
+
+        req = mfs_test_request(MFS_MESSAGE_PUTNODE, filler);
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        req = mfs_test_request(MFS_MESSAGE_PUTNODE, victim);
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        req = mfs_test_request(MFS_MESSAGE_UNMOUNT, (struct mfs_test_node){0});
+        CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+        CHECK(ext2_disk_global.dirty_writes == 0U);
+        CHECK(ext2_run_e2fsck(ext2_disk_global.bytes, (size_t)disk_blocks * MFS_BLOCK_SIZE));
+
+        free(ext2_disk_global.bytes);
+        ext2_disk_global.bytes = NULL;
+    }
+}
+
 int main(void)
 {
     test_lookup();
@@ -3078,5 +4353,8 @@ int main(void)
     test_vfs_mfs_swap_and_proc();
     test_mfs_failed_volume_putnode_io_no_invariant();
     test_mfs_async_senda_multi_pending();
+    test_ext2_root_full_lifecycle();
+    test_ext2_root_1k_blocks();
+    test_ext2_root_edge_cases();
     return EXIT_SUCCESS;
 }

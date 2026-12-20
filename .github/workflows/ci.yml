@@ -226,3 +226,6 @@ jobs:
           if [ "${{ matrix.suite }}" = "core" ]; then
             "${MICROS_PYTHON}" -E -S -B tools/check_no_libcalls.py --objdump /usr/lib/llvm-18/bin/llvm-objdump --build-dir build/riscv64-os-full-test --min-objects 300
           fi
+          if [ "${{ matrix.suite }}" = "net" ]; then
+            cmake --build build/riscv64-os-full-test --target test-qemu-ext2-root
+          fi

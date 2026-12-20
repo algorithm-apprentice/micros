@@ -144,22 +144,70 @@ bool init_shell_test_file_child_report(struct hart *hart, struct trap_frame *fra
 
 static bool init_shell_mfs_refs_idle(void)
 {
-    uint32_t references[MFS_INODE_CAPACITY];
+    bool is_ext2 = false;
 
     if (!init_shell_read_object(
         INIT_SHELL_OBJECT_MFS_STATE,
-        offsetof(struct mfs_state, open_refs),
-        references,
-        sizeof(references)
+        offsetof(struct mfs_state, is_ext2),
+        &is_ext2,
+        sizeof(is_ext2)
     )) {
         return false;
     }
-    for (size_t inode = 0; inode < MFS_INODE_CAPACITY; ++inode) {
-        if (references[inode] != (inode == MFS_ROOT_INODE ? 1U : 0U)) {
+    if (is_ext2) {
+        struct ext2_root_open chunk[64];
+        uint32_t open_count = 0U;
+        uint32_t seen_root = 0U;
+
+        if (!init_shell_read_object(
+                INIT_SHELL_OBJECT_MFS_STATE,
+                offsetof(struct mfs_state, ext2.open_count),
+                &open_count,
+                sizeof(open_count)
+            )
+            || open_count != 1U) {
             return false;
         }
+        for (size_t base = 0U; base < EXT2_ROOT_OPEN_CAP; base += 64U) {
+            if (!init_shell_read_object(
+                    INIT_SHELL_OBJECT_MFS_STATE,
+                    offsetof(struct mfs_state, ext2.open_table)
+                        + base * sizeof(struct ext2_root_open),
+                    chunk,
+                    sizeof(chunk)
+                )) {
+                return false;
+            }
+            for (size_t i = 0U; i < 64U; ++i) {
+                if (chunk[i].ino == 0U) {
+                    continue;
+                }
+                if (chunk[i].ino != EXT2_ROOT_INO || chunk[i].refs != 1U) {
+                    return false;
+                }
+                ++seen_root;
+            }
+        }
+        return seen_root == 1U;
     }
-    return true;
+    {
+        uint32_t references[MFS_INODE_CAPACITY];
+
+        if (!init_shell_read_object(
+            INIT_SHELL_OBJECT_MFS_STATE,
+            offsetof(struct mfs_state, open_refs),
+            references,
+            sizeof(references)
+        )) {
+            return false;
+        }
+        for (size_t inode = 0; inode < MFS_INODE_CAPACITY; ++inode) {
+            if (references[inode] != (inode == MFS_ROOT_INODE ? 1U : 0U)) {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 #endif
 

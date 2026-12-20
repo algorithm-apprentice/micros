@@ -6,9 +6,38 @@
 #include <stdint.h>
 
 #include "micros/endpoint.h"
+#include "micros/ext2.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/mfs.h"
+
+enum {
+    EXT2_ROOT_OPEN_CAP = 1024,
+};
+
+struct ext2_root_open {
+    uint32_t ino;
+    uint32_t refs;
+    uint32_t gen;
+};
+
+struct ext2_root_state {
+    struct ext2_super sb;
+    uint8_t raw_sb[EXT2_SUPER_SIZE];
+    struct ext2_bgd bgds[EXT2_MAX_GROUPS];
+    struct ext2_root_open open_table[EXT2_ROOT_OPEN_CAP];
+    uint32_t open_count;
+    uint32_t gen_counter;
+    uint64_t mount_gen;
+    bool sb_dirty;
+    bool dirty;
+    uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
+    uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
+    uint8_t blk2[EXT2_MAX_BLOCK_SIZE];
+    uint8_t ind_free[EXT2_MAX_BLOCK_SIZE];
+    char name_buf0[MFS_EXT2_NAME_MAX + 1];
+    char name_buf1[MFS_EXT2_NAME_MAX + 1];
+};
 
 struct mfs_lock {
     uint32_t ino;
@@ -50,17 +79,10 @@ struct mfs_state {
     bool initialized;
     bool mounted;
     bool failed;
+    bool is_ext2;
     endpoint_t client;
     uint32_t device_blocks;
-    struct mfs_superblock sb;
-    union mfs_block metadata[MFS_FIRST_DATA_BLOCK - 1];
-    struct mfs_edit edits[MFS_JOURNAL_SLOTS];
-    size_t edit_count;
-    uint32_t pending_atime;
     uint32_t swap_pinned_ino;
-    uint32_t open_refs[MFS_INODE_CAPACITY];
-    uint32_t inode_alloc_hint;
-    uint32_t block_alloc_hint;
     uint64_t cache_clock;
     uint64_t cache_hits;
     uint64_t cache_misses;
@@ -71,10 +93,23 @@ struct mfs_state {
     union mfs_block scratch;
     union mfs_block indirect_scratch;
     union mfs_block dindirect_scratch;
-    struct mfs_volume_walk recover_walk;
-    uint8_t recover_zmap[MFS_BLOCK_SIZE];
-    char recover_names[MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
     uint8_t bounce[MFS_TRANSFER_MAX];
+    union {
+        struct {
+            struct mfs_superblock sb;
+            union mfs_block metadata[MFS_FIRST_DATA_BLOCK - 1];
+            struct mfs_edit edits[MFS_JOURNAL_SLOTS];
+            size_t edit_count;
+            uint32_t pending_atime;
+            uint32_t open_refs[MFS_INODE_CAPACITY];
+            uint32_t inode_alloc_hint;
+            uint32_t block_alloc_hint;
+            struct mfs_volume_walk recover_walk;
+            uint8_t recover_zmap[MFS_BLOCK_SIZE];
+            char recover_names[MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
+        };
+        struct ext2_root_state ext2;
+    };
 };
 
 struct mfs_backend {

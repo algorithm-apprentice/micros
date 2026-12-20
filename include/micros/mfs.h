@@ -28,17 +28,23 @@ enum {
     MICROS_MFS_FILE_SIZE_MAX = MFS_FILE_BLOCKS_MAX * MFS_BLOCK_SIZE,
     MFS_DIRENT_SIZE = 64,
     MFS_DIRENT_EXT_SIZE = 72,
+    MFS_DIRENT_EXT256_SIZE = 272,
     MFS_DIRENTS_PER_BLOCK = 64,
     MFS_DIRECTORY_BLOCKS_MAX = 32,
     MFS_DIRECTORY_SLOTS_MAX = MFS_DIRECTORY_BLOCKS_MAX * MFS_DIRENTS_PER_BLOCK,
     MICROS_MFS_NAME_MAX = 56,
+    MFS_EXT2_NAME_MAX = 255,
+    MFS_EXT2_MAX_TOTAL_BLOCKS = 2097152, /* 8 GiB at 4 KiB blocks */
     MICROS_MFS_SYMLINK_MAX = 256,
     MFS_TRANSFER_MAX = 4096,
     MFS_LOCK_CAPACITY = 128,
     MFS_DATA_CACHE_SLOTS = 64,
     MFS_RESIDENT_PAGE_LIMIT = 192,
     MFS_FSID = 7,
+    MFS_EXT2_FSID = 8,
 };
+
+#define MFS_EXT2_CURSOR_END UINT32_C(0xffffffff)
 
 #define MFS_MAGIC UINT32_C(0x3153464d)
 #define MICROS_MFS_FNV_OFFSET UINT64_C(14695981039346656037)
@@ -87,8 +93,10 @@ enum mfs_lock_type {
 };
 
 #define MFS_MOUNT_FLAG_RECOVERED UINT32_C(0x00000001)
+#define MFS_MOUNT_FLAG_EXT2 UINT32_C(0x00000002)
 #define MFS_MOUNT_REQ_LIVE_RECOVERY UINT32_C(0x00000001)
 #define MFS_GETDENTS_FLAG_EXT UINT32_C(0x00000001)
+#define MFS_GETDENTS_FLAG_EXT256 UINT32_C(0x00000002)
 
 /* On-disk superblock header (padded to 4096 bytes, checksum at [4088..4095]) */
 struct mfs_superblock {
@@ -166,6 +174,21 @@ struct mfs_dirent_ext {
 _Static_assert(
     sizeof(struct mfs_dirent_ext) == MFS_DIRENT_EXT_SIZE,
     "micros_mfs_dirent_ext must be exactly 72 bytes"
+);
+
+/* Extended 272-byte directory entry returned by GETDENTS with MFS_GETDENTS_FLAG_EXT256 (ext2 root) */
+struct mfs_dirent_ext256 {
+    uint32_t inode;
+    uint32_t generation;
+    uint16_t name_len;
+    uint16_t file_type;
+    uint32_t reserved;
+    char name[256];
+};
+
+_Static_assert(
+    sizeof(struct mfs_dirent_ext256) == MFS_DIRENT_EXT256_SIZE,
+    "mfs_dirent_ext256 must be exactly 272 bytes"
 );
 
 /* 80-byte POSIX stat payload returned by MICROS_MFS_MESSAGE_STAT */

@@ -90,14 +90,14 @@ static struct mfs_cache_slot *cache_lookup(struct mfs_state *state, uint32_t blo
     return NULL;
 }
 
-static void cache_store(
-    struct mfs_state *state, uint32_t block, const union mfs_block *data
+static void cache_store_raw(
+    struct mfs_state *state, uint32_t block, const uint8_t bytes[MFS_BLOCK_SIZE]
 )
 {
     size_t victim = 0;
     uint64_t oldest = UINT64_MAX;
 
-    if (!mfs_data_block_valid(state, block)) {
+    if (block >= state->device_blocks) {
         return;
     }
     for (size_t i = 0; i < MFS_DATA_CACHE_SLOTS; ++i) {
@@ -118,7 +118,58 @@ static void cache_store(
     state->data_cache[victim].valid = true;
     state->data_cache[victim].block = block;
     state->data_cache[victim].stamp = ++state->cache_clock;
-    micros_runtime_memcpy(state->data_cache[victim].data.bytes, data->bytes, MFS_BLOCK_SIZE);
+    micros_runtime_memcpy(state->data_cache[victim].data.bytes, bytes, MFS_BLOCK_SIZE);
+}
+
+static void cache_store(
+    struct mfs_state *state, uint32_t block, const union mfs_block *data
+)
+{
+    if (!mfs_data_block_valid(state, block)) {
+        return;
+    }
+    cache_store_raw(state, block, data->bytes);
+}
+
+bool mfs_cache_read_page(
+    struct mfs_request *request, uint32_t page, uint8_t out[MFS_BLOCK_SIZE]
+)
+{
+    struct mfs_state *state = request->state;
+    struct mfs_cache_slot *cached;
+
+    if (page >= state->device_blocks || out == NULL) {
+        return false;
+    }
+    cached = cache_lookup(state, page);
+    if (cached != NULL) {
+        ++state->cache_hits;
+        micros_runtime_memcpy(out, cached->data.bytes, MFS_BLOCK_SIZE);
+        return true;
+    }
+    ++state->cache_misses;
+    if (!request->backend->read_block(request->backend->context, page, out)) {
+        return false;
+    }
+    cache_store_raw(state, page, out);
+    return true;
+}
+
+bool mfs_cache_write_page(
+    struct mfs_request *request, uint32_t page, const uint8_t in[MFS_BLOCK_SIZE], bool fua
+)
+{
+    struct mfs_state *state = request->state;
+
+    if (page >= state->device_blocks || in == NULL) {
+        return false;
+    }
+    if (!request->backend->write_block(request->backend->context, page, in, fua)) {
+        state->failed = true;
+        return false;
+    }
+    cache_store_raw(state, page, in);
+    return true;
 }
 
 const union mfs_block *mfs_read_block(

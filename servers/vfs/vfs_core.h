@@ -1044,6 +1044,7 @@ struct vfs_state {
     endpoint_t net_endpoint; /* Optional isolated NET server endpoint (0 if absent). */
     endpoint_t rs_endpoint; /* Optional RS endpoint for supervision notifications (0 if absent). */
     bool mfs_root;
+    bool ext2_root;
     bool console_tostop;
     uint8_t poll_waiter_count;
     uint8_t dynamic_mount_count;
@@ -1053,7 +1054,7 @@ struct vfs_state {
     uint64_t last_image_token;
     uint64_t last_descriptor_token;
     uint32_t next_mfs_async_id;
-    uint32_t mfs_async_reserved;
+    uint32_t ext2_inode_count;
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
     int64_t realtime_offset_ns;

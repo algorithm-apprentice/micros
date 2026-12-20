@@ -194,7 +194,7 @@ static enum vfs_backend_status mfs_send_async(
         return VFS_BACKEND_INVARIANT;
     }
     runtime_clear_bytes(&entry, sizeof(entry));
-    if (!vfs_mfs_build_async_io(request, async_id, &entry.message)) {
+    if (!vfs_mfs_build_async_io(&runtime->mfs, request, async_id, &entry.message)) {
         return VFS_BACKEND_INVARIANT;
     }
     entry.destination = runtime->endpoints.ramfs;
@@ -228,7 +228,7 @@ static enum vfs_backend_status mfs_send_async(
                     retry_req.grant = fresh;
                 }
                 runtime_clear_bytes(&entry, sizeof(entry));
-                if (!vfs_mfs_build_async_io(&retry_req, async_id, &entry.message)) {
+                if (!vfs_mfs_build_async_io(&runtime->mfs, &retry_req, async_id, &entry.message)) {
                     return VFS_BACKEND_INVARIANT;
                 }
                 entry.destination = runtime->endpoints.ramfs;
@@ -1367,7 +1367,9 @@ static bool vfs_recover_mfs(
         }
         ino = (uint32_t)v->node + 1U;
         gen = (uint32_t)(v->node >> 32);
-        if (ino == 0U || ino >= MFS_INODE_CAPACITY || gen == 0U) {
+        if (ino == 0U || gen == 0U
+            || (vfs_state.ext2_root ? ino > vfs_state.ext2_inode_count
+                                    : ino >= MFS_INODE_CAPACITY)) {
             continue;
         }
         refs = v->backend_reference_count;
@@ -1407,7 +1409,9 @@ static bool vfs_recover_mfs(
         uint32_t ino = (uint32_t)vfs_state.swap_node + 1U;
         uint32_t gen = (uint32_t)(vfs_state.swap_node >> 32);
 
-        if (ino > 0U && ino < MFS_INODE_CAPACITY && gen != 0U) {
+        if (ino > 0U && gen != 0U
+            && (vfs_state.ext2_root ? ino <= vfs_state.ext2_inode_count
+                                    : ino < MFS_INODE_CAPACITY)) {
             if (!swap_reopened) {
                 runtime_clear_bytes(&msg, sizeof(msg));
                 msg.type = MFS_MESSAGE_REOPEN;

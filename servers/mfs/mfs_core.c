@@ -49,6 +49,9 @@ static enum mfs_result dispatch(struct mfs_request *request)
     if (!request->state->mounted) {
         return MFS_RESULT_STATE;
     }
+    if (request->state->is_ext2) {
+        return ext2_root_dispatch(request);
+    }
     switch (request->message->type) {
     case MFS_MESSAGE_UNMOUNT: return mfs_unmount(request);
     case MFS_MESSAGE_LOOKUP: return mfs_lookup(request);
@@ -122,11 +125,15 @@ void mfs_handle_request(
     } else if (state->failed) {
         result = MFS_RESULT_IO;
     } else {
+        bool was_ext2 = state->is_ext2;
+
         result = dispatch(&call);
-        if (result == MFS_RESULT_OK) {
-            result = mfs_commit(&call);
+        if (!was_ext2 && !state->is_ext2) {
+            if (result == MFS_RESULT_OK) {
+                result = mfs_commit(&call);
+            }
+            state->edit_count = 0;
         }
-        state->edit_count = 0;
     }
     micros_runtime_memset(response, 0, sizeof(*response));
     response->type = MFS_MESSAGE_RESULT;
@@ -148,7 +155,7 @@ bool mfs_state_initialize(
     const uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
     if (state == NULL || device_blocks < MFS_MIN_TOTAL_BLOCKS
-        || device_blocks > MFS_MAX_TOTAL_BLOCKS
+        || device_blocks > MFS_EXT2_MAX_TOTAL_BLOCKS
         || (client & slot_mask) >= PROCESS_CAPACITY
         || (client >> ENDPOINT_SLOT_BITS) == 0) {
         return false;
