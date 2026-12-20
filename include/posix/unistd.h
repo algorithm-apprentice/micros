@@ -121,6 +121,8 @@ int getopt(int argc, char *const argv[], const char *optstring);
 pid_t vfork(void);
 void *setmode(const char *mode_str);
 mode_t getmode(const void *set, mode_t mode);
+void strmode(mode_t mode, char *bp);
+int undelete(const char *path);
 
 #define _POSIX_VERSION 202405L
 #define _POSIX2_VERSION 202405L

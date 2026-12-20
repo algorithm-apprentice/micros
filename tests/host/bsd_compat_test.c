@@ -46,6 +46,14 @@ extern int signalnumber(const char *name);
 extern const char *signalname(int sig);
 extern int signalnext(int sig);
 extern void setproctitle(const char *fmt, ...);
+extern int lchmod(const char *path, mode_t mode);
+extern int undelete(const char *path);
+extern void strmode(mode_t mode, char *bp);
+extern int reallocarr(void *ptrp, size_t number, size_t size);
+extern void setbuffer(FILE *stream, char *buf, size_t size);
+extern const char *user_from_uid(uid_t uid, int nouser);
+extern const char *group_from_gid(gid_t gid, int nogroup);
+extern int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups);
 
 #define CHECK(expr) \
     do { \
@@ -649,6 +657,11 @@ static bool test_setmode_signals_and_util(void)
     CHECK(sysctl(mib, 2U, NULL, &plen, NULL, 0U) == 0 && plen > 1U && plen <= sizeof(pbuf));
     CHECK(sysctl(mib, 2U, pbuf, &plen, NULL, 0U) == 0 && strstr(pbuf, "/bin") != NULL);
 
+    int hwmib[2] = {CTL_HW, HW_MACHINE_ARCH};
+    char archbuf[32] = {0};
+    size_t archlen = sizeof(archbuf);
+    CHECK(sysctl(hwmib, 2U, archbuf, &archlen, NULL, 0U) == 0 && strcmp(archbuf, "riscv64") == 0);
+
     char *dup = estrdup("netbsd");
     CHECK(strcmp(dup, "netbsd") == 0);
     free(dup);
@@ -662,6 +675,81 @@ static bool test_setmode_signals_and_util(void)
     free(z1);
     free(z2);
     setproctitle("bsd-test %d", 1);
+
+    /* strmode: file types + suid/sgid/sticky combinations. */
+    char mbuf[16];
+    strmode(S_IFREG | 0755, mbuf);
+    CHECK(strcmp(mbuf, "-rwxr-xr-x ") == 0);
+    strmode(S_IFDIR | S_ISVTX | 0777, mbuf);
+    CHECK(strcmp(mbuf, "drwxrwxrwt ") == 0);
+    strmode(S_IFREG | S_ISUID | S_ISGID | 0640, mbuf);
+    CHECK(strcmp(mbuf, "-rwSr-S--- ") == 0);
+    strmode(S_IFLNK | 0777, mbuf);
+    CHECK(strcmp(mbuf, "lrwxrwxrwx ") == 0);
+    strmode(S_IFIFO | 0600, mbuf);
+    CHECK(strcmp(mbuf, "prw------- ") == 0);
+
+    /* reallocarr: alloc, grow, overflow preserves ptr & errno, zero frees and clears ptr. */
+    int *arr = NULL;
+    errno = ENOENT;
+    CHECK(reallocarr(&arr, 4U, sizeof(int)) == 0 && arr != NULL && errno == ENOENT);
+    arr[0] = 42;
+    arr[3] = 99;
+    CHECK(reallocarr(&arr, 8U, sizeof(int)) == 0 && arr != NULL && arr[0] == 42 && arr[3] == 99);
+    int *saved_arr = arr;
+    CHECK(reallocarr(&arr, SIZE_MAX, sizeof(int)) == EOVERFLOW && arr == saved_arr && errno == ENOENT);
+    CHECK(reallocarr(&arr, 0U, sizeof(int)) == 0 && arr == NULL && errno == ENOENT);
+
+    /* lchmod on regular file + EOPNOTSUPP on symlink + undelete ENOTSUP. */
+    {
+        char root[PATH_MAX];
+        char fpath[PATH_MAX];
+        char lpath[PATH_MAX];
+        struct stat st;
+
+        snprintf(root, sizeof(root), "/tmp/bsd_lchmod_%ld", (long)getpid());
+        (void)rmdir(root);
+        CHECK(mkdir(root, 0755) == 0);
+        snprintf(fpath, sizeof(fpath), "%s/f", root);
+        snprintf(lpath, sizeof(lpath), "%s/l", root);
+        int fd = open(fpath, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        CHECK(fd >= 0 && close(fd) == 0);
+        CHECK(symlink(fpath, lpath) == 0);
+        CHECK(lchmod(fpath, 0600) == 0 && stat(fpath, &st) == 0 && (st.st_mode & 0777) == 0600);
+        errno = 0;
+        CHECK(lchmod(lpath, 0644) == -1 && errno == EOPNOTSUPP);
+        errno = 0;
+        CHECK(undelete(fpath) == -1 && errno == ENOTSUP);
+        (void)unlink(lpath);
+        (void)unlink(fpath);
+        (void)rmdir(root);
+    }
+
+    /* setbuffer, user_from_uid, group_from_gid, and getgrouplist. */
+    {
+        char iobuf[128];
+        FILE *tf = tmpfile();
+
+        CHECK(tf != NULL);
+        setbuffer(tf, iobuf, sizeof(iobuf));
+        CHECK(fputs("bufok", tf) != EOF && fflush(tf) == 0);
+        setbuffer(tf, NULL, 0U);
+        CHECK(fclose(tf) == 0);
+
+        CHECK(user_from_uid(0, 0) != NULL && group_from_gid(0, 0) != NULL);
+        const char *unk_u = user_from_uid((uid_t)999999, 0);
+        CHECK(unk_u != NULL && strcmp(unk_u, "999999") == 0);
+        CHECK(user_from_uid((uid_t)999999, 1) == NULL);
+        const char *unk_g = group_from_gid((gid_t)999999, 0);
+        CHECK(unk_g != NULL && strcmp(unk_g, "999999") == 0);
+        CHECK(group_from_gid((gid_t)999999, 1) == NULL);
+
+        gid_t gids[16];
+        int ng = 16;
+        CHECK(getgrouplist("no_such_user_micros", (gid_t)123, gids, &ng) == 0 && ng == 1 && gids[0] == 123);
+        ng = 0;
+        CHECK(getgrouplist("no_such_user_micros", (gid_t)123, NULL, &ng) == -1 && ng == 1);
+    }
     return true;
 }
 

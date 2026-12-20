@@ -1,12 +1,18 @@
 #include <ctype.h>
 #include <errno.h>
+#include <grp.h>
+#include <locale.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #ifdef MICROS_BSD_HOST_TEST
 #include "include/bsd/err.h"
@@ -17,6 +23,14 @@ int signalnumber(const char *name);
 const char *signalname(int sig);
 int signalnext(int sig);
 void setproctitle(const char *fmt, ...);
+int lchmod(const char *path, mode_t mode);
+int undelete(const char *path);
+void strmode(mode_t mode, char *bp);
+int reallocarr(void *ptrp, size_t number, size_t size);
+void setbuffer(FILE *stream, char *buf, size_t size);
+const char *user_from_uid(uid_t uid, int nouser);
+const char *group_from_gid(gid_t gid, int nogroup);
+int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups);
 #else
 #include <err.h>
 #include <sys/sysctl.h>
@@ -129,6 +143,9 @@ const char *const sys_signame[64] = {
     [SIGVTALRM] = "VTALRM",
     [SIGPROF] = "PROF",
     [SIGWINCH] = "WINCH",
+#ifdef SIGINFO
+    [SIGINFO] = "INFO",
+#endif
     [SIGSYS] = "SYS",
     [32] = "RTMIN",
     [33] = "RTMIN+1",
@@ -228,6 +245,31 @@ int signalnumber(const char *name)
     return 0;
 }
 
+static int bsd_sysctl_string(
+    const char *str,
+    size_t need,
+    void *oldp,
+    size_t *oldlenp
+)
+{
+    if (oldlenp == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (oldp == NULL) {
+        *oldlenp = need;
+        return 0;
+    }
+    if (*oldlenp < need) {
+        *oldlenp = need;
+        errno = ENOMEM;
+        return -1;
+    }
+    memcpy(oldp, str, need);
+    *oldlenp = need;
+    return 0;
+}
+
 int sysctl(
     const int *name,
     unsigned int namelen,
@@ -238,6 +280,7 @@ int sysctl(
 )
 {
     static const char k_cs_path[] = "/usr/bin:/bin:/usr/sbin:/sbin";
+    static const char k_arch[] = "riscv64";
 
     if (name == NULL || namelen == 0U) {
         errno = EINVAL;
@@ -248,24 +291,10 @@ int sysctl(
         return -1;
     }
     if (namelen == 2U && name[0] == CTL_USER && name[1] == USER_CS_PATH) {
-        size_t need = sizeof(k_cs_path);
-
-        if (oldlenp == NULL) {
-            errno = EINVAL;
-            return -1;
-        }
-        if (oldp == NULL) {
-            *oldlenp = need;
-            return 0;
-        }
-        if (*oldlenp < need) {
-            *oldlenp = need;
-            errno = ENOMEM;
-            return -1;
-        }
-        memcpy(oldp, k_cs_path, need);
-        *oldlenp = need;
-        return 0;
+        return bsd_sysctl_string(k_cs_path, sizeof(k_cs_path), oldp, oldlenp);
+    }
+    if (namelen == 2U && name[0] == CTL_HW && name[1] == HW_MACHINE_ARCH) {
+        return bsd_sysctl_string(k_arch, sizeof(k_arch), oldp, oldlenp);
     }
     errno = ENOSYS;
     return -1;
@@ -274,4 +303,240 @@ int sysctl(
 void setproctitle(const char *fmt, ...)
 {
     (void)fmt;
+}
+
+int lchmod(const char *path, mode_t mode)
+{
+    struct stat st;
+
+    if (lstat(path, &st) != 0) {
+        return -1;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
+    return chmod(path, mode);
+}
+
+int undelete(const char *path)
+{
+    (void)path;
+    errno = ENOTSUP;
+    return -1;
+}
+
+void strmode(mode_t mode, char *bp)
+{
+    switch (mode & S_IFMT) {
+    case S_IFDIR:
+        *bp++ = 'd';
+        break;
+    case S_IFCHR:
+        *bp++ = 'c';
+        break;
+    case S_IFBLK:
+        *bp++ = 'b';
+        break;
+    case S_IFREG:
+        *bp++ = '-';
+        break;
+    case S_IFLNK:
+        *bp++ = 'l';
+        break;
+    case S_IFSOCK:
+        *bp++ = 's';
+        break;
+    case S_IFIFO:
+        *bp++ = 'p';
+        break;
+#ifdef S_IFWHT
+    case S_IFWHT:
+        *bp++ = 'w';
+        break;
+#endif
+    default:
+        *bp++ = '?';
+        break;
+    }
+    *bp++ = (mode & S_IRUSR) != 0U ? 'r' : '-';
+    *bp++ = (mode & S_IWUSR) != 0U ? 'w' : '-';
+    switch (mode & (S_IXUSR | S_ISUID)) {
+    case 0:
+        *bp++ = '-';
+        break;
+    case S_IXUSR:
+        *bp++ = 'x';
+        break;
+    case S_ISUID:
+        *bp++ = 'S';
+        break;
+    default:
+        *bp++ = 's';
+        break;
+    }
+    *bp++ = (mode & S_IRGRP) != 0U ? 'r' : '-';
+    *bp++ = (mode & S_IWGRP) != 0U ? 'w' : '-';
+    switch (mode & (S_IXGRP | S_ISGID)) {
+    case 0:
+        *bp++ = '-';
+        break;
+    case S_IXGRP:
+        *bp++ = 'x';
+        break;
+    case S_ISGID:
+        *bp++ = 'S';
+        break;
+    default:
+        *bp++ = 's';
+        break;
+    }
+    *bp++ = (mode & S_IROTH) != 0U ? 'r' : '-';
+    *bp++ = (mode & S_IWOTH) != 0U ? 'w' : '-';
+    switch (mode & (S_IXOTH | S_ISVTX)) {
+    case 0:
+        *bp++ = '-';
+        break;
+    case S_IXOTH:
+        *bp++ = 'x';
+        break;
+    case S_ISVTX:
+        *bp++ = 'T';
+        break;
+    default:
+        *bp++ = 't';
+        break;
+    }
+    *bp++ = ' ';
+    *bp = '\0';
+}
+
+int reallocarr(void *ptrp, size_t number, size_t size)
+{
+    int saved_errno = errno;
+    void *optr;
+    void *nptr;
+
+    if (ptrp == NULL) {
+        return EINVAL;
+    }
+    memcpy(&optr, ptrp, sizeof(optr));
+    if (number == 0U || size == 0U) {
+        free(optr);
+        optr = NULL;
+        memcpy(ptrp, &optr, sizeof(optr));
+        errno = saved_errno;
+        return 0;
+    }
+    if (size > SIZE_MAX / number) {
+        errno = saved_errno;
+        return EOVERFLOW;
+    }
+    nptr = realloc(optr, number * size);
+    if (nptr == NULL) {
+        int err_val = (errno != 0) ? errno : ENOMEM;
+
+        errno = saved_errno;
+        return err_val;
+    }
+    memcpy(ptrp, &nptr, sizeof(nptr));
+    errno = saved_errno;
+    return 0;
+}
+
+void setbuffer(FILE *stream, char *buf, size_t size)
+{
+    (void)setvbuf(stream, buf, (buf != NULL) ? _IOFBF : _IONBF, (buf != NULL) ? size : 0U);
+}
+
+#ifndef MICROS_BSD_HOST_TEST
+double strtod_l(const char *restrict nptr, char **restrict endptr, locale_t loc)
+{
+    (void)loc;
+    return strtod(nptr, endptr);
+}
+#endif
+
+const char *user_from_uid(uid_t uid, int nouser)
+{
+    static char buf[32];
+    struct passwd *pw = getpwuid(uid);
+
+    if (pw != NULL && pw->pw_name != NULL) {
+        return pw->pw_name;
+    }
+    if (nouser != 0) {
+        return NULL;
+    }
+    (void)snprintf(buf, sizeof(buf), "%lu", (unsigned long)uid);
+    return buf;
+}
+
+const char *group_from_gid(gid_t gid, int nogroup)
+{
+    static char buf[32];
+    struct group *gr = getgrgid(gid);
+
+    if (gr != NULL && gr->gr_name != NULL) {
+        return gr->gr_name;
+    }
+    if (nogroup != 0) {
+        return NULL;
+    }
+    (void)snprintf(buf, sizeof(buf), "%lu", (unsigned long)gid);
+    return buf;
+}
+
+int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups)
+{
+    int max_groups;
+    int count = 0;
+    struct group *gr;
+
+    if (ngroups == NULL || *ngroups < 0 || (groups == NULL && *ngroups > 0)) {
+        return -1;
+    }
+    max_groups = *ngroups;
+    if (count < max_groups) {
+        groups[count] = group;
+    }
+    ++count;
+
+    if (user != NULL && user[0] != '\0') {
+        setgrent();
+        while ((gr = getgrent()) != NULL) {
+            if (gr->gr_gid == group || gr->gr_mem == NULL) {
+                continue;
+            }
+            bool member = false;
+            for (size_t i = 0U; gr->gr_mem[i] != NULL; ++i) {
+                if (strcmp(gr->gr_mem[i], user) == 0) {
+                    member = true;
+                    break;
+                }
+            }
+            if (!member) {
+                continue;
+            }
+            bool dup = false;
+            int stored = (count < max_groups) ? count : max_groups;
+            for (int j = 0; j < stored; ++j) {
+                if (groups[j] == gr->gr_gid) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                continue;
+            }
+            if (count < max_groups) {
+                groups[count] = gr->gr_gid;
+            }
+            ++count;
+        }
+        endgrent();
+    }
+
+    *ngroups = count;
+    return (count <= max_groups) ? 0 : -1;
 }

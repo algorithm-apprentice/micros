@@ -1,12 +1,14 @@
 #ifndef _MICROS_POSIX_SYS_UTSNAME_H
 #define _MICROS_POSIX_SYS_UTSNAME_H
 
+#define SYS_NMLN 65
+
 struct utsname {
-    char sysname[65];
-    char nodename[65];
-    char release[65];
-    char version[65];
-    char machine[65];
+    char sysname[SYS_NMLN];
+    char nodename[SYS_NMLN];
+    char release[SYS_NMLN];
+    char version[SYS_NMLN];
+    char machine[SYS_NMLN];
 };
 
 int uname(struct utsname *name);

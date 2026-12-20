@@ -148,5 +148,11 @@ unsigned int arc4random(void);
 void arc4random_buf(void *buf, size_t nbytes);
 unsigned int arc4random_uniform(unsigned int upper_bound);
 void setproctitle(const char *fmt, ...);
+int reallocarr(void *ptrp, size_t number, size_t size);
+#ifndef _MICROS_LOCALE_T_DEFINED
+#define _MICROS_LOCALE_T_DEFINED
+typedef struct __micros_locale *locale_t;
+#endif
+double strtod_l(const char *restrict nptr, char **restrict endptr, locale_t loc);
 
 #endif
