@@ -858,9 +858,9 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
         r->cursor_known = true;
     }
     while (total < length) {
-        struct micros_application_vfs_result res = {0};
-        struct micros_application_client *client;
-        enum micros_application_client_error cerr;
+        struct app_vfs_result res = {0};
+        struct app_client *client;
+        enum app_client_error cerr;
         size_t chunk = length - total;
         int cslot = -1;
 
@@ -872,8 +872,8 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
             r->cursor_known = false;
             return false;
         }
-        cerr = micros_application_read(client, (uint32_t)r->fd, chunk, &res);
-        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK) {
+        cerr = app_read(client, (uint32_t)r->fd, chunk, &res);
+        if (cerr == APP_CLIENT_OK && res.result == VFS_RESULT_OK) {
             if (res.count > 0) {
                 memcpy(dst + total, client->page, res.count);
                 total += (size_t)res.count;
@@ -886,7 +886,7 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
             continue;
         }
         micros_posix_release_client(cslot);
-        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED) {
+        if (cerr == APP_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED) {
             continue;
         }
         r->cursor_known = false;

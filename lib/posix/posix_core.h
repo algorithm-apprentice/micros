@@ -90,7 +90,7 @@ enum {
 int micros_posix_errno_from_pm(enum pm_result result);
 int micros_posix_errno_from_vfs(enum vfs_result result);
 int micros_posix_errno_from_vm(enum vm_user_result result);
-int micros_posix_errno_from_client(enum micros_application_client_error error);
+int micros_posix_errno_from_client(enum app_client_error error);
 const char *micros_posix_strerror_text(int errnum);
 
 typedef void *(*micros_posix_page_alloc_fn)(void *context, size_t size);

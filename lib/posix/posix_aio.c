@@ -200,9 +200,9 @@ static void aio_deliver_notify(const struct micros_aio_notify *n)
         return;
     }
     if (n->kind == MICROS_AIO_NOTIFY_SIGNAL) {
-        struct micros_application_pm_result res = {0};
+        struct app_pm_result res = {0};
 
-        (void)micros_application_sigqueue(
+        (void)app_sigqueue(
             (uint64_t)getpid(), (uint32_t)n->signo, KSI_ASYNCIO, n->sival64, &res
         );
         return;

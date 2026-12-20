@@ -87,8 +87,8 @@ static bool tim_clock_is_cpu_clock(clockid_t clockid)
 
 int clock_gettime(clockid_t clockid, struct timespec *tp)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
     uint32_t raw = (uint32_t)clockid;
 
     if (tp == NULL) {
@@ -123,8 +123,8 @@ int clock_gettime(clockid_t clockid, struct timespec *tp)
     if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_clock_gettime(raw, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    err = app_clock_gettime(raw, &tr);
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     tp->tv_sec = (time_t)tr.sec;
@@ -134,17 +134,17 @@ int clock_gettime(clockid_t clockid, struct timespec *tp)
 
 int clock_settime(clockid_t clockid, const struct timespec *tp)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
     uint64_t ignored;
 
     if (clockid != CLOCK_REALTIME || !tim_ts_to_ns(tp, &ignored)) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_clock_settime(
+    err = app_clock_settime(
         (uint32_t)clockid, (uint64_t)tp->tv_sec, (uint64_t)tp->tv_nsec, &tr
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     return 0;
@@ -152,8 +152,8 @@ int clock_settime(clockid_t clockid, const struct timespec *tp)
 
 int clock_getres(clockid_t clockid, struct timespec *res)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
     uint32_t raw = (uint32_t)clockid;
 
     if (clockid == CLOCK_THREAD_CPUTIME_ID) {
@@ -185,8 +185,8 @@ int clock_getres(clockid_t clockid, struct timespec *res)
     if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_clock_getres(raw, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    err = app_clock_getres(raw, &tr);
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (res != NULL) {
@@ -198,8 +198,8 @@ int clock_getres(clockid_t clockid, struct timespec *res)
 
 int clock_getcpuclockid(pid_t pid, clockid_t *clock_id)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (clock_id == NULL) {
         return EINVAL;
@@ -207,8 +207,8 @@ int clock_getcpuclockid(pid_t pid, clockid_t *clock_id)
     if (pid < 0 || (uint64_t)pid > (uint64_t)PM_CLOCK_ID_MASK) {
         return ESRCH;
     }
-    err = micros_application_clock_getcpuclockid((uint32_t)pid, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_clock_getcpuclockid((uint32_t)pid, &tr);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_errno_from_client(err);
     }
     if (tr.result != PM_RESULT_OK) {
@@ -225,12 +225,12 @@ int micros_posix_raw_clock_nanosleep(
     struct timespec *rmtp
 )
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err = micros_application_clock_nanosleep(
+    struct app_time_result tr = {0};
+    enum app_client_error err = app_clock_nanosleep(
         (uint32_t)clockid, (uint32_t)flags, (uint64_t)rqtp->tv_sec, (uint64_t)rqtp->tv_nsec, &tr
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK) {
         return micros_posix_errno_from_client(err);
     }
     if (tr.result == PM_RESULT_INTERRUPTED) {
@@ -315,8 +315,8 @@ int setitimer(
 {
     uint64_t val_ns = 0;
     uint64_t int_ns = 0;
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (
         (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF)
@@ -326,8 +326,8 @@ int setitimer(
     ) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_setitimer((uint32_t)which, val_ns, int_ns, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    err = app_setitimer((uint32_t)which, val_ns, int_ns, &tr);
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (old_value != NULL) {
@@ -339,8 +339,8 @@ int setitimer(
 
 int getitimer(int which, struct itimerval *curr_value)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (
         (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF)
@@ -348,8 +348,8 @@ int getitimer(int which, struct itimerval *curr_value)
     ) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_getitimer((uint32_t)which, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    err = app_getitimer((uint32_t)which, &tr);
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     tim_ns_to_tv(tr.sec, &curr_value->it_value);
@@ -671,8 +671,8 @@ int timer_create(
     int notify_kind = SIGEV_SIGNAL;
     int notify_signo = SIGALRM;
     union sigval notify_val = {0};
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (timerid == NULL) {
         return micros_posix_set_errno(EINVAL);
@@ -783,8 +783,8 @@ int timer_create(
         *timerid = (timer_t)(TIM_THREAD_ID_BASE + slot_idx);
         return 0;
     }
-    err = micros_application_timer_create_sival((uint32_t)clockid, signo, sival, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != PM_RESULT_OK) {
+    err = app_timer_create_sival((uint32_t)clockid, signo, sival, &tr);
+    if (err != APP_CLIENT_OK || tr.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     *timerid = (timer_t)tr.value_u32;
@@ -800,8 +800,8 @@ int timer_settime(
 {
     uint64_t val_ns = 0;
     uint64_t int_ns = 0;
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (
         timerid <= 0
@@ -920,8 +920,8 @@ int timer_settime(
         tim_slots_release();
         return 0;
     }
-    err = micros_application_timer_settime((uint32_t)timerid, (uint32_t)flags, val_ns, int_ns, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_timer_settime((uint32_t)timerid, (uint32_t)flags, val_ns, int_ns, &tr);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
@@ -938,8 +938,8 @@ int timer_settime(
 
 int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (timerid <= 0 || curr_value == NULL) {
         return micros_posix_set_errno(EINVAL);
@@ -978,8 +978,8 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
         }
         return 0;
     }
-    err = micros_application_timer_gettime((uint32_t)timerid, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_timer_gettime((uint32_t)timerid, &tr);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
@@ -994,8 +994,8 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
 
 int timer_getoverrun(timer_t timerid)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (timerid <= 0) {
         return micros_posix_set_errno(EINVAL);
@@ -1013,8 +1013,8 @@ int timer_getoverrun(timer_t timerid)
         }
         return __atomic_load_n(&s->overruns, __ATOMIC_RELAXED);
     }
-    err = micros_application_timer_getoverrun((uint32_t)timerid, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_timer_getoverrun((uint32_t)timerid, &tr);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {
@@ -1027,8 +1027,8 @@ int timer_getoverrun(timer_t timerid)
 
 int timer_delete(timer_t timerid)
 {
-    struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
+    struct app_time_result tr = {0};
+    enum app_client_error err;
 
     if (timerid <= 0) {
         return micros_posix_set_errno(EINVAL);
@@ -1060,8 +1060,8 @@ int timer_delete(timer_t timerid)
         }
         return 0;
     }
-    err = micros_application_timer_delete((uint32_t)timerid, &tr);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_timer_delete((uint32_t)timerid, &tr);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
     if (tr.result != PM_RESULT_OK) {

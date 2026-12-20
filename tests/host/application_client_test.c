@@ -915,7 +915,7 @@ micros_runtime_result_t micros_runtime_call(
             && read_u32(message->payload + 4) == KSIGUSR1
             && read_u32(message->payload + 12) == KSIG_CATCH
             && read_u64(message->payload + 24)
-                == (uint64_t)(uintptr_t)micros_application_sigreturn_trampoline;
+                == (uint64_t)(uintptr_t)app_sigreturn_trampoline;
         if (valid) {
             clear_bytes(message, sizeof(*message));
             message->source = micros_application_pm_endpoint;
@@ -1242,15 +1242,15 @@ static bool test_pm_clients(void)
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
         {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
-    struct micros_application_client client;
-    struct micros_application_pm_result result = {0};
-    struct micros_application_process_snapshot snapshot;
+    struct app_client client;
+    struct app_pm_result result = {0};
+    struct app_process_snapshot snapshot;
     enum pm_result list_result = PM_RESULT_BAD_TYPE;
 
     clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_SPAWN);
     EXPECT_TRUE(
-        micros_application_spawn(
+        app_spawn(
             &client,
             "/bin/echo",
             arguments,
@@ -1260,7 +1260,7 @@ static bool test_pm_clients(void)
             actions,
             3,
             &result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.result == PM_RESULT_OK
         && result.pid == 9
         && !runtime.grant_active
@@ -1269,8 +1269,8 @@ static bool test_pm_clients(void)
 
     fake_reset(FAKE_WAIT);
     EXPECT_TRUE(
-        micros_application_wait(9, &result)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_wait(9, &result)
+            == APP_CLIENT_OK
         && result.result == PM_RESULT_OK
         && result.pid == 9
         && result.exit_kind == PM_EXIT_NORMAL
@@ -1280,11 +1280,11 @@ static bool test_pm_clients(void)
     clear_bytes(&snapshot, sizeof(snapshot));
     fake_reset(FAKE_PROCESS_LIST);
     EXPECT_TRUE(
-        micros_application_process_list(
+        app_process_list(
             &client,
             &snapshot,
             &list_result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && list_result == PM_RESULT_OK
         && snapshot.record_count == 1
         && snapshot.records[0].pid == 1
@@ -1295,7 +1295,7 @@ static bool test_pm_clients(void)
 
     fake_reset(FAKE_EXEC_FAIL);
     EXPECT_TRUE(
-        micros_application_exec(
+        app_exec(
             &client,
             "/bin/missing",
             arguments,
@@ -1303,7 +1303,7 @@ static bool test_pm_clients(void)
             environment,
             1,
             &result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.result == PM_RESULT_NOT_FOUND
         && result.pid == 0
         && !runtime.grant_active
@@ -1311,7 +1311,7 @@ static bool test_pm_clients(void)
     );
     fake_reset(FAKE_EXEC_BOGUS_OK);
     EXPECT_TRUE(
-        micros_application_exec(
+        app_exec(
             &client,
             "/bin/echo",
             arguments,
@@ -1319,7 +1319,7 @@ static bool test_pm_clients(void)
             environment,
             1,
             &result
-        ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        ) == APP_CLIENT_ERROR_PROTOCOL
         && !runtime.grant_active
         && bytes_zero(client.page, sizeof(client.page))
     );
@@ -1327,97 +1327,97 @@ static bool test_pm_clients(void)
     micros_application_pid = 5;
     fake_reset(FAKE_FORK_PARENT);
     EXPECT_TRUE(
-        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        app_fork(&result) == APP_CLIENT_OK
         && result.result == PM_RESULT_OK
         && result.pid == 12
         && micros_application_pid == 5
     );
     fake_reset(FAKE_FORK_CHILD);
     EXPECT_TRUE(
-        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        app_fork(&result) == APP_CLIENT_OK
         && result.result == PM_RESULT_OK
         && result.pid == 0
         && micros_application_pid == 12
     );
     fake_reset(FAKE_FORK_FAIL);
     EXPECT_TRUE(
-        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        app_fork(&result) == APP_CLIENT_OK
         && result.result == PM_RESULT_NO_SPACE
         && result.pid == 0
         && micros_application_pid == 12
     );
     fake_reset(FAKE_FORK_BOGUS);
     EXPECT_TRUE(
-        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        app_fork(&result) == APP_CLIENT_ERROR_PROTOCOL
     );
 
     {
-        struct micros_application_sigaction_result sa_res;
-        struct micros_application_sigprocmask_result sm_res;
+        struct app_sigaction_result sa_res;
+        struct app_sigprocmask_result sm_res;
 
         fake_reset(FAKE_WAIT_FLAGS);
         EXPECT_TRUE(
-            micros_application_wait_flags(9, PM_WAIT_UNTRACED, &result)
-                == MICROS_APPLICATION_CLIENT_OK
+            app_wait_flags(9, PM_WAIT_UNTRACED, &result)
+                == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
             && result.pid == 9
             && result.exit_kind == PM_EXIT_STOPPED
             && result.exit_code == KSIGSTOP
-            && micros_application_wait_flags(9, UINT32_C(0x10), &result)
-                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && app_wait_flags(9, UINT32_C(0x10), &result)
+                == APP_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_KILL);
         EXPECT_TRUE(
-            micros_application_kill(9, KSIGUSR1, &result) == MICROS_APPLICATION_CLIENT_OK
+            app_kill(9, KSIGUSR1, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_kill(9, 99, &result) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && app_kill(9, 99, &result) == APP_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGACTION);
         EXPECT_TRUE(
-            micros_application_sigaction(
+            app_sigaction(
                 KSIGUSR1, KSIG_CATCH, dummy_signal_handler, 0, 0, &sa_res
-            ) == MICROS_APPLICATION_CLIENT_OK
+            ) == APP_CLIENT_OK
             && sa_res.result == PM_RESULT_OK
             && sa_res.disposition == KSIG_CATCH
             && sa_res.flags == KSA_NODEFER
             && sa_res.mask == SIGNAL_BIT(KSIGUSR2)
-            && micros_application_sigaction(
+            && app_sigaction(
                 KSIGUSR1, KSIG_CATCH, NULL, 0, 0, &sa_res
-            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-            && micros_application_sigaction(
+            ) == APP_CLIENT_ERROR_ARGUMENT
+            && app_sigaction(
                 KSIGUSR1, KSIG_DFL, dummy_signal_handler, 0, 0, &sa_res
-            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-            && micros_application_sigaction(
+            ) == APP_CLIENT_ERROR_ARGUMENT
+            && app_sigaction(
                 KSIGUSR1, 0, NULL, SIGNAL_BIT(KSIGUSR2),
                 PM_SIGACTION_QUERY_ONLY, &sa_res
-            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            ) == APP_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGPROCMASK);
         EXPECT_TRUE(
-            micros_application_sigprocmask(
+            app_sigprocmask(
                 KSIG_BLOCK, SIGNAL_BIT(KSIGUSR1), &sm_res
-            ) == MICROS_APPLICATION_CLIENT_OK
+            ) == APP_CLIENT_OK
             && sm_res.result == PM_RESULT_OK
             && sm_res.old_mask == SIGNAL_BIT(KSIGUSR2)
             && sm_res.pending_mask == SIGNAL_BIT(KSIGTERM)
-            && micros_application_sigprocmask(KSIG_QUERY, 1, &sm_res)
-                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && app_sigprocmask(KSIG_QUERY, 1, &sm_res)
+                == APP_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGSUSPEND);
         EXPECT_TRUE(
-            micros_application_sigsuspend(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            app_sigsuspend(0, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_INTERRUPTED
-            && micros_application_sigsuspend(~SIGNAL_ALL_MASK, &result)
-                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && app_sigsuspend(~SIGNAL_ALL_MASK, &result)
+                == APP_CLIENT_ERROR_ARGUMENT
         );
         {
-            struct micros_application_sigwait_result sw_res;
+            struct app_sigwait_result sw_res;
 
             fake_reset(FAKE_SIGTIMEDWAIT_OK);
             EXPECT_TRUE(
-                micros_application_sigtimedwait(
+                app_sigtimedwait(
                     SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && sw_res.result == PM_RESULT_OK
                 && sw_res.signo == KSIGRTMIN
                 && sw_res.si_code == KSI_QUEUE
@@ -1427,138 +1427,138 @@ static bool test_pm_clients(void)
             );
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_SOURCE);
             EXPECT_TRUE(
-                micros_application_sigtimedwait(
+                app_sigtimedwait(
                     SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
-                ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+                ) == APP_CLIENT_ERROR_PROTOCOL
             );
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_TOKEN);
             EXPECT_TRUE(
-                micros_application_sigtimedwait(
+                app_sigtimedwait(
                     SIGNAL_BIT(KSIGRTMIN), false, 0, 0, &sw_res
-                ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+                ) == APP_CLIENT_ERROR_PROTOCOL
             );
         }
         fake_reset(FAKE_JOB_CONTROL);
         EXPECT_TRUE(
-            micros_application_setpgid(5, 5, &result) == MICROS_APPLICATION_CLIENT_OK
+            app_setpgid(5, 5, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_getpgid(5, &result) == MICROS_APPLICATION_CLIENT_OK
+            && app_getpgid(5, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK && result.pid == 5
-            && micros_application_setsid(&result) == MICROS_APPLICATION_CLIENT_OK
+            && app_setsid(&result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK && result.pid == 7
-            && micros_application_getsid(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && app_getsid(0, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK && result.pid == 7
-            && micros_application_tcgetpgrp(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && app_tcgetpgrp(0, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK && result.pid == 5
-            && micros_application_tcsetpgrp(0, 5, &result) == MICROS_APPLICATION_CLIENT_OK
+            && app_tcsetpgrp(0, 5, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_kill_group(5, KSIGTERM, &result)
-                == MICROS_APPLICATION_CLIENT_OK
+            && app_kill_group(5, KSIGTERM, &result)
+                == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_kill_all(KSIGTERM, &result)
-                == MICROS_APPLICATION_CLIENT_OK
+            && app_kill_all(KSIGTERM, &result)
+                == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
-            && micros_application_wait_pgid(5, 0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && app_wait_pgid(5, 0, &result) == APP_CLIENT_OK
             && result.result == PM_RESULT_OK
             && result.pid == 8 && result.exit_kind == PM_EXIT_SIGNALED
             && result.exit_code == KSIGKILL
         );
         {
-            struct micros_application_cred_result cred;
-            struct micros_application_groups_result grps;
-            struct micros_application_vfs_result vr;
+            struct app_cred_result cred;
+            struct app_groups_result grps;
+            struct app_vfs_result vr;
             static const uint32_t set_g[2] = {300, 400};
 
             fake_reset(FAKE_CREDENTIALS);
             EXPECT_TRUE(
-                micros_application_getcred(&cred) == MICROS_APPLICATION_CLIENT_OK
+                app_getcred(&cred) == APP_CLIENT_OK
                 && cred.result == PM_RESULT_OK
                 && cred.ruid == 1000 && cred.euid == 0 && cred.egid == 3000 && cred.ngroups == 1
-                && micros_application_setuid(1000, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_seteuid(1000, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setreuid(1000, 0, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setresuid(1000, 0, 0, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setgid(2000, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setegid(2000, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setregid(2000, 3000, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setresgid(2000, 3000, 3000, &result)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_setgroups(2, set_g, &result) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_getgroups(&grps) == MICROS_APPLICATION_CLIENT_OK
+                && app_setuid(1000, &result) == APP_CLIENT_OK
+                && app_seteuid(1000, &result) == APP_CLIENT_OK
+                && app_setreuid(1000, 0, &result) == APP_CLIENT_OK
+                && app_setresuid(1000, 0, 0, &result) == APP_CLIENT_OK
+                && app_setgid(2000, &result) == APP_CLIENT_OK
+                && app_setegid(2000, &result) == APP_CLIENT_OK
+                && app_setregid(2000, 3000, &result) == APP_CLIENT_OK
+                && app_setresgid(2000, 3000, 3000, &result)
+                    == APP_CLIENT_OK
+                && app_setgroups(2, set_g, &result) == APP_CLIENT_OK
+                && app_getgroups(&grps) == APP_CLIENT_OK
                 && grps.ngroups == 2 && grps.groups[0] == 300 && grps.groups[1] == 400
-                && micros_application_umask(0077, &vr) == MICROS_APPLICATION_CLIENT_OK
+                && app_umask(0077, &vr) == APP_CLIENT_OK
                 && vr.result == VFS_RESULT_OK && vr.mode == 0022
-                && micros_application_chmod(&client, "/f", 0755, &vr)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_fchmod(3, 0644, &vr) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_chown(&client, "/f", 1000, 2000, &vr)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_fchown(3, 1000, 2000, &vr) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_access(&client, "/f", VFS_R_OK, &vr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_chmod(&client, "/f", 0755, &vr)
+                    == APP_CLIENT_OK
+                && app_fchmod(3, 0644, &vr) == APP_CLIENT_OK
+                && app_chown(&client, "/f", 1000, 2000, &vr)
+                    == APP_CLIENT_OK
+                && app_fchown(3, 1000, 2000, &vr) == APP_CLIENT_OK
+                && app_access(&client, "/f", VFS_R_OK, &vr)
+                    == APP_CLIENT_OK
             );
         }
         {
-            struct micros_application_time_result tr;
+            struct app_time_result tr;
 
             fake_reset(FAKE_TIMERS);
             EXPECT_TRUE(
-                micros_application_clock_getres(PM_CLOCK_MONOTONIC, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                app_clock_getres(PM_CLOCK_MONOTONIC, &tr)
+                    == APP_CLIENT_OK
                 && tr.result == PM_RESULT_OK && tr.nsec == PM_CLOCK_RESOLUTION_NS
-                && micros_application_clock_gettime(PM_CLOCK_REALTIME, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_clock_gettime(PM_CLOCK_REALTIME, &tr)
+                    == APP_CLIENT_OK
                 && tr.sec == 42 && tr.nsec == 500
-                && micros_application_clock_getcpuclockid(5U, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_clock_getcpuclockid(5U, &tr)
+                    == APP_CLIENT_OK
                 && tr.result == PM_RESULT_OK
                 && tr.value_u32 == (PM_CLOCK_PID_TAG | 5U)
-                && micros_application_clock_gettime(PM_CLOCK_PID_TAG | 5U, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_clock_gettime(PM_CLOCK_PID_TAG | 5U, &tr)
+                    == APP_CLIENT_OK
                 && tr.sec == 42 && tr.nsec == 500
-                && micros_application_clock_getres(PM_CLOCK_PID_TAG | 5U, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_clock_getres(PM_CLOCK_PID_TAG | 5U, &tr)
+                    == APP_CLIENT_OK
                 && tr.nsec == PM_CLOCK_RESOLUTION_NS
-                && micros_application_clock_getcpuclockid(PM_CLOCK_PID_TAG, &tr)
-                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-                && micros_application_clock_settime(PM_CLOCK_REALTIME, 100, 0, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_nanosleep(2, 0, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && app_clock_getcpuclockid(PM_CLOCK_PID_TAG, &tr)
+                    == APP_CLIENT_ERROR_ARGUMENT
+                && app_clock_settime(PM_CLOCK_REALTIME, 100, 0, &tr)
+                    == APP_CLIENT_OK
+                && app_nanosleep(2, 0, &tr) == APP_CLIENT_OK
                 && tr.result == PM_RESULT_INTERRUPTED && tr.sec == 1 && tr.nsec == 250
-                && micros_application_clock_nanosleep(
+                && app_clock_nanosleep(
                     PM_CLOCK_MONOTONIC, PM_TIMER_ABSTIME, 5, 0, &tr
-                ) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_alarm(5, &tr) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
+                && app_alarm(5, &tr) == APP_CLIENT_OK
                 && tr.value_u32 == 2
-                && micros_application_setitimer(PM_ITIMER_REAL, 1000, 500, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_setitimer(PM_ITIMER_REAL, 1000, 500, &tr)
+                    == APP_CLIENT_OK
                 && tr.sec == UINT64_C(1500000000) && tr.nsec == UINT64_C(500000000)
-                && micros_application_getitimer(PM_ITIMER_REAL, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR1, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_getitimer(PM_ITIMER_REAL, &tr)
+                    == APP_CLIENT_OK
+                && app_timer_create(PM_CLOCK_MONOTONIC, KSIGUSR1, &tr)
+                    == APP_CLIENT_OK
                 && tr.value_u32 == 7
-                && micros_application_timer_settime(7, 0, 20000000, 10000000, &tr)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_timer_settime(7, 0, 20000000, 10000000, &tr)
+                    == APP_CLIENT_OK
                 && tr.sec == UINT64_C(20000000)
-                && micros_application_timer_gettime(7, &tr) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_timer_getoverrun(7, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && app_timer_gettime(7, &tr) == APP_CLIENT_OK
+                && app_timer_getoverrun(7, &tr) == APP_CLIENT_OK
                 && tr.value_u32 == 3
-                && micros_application_timer_delete(7, &tr) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_container_unshare(KCLONE_NEWNET, &result)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_timer_delete(7, &tr) == APP_CLIENT_OK
+                && app_container_unshare(KCLONE_NEWNET, &result)
+                    == APP_CLIENT_OK
                 && result.result == PM_RESULT_OK
-                && micros_application_container_setns(KCLONE_NEWNET, 1U, &result)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_container_setns(KCLONE_NEWNET, 1U, &result)
+                    == APP_CLIENT_OK
                 && result.result == PM_RESULT_OK
-                && micros_application_container_setns(
+                && app_container_setns(
                     KCLONE_NEWNET, NET_NS_CAPACITY, &result
-                ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+                ) == APP_CLIENT_ERROR_ARGUMENT
             );
-            struct micros_application_container_info cinfo = {0};
+            struct app_container_info cinfo = {0};
             EXPECT_TRUE(
-                micros_application_container_get_info(&cinfo, NULL, 0U, &result)
-                    == MICROS_APPLICATION_CLIENT_OK
+                app_container_get_info(&cinfo, NULL, 0U, &result)
+                    == APP_CLIENT_OK
                 && result.result == PM_RESULT_OK
                 && cinfo.ns_pid == 10U && cinfo.ns_ppid == 1U
                 && cinfo.uts_ns == 1U && cinfo.pid_ns == 2U
@@ -1575,26 +1575,26 @@ static bool test_vfs_clients(void)
 {
     static const uint8_t write_data[] = {'x', 'y'};
     static const uint8_t read_data[] = {'a', 'b', 'c'};
-    struct micros_application_client client;
-    struct micros_application_vfs_result result;
+    struct app_client client;
+    struct app_vfs_result result;
 
     clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_OPEN);
     EXPECT_TRUE(
-        micros_application_open(
+        app_open(
             &client,
             "/etc/motd",
             VFS_OPEN_READ,
             0,
             &result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK
         && result.descriptor == 3
     );
     fake_reset(FAKE_READ);
     EXPECT_TRUE(
-        micros_application_read(&client, 3, sizeof(client.page), &result)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_read(&client, 3, sizeof(client.page), &result)
+            == APP_CLIENT_OK
         && result.count == sizeof(read_data)
         && bytes_equal(client.page, read_data, sizeof(read_data))
         && !runtime.grant_active
@@ -1604,13 +1604,13 @@ static bool test_vfs_clients(void)
     runtime.expected_write[1] = 'y';
     runtime.expected_write_size = sizeof(write_data);
     EXPECT_TRUE(
-        micros_application_write(
+        app_write(
             &client,
             1,
             write_data,
             sizeof(write_data),
             &result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.count == sizeof(write_data)
         && !runtime.grant_active
     );
@@ -1619,13 +1619,13 @@ static bool test_vfs_clients(void)
     runtime.expected_write_size = 5;
     runtime.write_limit = 2;
     EXPECT_TRUE(
-        micros_application_write_all(
+        app_write_all(
             &client,
             1,
             (const uint8_t *)"hello",
             5,
             &result.result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK
         && runtime.call_count == 3
         && runtime.expected_write_offset == 5
@@ -1638,13 +1638,13 @@ static bool test_vfs_clients(void)
     runtime.expected_write_size = 6;
     runtime.write_limit = 1;
     EXPECT_TRUE(
-        micros_application_write_all(
+        app_write_all(
             &client,
             1,
             client.page,
             6,
             &result.result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK
         && runtime.call_count == 6
         && runtime.expected_write_offset == 6
@@ -1654,87 +1654,87 @@ static bool test_vfs_clients(void)
     /* Regression: invalid descriptor on write_all(count=0), lower-bound overlap, and inflated VFS count */
     client.page[0] = 'Z';
     EXPECT_TRUE(
-        micros_application_write_all(
+        app_write_all(
             &client,
             SPAWN_DESCRIPTOR_CAPACITY,
             client.page,
             0,
             &result.result
-        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        ) == APP_CLIENT_ERROR_ARGUMENT
         && client.page[0] == 'Z'
     );
     EXPECT_TRUE(
-        micros_application_write(
+        app_write(
             &client,
             SPAWN_DESCRIPTOR_CAPACITY,
             (const uint8_t *)"x",
             1,
             &result
-        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        ) == APP_CLIENT_ERROR_ARGUMENT
         && client.page[0] == 'Z'
     );
     EXPECT_TRUE(
-        micros_application_read(
+        app_read(
             &client,
             SPAWN_DESCRIPTOR_CAPACITY,
             1,
             &result
-        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        ) == APP_CLIENT_ERROR_ARGUMENT
         && client.page[0] == 'Z'
     );
     {
         struct {
             uint8_t prefix[4096];
-            struct micros_application_client overlapped;
+            struct app_client overlapped;
         } adjacent;
         uint8_t *straddle = &adjacent.prefix[4094];
 
         clear_bytes(&adjacent, sizeof(adjacent));
         adjacent.overlapped.page[0] = 'K';
         EXPECT_TRUE(
-            micros_application_write(
+            app_write(
                 &adjacent.overlapped,
                 1,
                 straddle,
                 4,
                 &result
-            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            ) == APP_CLIENT_ERROR_ARGUMENT
             && adjacent.overlapped.page[0] == 'K'
         );
         EXPECT_TRUE(
-            micros_application_write_all(
+            app_write_all(
                 &adjacent.overlapped,
                 1,
                 straddle,
                 4,
                 &result.result
-            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            ) == APP_CLIENT_ERROR_ARGUMENT
             && adjacent.overlapped.page[0] == 'K'
         );
     }
     fake_reset(FAKE_READ);
     runtime.inflate_read_count = true;
     EXPECT_TRUE(
-        micros_application_read(&client, 3, 16, &result)
-            == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        app_read(&client, 3, 16, &result)
+            == APP_CLIENT_ERROR_PROTOCOL
         && !runtime.grant_active
     );
     fake_reset(FAKE_GETDENTS);
     EXPECT_TRUE(
-        micros_application_getdents(
+        app_getdents(
             &client,
             3,
             sizeof(client.page),
             &result
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && result.count == VFS_DIRECTORY_RECORD_SIZE
         && ((struct vfs_directory_record *)client.page)
                 ->name_length == 2
     );
     fake_reset(FAKE_CLOSE);
     EXPECT_TRUE(
-        micros_application_close(3, &result)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_close(3, &result)
+            == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK
     );
     return true;
@@ -1743,13 +1743,13 @@ static bool test_vfs_clients(void)
 static bool test_open_publishes_after_staging_cleanup(void)
 {
     union {
-        struct micros_application_client client;
-        struct micros_application_vfs_result result;
+        struct app_client client;
+        struct app_vfs_result result;
     } storage;
 
     fake_reset(FAKE_OPEN);
-    EXPECT_TRUE(micros_application_open(&storage.client, "/etc/motd", VFS_OPEN_READ, 0,
-        &storage.result) == MICROS_APPLICATION_CLIENT_OK && storage.result.result == VFS_RESULT_OK
+    EXPECT_TRUE(app_open(&storage.client, "/etc/motd", VFS_OPEN_READ, 0,
+        &storage.result) == APP_CLIENT_OK && storage.result.result == VFS_RESULT_OK
         && storage.result.descriptor == 3 && storage.result.mode == (UINT32_C(0x8000) | 0444U)
         && !runtime.grant_active);
     return true;
@@ -1757,27 +1757,27 @@ static bool test_open_publishes_after_staging_cleanup(void)
 
 static bool test_failure_publication(void)
 {
-    struct micros_application_client client;
-    struct micros_application_pm_result result = {
+    struct app_client client;
+    struct app_pm_result result = {
         .result = PM_RESULT_ACCESS,
         .exit_kind = PM_EXIT_FAULT,
         .exit_code = 55,
         .pid = 88,
     };
-    struct micros_application_pm_result sentinel = result;
+    struct app_pm_result sentinel = result;
 
     clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_CORRUPT_REPLY);
     EXPECT_TRUE(
-        micros_application_wait(9, &result)
-            == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        app_wait(9, &result)
+            == APP_CLIENT_ERROR_PROTOCOL
         && bytes_equal(&result, &sentinel, sizeof(result))
     );
 
     fake_reset(FAKE_SPAWN);
     runtime.revoke_fails = true;
     EXPECT_TRUE(
-        micros_application_spawn(
+        app_spawn(
             &client,
             "/bin/echo",
             (const char *const[]){"echo"},
@@ -1787,7 +1787,7 @@ static bool test_failure_publication(void)
             NULL,
             0,
             &result
-        ) == MICROS_APPLICATION_CLIENT_ERROR_INVARIANT
+        ) == APP_CLIENT_ERROR_INVARIANT
         && bytes_equal(&result, &sentinel, sizeof(result))
         && runtime.grant_active
         && bytes_zero(client.page, sizeof(client.page))
@@ -1797,148 +1797,148 @@ static bool test_failure_publication(void)
 
 static bool test_vm_clients(void)
 {
-    struct micros_application_client client;
-    struct micros_application_vm_result res = {0};
+    struct app_client client;
+    struct app_vm_result res = {0};
 
     clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_VM_USER);
     EXPECT_TRUE(
-        micros_application_mmap(
+        app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
         && res.address == VM_DYNAMIC_BASE
     );
     EXPECT_TRUE(
-        micros_application_mmap_backing(
+        app_mmap_backing(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_SHARED, UINT64_C(0x100000007), 3, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
         && res.address == VM_DYNAMIC_BASE
     );
     EXPECT_TRUE(
-        micros_application_vm_populate_page(
+        app_vm_populate_page(
             &client, VM_DYNAMIC_BASE, 0, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
         && !runtime.grant_active
     );
     EXPECT_TRUE(
-        micros_application_vm_msync_check(
+        app_vm_msync_check(
             VM_DYNAMIC_BASE, VM_DYNAMIC_PAGE_SIZE, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
     );
     EXPECT_TRUE(
-        micros_application_vm_mlock(
+        app_vm_mlock(
             VM_DYNAMIC_BASE, VM_DYNAMIC_PAGE_SIZE, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
-        && micros_application_vm_munlock(
+        && app_vm_munlock(
             VM_DYNAMIC_BASE, VM_DYNAMIC_PAGE_SIZE, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
-        && micros_application_vm_mlockall(
+        && app_vm_mlockall(
             VM_MCL_CURRENT | VM_MCL_FUTURE, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
-        && micros_application_vm_munlockall(&res) == MICROS_APPLICATION_CLIENT_OK
+        && app_vm_munlockall(&res) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
     );
     EXPECT_TRUE(
-        micros_application_mprotect(
+        app_mprotect(
             VM_DYNAMIC_BASE, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
         && res.address == 0
     );
     EXPECT_TRUE(
-        micros_application_munmap(
+        app_munmap(
             VM_DYNAMIC_BASE, VM_DYNAMIC_PAGE_SIZE, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
     );
     EXPECT_TRUE(
-        micros_application_mmap(0, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, 0, NULL)
-            == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        app_mmap(0, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, 0, NULL)
+            == APP_CLIENT_ERROR_ARGUMENT
     );
     return true;
 }
 
 static bool test_pm_som26_clients(void)
 {
-    struct micros_application_pm_result pm = {0};
+    struct app_pm_result pm = {0};
     struct pm_rusage_snapshot ru = {0};
     struct user_context regs = {0};
     uint64_t u = 0, s = 0, cu = 0, cs = 0, cur = 0, max = 0, word = 0;
 
     fake_reset(FAKE_SOM26);
     EXPECT_TRUE(
-        micros_application_wait_rusage(9, 0, &ru, &pm) == MICROS_APPLICATION_CLIENT_OK
+        app_wait_rusage(9, 0, &ru, &pm) == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK && pm.pid == 9
         && pm.exit_code == (KSIGSEGV | PM_EXIT_FLAG_COREDUMP)
         && ru.utime_ns == 9000 && ru.stime_ns == 2000 && ru.maxrss_kib == 48
         && !runtime.grant_active
     );
     EXPECT_TRUE(
-        micros_application_getrusage(PM_RUSAGE_SELF, &ru, &pm)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_getrusage(PM_RUSAGE_SELF, &ru, &pm)
+            == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK
         && ru.utime_ns == 12345 && ru.stime_ns == 6789 && ru.maxrss_kib == 64
         && !runtime.grant_active
     );
     EXPECT_TRUE(
-        micros_application_times(&u, &s, &cu, &cs, &pm) == MICROS_APPLICATION_CLIENT_OK
+        app_times(&u, &s, &cu, &cs, &pm) == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK
         && u == 100 && s == 200 && cu == 300 && cs == 400
     );
     EXPECT_TRUE(
-        micros_application_getrlimit(PM_RLIMIT_CORE, &cur, &max, &pm)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_getrlimit(PM_RLIMIT_CORE, &cur, &max, &pm)
+            == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK && cur == 4096 && max == 65536
-        && micros_application_setrlimit(PM_RLIMIT_CORE, 4096, 65536, &pm)
-            == MICROS_APPLICATION_CLIENT_OK
+        && app_setrlimit(PM_RLIMIT_CORE, 4096, 65536, &pm)
+            == APP_CLIENT_OK
     );
     EXPECT_TRUE(
-        micros_application_ptrace(
+        app_ptrace(
             PM_PTRACE_GETREGS, 9, 0, 0, &regs, NULL, &pm
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK
         && regs.sepc == UINT64_C(0x40001234) && regs.a0 == UINT64_C(0xfeedface)
         && !runtime.grant_active
     );
     EXPECT_TRUE(
-        micros_application_ptrace(
+        app_ptrace(
             PM_PTRACE_PEEKDATA, 9, UINT64_C(0x40001000), 0, NULL, &word, &pm
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK && word == UINT64_C(0x123456789abcdef0)
     );
     {
-        struct micros_application_vfs_result vfs = {0};
+        struct app_vfs_result vfs = {0};
         struct micros_load_info li = {0};
-        struct micros_application_client cli;
-        struct micros_application_system_process_snapshot ssnap = {0};
+        struct app_client cli;
+        struct app_system_process_snapshot ssnap = {0};
         enum pm_result pr = PM_RESULT_STATE;
 
         clear_bytes(&cli, sizeof(cli));
         EXPECT_TRUE(
-            micros_application_shutdown(
+            app_shutdown(
                 PM_SHUTDOWN_POWEROFF, PM_SHUTDOWN_FLAG_IMMEDIATE, 250, &pm
-            ) == MICROS_APPLICATION_CLIENT_OK
+            ) == APP_CLIENT_OK
             && pm.result == PM_RESULT_ACCESS
-            && micros_application_shutdown(0, 0, 0, &pm)
-                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-            && micros_application_sync(&vfs) == MICROS_APPLICATION_CLIENT_OK
+            && app_shutdown(0, 0, 0, &pm)
+                == APP_CLIENT_ERROR_ARGUMENT
+            && app_sync(&vfs) == APP_CLIENT_OK
             && vfs.result == VFS_RESULT_OK
-            && micros_application_load_info(&li, &pm) == MICROS_APPLICATION_CLIENT_OK
+            && app_load_info(&li, &pm) == APP_CLIENT_OK
             && pm.result == PM_RESULT_OK
             && li.current_runnable == 4 && li.sample_count == 19 && li.avg_1m == 98304
-            && micros_application_system_process_list(&cli, &ssnap, &pr)
-                == MICROS_APPLICATION_CLIENT_OK
+            && app_system_process_list(&cli, &ssnap, &pr)
+                == APP_CLIENT_OK
             && pr == PM_RESULT_OK && ssnap.record_count == 1
             && (ssnap.records[0].flags & PM_PROCESS_FLAG_SERVICE) != 0
             && ssnap.records[0].command_length == 2
@@ -1946,27 +1946,27 @@ static bool test_pm_som26_clients(void)
         );
         {
             const char *sv_argv[2] = {"/bin/httpd", "-q"};
-            struct micros_application_service_status sst = {0};
+            struct app_service_status sst = {0};
 
             EXPECT_TRUE(
-                micros_application_service_up(
+                app_service_up(
                     "web", "/bin/httpd", sv_argv, 2, 2, 0, &sst, &pm
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && pm.result == PM_RESULT_OK
                 && sst.pid == 42 && sst.rs_state == 2 && sst.max_restarts == 2
                 && sst.instance_id == 1 && sst.endpoint == UINT32_C(0x00002010)
-                && micros_application_service_control(
+                && app_service_control(
                     PM_SERVICE_OP_RESTART, "web", &sst, &pm
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && pm.result == PM_RESULT_OK
                 && sst.restart_count == 1 && sst.instance_id == 2
-                && micros_application_service_control(
+                && app_service_control(
                     PM_SERVICE_OP_DOWN, "web", &sst, &pm
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && pm.result == PM_RESULT_OK && sst.pid == 0 && sst.rs_state == 4
-                && micros_application_service_up(
+                && app_service_up(
                     "web", "relative", sv_argv, 2, 2, 0, &sst, &pm
-                ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+                ) == APP_CLIENT_ERROR_ARGUMENT
             );
         }
         {
@@ -1982,28 +1982,28 @@ static bool test_pm_som26_clients(void)
             };
 
             EXPECT_TRUE(
-                micros_application_fchdir(5, &vfs) == MICROS_APPLICATION_CLIENT_OK
+                app_fchdir(5, &vfs) == APP_CLIENT_OK
                 && vfs.result == VFS_RESULT_OK
-                && micros_application_pipe_flags(
+                && app_pipe_flags(
                     VFS_FD_CLOEXEC | VFS_FD_CLOFORK,
                     VFS_OPEN_NONBLOCK, &vfs
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && vfs.descriptor == 3 && vfs.mode == 4
-                && micros_application_dup3(3, 6, VFS_FD_CLOEXEC, &vfs)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_dup3(3, 6, VFS_FD_CLOEXEC, &vfs)
+                    == APP_CLIENT_OK
                 && vfs.descriptor == 6
-                && micros_application_futimens(5, &bad_ut, &vfs)
-                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-                && micros_application_utimensat(&cli, true, 5, "a", true, &bad_ut, &vfs)
-                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
-                && micros_application_futimens(5, &ut, &vfs) == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_utimensat(&cli, true, 5, "a", true, &ut, &vfs)
-                    == MICROS_APPLICATION_CLIENT_OK
-                && micros_application_statat_info(&cli, true, 5, "a", true, &si, &vfs)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_futimens(5, &bad_ut, &vfs)
+                    == APP_CLIENT_ERROR_ARGUMENT
+                && app_utimensat(&cli, true, 5, "a", true, &bad_ut, &vfs)
+                    == APP_CLIENT_ERROR_ARGUMENT
+                && app_futimens(5, &ut, &vfs) == APP_CLIENT_OK
+                && app_utimensat(&cli, true, 5, "a", true, &ut, &vfs)
+                    == APP_CLIENT_OK
+                && app_statat_info(&cli, true, 5, "a", true, &si, &vfs)
+                    == APP_CLIENT_OK
                 && si.atime_ns == 100 && si.mtime_ns == 200 && si.nlink == 2
-                && micros_application_fstat_info(&cli, 5, &si, &vfs)
-                    == MICROS_APPLICATION_CLIENT_OK
+                && app_fstat_info(&cli, 5, &si, &vfs)
+                    == APP_CLIENT_OK
                 && si.atime_ns == 400 && si.mtime_ns == 500 && si.size == 24
             );
         }
@@ -2013,15 +2013,15 @@ static bool test_pm_som26_clients(void)
 
 static bool test_reclaim_fault_retries(void)
 {
-    struct micros_application_client client = {0};
-    struct micros_application_vfs_result vfs = {0};
-    struct micros_application_vm_result vm = {0};
-    struct micros_application_pm_result pm = {0};
+    struct app_client client = {0};
+    struct app_vfs_result vfs = {0};
+    struct app_vm_result vm = {0};
+    struct app_pm_result pm = {0};
 
     fake_reset(FAKE_READ);
     runtime.inject_memory_faults = 2U;
     EXPECT_TRUE(
-        micros_application_read(&client, 3, 4, &vfs) == MICROS_APPLICATION_CLIENT_OK
+        app_read(&client, 3, 4, &vfs) == APP_CLIENT_OK
         && vfs.result == VFS_RESULT_OK
         && vfs.count == 3
         && runtime.call_count == 3U
@@ -2031,7 +2031,7 @@ static bool test_reclaim_fault_retries(void)
     fake_reset(FAKE_READ);
     runtime.inject_vfs_grant_errors = 1U;
     EXPECT_TRUE(
-        micros_application_read(&client, 3, 4, &vfs) == MICROS_APPLICATION_CLIENT_OK
+        app_read(&client, 3, 4, &vfs) == APP_CLIENT_OK
         && vfs.result == VFS_RESULT_OK
         && vfs.count == 3
         && runtime.call_count == 2U
@@ -2041,10 +2041,10 @@ static bool test_reclaim_fault_retries(void)
     fake_reset(FAKE_VM_USER);
     runtime.inject_memory_faults = 1U;
     EXPECT_TRUE(
-        micros_application_mmap(
+        app_mmap(
             0, 4096, VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-        ) == MICROS_APPLICATION_CLIENT_OK
+        ) == APP_CLIENT_OK
         && vm.result == VM_USER_RESULT_OK
         && runtime.call_count == 2U
     );
@@ -2052,7 +2052,7 @@ static bool test_reclaim_fault_retries(void)
     fake_reset(FAKE_WAIT);
     runtime.inject_memory_faults = 1U;
     EXPECT_TRUE(
-        micros_application_wait(9, &pm) == MICROS_APPLICATION_CLIENT_OK
+        app_wait(9, &pm) == APP_CLIENT_OK
         && pm.result == PM_RESULT_OK
         && pm.pid == 9
         && runtime.call_count == 2U

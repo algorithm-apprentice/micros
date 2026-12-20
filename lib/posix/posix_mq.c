@@ -456,9 +456,9 @@ static int mq_send_core(
     rc = micros_posix_mq_try_send_ex(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig, &nsival);
     if (rc == 0) {
         if (npid > 0 && nsig > 0) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_sigqueue(
+            (void)app_sigqueue(
                 (uint64_t)npid, nsig, KSI_MESGQ, nsival, &pm_res
             );
         }
@@ -481,9 +481,9 @@ static int mq_send_core(
         rc = micros_posix_mq_try_send_ex(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig, &nsival);
         if (rc == 0) {
             if (npid > 0 && nsig > 0) {
-                struct micros_application_pm_result pm_res = {0};
+                struct app_pm_result pm_res = {0};
 
-                (void)micros_application_sigqueue(
+                (void)app_sigqueue(
                     (uint64_t)npid, nsig, KSI_MESGQ, nsival, &pm_res
                 );
             }

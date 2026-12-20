@@ -60,7 +60,7 @@ struct micros_pthread_tcb {
     bool stack_owned;
     void *map_base;
     size_t map_len;
-    struct micros_application_client *client_page;
+    struct app_client *client_page;
     uint32_t client_busy;
     void *(*start_routine)(void *);
     void *start_arg;
@@ -213,7 +213,7 @@ static void pt_sync_pm_mask(void)
 {
     sigset_t effective = SIGNAL_ALL_MASK;
     bool any = false;
-    struct micros_application_sigprocmask_result res = {0};
+    struct app_sigprocmask_result res = {0};
 
     if (__atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE) == NULL) {
         return;
@@ -233,7 +233,7 @@ static void pt_sync_pm_mask(void)
     pt_spin_unlock(&pthread_table_lock);
     /* Always push to PM: kernel signal delivery alters PM's mask without updating user space
      * (e.g. siglongjmp() out of a signal handler relies on sigprocmask(SIG_SETMASK) restoring it). */
-    (void)micros_application_sigprocmask(KSIG_SETMASK, effective, &res);
+    (void)app_sigprocmask(KSIG_SETMASK, effective, &res);
     pt_spin_unlock(&pthread_pm_mask_lock);
 }
 
@@ -334,9 +334,9 @@ static void pt_deliver_pending_signals(void)
         const siginfo_t *fwd_ptr = pt_take_fwd_siginfo(self, sig, &fwd_info) ? &fwd_info : NULL;
 
         if (!micros_posix_signal_dispatch_user(sig, fwd_ptr)) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), (uint32_t)sig, &pm_res);
+            (void)app_kill((uint64_t)getpid(), (uint32_t)sig, &pm_res);
         }
     }
 }
@@ -355,7 +355,7 @@ static volatile sig_atomic_t *pt_signal_epoch_hook(void)
     return self != NULL ? &self->sig_epoch : NULL;
 }
 
-static struct micros_application_client *pt_acquire_thread_client_hook(void)
+static struct app_client *pt_acquire_thread_client_hook(void)
 {
     struct micros_pthread_tcb *self = pt_self();
     uint32_t expected = 0U;
@@ -638,8 +638,8 @@ static int pt_io_wait_hook(int fd, bool for_write)
     want_out = for_write ? bit : 0U;
     epoch = micros_posix_signal_epoch;
     for (;;) {
-        struct micros_application_vfs_result pres = {0};
-        enum micros_application_client_error err;
+        struct app_vfs_result pres = {0};
+        enum app_client_error err;
         uint32_t io_seq;
 
         pthread_testcancel();
@@ -649,8 +649,8 @@ static int pt_io_wait_hook(int fd, bool for_write)
             return -1;
         }
         io_seq = __atomic_load_n(&pthread_io_wake_seq, __ATOMIC_ACQUIRE);
-        err = micros_application_poll(want_in, want_out, bit, 0, &pres);
-        if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != VFS_RESULT_OK) {
+        err = app_poll(want_in, want_out, bit, 0, &pres);
+        if (err != APP_CLIENT_OK || pres.result != VFS_RESULT_OK) {
             return 0;
         }
         if ((pres.position | pres.count | (uint64_t)pres.mode) != 0U) {
@@ -827,8 +827,8 @@ static int pt_sigwait_hook(
 )
 {
     struct micros_pthread_tcb *self = pt_self();
-    struct micros_application_sigwait_result res = {0};
-    enum micros_application_client_error err;
+    struct app_sigwait_result res = {0};
+    enum app_client_error err;
     uint64_t tsec = has_timeout ? (uint64_t)timeout->tv_sec : 0U;
     uint32_t tnsec = has_timeout ? (uint32_t)timeout->tv_nsec : 0U;
 
@@ -837,8 +837,8 @@ static int pt_sigwait_hook(
         return 0;
     }
     if (__atomic_load_n(&pthread_live_count, __ATOMIC_ACQUIRE) <= 1U || self == NULL) {
-        err = micros_application_sigtimedwait(wait_set, has_timeout, tsec, tnsec, &res);
-        if (err != MICROS_APPLICATION_CLIENT_OK) {
+        err = app_sigtimedwait(wait_set, has_timeout, tsec, tnsec, &res);
+        if (err != APP_CLIENT_OK) {
             return micros_posix_errno_from_client(err);
         }
         if (res.result != PM_RESULT_OK) {
@@ -888,8 +888,8 @@ static int pt_sigwait_hook(
         if (pt_consume_local_pending(wait_set, info_out) != 0) {
             return 0;
         }
-        err = micros_application_sigtimedwait(wait_set, true, 0, 0, &res);
-        if (err != MICROS_APPLICATION_CLIENT_OK) {
+        err = app_sigtimedwait(wait_set, true, 0, 0, &res);
+        if (err != APP_CLIENT_OK) {
             return micros_posix_errno_from_client(err);
         }
         if (res.result == PM_RESULT_OK) {
@@ -1010,7 +1010,7 @@ static bool pt_ensure_init(void)
                 return false;
             }
             struct micros_pthread_tcb *main_tcb = &slots[0];
-            struct micros_application_sigprocmask_result mres = {0};
+            struct app_sigprocmask_result mres = {0};
             struct thread_self_info sinfo = {0};
 
             main_tcb->state = PT_RUNNABLE;
@@ -1024,8 +1024,8 @@ static bool pt_ensure_init(void)
             if (micros_runtime_thread_self(&sinfo) == SYSCALL_ABI_OK) {
                 main_tcb->kernel_token = sinfo.token;
             }
-            if (micros_application_sigprocmask(KSIG_QUERY, 0, &mres)
-                    == MICROS_APPLICATION_CLIENT_OK
+            if (app_sigprocmask(KSIG_QUERY, 0, &mres)
+                    == APP_CLIENT_OK
                 && mres.result == PM_RESULT_OK) {
                 main_tcb->sig_mask = mres.old_mask & SIGNAL_ALL_MASK;
             }
@@ -1076,19 +1076,19 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
             dead = true;
         } else {
             int client_slot = -1;
-            struct micros_application_client *client = micros_posix_acquire_client(&client_slot);
-            struct micros_application_process_snapshot *snap =
+            struct app_client *client = micros_posix_acquire_client(&client_slot);
+            struct app_process_snapshot *snap =
                 client != NULL
-                    ? (struct micros_application_process_snapshot *)malloc(sizeof(*snap))
+                    ? (struct app_process_snapshot *)malloc(sizeof(*snap))
                     : NULL;
 
             if (client != NULL && snap != NULL) {
                 enum pm_result pm_res = PM_RESULT_MALFORMED;
-                enum micros_application_client_error err = micros_application_process_list(
+                enum app_client_error err = app_process_list(
                     client, snap, &pm_res
                 );
 
-                if (err == MICROS_APPLICATION_CLIENT_OK && pm_res == PM_RESULT_OK) {
+                if (err == APP_CLIENT_OK && pm_res == PM_RESULT_OK) {
                     bool found_live = false;
 
                     for (uint32_t i = 0; i < snap->record_count; ++i) {
@@ -1315,7 +1315,7 @@ int pthread_create(
     void *map_base = NULL;
     size_t map_len = 0;
     uintptr_t stack_top = 0;
-    struct micros_application_client *client_page = NULL;
+    struct app_client *client_page = NULL;
     bool stack_owned = false;
     struct micros_pthread_tcb *self;
     struct micros_pthread_tcb *t;
@@ -1366,7 +1366,7 @@ int pthread_create(
             return EAGAIN;
         }
         stack_top = ((uintptr_t)map_base + g_aligned + s_aligned) & ~(uintptr_t)15U;
-        client_page = (struct micros_application_client *)((uintptr_t)map_base + g_aligned + s_aligned);
+        client_page = (struct app_client *)((uintptr_t)map_base + g_aligned + s_aligned);
         stack_owned = true;
     }
 

@@ -8,7 +8,7 @@
 #include "micros/application_runtime.h"
 #include "user/common/text.h"
 
-static struct micros_application_client cat_client;
+static struct app_client cat_client;
 
 static bool cat_startup_valid(
     int argc,
@@ -32,29 +32,29 @@ static bool cat_write_error(const char *path)
             SPAWN_STRING_SIZE_MAX,
             &path_length
         )
-        || micros_application_write_all(
+        || app_write_all(
             &cat_client,
             2,
             (const uint8_t *)"cat: ",
             5,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || result != VFS_RESULT_OK
-        || micros_application_write_all(
+        || app_write_all(
             &cat_client,
             2,
             (const uint8_t *)path,
             path_length,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || result != VFS_RESULT_OK
-        || micros_application_write_all(
+        || app_write_all(
             &cat_client,
             2,
             (const uint8_t *)": error\n",
             8,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return false;
     }
@@ -66,17 +66,17 @@ static int cat_copy_descriptor(
     const char *display
 )
 {
-    struct micros_application_vfs_result read_result;
+    struct app_vfs_result read_result;
     enum vfs_result write_result;
 
     for (;;) {
         if (
-            micros_application_read(
+            app_read(
                 &cat_client,
                 descriptor,
                 sizeof(cat_client.page),
                 &read_result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }
@@ -87,13 +87,13 @@ static int cat_copy_descriptor(
             return 0;
         }
         if (
-            micros_application_write_all(
+            app_write_all(
                 &cat_client,
                 1,
                 cat_client.page,
                 (size_t)read_result.count,
                 &write_result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }
@@ -105,18 +105,18 @@ static int cat_copy_descriptor(
 
 static int cat_copy_path(const char *path)
 {
-    struct micros_application_vfs_result open_result;
-    struct micros_application_vfs_result close_result;
+    struct app_vfs_result open_result;
+    struct app_vfs_result close_result;
     int result;
 
     if (
-        micros_application_open(
+        app_open(
             &cat_client,
             path,
             VFS_OPEN_READ,
             0,
             &open_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }
@@ -125,10 +125,10 @@ static int cat_copy_path(const char *path)
     }
     result = cat_copy_descriptor(open_result.descriptor, path);
     if (
-        micros_application_close(
+        app_close(
             open_result.descriptor,
             &close_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }

@@ -110,20 +110,20 @@ struct dirent *readdir(DIR *dirp)
         return NULL;
     }
     if (dirp->index >= dirp->count) {
-        struct micros_application_vfs_result res = {0};
-        struct micros_application_client *client;
-        enum micros_application_client_error err;
+        struct app_vfs_result res = {0};
+        struct app_client *client;
+        enum app_client_error err;
         int slot = -1;
 
         client = micros_posix_acquire_client(&slot);
         if (client == NULL) {
             return NULL;
         }
-        err = micros_application_getdents(
+        err = app_getdents(
             client, (uint32_t)dirp->fd,
             DIR_RECORD_BATCH_MAX * VFS_DIRECTORY_RECORD_SIZE, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
             micros_posix_release_client(slot);
             (void)micros_posix_fail_vfs(err, res.result);
             return NULL;
@@ -198,9 +198,9 @@ int dirfd(DIR *dirp)
 
 ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
 {
-    struct micros_application_vfs_result res = {0};
-    struct micros_application_client *client = NULL;
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    struct app_client *client = NULL;
+    enum app_client_error err;
     size_t chunk;
     int slot = -1;
 
@@ -220,15 +220,15 @@ ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
             return -1;
         }
     }
-    err = micros_application_getdents_posix(client, (uint32_t)fildes, chunk, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
+    err = app_getdents_posix(client, (uint32_t)fildes, chunk, &res);
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     if (slot >= 0) {
         micros_posix_release_client(slot);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK) {
             if (res.result == VFS_RESULT_ACCESS) {
                 return micros_posix_set_errno(EBADF);
             }

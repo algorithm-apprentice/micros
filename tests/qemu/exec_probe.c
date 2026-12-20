@@ -7,14 +7,14 @@
 #include "micros/vm_dynamic.h"
 #include "user/common/text.h"
 
-static struct micros_application_client client;
+static struct app_client client;
 static uint8_t keep_buf[512];
 
 static bool close_fd(uint32_t descriptor)
 {
-    struct micros_application_vfs_result result;
+    struct app_vfs_result result;
 
-    return micros_application_close(descriptor, &result) == MICROS_APPLICATION_CLIENT_OK
+    return app_close(descriptor, &result) == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK;
 }
 
@@ -22,17 +22,17 @@ static bool write_all(uint32_t fd, const uint8_t *bytes, size_t count)
 {
     enum vfs_result result;
 
-    return micros_application_write_all(&client, fd, bytes, count, &result)
-            == MICROS_APPLICATION_CLIENT_OK
+    return app_write_all(&client, fd, bytes, count, &result)
+            == APP_CLIENT_OK
         && result == VFS_RESULT_OK;
 }
 
 static bool fd_flags_are(uint32_t fd, uint32_t flags)
 {
-    struct micros_application_vfs_result result;
+    struct app_vfs_result result;
 
-    return micros_application_fcntl(fd, VFS_FCNTL_GETFD, 0, &result)
-            == MICROS_APPLICATION_CLIENT_OK
+    return app_fcntl(fd, VFS_FCNTL_GETFD, 0, &result)
+            == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK
         && result.descriptor == flags;
 }
@@ -92,9 +92,9 @@ static bool parse_u64(const char *text, uint64_t *out)
 
 static int run_stage1(void)
 {
-    struct micros_application_vfs_result vfs_result;
-    struct micros_application_vm_result vm_result;
-    struct micros_application_pm_result pm_result;
+    struct app_vfs_result vfs_result;
+    struct app_vm_result vm_result;
+    struct app_pm_result pm_result;
     uint8_t pid_bytes[32];
     size_t pid_len = 0;
     volatile uint8_t *dyn;
@@ -104,13 +104,13 @@ static int run_stage1(void)
 
     /* 1. Mark fd 3 FD_CLOEXEC and seek fd 5 (/etc/motd) to -5 from EOF. */
     if (
-        micros_application_fcntl(3, VFS_FCNTL_SETFD, VFS_FD_CLOEXEC, &vfs_result)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_fcntl(3, VFS_FCNTL_SETFD, VFS_FD_CLOEXEC, &vfs_result)
+            != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
         || !fd_flags_are(3, VFS_FD_CLOEXEC)
         || !fd_flags_are(4, 0)
-        || micros_application_lseek(5, -5, VFS_SEEK_END, &vfs_result)
-            != MICROS_APPLICATION_CLIENT_OK
+        || app_lseek(5, -5, VFS_SEEK_END, &vfs_result)
+            != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
     ) {
         return 11;
@@ -118,12 +118,12 @@ static int run_stage1(void)
 
     /* 2. Allocate dynamic VM memory: 1 mapped RW page + 1 hidden PROT_NONE page + dynamic L0 table. */
     if (
-        micros_application_mmap(
+        app_mmap(
             0, 3 * VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 12;
@@ -132,12 +132,12 @@ static int run_stage1(void)
     dyn[0] = UINT8_C(0x5a);
     dyn[2 * VM_DYNAMIC_PAGE_SIZE] = UINT8_C(0xa5);
     if (
-        micros_application_mprotect(
+        app_mprotect(
             vm_result.address + 2 * VM_DYNAMIC_PAGE_SIZE,
             VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_NONE,
             &vm_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 13;
@@ -145,9 +145,9 @@ static int run_stage1(void)
 
     /* 3. Failed exec must roll back cleanly without mutating address space or closing FD_CLOEXEC! */
     if (
-        micros_application_exec(
+        app_exec(
             &client, "/bin/nonexistent", bad_argv, 1, NULL, 0, &pm_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || pm_result.result != PM_RESULT_NOT_FOUND
         || dyn[0] != UINT8_C(0x5a)
         || !fd_flags_are(3, VFS_FD_CLOEXEC)
@@ -168,7 +168,7 @@ static int run_stage1(void)
     stage2_argv[0] = "exectest";
     stage2_argv[1] = "stage2";
     stage2_argv[2] = (const char *)pid_bytes;
-    (void)micros_application_exec(
+    (void)app_exec(
         &client, "/sbin/exectest", stage2_argv, 3, stage2_env, 1, &pm_result
     );
     return 17; /* Must never return on successful exec. */
@@ -176,9 +176,9 @@ static int run_stage1(void)
 
 static int run_stage2(int argc, char *argv[], char *envp[])
 {
-    struct micros_application_vfs_result vfs_result;
-    struct micros_application_vm_result vm_result;
-    struct micros_application_pm_result pm_result;
+    struct app_vfs_result vfs_result;
+    struct app_vm_result vm_result;
+    struct app_pm_result pm_result;
     uint64_t expected_pid = 0;
     volatile uint8_t *dyn;
     static const char *const ps_argv[] = {"ps"};
@@ -198,11 +198,11 @@ static int run_stage2(int argc, char *argv[], char *envp[])
 
     /* 2. Verify FD_CLOEXEC fd 3 is closed, non-CLOEXEC fd 4 is open, seeked fd 5 reads "amfs\n". */
     if (
-        micros_application_fcntl(3, VFS_FCNTL_GETFD, 0, &vfs_result)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_fcntl(3, VFS_FCNTL_GETFD, 0, &vfs_result)
+            != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_DESCRIPTOR
         || !fd_flags_are(4, 0)
-        || micros_application_read(&client, 5, 5, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
+        || app_read(&client, 5, 5, &vfs_result) != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
         || vfs_result.count != 5
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"amfs\n", 5)
@@ -213,12 +213,12 @@ static int run_stage2(int argc, char *argv[], char *envp[])
 
     /* 3. Verify fresh dynamic mmap works post-exec (and leave it mapped across chained exec!). */
     if (
-        micros_application_mmap(
+        app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 23;
@@ -232,21 +232,21 @@ static int run_stage2(int argc, char *argv[], char *envp[])
     /* 4. Write stage2 confirmation to pipe fd 4, redirect stdout to fd 4, and chain exec /bin/ps! */
     if (
         !write_all(4, (const uint8_t *)"STAGE2-OK\n", 10)
-        || micros_application_dup2(4, 1, 0, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
+        || app_dup2(4, 1, 0, &vfs_result) != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
         || !close_fd(4)
     ) {
         return 25;
     }
-    (void)micros_application_exec(&client, "/bin/ps", ps_argv, 1, ps_env, 1, &pm_result);
+    (void)app_exec(&client, "/bin/ps", ps_argv, 1, ps_env, 1, &pm_result);
     return 26;
 }
 
 static bool run_parent(void)
 {
-    struct micros_application_vfs_result vfs_result;
-    struct micros_application_pm_result child;
-    struct micros_application_pm_result reaped;
+    struct app_vfs_result vfs_result;
+    struct app_pm_result child;
+    struct app_pm_result reaped;
     struct spawn_descriptor_action actions[3];
     static const char *const stage1_argv[] = {"exectest", "stage1"};
     uint32_t cloexec_r;
@@ -261,7 +261,7 @@ static bool run_parent(void)
     size_t expected_ps_len = 0;
 
     if (
-        micros_application_pipe(VFS_FD_CLOEXEC, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
+        app_pipe(VFS_FD_CLOEXEC, &vfs_result) != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
@@ -270,7 +270,7 @@ static bool run_parent(void)
     cloexec_w = vfs_result.mode;
 
     if (
-        micros_application_pipe(0, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
+        app_pipe(0, &vfs_result) != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
@@ -279,8 +279,8 @@ static bool run_parent(void)
     keep_w = vfs_result.mode;
 
     if (
-        micros_application_open(&client, "/etc/motd", VFS_OPEN_READ, 0, &vfs_result)
-            != MICROS_APPLICATION_CLIENT_OK
+        app_open(&client, "/etc/motd", VFS_OPEN_READ, 0, &vfs_result)
+            != APP_CLIENT_OK
         || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
@@ -303,9 +303,9 @@ static bool run_parent(void)
         .destination = 5,
     };
     if (
-        micros_application_spawn(
+        app_spawn(
             &client, "/sbin/exectest", stage1_argv, 2, NULL, 0, actions, 3, &child
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || child.result != PM_RESULT_OK
         || !close_fd(cloexec_w)
         || !close_fd(keep_w)
@@ -317,8 +317,8 @@ static bool run_parent(void)
     /* Block reading cloexec_r until stage1 writes PRE-EXEC and exec closes fd 3 -> EOF! */
     for (;;) {
         if (
-            micros_application_read(&client, cloexec_r, sizeof(cloexec_buf) - cloexec_len, &vfs_result)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_read(&client, cloexec_r, sizeof(cloexec_buf) - cloexec_len, &vfs_result)
+                != APP_CLIENT_OK
             || vfs_result.result != VFS_RESULT_OK
         ) {
             return false;
@@ -344,8 +344,8 @@ static bool run_parent(void)
     /* Read keep_r until stage2 + chained /bin/ps complete and close stdout -> EOF! */
     for (;;) {
         if (
-            micros_application_read(&client, keep_r, sizeof(keep_buf) - keep_len, &vfs_result)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_read(&client, keep_r, sizeof(keep_buf) - keep_len, &vfs_result)
+                != APP_CLIENT_OK
             || vfs_result.result != VFS_RESULT_OK
         ) {
             return false;
@@ -366,7 +366,7 @@ static bool run_parent(void)
 
     /* Wait for child (which exec'd twice with the same PID) and verify clean exit! */
     if (
-        micros_application_wait(child.pid, &reaped) != MICROS_APPLICATION_CLIENT_OK
+        app_wait(child.pid, &reaped) != APP_CLIENT_OK
         || reaped.result != PM_RESULT_OK
         || reaped.pid != child.pid
         || reaped.exit_kind != PM_EXIT_NORMAL

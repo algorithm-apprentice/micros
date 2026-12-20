@@ -104,8 +104,8 @@ static int poll_core(
     uint32_t want_out = 0;
     uint32_t check_valid = 0;
     bool has_oor_nval = false;
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
     uint32_t got_in = 0;
     uint32_t got_out = 0;
     uint32_t got_hup = 0;
@@ -168,8 +168,8 @@ static int poll_core(
     }
     if (has_oor_nval || (timeout != NULL && timeout->tv_sec == 0 && timeout->tv_nsec == 0)) {
         if (check_valid != 0) {
-            err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            err = app_poll(want_in, want_out, check_valid, 0, &res);
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
         }
@@ -181,10 +181,10 @@ static int poll_core(
             if (micros_posix_signal_epoch != signal_epoch) {
                 return micros_posix_set_errno(EINTR);
             }
-            err = micros_application_poll(
+            err = app_poll(
                 want_in, want_out, check_valid, poll_flags, &res
             );
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
+            if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK
                 && poll_flags == 0U && (res.position | res.count | (uint64_t)res.mode) == 0) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
@@ -193,7 +193,7 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_AGAIN) {
+            if (err == APP_CLIENT_OK && res.result == VFS_RESULT_AGAIN) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 5000000L};
 
                 if (poll_sleep_monotonic(&slice, signal_epoch) != 0) {
@@ -201,7 +201,7 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
             break;
@@ -215,8 +215,8 @@ static int poll_core(
         }
         timespec_add_sat(&now, timeout, &deadline);
         for (;;) {
-            err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            err = app_poll(want_in, want_out, check_valid, 0, &res);
+            if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
             if ((res.position | res.count | (uint64_t)res.mode) != 0) {
@@ -404,12 +404,12 @@ int pselect(
         ++count;
     }
     if (except_only_mask != 0) {
-        struct micros_application_vfs_result probe = {0};
-        enum micros_application_client_error err = micros_application_poll(
+        struct app_vfs_result probe = {0};
+        enum app_client_error err = app_poll(
             0, 0, except_only_mask, 0, &probe
         );
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || probe.result != VFS_RESULT_OK) {
+        if (err != APP_CLIENT_OK || probe.result != VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, probe.result);
         }
         if (probe.mode != 0) {

@@ -18,7 +18,7 @@ struct __micros_pthread_cleanup_node;
 struct micros_posix_pthread_hooks {
     int *(*errno_location)(void);
     volatile sig_atomic_t *(*signal_epoch_location)(void);
-    struct micros_application_client *(*acquire_thread_client)(void);
+    struct app_client *(*acquire_thread_client)(void);
     void (*release_thread_client)(void);
     void (*testcancel)(void);
     int (*wait_step_hook)(
@@ -100,7 +100,7 @@ int micros_posix_raw_clock_nanosleep(
     struct timespec *rmtp
 );
 
-struct micros_application_client *micros_posix_acquire_client(int *slot_out);
+struct app_client *micros_posix_acquire_client(int *slot_out);
 void micros_posix_release_client(int slot);
 bool micros_posix_check_path(const char *path);
 bool micros_posix_resolve_dirfd(
@@ -114,8 +114,8 @@ void micros_posix_stdio_init(void);
 void micros_posix_stdio_flush_all(void);
 void micros_posix_heap_init(void);
 void micros_posix_env_init(char **envp);
-enum micros_application_client_error micros_posix_fork_call(
-    struct micros_application_pm_result *out
+enum app_client_error micros_posix_fork_call(
+    struct app_pm_result *out
 );
 
 static inline micros_runtime_result_t micros_posix_futex_wake_retry(
@@ -145,15 +145,15 @@ static inline micros_runtime_result_t micros_posix_futex_wake_retry(
 
 int micros_posix_set_errno(int err);
 int micros_posix_fail_pm(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum pm_result res
 );
 int micros_posix_fail_vfs(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum vfs_result res
 );
 int micros_posix_fail_vm(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum vm_user_result res
 );
 

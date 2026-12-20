@@ -216,9 +216,9 @@ static int cmd_up(int argc, char **argv)
         const char *bin = argv[i + 1];
         size_t sv_argc = (size_t)(argc - (i + 1));
         const char *sv_argv[PM_SERVICE_MAX_ARGC];
-        struct micros_application_service_status st;
-        struct micros_application_pm_result pm_res;
-        enum micros_application_client_error err;
+        struct app_service_status st;
+        struct app_pm_result pm_res;
+        enum app_client_error err;
 
         if (sv_argc > PM_SERVICE_MAX_ARGC) {
             (void)fprintf(stderr, "service: too many arguments (max %u)\n",
@@ -230,10 +230,10 @@ static int cmd_up(int argc, char **argv)
         }
         memset(&st, 0, sizeof(st));
         memset(&pm_res, 0, sizeof(pm_res));
-        err = micros_application_service_up_hw(
+        err = app_service_up_hw(
             label, bin, sv_argv, sv_argc, max_restarts, policy, has_hw ? &hw : NULL, &st, &pm_res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK) {
+        if (err != APP_CLIENT_OK) {
             (void)fprintf(stderr, "service: up %s: client error %d\n", label, (int)err);
             return 1;
         }
@@ -257,14 +257,14 @@ static int cmd_up(int argc, char **argv)
 
 static int cmd_status(const char *label)
 {
-    struct micros_application_service_status st;
-    struct micros_application_pm_result pm_res;
-    enum micros_application_client_error err;
+    struct app_service_status st;
+    struct app_pm_result pm_res;
+    enum app_client_error err;
 
     memset(&st, 0, sizeof(st));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(PM_SERVICE_OP_QUERY, label, &st, &pm_res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_service_control(PM_SERVICE_OP_QUERY, label, &st, &pm_res);
+    if (err != APP_CLIENT_OK) {
         (void)fprintf(stderr, "service: status %s: client error %d\n", label, (int)err);
         return 1;
     }
@@ -287,17 +287,17 @@ static int cmd_status(const char *label)
 
 static int cmd_restart(const char *label)
 {
-    struct micros_application_service_status before;
-    struct micros_application_service_status after;
-    struct micros_application_pm_result pm_res;
-    enum micros_application_client_error err;
+    struct app_service_status before;
+    struct app_service_status after;
+    struct app_pm_result pm_res;
+    enum app_client_error err;
     uint32_t prev_inst = 0U;
 
     memset(&before, 0, sizeof(before));
     memset(&pm_res, 0, sizeof(pm_res));
     if (
-        micros_application_service_control(PM_SERVICE_OP_QUERY, label, &before, &pm_res)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_service_control(PM_SERVICE_OP_QUERY, label, &before, &pm_res)
+            == APP_CLIENT_OK
         && pm_res.result == PM_RESULT_OK
     ) {
         prev_inst = before.instance_id;
@@ -305,8 +305,8 @@ static int cmd_restart(const char *label)
 
     memset(&after, 0, sizeof(after));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(PM_SERVICE_OP_RESTART, label, &after, &pm_res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_service_control(PM_SERVICE_OP_RESTART, label, &after, &pm_res);
+    if (err != APP_CLIENT_OK) {
         (void)fprintf(stderr, "service: restart %s: client error %d\n", label, (int)err);
         return 1;
     }
@@ -321,8 +321,8 @@ static int cmd_restart(const char *label)
             break;
         }
         sleep_ms(10L);
-        err = micros_application_service_control(PM_SERVICE_OP_QUERY, label, &after, &pm_res);
-        if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
+        err = app_service_control(PM_SERVICE_OP_QUERY, label, &after, &pm_res);
+        if (err != APP_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
             break;
         }
     }
@@ -341,14 +341,14 @@ static int cmd_restart(const char *label)
 
 static int cmd_down(const char *label)
 {
-    struct micros_application_service_status st;
-    struct micros_application_pm_result pm_res;
-    enum micros_application_client_error err;
+    struct app_service_status st;
+    struct app_pm_result pm_res;
+    enum app_client_error err;
 
     memset(&st, 0, sizeof(st));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(PM_SERVICE_OP_DOWN, label, &st, &pm_res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_service_control(PM_SERVICE_OP_DOWN, label, &st, &pm_res);
+    if (err != APP_CLIENT_OK) {
         (void)fprintf(stderr, "service: down %s: client error %d\n", label, (int)err);
         return 1;
     }
@@ -361,10 +361,10 @@ static int cmd_down(const char *label)
     if (st.pid != 0U) {
         for (int tries = 0; tries < 200; ++tries) {
             sleep_ms(10L);
-            err = micros_application_service_control(
+            err = app_service_control(
                 PM_SERVICE_OP_QUERY, label, &st, &pm_res
             );
-            if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result == PM_RESULT_NOT_FOUND) {
+            if (err != APP_CLIENT_OK || pm_res.result == PM_RESULT_NOT_FOUND) {
                 break;
             }
         }

@@ -30,9 +30,9 @@ static void sv_fill_statvfs(const struct vfs_statvfs *wire, struct statvfs *buf)
 int statvfs(const char *restrict path, struct statvfs *restrict buf)
 {
     struct vfs_statvfs wire = {0};
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (!micros_posix_check_path(path)) {
@@ -45,9 +45,9 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_statvfs(client, path, &wire, &res);
+    err = app_statvfs(client, path, &wire, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);
@@ -57,9 +57,9 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
 int fstatvfs(int fildes, struct statvfs *buf)
 {
     struct vfs_statvfs wire = {0};
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (fildes < 0 || fildes >= SPAWN_DESCRIPTOR_CAPACITY) {
@@ -72,9 +72,9 @@ int fstatvfs(int fildes, struct statvfs *buf)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_fstatvfs(client, (uint32_t)fildes, &wire, &res);
+    err = app_fstatvfs(client, (uint32_t)fildes, &wire, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);

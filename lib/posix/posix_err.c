@@ -123,12 +123,12 @@ int micros_posix_errno_from_vm(enum vm_user_result result)
     return lookup_neg_map((int)result, vm_errno_map, sizeof(vm_errno_map));
 }
 
-int micros_posix_errno_from_client(enum micros_application_client_error error)
+int micros_posix_errno_from_client(enum app_client_error error)
 {
-    if (error == MICROS_APPLICATION_CLIENT_OK) {
+    if (error == APP_CLIENT_OK) {
         return 0;
     }
-    return error == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+    return error == APP_CLIENT_ERROR_ARGUMENT
         ? MICROS_POSIX_EINVAL
         : MICROS_POSIX_EIO;
 }

@@ -22,10 +22,10 @@ _Static_assert(EPIPE == MICROS_POSIX_EPIPE, "errno mismatch");
 _Static_assert(ERANGE == MICROS_POSIX_ERANGE, "errno mismatch");
 _Static_assert(ENOTSUP == MICROS_POSIX_ENOTSUP, "errno mismatch");
 _Static_assert(ATEXIT_MAX >= 32, "C17 requires ATEXIT_MAX >= 32");
-_Static_assert(sizeof(struct micros_application_client) == 4096, "client must be one page");
+_Static_assert(sizeof(struct app_client) == 4096, "client must be one page");
 
 /* Two dynamically mapped shared bounce clients (fallback & signals); worker threads get private pages. */
-static struct micros_application_client *crt_clients;
+static struct app_client *crt_clients;
 static uint32_t crt_client_busy[2];
 char **environ;
 
@@ -91,13 +91,13 @@ volatile sig_atomic_t *micros_posix_signal_epoch_location(void)
     return &crt_signal_epoch;
 }
 
-struct micros_application_client *micros_posix_acquire_client(int *slot_out)
+struct app_client *micros_posix_acquire_client(int *slot_out)
 {
     if (
         micros_posix_pthread_hooks != NULL
         && micros_posix_pthread_hooks->acquire_thread_client != NULL
     ) {
-        struct micros_application_client *priv =
+        struct app_client *priv =
             micros_posix_pthread_hooks->acquire_thread_client();
 
         if (priv != NULL) {
@@ -236,19 +236,19 @@ int micros_posix_set_errno(int err)
 
 static void crt_trigger_sandbox_kill(void)
 {
-    struct micros_application_pm_result tmp = {0};
+    struct app_pm_result tmp = {0};
 
-    (void)micros_application_pm_sandbox(
+    (void)app_pm_sandbox(
         PM_SANDBOX_OP_KILL_SELF, 0U, 0U, 0U, NULL, NULL, NULL, &tmp
     );
 }
 
 int micros_posix_fail_pm(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum pm_result res
 )
 {
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
     if (res == PM_RESULT_SANDBOX) {
@@ -258,11 +258,11 @@ int micros_posix_fail_pm(
 }
 
 int micros_posix_fail_vfs(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum vfs_result res
 )
 {
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
     if (res == VFS_RESULT_SANDBOX) {
@@ -272,11 +272,11 @@ int micros_posix_fail_vfs(
 }
 
 int micros_posix_fail_vm(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum vm_user_result res
 )
 {
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
     if (res == VM_USER_RESULT_SANDBOX) {
@@ -406,15 +406,15 @@ static uintptr_t crt_static_fork_sp;
 
 static int crt_fork_trampoline(void *arg)
 {
-    struct micros_application_pm_result local_res = {0};
-    enum micros_application_client_error err = micros_application_fork(&local_res);
+    struct app_pm_result local_res = {0};
+    enum app_client_error err = app_fork(&local_res);
 
-    *(struct micros_application_pm_result *)arg = local_res;
+    *(struct app_pm_result *)arg = local_res;
     return (int)err;
 }
 
-enum micros_application_client_error micros_posix_fork_call(
-    struct micros_application_pm_result *out
+enum app_client_error micros_posix_fork_call(
+    struct app_pm_result *out
 )
 {
     uintptr_t cur_sp = 0;
@@ -425,16 +425,16 @@ enum micros_application_client_error micros_posix_fork_call(
         && (cur_sp < (uintptr_t)SPAWN_APP_STACK_BASE
             || cur_sp > (uintptr_t)SPAWN_APP_STACK_TOP)
     ) {
-        enum micros_application_client_error err;
+        enum app_client_error err;
 
         crt_spin_lock(&crt_fork_stack_lock);
-        err = (enum micros_application_client_error)micros_posix_call_on_stack(
+        err = (enum app_client_error)micros_posix_call_on_stack(
             crt_static_fork_sp, crt_fork_trampoline, out
         );
         crt_spin_unlock(&crt_fork_stack_lock);
         return err;
     }
-    return micros_application_fork(out);
+    return app_fork(out);
 }
 
 static _Noreturn void crt_enter_main(int argc, char *argv[])
@@ -446,8 +446,8 @@ static _Noreturn void crt_enter_main(int argc, char *argv[])
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
-    struct micros_application_vm_result vm_res = {0};
-    struct micros_application_vm_result stack_res = {0};
+    struct app_vm_result vm_res = {0};
+    struct app_vm_result stack_res = {0};
     enum {
         CRT_MAIN_STACK_PAGES = 64,
         CRT_MAIN_STACK_TOTAL = (CRT_MAIN_STACK_PAGES + 1) * 4096,
@@ -463,17 +463,17 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     crt_client_busy[0] = 0;
     crt_client_busy[1] = 0;
     if (
-        micros_application_mmap(
+        app_mmap(
             0, 2U * sizeof(*crt_clients),
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
     ) {
         _exit(127);
     }
-    crt_clients = (struct micros_application_client *)(uintptr_t)vm_res.address;
+    crt_clients = (struct app_client *)(uintptr_t)vm_res.address;
     *(volatile uint8_t *)&crt_clients[0].page[0] = 0;
     *(volatile uint8_t *)&crt_clients[1].page[0] = 0;
     micros_posix_heap_init();
@@ -492,21 +492,21 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         for (int attempt = 0; attempt < 2 && !mapped_stack; ++attempt) {
             stack_total = attempt == 0 ? CRT_MAIN_STACK_TOTAL : CRT_MAIN_STACK_FALLBACK_TOTAL;
             mapped_stack = (
-                micros_application_mmap(
+                app_mmap(
                     0, stack_total,
                     VM_PROT_READ | VM_PROT_WRITE,
                     VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
                     &stack_res
-                ) == MICROS_APPLICATION_CLIENT_OK
+                ) == APP_CLIENT_OK
                 && stack_res.result == VM_USER_RESULT_OK
             );
         }
         if (mapped_stack) {
-            struct micros_application_vm_result prot_res = {0};
+            struct app_vm_result prot_res = {0};
 
             if (
-                micros_application_mprotect(stack_res.address, 4096, 0, &prot_res)
-                    == MICROS_APPLICATION_CLIENT_OK
+                app_mprotect(stack_res.address, 4096, 0, &prot_res)
+                    == APP_CLIENT_OK
                 && prot_res.result == VM_USER_RESULT_OK
             ) {
                 crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
@@ -523,9 +523,9 @@ int micros_application_main(int argc, char *argv[], char *envp[])
                 *(volatile uint8_t *)(stack_top - 16U) = 0;
                 micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
             } else {
-                struct micros_application_vm_result unmap_res = {0};
+                struct app_vm_result unmap_res = {0};
 
-                (void)micros_application_munmap(stack_res.address, stack_total, &unmap_res);
+                (void)app_munmap(stack_res.address, stack_total, &unmap_res);
             }
         }
     }

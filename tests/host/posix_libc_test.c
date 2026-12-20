@@ -90,7 +90,7 @@ static bool test_errno_and_strerror(void)
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EMSGSIZE), "Message too long") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ETIMEDOUT), "Connection timed out") == 0
         && micros_posix_errno_from_vm(VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
-        && micros_posix_errno_from_client(MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT)
+        && micros_posix_errno_from_client(APP_CLIENT_ERROR_ARGUMENT)
             == MICROS_POSIX_EINVAL
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOENT), "No such file or directory") == 0
         && strcmp(micros_posix_strerror_text(9999), "Unknown error") == 0

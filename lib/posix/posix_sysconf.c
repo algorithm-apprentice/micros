@@ -26,13 +26,13 @@ static void psc_copy_field(char dst[65], const char *src)
 
 static void psc_fetch_hostname(char dst[UTS_HOSTNAME_MAX])
 {
-    struct micros_application_container_info info = {0};
-    struct micros_application_pm_result pm_res = {0};
+    struct app_container_info info = {0};
+    struct app_pm_result pm_res = {0};
     int saved = errno;
 
     memset(dst, 0, UTS_HOSTNAME_MAX);
-    if (micros_application_container_get_info(&info, dst, UTS_HOSTNAME_MAX, &pm_res)
-            != MICROS_APPLICATION_CLIENT_OK
+    if (app_container_get_info(&info, dst, UTS_HOSTNAME_MAX, &pm_res)
+            != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
         || dst[0] == '\0') {
         memcpy(dst, "micros", 7U);
@@ -83,12 +83,12 @@ int gethostname(char *name, size_t namelen)
 }
 
 static int psc_map_container_pm_error(
-    enum micros_application_client_error err,
+    enum app_client_error err,
     enum pm_result res,
     bool busy_as_eexist
 )
 {
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    if (err != APP_CLIENT_OK) {
         return micros_posix_set_errno(EINVAL);
     }
     switch (res) {
@@ -110,32 +110,32 @@ static int psc_map_container_pm_error(
 
 int sethostname(const char *name, size_t len)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (name == NULL || len == 0U || len >= UTS_HOSTNAME_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_sethostname(name, len, &res);
+    err = app_container_sethostname(name, len, &res);
     return psc_map_container_pm_error(err, res.result, false);
 }
 
 int unshare(int flags)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (flags <= 0 || ((uint32_t)flags & ~KCLONE_DEFINED_MASK) != 0U) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_unshare((uint32_t)flags, &res);
+    err = app_container_unshare((uint32_t)flags, &res);
     return psc_map_container_pm_error(err, res.result, false);
 }
 
 int setns(int ns_id, int nstype)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
     int ns_cap = 0;
 
     if (nstype == CLONE_NEWNS) {
@@ -152,7 +152,7 @@ int setns(int ns_id, int nstype)
     if (ns_id < 0 || ns_id >= ns_cap) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_setns((uint32_t)nstype, (uint32_t)ns_id, &res);
+    err = app_container_setns((uint32_t)nstype, (uint32_t)ns_id, &res);
     return psc_map_container_pm_error(err, res.result, false);
 }
 
@@ -191,13 +191,13 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
         return 0;
     }
     {
-        struct micros_application_pm_result res = {0};
+        struct app_pm_result res = {0};
         uint64_t eff = 0U;
-        enum micros_application_client_error err =
-            micros_application_set_affinity((uint64_t)pid, bits, &eff, &res);
+        enum app_client_error err =
+            app_set_affinity((uint64_t)pid, bits, &eff, &res);
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
+        if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
+            if (err == APP_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
                 return micros_posix_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
@@ -227,13 +227,13 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
         return 0;
     }
     {
-        struct micros_application_pm_result res = {0};
+        struct app_pm_result res = {0};
         uint64_t eff = 0U;
-        enum micros_application_client_error err =
-            micros_application_get_affinity((uint64_t)pid, &eff, &res);
+        enum app_client_error err =
+            app_get_affinity((uint64_t)pid, &eff, &res);
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
+        if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
+            if (err == APP_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
                 return micros_posix_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
@@ -245,50 +245,50 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
 
 int cgroup_create(const char *name)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (name == NULL || name[0] == '\0') {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_cgroup_create(name, &res);
+    err = app_container_cgroup_create(name, &res);
     return psc_map_container_pm_error(err, res.result, true);
 }
 
 int cgroup_delete(const char *name)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (name == NULL || name[0] == '\0') {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_cgroup_delete(name, &res);
+    err = app_container_cgroup_delete(name, &res);
     return psc_map_container_pm_error(err, res.result, false);
 }
 
 int cgroup_set_limit(const char *name, int limit_kind, uint64_t value)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (name == NULL || name[0] == '\0' || limit_kind <= 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_cgroup_set_limit(name, (uint32_t)limit_kind, value, &res);
+    err = app_container_cgroup_set_limit(name, (uint32_t)limit_kind, value, &res);
     return psc_map_container_pm_error(err, res.result, false);
 }
 
 int cgroup_attach(const char *name, pid_t pid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (name == NULL || name[0] == '\0' || pid < 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_container_cgroup_attach(name, (uint64_t)pid, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NO_SPACE) {
+    err = app_container_cgroup_attach(name, (uint64_t)pid, &res);
+    if (err == APP_CLIENT_OK && res.result == PM_RESULT_NO_SPACE) {
         return micros_posix_set_errno(EAGAIN);
     }
     return psc_map_container_pm_error(err, res.result, false);
@@ -297,8 +297,8 @@ int cgroup_attach(const char *name, pid_t pid)
 int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
 {
     struct cgroup_snapshot *snap;
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (entries == NULL && max_entries > 0U) {
         return micros_posix_set_errno(EINVAL);
@@ -307,8 +307,8 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
     if (snap == NULL) {
         return micros_posix_set_errno(ENOMEM);
     }
-    err = micros_application_container_cgroup_query(snap, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_container_cgroup_query(snap, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         free(snap);
         return psc_map_container_pm_error(err, res.result, false);
     }
@@ -331,12 +331,12 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
 static long psc_runtime_net_option(uint64_t feature_bit)
 {
     struct micros_load_info li;
-    struct micros_application_pm_result pm_res = {0};
+    struct app_pm_result pm_res = {0};
     int saved = errno;
     long result = -1;
 
     if (
-        micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+        app_sysconf_info(&li, &pm_res) == APP_CLIENT_OK
         && pm_res.result == PM_RESULT_OK
         && (li.runtime_features & feature_bit) != 0U
     ) {
@@ -360,11 +360,11 @@ long sysconf(int name)
     case _SC_OPEN_MAX: {
         uint64_t cur = 0;
         uint64_t max = 0;
-        struct micros_application_pm_result pm_res = {0};
+        struct app_pm_result pm_res = {0};
 
         if (
-            micros_application_getrlimit(PM_RLIMIT_NOFILE, &cur, &max, &pm_res)
-                == MICROS_APPLICATION_CLIENT_OK
+            app_getrlimit(PM_RLIMIT_NOFILE, &cur, &max, &pm_res)
+                == APP_CLIENT_OK
             && pm_res.result == PM_RESULT_OK
         ) {
             return (long)cur;
@@ -380,10 +380,10 @@ long sysconf(int name)
     case _SC_NPROCESSORS_CONF:
     case _SC_NPROCESSORS_ONLN: {
         struct micros_load_info li;
-        struct micros_application_pm_result pm_res;
+        struct app_pm_result pm_res;
 
         if (
-            micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+            app_sysconf_info(&li, &pm_res) == APP_CLIENT_OK
             && pm_res.result == PM_RESULT_OK
             && li.online_harts > 0U
         ) {

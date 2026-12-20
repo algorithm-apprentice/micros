@@ -38,7 +38,7 @@ enum micros_shell_resolve_result micros_shell_resolve_path(
     char path[SPAWN_PATH_SIZE_MAX]
 );
 int micros_shell_run(
-    struct micros_application_client *client
+    struct app_client *client
 );
 
 #endif

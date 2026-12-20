@@ -9,25 +9,25 @@ static char shell_path[SPAWN_PATH_SIZE_MAX];
 static uint8_t shell_error[288];
 
 static bool shell_write(
-    struct micros_application_client *client,
+    struct app_client *client,
     const uint8_t *bytes,
     size_t size
 )
 {
     enum vfs_result result;
 
-    return micros_application_write_all(
+    return app_write_all(
         client,
         1,
         bytes,
         size,
         &result
-    ) == MICROS_APPLICATION_CLIENT_OK
+    ) == APP_CLIENT_OK
         && result == VFS_RESULT_OK;
 }
 
 static bool shell_write_literal(
-    struct micros_application_client *client,
+    struct app_client *client,
     const char *text
 )
 {
@@ -42,7 +42,7 @@ static bool shell_write_literal(
 }
 
 static bool shell_write_spawn_error(
-    struct micros_application_client *client,
+    struct app_client *client,
     const char *command,
     bool not_found
 )
@@ -83,7 +83,7 @@ bool micros_shell_startup_valid(
 }
 
 static int shell_run_command(
-    struct micros_application_client *client,
+    struct app_client *client,
     const struct micros_shell_command *command
 )
 {
@@ -93,8 +93,8 @@ static int shell_run_command(
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
         {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
-    struct micros_application_pm_result spawn_result;
-    struct micros_application_pm_result wait_result;
+    struct app_pm_result spawn_result;
+    struct app_pm_result wait_result;
     enum micros_shell_resolve_result resolve;
 
     if (
@@ -117,7 +117,7 @@ static int shell_run_command(
         return -1;
     }
     if (
-        micros_application_spawn(
+        app_spawn(
             client,
             shell_path,
             (const char *const *)command->arguments,
@@ -127,7 +127,7 @@ static int shell_run_command(
             actions,
             3,
             &spawn_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }
@@ -139,10 +139,10 @@ static int shell_run_command(
         ) ? 0 : -1;
     }
     if (
-        micros_application_wait(
+        app_wait(
             spawn_result.pid,
             &wait_result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || wait_result.result != PM_RESULT_OK
         || wait_result.pid != spawn_result.pid
         || wait_result.exit_kind != PM_EXIT_NORMAL
@@ -153,10 +153,10 @@ static int shell_run_command(
 }
 
 int micros_shell_run(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
-    struct micros_application_vfs_result read_result;
+    struct app_vfs_result read_result;
 
     if (
         client == NULL
@@ -173,12 +173,12 @@ int micros_shell_run(
             return -1;
         }
         if (
-            micros_application_read(
+            app_read(
                 client,
                 0,
                 sizeof(shell_line),
                 &read_result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
             || read_result.result != VFS_RESULT_OK
             || read_result.count > sizeof(shell_line)
         ) {
@@ -215,7 +215,7 @@ int micros_shell_run(
 }
 
 #ifndef MICROS_USERLAND_TEST
-static struct micros_application_client shell_client;
+static struct app_client shell_client;
 
 int micros_application_main(
     int argc,

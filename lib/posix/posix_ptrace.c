@@ -11,14 +11,14 @@ _Static_assert(
 
 long ptrace(int request, pid_t pid, void *addr, void *data)
 {
-    struct micros_application_pm_result res = {0};
+    struct app_pm_result res = {0};
     struct user_context regs;
     uint64_t word_out = 0;
     uint64_t wire_pid = 0;
     uint64_t wire_addr = 0;
     uint64_t wire_data = 0;
     struct user_context *regs_ptr = NULL;
-    enum micros_application_client_error err;
+    enum app_client_error err;
 
     if (request < PTRACE_TRACEME || request > PTRACE_GETEVENTMSG) {
         return micros_posix_set_errno(EINVAL);
@@ -69,11 +69,11 @@ long ptrace(int request, pid_t pid, void *addr, void *data)
         regs_ptr = &regs;
     }
 
-    err = micros_application_ptrace(
+    err = app_ptrace(
         (uint32_t)request, wire_pid, wire_addr, wire_data, regs_ptr, &word_out, &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_STATE) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
+        if (err == APP_CLIENT_OK && res.result == PM_RESULT_STATE) {
             return micros_posix_set_errno(ESRCH);
         }
         return micros_posix_fail_pm(err, res.result);

@@ -85,7 +85,7 @@ static bool sym_env_owned;
 
 static void *sym_page_alloc(void *ctx, size_t size)
 {
-    struct micros_application_vm_result res = {0};
+    struct app_vm_result res = {0};
     size_t aligned;
 
     (void)ctx;
@@ -94,10 +94,10 @@ static void *sym_page_alloc(void *ctx, size_t size)
     }
     aligned = (size + 4095U) & ~(size_t)4095U;
     if (
-        micros_application_mmap(
+        app_mmap(
             0, aligned, VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || res.result != VM_USER_RESULT_OK
     ) {
         return NULL;
@@ -107,7 +107,7 @@ static void *sym_page_alloc(void *ctx, size_t size)
 
 static int sym_page_free(void *ctx, void *addr, size_t size)
 {
-    struct micros_application_vm_result res = {0};
+    struct app_vm_result res = {0};
     size_t aligned;
 
     (void)ctx;
@@ -116,8 +116,8 @@ static int sym_page_free(void *ctx, void *addr, size_t size)
     }
     aligned = (size + 4095U) & ~(size_t)4095U;
     return (
-        micros_application_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
-            == MICROS_APPLICATION_CLIENT_OK
+        app_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
+            == APP_CLIENT_OK
         && res.result == VM_USER_RESULT_OK
     ) ? 0 : -1;
 }

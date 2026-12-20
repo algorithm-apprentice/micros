@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static struct micros_application_client client;
+static struct app_client client;
 
 static bool str_eq(const char *a, const char *b)
 {
@@ -44,9 +44,9 @@ static bool write_stdout(const char *text)
     while (text[len] != '\0') {
         ++len;
     }
-    return micros_application_write_all(
+    return app_write_all(
         &client, 1, (const uint8_t *)text, len, &vfs_res
-    ) == MICROS_APPLICATION_CLIENT_OK && vfs_res == VFS_RESULT_OK;
+    ) == APP_CLIENT_OK && vfs_res == VFS_RESULT_OK;
 }
 
 static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
@@ -90,16 +90,16 @@ static bool run_child_expect(
 {
     const char *argv[2] = {"vmfault", mode};
     const char *envp[1] = {"PATH=/bin"};
-    struct micros_application_pm_result res;
+    struct app_pm_result res;
     uint64_t child_pid;
 
-    if (micros_application_spawn(
+    if (app_spawn(
         &client, "/sbin/vmfault", argv, 2, envp, 1, NULL, 0, &res
-    ) != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    ) != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return false;
     }
     child_pid = res.pid;
-    return micros_application_wait(child_pid, &res) == MICROS_APPLICATION_CLIENT_OK
+    return app_wait(child_pid, &res) == APP_CLIENT_OK
         && res.result == PM_RESULT_OK
         && res.pid == child_pid
         && res.exit_kind == expected_kind
@@ -108,53 +108,53 @@ static bool run_child_expect(
 
 static int run_child_mode(const char *mode)
 {
-    struct micros_application_vm_result vm;
+    struct app_vm_result vm;
 
     if (str_eq(mode, "null")) {
         volatile uint64_t *bad = (volatile uint64_t *)(uintptr_t)0x10;
         return (int)(*bad);
     }
     if (str_eq(mode, "ro-write")) {
-        if (micros_application_mmap(
+        if (app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 2;
         }
         volatile uint8_t *p = (volatile uint8_t *)(uintptr_t)vm.address;
         p[0] = 0x42;
-        if (micros_application_mprotect(
+        if (app_mprotect(
             vm.address, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 3;
         }
         p[0] = 0x99; /* Store Page Fault (scause=15) */
         return 4;
     }
     if (str_eq(mode, "none-read")) {
-        if (micros_application_mmap(
+        if (app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 2;
         }
         volatile uint8_t *p = (volatile uint8_t *)(uintptr_t)vm.address;
         p[0] = 0x77;
-        if (micros_application_mprotect(
+        if (app_mprotect(
             vm.address, VM_DYNAMIC_PAGE_SIZE, VM_PROT_NONE, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 3;
         }
         return (int)p[0]; /* Load Page Fault (scause=13) with VM_HIDDEN frame active! */
     }
     if (str_eq(mode, "nx-exec")) {
-        if (micros_application_mmap(
+        if (app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 2;
         }
         volatile uint32_t *code = (volatile uint32_t *)(uintptr_t)vm.address;
@@ -164,11 +164,11 @@ static int run_child_mode(const char *mode)
         return 4;
     }
     if (str_eq(mode, "bad-sp")) {
-        if (micros_application_mmap(
+        if (app_mmap(
             0, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 2;
         }
         /*
@@ -189,27 +189,27 @@ static int run_child_mode(const char *mode)
     if (str_eq(mode, "exit-clean")) {
         uint64_t a = 0;
         uint64_t b = 0;
-        if (micros_application_mmap(
+        if (app_mmap(
             0, 2 * VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS | VM_MAP_POPULATE, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 2;
         }
         a = vm.address;
-        if (micros_application_mmap(
+        if (app_mmap(
             VM_DYNAMIC_BASE + UINT64_C(0x200000), 2 * VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS | VM_MAP_POPULATE, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 3;
         }
         b = vm.address;
         ((volatile uint8_t *)(uintptr_t)a)[0] = 0x11;
         ((volatile uint8_t *)(uintptr_t)b)[0] = 0x22;
-        if (micros_application_mprotect(
+        if (app_mprotect(
             a, VM_DYNAMIC_PAGE_SIZE, VM_PROT_NONE, &vm
-        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+        ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
             return 4;
         }
         /* Exit with active dynamic pages, 2 L0 tables, and 1 VM_HIDDEN page! */
@@ -220,30 +220,30 @@ static int run_child_mode(const char *mode)
 
 static bool test_demand_and_multi_table(uint64_t *base1_out, uint64_t *base2_out)
 {
-    struct micros_application_vm_result vm;
+    struct app_vm_result vm;
     const uint64_t second_l0_va = VM_DYNAMIC_BASE + UINT64_C(0x200000);
 
     /* Reject W^X and write-only. */
-    if (micros_application_mmap(
+    if (app_mmap(
         0, VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXEC,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_ACCESS) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_ACCESS) {
         return false;
     }
-    if (micros_application_mmap(
+    if (app_mmap(
         0, VM_DYNAMIC_PAGE_SIZE, VM_PROT_WRITE,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_ACCESS) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_ACCESS) {
         return false;
     }
 
     /* Map 4 demand-zero pages in L0 window #1. */
-    if (micros_application_mmap(
+    if (app_mmap(
         0, 4 * VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_WRITE,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     *base1_out = vm.address;
@@ -265,21 +265,21 @@ static bool test_demand_and_multi_table(uint64_t *base1_out, uint64_t *base2_out
     }
 
     /* Map 2 pages at fixed address in L0 window #2 (> 2 MiB away). */
-    if (micros_application_mmap(
+    if (app_mmap(
         second_l0_va, 2 * VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_WRITE,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS | VM_MAP_FIXED, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK
         || vm.address != second_l0_va) {
         return false;
     }
     *base2_out = vm.address;
 
     /* Overlapping FIXED mapping must return EXISTS. */
-    if (micros_application_mmap(
+    if (app_mmap(
         second_l0_va, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS | VM_MAP_FIXED, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_EXISTS) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_EXISTS) {
         return false;
     }
     volatile uint8_t *q = (volatile uint8_t *)(uintptr_t)(*base2_out);
@@ -291,13 +291,13 @@ static bool test_demand_and_multi_table(uint64_t *base1_out, uint64_t *base2_out
 
 static bool test_mprotect_and_partial_munmap(uint64_t base1, uint64_t base2)
 {
-    struct micros_application_vm_result vm;
+    struct app_vm_result vm;
 
     /* Hide middle pages [1..3) with PROT_NONE. */
-    if (micros_application_mprotect(
+    if (app_mprotect(
         base1 + VM_DYNAMIC_PAGE_SIZE, 2 * VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_NONE, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     /* Pages 0 and 3 remain intact. */
@@ -307,10 +307,10 @@ static bool test_mprotect_and_partial_munmap(uint64_t base1, uint64_t base2)
         return false;
     }
     /* Restore middle pages [1..3) to PROT_READ -> lazy restore must preserve exact bytes! */
-    if (micros_application_mprotect(
+    if (app_mprotect(
         base1 + VM_DYNAMIC_PAGE_SIZE, 2 * VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     for (size_t page = 1; page <= 2; ++page) {
@@ -322,24 +322,24 @@ static bool test_mprotect_and_partial_munmap(uint64_t base1, uint64_t base2)
         }
     }
     /* Partial munmap of [1..3) -> mprotect across whole [0..4) must fail NOT_MAPPED! */
-    if (micros_application_munmap(
+    if (app_munmap(
         base1 + VM_DYNAMIC_PAGE_SIZE, 2 * VM_DYNAMIC_PAGE_SIZE, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
-    if (micros_application_mprotect(
+    if (app_mprotect(
         base1, 4 * VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_NOT_MAPPED) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_NOT_MAPPED) {
         return false;
     }
     if (p0[0] != 0x30 || p3[0] != 0x60) {
         return false;
     }
     /* Unmap remaining regions (including gaps across base1). */
-    if (micros_application_munmap(base1, 4 * VM_DYNAMIC_PAGE_SIZE, &vm)
-            != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK
-        || micros_application_munmap(base2, 2 * VM_DYNAMIC_PAGE_SIZE, &vm)
-            != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    if (app_munmap(base1, 4 * VM_DYNAMIC_PAGE_SIZE, &vm)
+            != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK
+        || app_munmap(base2, 2 * VM_DYNAMIC_PAGE_SIZE, &vm)
+            != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     return write_stdout("MICROS_VM_FAULT_MPROTECT_PASS\n");
@@ -347,13 +347,13 @@ static bool test_mprotect_and_partial_munmap(uint64_t base1, uint64_t base2)
 
 static bool test_exec_and_fence_i(void)
 {
-    struct micros_application_vm_result vm;
+    struct app_vm_result vm;
 
-    if (micros_application_mmap(
+    if (app_mmap(
         0, VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_WRITE,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     uint64_t code_va = vm.address;
@@ -362,10 +362,10 @@ static bool test_exec_and_fence_i(void)
     code[1] = UINT32_C(0x00008067); /* ret */
 
     /* RW -> RX exercises PROT_EXEC + fence.i on do_protect_page. */
-    if (micros_application_mprotect(
+    if (app_mprotect(
         code_va, VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_EXEC, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     int (*fn)(void) = (int (*)(void))(uintptr_t)code_va;
@@ -374,22 +374,22 @@ static bool test_exec_and_fence_i(void)
     }
 
     /* RX -> PROT_NONE -> RX exercises Instruction Page Fault restore + fence.i! */
-    if (micros_application_mprotect(
+    if (app_mprotect(
         code_va, VM_DYNAMIC_PAGE_SIZE, VM_PROT_NONE, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
-    if (micros_application_mprotect(
+    if (app_mprotect(
         code_va, VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_EXEC, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     if (fn() != 42) {
         return false;
     }
-    if (micros_application_munmap(code_va, VM_DYNAMIC_PAGE_SIZE, &vm)
-            != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    if (app_munmap(code_va, VM_DYNAMIC_PAGE_SIZE, &vm)
+            != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     return write_stdout("MICROS_VM_FAULT_EXEC_PASS\n");
@@ -397,14 +397,14 @@ static bool test_exec_and_fence_i(void)
 
 static bool test_fault_containment(void)
 {
-    struct micros_application_vm_result vm;
+    struct app_vm_result vm;
 
     /* Parent holds its own dynamic page across all child faults. */
-    if (micros_application_mmap(
+    if (app_mmap(
         0, VM_DYNAMIC_PAGE_SIZE,
         VM_PROT_READ | VM_PROT_WRITE,
         VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm
-    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    ) != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     uint64_t parent_va = vm.address;
@@ -427,8 +427,8 @@ static bool test_fault_containment(void)
             return false;
         }
     }
-    if (micros_application_munmap(parent_va, VM_DYNAMIC_PAGE_SIZE, &vm)
-            != MICROS_APPLICATION_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
+    if (app_munmap(parent_va, VM_DYNAMIC_PAGE_SIZE, &vm)
+            != APP_CLIENT_OK || vm.result != VM_USER_RESULT_OK) {
         return false;
     }
     return write_stdout("MICROS_VM_FAULT_CONTAINMENT_PASS\n");

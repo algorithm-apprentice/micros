@@ -48,8 +48,8 @@ int micros_posix_encode_wait_status(enum pm_exit_kind kind, int32_t code)
 pid_t waitpid(pid_t pid, int *wstatus, int options)
 {
     uint32_t pm_flags = 0;
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if ((options & ~(WNOHANG | WUNTRACED | WCONTINUED)) != 0) {
         return micros_posix_set_errno(EINVAL);
@@ -64,17 +64,17 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
         pm_flags |= PM_WAIT_CONTINUED;
     }
     if (pid > 0) {
-        err = micros_application_wait_flags((uint64_t)pid, pm_flags, &res);
+        err = app_wait_flags((uint64_t)pid, pm_flags, &res);
     } else if (pid == -1) {
-        err = micros_application_wait_flags(0, pm_flags, &res);
+        err = app_wait_flags(0, pm_flags, &res);
     } else if (pid == 0) {
-        err = micros_application_wait_pgid(0, pm_flags, &res);
+        err = app_wait_pgid(0, pm_flags, &res);
     } else {
         uint64_t pgid = (uint64_t)(-(pid + 1)) + 1U;
 
-        err = micros_application_wait_pgid(pgid, pm_flags, &res);
+        err = app_wait_pgid(pgid, pm_flags, &res);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
@@ -97,8 +97,8 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
     uint64_t selector = 0;
     uint32_t child_uid = 0;
     bool traced_stop = false;
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (idtype != P_ALL && idtype != P_PID && idtype != P_PGID) {
         return micros_posix_set_errno(EINVAL);
@@ -139,8 +139,8 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
         pm_flags |= PM_WAIT_PGID;
         selector = (uint64_t)id;
     }
-    err = micros_application_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     *infop = (siginfo_t){0};

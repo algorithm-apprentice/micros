@@ -228,14 +228,14 @@ int socket(int domain, int type, int protocol)
         || !encode_sock_flags(type & ~0xff, &vfs_flags)) {
         return micros_posix_set_errno(EINVAL);
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         NULL, (uint32_t)domain, VFS_SOCKET_CREATE,
         (uint32_t)base_type | vfs_flags | ((uint32_t)protocol << 16),
         0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
@@ -253,14 +253,14 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
         || !encode_sock_flags(type & ~0xff, &vfs_flags)) {
         return micros_posix_set_errno(EINVAL);
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         NULL, (uint32_t)domain, VFS_SOCKET_PAIR,
         (uint32_t)base_type | vfs_flags | ((uint32_t)protocol << 16),
         0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     socket_vector[0] = (int)res.descriptor;
@@ -274,7 +274,7 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
         return micros_posix_set_errno(EBADF);
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -288,13 +288,13 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
         micros_posix_release_client(slot);
         return micros_posix_set_errno(enc_err);
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_BIND, 0U,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -306,12 +306,12 @@ int listen(int sockfd, int backlog)
         return micros_posix_set_errno(EBADF);
     }
     uint32_t bl = backlog <= 0 ? 1U : (uint32_t)backlog;
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         NULL, (uint32_t)sockfd, VFS_SOCKET_LISTEN, bl, 0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -340,7 +340,7 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
         return -1;
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -348,17 +348,17 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
     struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_ACCEPT, vfs_flags,
         GRANT_PERMISSION_WRITE, sizeof(*wire), &res
     );
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK
         && address != NULL && address_len != NULL) {
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
@@ -375,7 +375,7 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
         return micros_posix_set_errno(EBADF);
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -389,13 +389,13 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
         micros_posix_release_client(slot);
         return micros_posix_set_errno(enc_err);
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_CONNECT, 0U,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -495,7 +495,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         return -1;
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -564,14 +564,14 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         }
     }
     wire->data_len = (uint32_t)copied;
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_SEND, vfs_flags,
         GRANT_PERMISSION_READ, VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE
             && (flags & MSG_NOSIGNAL) == 0) {
             (void)raise(SIGPIPE);
         }
@@ -632,19 +632,19 @@ static ssize_t recvmsg_once(
     size_t cap = max_bytes > VFS_SOCKET_PAYLOAD_MAX
         ? VFS_SOCKET_PAYLOAD_MAX : max_bytes;
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_RECV,
         vfs_flags | (max_fds << 16),
         GRANT_PERMISSION_WRITE, VFS_SOCKET_WIRE_HEADER_SIZE + cap, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         micros_posix_release_client(slot);
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -840,12 +840,12 @@ int shutdown(int sockfd, int how)
     if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR) {
         return micros_posix_set_errno(EINVAL);
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         NULL, (uint32_t)sockfd, VFS_SOCKET_SHUTDOWN, (uint32_t)how, 0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -865,23 +865,23 @@ static int sock_getname(
         return micros_posix_set_errno(EFAULT);
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
     }
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err = micros_application_socket_call(
+    struct app_vfs_result res = {0};
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, cmd, 0U,
         GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK) {
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK) {
         const struct vfs_socket_wire *wire =
             (const struct vfs_socket_wire *)client->page;
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -912,18 +912,18 @@ int getsockopt(
         return micros_posix_set_errno(ENOPROTOOPT);
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
     }
-    struct micros_application_vfs_result res = {0};
+    struct app_vfs_result res = {0};
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
-    enum micros_application_client_error err = micros_application_socket_call(
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_GETSOCKOPT, arg,
         GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         micros_posix_release_client(slot);
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -984,7 +984,7 @@ int setsockopt(
         return micros_posix_set_errno(ENOPROTOOPT);
     }
     int slot = -1;
-    struct micros_application_client *client = micros_posix_acquire_client(&slot);
+    struct app_client *client = micros_posix_acquire_client(&slot);
 
     if (client == NULL) {
         return -1;
@@ -1032,14 +1032,14 @@ int setsockopt(
         wire->opt_val[0] = (uint32_t)val;
         wire->data_len = 4U;
     }
-    struct micros_application_vfs_result res = {0};
+    struct app_vfs_result res = {0};
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
-    enum micros_application_client_error err = micros_application_socket_call(
+    enum app_client_error err = app_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_SETSOCKOPT, arg,
         GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;

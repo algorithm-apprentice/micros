@@ -55,8 +55,8 @@ struct fake_userland {
     uint32_t rc_uid;
     uint32_t lstat_calls;
     char spawn_history_arg1[4][256];
-    struct micros_application_process_snapshot snapshot;
-    struct micros_application_system_process_snapshot sys_snapshot;
+    struct app_process_snapshot snapshot;
+    struct app_system_process_snapshot sys_snapshot;
 };
 
 endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
@@ -92,7 +92,7 @@ static void fake_reset(enum fake_scenario scenario)
 }
 
 void micros_init_checkpoint_baseline(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     (void)client;
@@ -100,7 +100,7 @@ void micros_init_checkpoint_baseline(
 }
 
 void micros_init_checkpoint_reaped(
-    struct micros_application_client *client
+    struct app_client *client
 )
 {
     (void)client;
@@ -123,8 +123,8 @@ static bool copy_string(
     return false;
 }
 
-enum micros_application_client_error micros_application_spawn(
-    struct micros_application_client *client,
+enum app_client_error app_spawn(
+    struct app_client *client,
     const char *path,
     const char *const arguments[],
     size_t argument_count,
@@ -132,7 +132,7 @@ enum micros_application_client_error micros_application_spawn(
     size_t environment_count,
     const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 )
 {
     size_t index;
@@ -152,7 +152,7 @@ enum micros_application_client_error micros_application_spawn(
         || result == NULL
         || !copy_string(fake.spawn_path, path)
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     for (index = 0; index < 3; ++index) {
         if (
@@ -161,13 +161,13 @@ enum micros_application_client_error micros_application_spawn(
             || descriptor_actions[index].operation
                 != SPAWN_DESCRIPTOR_DUPLICATE
         ) {
-            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+            return APP_CLIENT_ERROR_ARGUMENT;
         }
     }
     fake.spawn_argument_count = argument_count;
     for (index = 0; index < argument_count; ++index) {
         if (!copy_string(fake.spawn_arguments[index], arguments[index])) {
-            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+            return APP_CLIENT_ERROR_ARGUMENT;
         }
     }
     if (fake.spawn_calls < 4U) {
@@ -185,16 +185,16 @@ enum micros_application_client_error micros_application_spawn(
             fake.pending_shell_pid = result->pid;
         }
     }
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_wait(
+enum app_client_error app_wait(
     uint64_t pid,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 )
 {
     if (pid == 0 || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     fake.waited_pid = pid;
     ++fake.wait_calls;
@@ -203,22 +203,22 @@ enum micros_application_client_error micros_application_wait(
     result->pid = pid;
     result->exit_kind = fake.wait_kind;
     result->exit_code = fake.wait_exit_code;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_wait_flags(
+enum app_client_error app_wait_flags(
     uint64_t pid,
     uint32_t flags,
-    struct micros_application_pm_result *result
+    struct app_pm_result *result
 )
 {
     if (result == NULL || (flags & ~PM_WAIT_DEFINED_MASK) != 0) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     memset(result, 0, sizeof(*result));
     if (pid == 0 && flags == PM_WAIT_NOHANG) {
         result->result = PM_RESULT_NO_CHILD;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     if (pid == 0 && flags == 0) {
         if (fake.pending_shell_pid != 0U) {
@@ -231,7 +231,7 @@ enum micros_application_client_error micros_application_wait_flags(
             result->pid = sh_pid;
             result->exit_kind = fake.wait_kind;
             result->exit_code = fake.wait_exit_code;
-            return MICROS_APPLICATION_CLIENT_OK;
+            return APP_CLIENT_OK;
         }
         if (fake.orphan_reaps_remaining > 0) {
             --fake.orphan_reaps_remaining;
@@ -239,53 +239,53 @@ enum micros_application_client_error micros_application_wait_flags(
             result->result = PM_RESULT_OK;
             result->pid = 99;
             result->exit_kind = PM_EXIT_NORMAL;
-            return MICROS_APPLICATION_CLIENT_OK;
+            return APP_CLIENT_OK;
         }
         result->result = PM_RESULT_NO_CHILD;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
-    return micros_application_wait(pid, result);
+    return app_wait(pid, result);
 }
 
-enum micros_application_client_error micros_application_process_list(
-    struct micros_application_client *client,
-    struct micros_application_process_snapshot *snapshot,
+enum app_client_error app_process_list(
+    struct app_client *client,
+    struct app_process_snapshot *snapshot,
     enum pm_result *result
 )
 {
     (void)client;
     if (snapshot == NULL || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     *snapshot = fake.snapshot;
     *result = PM_RESULT_OK;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_system_process_list(
-    struct micros_application_client *client,
-    struct micros_application_system_process_snapshot *snapshot,
+enum app_client_error app_system_process_list(
+    struct app_client *client,
+    struct app_system_process_snapshot *snapshot,
     enum pm_result *result
 )
 {
     (void)client;
     if (snapshot == NULL || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     *snapshot = fake.sys_snapshot;
     *result = PM_RESULT_OK;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_lstat(
-    struct micros_application_client *client,
+enum app_client_error app_lstat(
+    struct app_client *client,
     const char *path,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
     (void)client;
     if (path == NULL || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     ++fake.lstat_calls;
     memset(result, 0, sizeof(*result));
@@ -293,18 +293,18 @@ enum micros_application_client_error micros_application_lstat(
         result->result = VFS_RESULT_OK;
         result->mode = fake.rc_mode;
         result->uid = fake.rc_uid;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     result->result = VFS_RESULT_NOT_FOUND;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_open(
-    struct micros_application_client *client,
+enum app_client_error app_open(
+    struct app_client *client,
     const char *path,
     uint32_t flags,
     uint32_t mode,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
     (void)client;
@@ -331,7 +331,7 @@ enum micros_application_client_error micros_application_open(
             )
         )
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     ++fake.open_calls;
     if (fake.scenario == FAKE_LS) {
@@ -343,66 +343,66 @@ enum micros_application_client_error micros_application_open(
     result->mode = fake.scenario == FAKE_LS
         ? RAMFS_MODE_DIRECTORY | UINT32_C(0555)
         : RAMFS_MODE_REGULAR | UINT32_C(0444);
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_close(
+enum app_client_error app_close(
     uint32_t descriptor,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
     if (descriptor != 3 || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     ++fake.close_calls;
     memset(result, 0, sizeof(*result));
     result->result = VFS_RESULT_OK;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_read(
-    struct micros_application_client *client,
+enum app_client_error app_read(
+    struct app_client *client,
     uint32_t descriptor,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
     const char *bytes;
     size_t length;
 
     if (client == NULL || result == NULL || count > sizeof(client->page)) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     if (fake.scenario == FAKE_SHELL) {
         if (
             descriptor != 0
             || fake.input_index == fake.input_count
         ) {
-            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+            return APP_CLIENT_ERROR_ARGUMENT;
         }
         bytes = fake.input_lines[fake.input_index++];
     } else if (fake.scenario == FAKE_CAT) {
         if (descriptor != 3 && descriptor != 0) {
-            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+            return APP_CLIENT_ERROR_ARGUMENT;
         }
         bytes = fake.read_calls == 0 ? "abc" : "";
     } else {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     length = strlen(bytes);
     if (length > count) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     memcpy(client->page, bytes, length);
     ++fake.read_calls;
     memset(result, 0, sizeof(*result));
     result->result = VFS_RESULT_OK;
     result->count = length;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_write_all(
-    struct micros_application_client *client,
+enum app_client_error app_write_all(
+    struct app_client *client,
     uint32_t descriptor,
     const uint8_t *bytes,
     size_t count,
@@ -416,17 +416,17 @@ enum micros_application_client_error micros_application_write_all(
         || result == NULL
         || count > sizeof(fake.output) - fake.output_size
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     fake.last_write_descriptor = descriptor;
     if (descriptor == 1 && fake.fail_stdout_write) {
         *result = VFS_RESULT_DESCRIPTOR;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     memcpy(&fake.output[fake.output_size], bytes, count);
     fake.output_size += count;
     *result = VFS_RESULT_OK;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
 static void fill_directory_record(
@@ -444,11 +444,11 @@ static void fill_directory_record(
     memcpy(record->name, name, length);
 }
 
-enum micros_application_client_error micros_application_getdents(
-    struct micros_application_client *client,
+enum app_client_error app_getdents(
+    struct app_client *client,
     uint32_t descriptor,
     size_t count,
-    struct micros_application_vfs_result *result
+    struct app_vfs_result *result
 )
 {
     static const char *const names[] = {"..", "z", ".", "a"};
@@ -466,7 +466,7 @@ enum micros_application_client_error micros_application_getdents(
                 * VFS_DIRECTORY_RECORD_SIZE
         || result == NULL
     ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        return APP_CLIENT_ERROR_ARGUMENT;
     }
     memset(result, 0, sizeof(*result));
     result->result = VFS_RESULT_OK;
@@ -484,10 +484,10 @@ enum micros_application_client_error micros_application_getdents(
             );
         }
         result->count = index * VFS_DIRECTORY_RECORD_SIZE;
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     if (fake.getdents_calls++ != 0) {
-        return MICROS_APPLICATION_CLIENT_OK;
+        return APP_CLIENT_OK;
     }
     for (index = 0; index < sizeof(names) / sizeof(names[0]); ++index) {
         fill_directory_record(
@@ -501,7 +501,7 @@ enum micros_application_client_error micros_application_getdents(
     }
     result->count = sizeof(names) / sizeof(names[0])
         * VFS_DIRECTORY_RECORD_SIZE;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return APP_CLIENT_OK;
 }
 
 static bool output_is(const char *expected)
@@ -514,7 +514,7 @@ static bool output_is(const char *expected)
 
 static bool test_init_policy(void)
 {
-    struct micros_application_client client;
+    struct app_client client;
     char *argv[] = {"init", NULL};
     char *envp[] = {"PATH=/bin:/sbin", NULL};
 
@@ -698,7 +698,7 @@ static bool test_shell_parser(void)
 
 static bool test_shell_loop(void)
 {
-    struct micros_application_client client;
+    struct app_client client;
     char *argv[] = {"sh", NULL};
     char *envp[] = {"PATH=/bin", NULL};
 

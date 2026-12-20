@@ -23,8 +23,8 @@ static int terminal_operation(
     uint64_t *position
 )
 {
-    struct micros_application_vfs_result result;
-    struct micros_application_client *client = NULL;
+    struct app_vfs_result result;
+    struct app_client *client = NULL;
     int slot;
     sig_atomic_t signal_epoch = micros_posix_signal_epoch;
 
@@ -40,7 +40,7 @@ static int terminal_operation(
             memcpy(client->page, input, size);
         }
     }
-    enum micros_application_client_error error;
+    enum app_client_error error;
     bool retrying = false;
 
     for (;;) {
@@ -50,11 +50,11 @@ static int terminal_operation(
             }
             return micros_posix_set_errno(EINTR);
         }
-        error = micros_application_tty_ioctl(
+        error = app_tty_ioctl(
             client, (uint32_t)fd, command, argument, size,
             input != NULL ? GRANT_PERMISSION_READ : GRANT_PERMISSION_WRITE, &result
         );
-        if (error != MICROS_APPLICATION_CLIENT_OK || result.result != VFS_RESULT_TRY_DRAIN) {
+        if (error != APP_CLIENT_OK || result.result != VFS_RESULT_TRY_DRAIN) {
             break;
         }
         const struct timespec pause = {.tv_nsec = 5000000L};
@@ -67,13 +67,13 @@ static int terminal_operation(
         }
         retrying = true;
     }
-    if (error == MICROS_APPLICATION_CLIENT_OK && result.result == VFS_RESULT_OK) {
+    if (error == APP_CLIENT_OK && result.result == VFS_RESULT_OK) {
         if (output != NULL) {
             bool string = command == VFS_TTY_IOCTL_TTYNAME || command == VFS_TTY_IOCTL_PTSNAME;
 
             if (result.count == 0 || result.count > size || result.position != 0
                 || (string ? client->page[result.count - 1] != 0 : result.count != size)) {
-                error = MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+                error = APP_CLIENT_ERROR_PROTOCOL;
             } else {
                 memcpy(output, client->page, result.count);
             }
@@ -84,8 +84,8 @@ static int terminal_operation(
     if (client != NULL) {
         micros_posix_release_client(slot);
     }
-    return error == MICROS_APPLICATION_CLIENT_OK && result.result == VFS_RESULT_OK
-        ? 0 : micros_posix_fail_vfs(error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : VFS_RESULT_IO);
+    return error == APP_CLIENT_OK && result.result == VFS_RESULT_OK
+        ? 0 : micros_posix_fail_vfs(error, error == APP_CLIENT_OK ? result.result : VFS_RESULT_IO);
 }
 
 int tcgetattr(int fd, struct termios *attributes)
@@ -289,10 +289,10 @@ int ioctl(int fd, unsigned long request, ...)
         if (flag != 0) {
             return micros_posix_set_errno(EINVAL);
         }
-        struct micros_application_pm_result result = {0};
+        struct app_pm_result result = {0};
 
-        enum micros_application_client_error error = micros_application_tiocsctty((uint32_t)fd, &result);
-        return error == MICROS_APPLICATION_CLIENT_OK && result.result == PM_RESULT_OK
+        enum app_client_error error = app_tiocsctty((uint32_t)fd, &result);
+        return error == APP_CLIENT_OK && result.result == PM_RESULT_OK
             ? 0 : micros_posix_fail_pm(error, result.result);
     }
     case TIOCGWINSZ:

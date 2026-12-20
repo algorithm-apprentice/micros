@@ -35,6 +35,8 @@ ALLOWED_MICROS_EXACT = frozenset({
 FORBIDDEN_PREFIXES = (
     "micros_",
     "__micros_",
+    "app_",
+    "plibc_",
     "c17_",
     "bsd_",
     "gl_",

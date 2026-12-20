@@ -7,7 +7,7 @@
 #include "micros/vm_dynamic.h"
 #include "user/common/text.h"
 
-static struct micros_application_client client;
+static struct app_client client;
 static volatile uint32_t static_data_marker = UINT32_C(0x11112222);
 
 static bool write_str(uint32_t fd, const char *text)
@@ -18,16 +18,16 @@ static bool write_str(uint32_t fd, const char *text)
     while (text[len] != '\0') {
         ++len;
     }
-    return micros_application_write_all(&client, fd, (const uint8_t *)text, len, &result)
-            == MICROS_APPLICATION_CLIENT_OK
+    return app_write_all(&client, fd, (const uint8_t *)text, len, &result)
+            == APP_CLIENT_OK
         && result == VFS_RESULT_OK;
 }
 
 static bool close_fd(uint32_t fd)
 {
-    struct micros_application_vfs_result result;
+    struct app_vfs_result result;
 
-    return micros_application_close(fd, &result) == MICROS_APPLICATION_CLIENT_OK
+    return app_close(fd, &result) == APP_CLIENT_OK
         && result.result == VFS_RESULT_OK;
 }
 
@@ -63,10 +63,10 @@ static bool read_exact(uint32_t fd, uint8_t *out, size_t len)
     size_t got = 0;
 
     while (got < len) {
-        struct micros_application_vfs_result res;
+        struct app_vfs_result res;
         if (
-            micros_application_read(&client, fd, len - got, &res)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_read(&client, fd, len - got, &res)
+                != APP_CLIENT_OK
             || res.result != VFS_RESULT_OK
             || res.count == 0
             || res.count > len - got
@@ -83,18 +83,18 @@ static bool read_exact(uint32_t fd, uint8_t *out, size_t len)
 
 static bool read_eof(uint32_t fd)
 {
-    struct micros_application_vfs_result res;
+    struct app_vfs_result res;
 
-    return micros_application_read(&client, fd, 1, &res) == MICROS_APPLICATION_CLIENT_OK
+    return app_read(&client, fd, 1, &res) == APP_CLIENT_OK
         && res.result == VFS_RESULT_OK
         && res.count == 0;
 }
 
 static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 {
-    struct micros_application_vm_result vm_res;
-    struct micros_application_vfs_result vfs_res;
-    struct micros_application_pm_result pm_res;
+    struct app_vm_result vm_res;
+    struct app_vfs_result vfs_res;
+    struct app_pm_result pm_res;
     uint64_t base;
     volatile uint8_t *p0;
     volatile uint8_t *p1;
@@ -113,11 +113,11 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
      *    p2: untouched demand-zero
      *    p3: populated ("HIDDEN-V0") then PROT_NONE (VM_HIDDEN) */
     if (
-        micros_application_mmap(
+        app_mmap(
             0, 4 * VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE,
             VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;
@@ -133,15 +133,15 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     copy_tag(p3, "HIDDEN-V0", 9);
 
     if (
-        micros_application_mprotect(
+        app_mprotect(
             base + 1 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ, &vm_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
-        || micros_application_mprotect(
+        || app_mprotect(
             base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_NONE, &vm_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;
@@ -149,9 +149,9 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 
     /* 2. Open /etc/motd ("micros ramfs\n") and read 3 bytes ("mic") -> shared offset = 3. */
     if (
-        micros_application_open(
+        app_open(
             &client, "/etc/motd", VFS_OPEN_READ, 0, &vfs_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
@@ -163,7 +163,7 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 
     /* 3. Create pipe for child -> parent confirmation. */
     if (
-        micros_application_pipe(0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
+        app_pipe(0, &vfs_res) != APP_CLIENT_OK
         || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
@@ -173,7 +173,7 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 
     /* 4. Fork! */
     if (
-        micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_fork(&pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
     ) {
         return false;
@@ -200,10 +200,10 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
         copy_tag(p2, "CHILD-DZ2", 9);
         /* Un-hide COW p3 -> read intact bytes -> store triggers COW split! */
         if (
-            micros_application_mprotect(
+            app_mprotect(
                 base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
                 VM_PROT_READ | VM_PROT_WRITE, &vm_res
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
             || vm_res.result != VM_USER_RESULT_OK
             || !tag_equals(p3, "HIDDEN-V0", 9)
         ) {
@@ -232,7 +232,7 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
         || !bytes_equal(buf, "C1", 2)
         || !read_eof(pipe_r)
         || !close_fd(pipe_r)
-        || micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
+        || app_wait(child_pid, &pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
         || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 41
@@ -258,10 +258,10 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     copy_tag(p2, "PARENT-DZ", 9);
     /* Verify hidden COW p3 un-hides intact and promotes in place on store! */
     if (
-        micros_application_mprotect(
+        app_mprotect(
             base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
             VM_PROT_READ | VM_PROT_WRITE, &vm_res
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
         || !tag_equals(p3, "HIDDEN-V0", 9)
     ) {
@@ -281,8 +281,8 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 
 static bool scenario_fork_exec_pipeline(void)
 {
-    struct micros_application_vfs_result vfs_res;
-    struct micros_application_pm_result pm_res;
+    struct app_vfs_result vfs_res;
+    struct app_pm_result pm_res;
     uint32_t out_r;
     uint32_t out_w;
     uint32_t clo_r;
@@ -290,7 +290,7 @@ static bool scenario_fork_exec_pipeline(void)
     uint8_t buf[32];
 
     if (
-        micros_application_pipe(0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
+        app_pipe(0, &vfs_res) != APP_CLIENT_OK
         || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
@@ -299,7 +299,7 @@ static bool scenario_fork_exec_pipeline(void)
     out_w = vfs_res.mode;
 
     if (
-        micros_application_pipe(VFS_FD_CLOEXEC, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
+        app_pipe(VFS_FD_CLOEXEC, &vfs_res) != APP_CLIENT_OK
         || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
@@ -308,7 +308,7 @@ static bool scenario_fork_exec_pipeline(void)
     clo_w = vfs_res.mode;
 
     if (
-        micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_fork(&pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
     ) {
         return false;
@@ -319,19 +319,19 @@ static bool scenario_fork_exec_pipeline(void)
         static const char *const envp[] = {"PATH=/bin"};
 
         if (
-            micros_application_fcntl(clo_w, VFS_FCNTL_GETFD, 0, &vfs_res)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_fcntl(clo_w, VFS_FCNTL_GETFD, 0, &vfs_res)
+                != APP_CLIENT_OK
             || vfs_res.result != VFS_RESULT_OK
             || vfs_res.descriptor != VFS_FD_CLOEXEC
             || !close_fd(out_r)
             || !close_fd(clo_r)
-            || micros_application_dup2(out_w, 1, 0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
+            || app_dup2(out_w, 1, 0, &vfs_res) != APP_CLIENT_OK
             || vfs_res.result != VFS_RESULT_OK
             || !close_fd(out_w)
         ) {
             micros_application_exit(20);
         }
-        (void)micros_application_exec(&client, "/bin/echo", argv, 2, envp, 1, &pm_res);
+        (void)app_exec(&client, "/bin/echo", argv, 2, envp, 1, &pm_res);
         micros_application_exit(21);
     }
 
@@ -345,7 +345,7 @@ static bool scenario_fork_exec_pipeline(void)
         || !bytes_equal(buf, "fork-exec-ok\n", 13)
         || !read_eof(out_r)
         || !close_fd(out_r)
-        || micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
+        || app_wait(child_pid, &pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
         || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 0
@@ -357,11 +357,11 @@ static bool scenario_fork_exec_pipeline(void)
 
 static bool scenario_nested_fork_cow(uint64_t base)
 {
-    struct micros_application_pm_result pm_res;
+    struct app_pm_result pm_res;
     volatile uint8_t *p0 = (volatile uint8_t *)(uintptr_t)base;
 
     if (
-        micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_fork(&pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
     ) {
         return false;
@@ -372,7 +372,7 @@ static bool scenario_nested_fork_cow(uint64_t base)
             micros_application_exit(30);
         }
         if (
-            micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
+            app_fork(&pm_res) != APP_CLIENT_OK
             || pm_res.result != PM_RESULT_OK
         ) {
             micros_application_exit(31);
@@ -390,7 +390,7 @@ static bool scenario_nested_fork_cow(uint64_t base)
         }
         uint64_t grand_pid = pm_res.pid;
         if (
-            micros_application_wait(grand_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
+            app_wait(grand_pid, &pm_res) != APP_CLIENT_OK
             || pm_res.result != PM_RESULT_OK
             || pm_res.exit_kind != PM_EXIT_NORMAL
             || pm_res.exit_code != 77
@@ -408,7 +408,7 @@ static bool scenario_nested_fork_cow(uint64_t base)
 
     uint64_t mid_pid = pm_res.pid;
     if (
-        micros_application_wait(mid_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_wait(mid_pid, &pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
         || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 66
@@ -421,12 +421,12 @@ static bool scenario_nested_fork_cow(uint64_t base)
 
 static bool scenario_cow_ro_fault_isolation(uint64_t base)
 {
-    struct micros_application_pm_result pm_res;
-    struct micros_application_vm_result vm_res;
+    struct app_pm_result pm_res;
+    struct app_vm_result vm_res;
     volatile uint8_t *p1 = (volatile uint8_t *)(uintptr_t)(base + VM_DYNAMIC_PAGE_SIZE);
 
     if (
-        micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_fork(&pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
     ) {
         return false;
@@ -439,12 +439,12 @@ static bool scenario_cow_ro_fault_isolation(uint64_t base)
 
     uint64_t child_pid = pm_res.pid;
     if (
-        micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
+        app_wait(child_pid, &pm_res) != APP_CLIENT_OK
         || pm_res.result != PM_RESULT_OK
         || pm_res.exit_kind != PM_EXIT_FAULT
         || !tag_equals(p1, "SHARED-RO", 9)
-        || micros_application_munmap(base, 4 * VM_DYNAMIC_PAGE_SIZE, &vm_res)
-            != MICROS_APPLICATION_CLIENT_OK
+        || app_munmap(base, 4 * VM_DYNAMIC_PAGE_SIZE, &vm_res)
+            != APP_CLIENT_OK
         || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;

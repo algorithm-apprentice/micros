@@ -19,9 +19,9 @@
 #include "lib/runtime/memory.h"
 #include "micros/termios.h"
 
-static ssize_t fail_transfer(enum micros_application_client_error error, enum vfs_result result)
+static ssize_t fail_transfer(enum app_client_error error, enum vfs_result result)
 {
-    if (error == MICROS_APPLICATION_CLIENT_OK && result == VFS_RESULT_ACCESS) {
+    if (error == APP_CLIENT_OK && result == VFS_RESULT_ACCESS) {
         return micros_posix_set_errno(EBADF);
     }
     return micros_posix_fail_vfs(error, result);
@@ -43,29 +43,29 @@ static __attribute__((noinline)) ssize_t read_timed(
         minimum = count;
     }
     while (received < minimum) {
-        struct micros_application_vfs_result result;
+        struct app_vfs_result result;
         int slot;
 
         if (signal_epoch != micros_posix_signal_epoch) {
             return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
         }
-        struct micros_application_client *client = micros_posix_acquire_client(&slot);
+        struct app_client *client = micros_posix_acquire_client(&slot);
 
         if (client == NULL) {
             return received == 0 ? -1 : (ssize_t)received;
         }
-        enum micros_application_client_error error = micros_application_read_before(
+        enum app_client_error error = app_read_before(
             client, fd, count - received, deadline, interval, &result
         );
-        if (error == MICROS_APPLICATION_CLIENT_OK && result.result == VFS_RESULT_OK && result.count != 0) {
+        if (error == APP_CLIENT_OK && result.result == VFS_RESULT_OK && result.count != 0) {
             memcpy(buffer + received, client->page, result.count);
         }
         micros_posix_release_client(slot);
 
-        if (error != MICROS_APPLICATION_CLIENT_OK
+        if (error != APP_CLIENT_OK
             || (result.result != VFS_RESULT_OK && result.result != VFS_RESULT_AGAIN)) {
             return received != 0 ? (ssize_t)received : fail_transfer(
-                error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : VFS_RESULT_IO
+                error, error == APP_CLIENT_OK ? result.result : VFS_RESULT_IO
             );
         }
         if (result.result == VFS_RESULT_OK) {
@@ -81,12 +81,12 @@ static __attribute__((noinline)) ssize_t read_timed(
         if (signal_epoch != micros_posix_signal_epoch) {
             return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
         }
-        struct micros_application_time_result wait;
+        struct app_time_result wait;
 
-        error = micros_application_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
-        if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != PM_RESULT_OK) {
+        error = app_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
+        if (error != APP_CLIENT_OK || wait.result != PM_RESULT_OK) {
             return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
-                error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : PM_RESULT_STATE
+                error, error == APP_CLIENT_OK ? wait.result : PM_RESULT_STATE
             );
         }
     }
@@ -95,9 +95,9 @@ static __attribute__((noinline)) ssize_t read_timed(
 
 ssize_t read(int fd, void *buf, size_t count)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
     sig_atomic_t signal_epoch = micros_posix_signal_epoch;
 
@@ -121,11 +121,11 @@ ssize_t read(int fd, void *buf, size_t count)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_read(client, (uint32_t)fd, count, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK
+    err = app_read(client, (uint32_t)fd, count, &res);
+    if (err != APP_CLIENT_OK
         || (res.result != VFS_RESULT_OK && res.result != VFS_RESULT_TIMED_WAIT)) {
         micros_posix_release_client(slot);
-        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : VFS_RESULT_IO);
+        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
     }
     if (res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
@@ -146,9 +146,9 @@ ssize_t micros_posix_write_chunk(
     bool raise_sigxfsz
 )
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     uint32_t chunk;
     int slot = -1;
 
@@ -170,21 +170,21 @@ ssize_t micros_posix_write_chunk(
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
+    err = app_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
-            struct micros_application_pm_result pm_res = {0};
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), SIGPIPE, &pm_res);
+            (void)app_kill((uint64_t)getpid(), SIGPIPE, &pm_res);
         } else if (
             raise_sigxfsz
-            && err == MICROS_APPLICATION_CLIENT_OK
+            && err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE
         ) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+            (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
         return fail_transfer(err, res.result);
     }
@@ -198,9 +198,9 @@ ssize_t write(int fd, const void *buf, size_t count)
 
 ssize_t pread(int fd, void *buf, size_t count, off_t offset)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client = NULL;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client = NULL;
     size_t chunk;
     int slot = -1;
 
@@ -220,26 +220,26 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
             return -1;
         }
     }
-    err = micros_application_map_pread(
+    err = app_map_pread(
         client, (uint32_t)fd, VFS_MAP_IO_USER_FD, offset, chunk, &res
     );
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     if (slot >= 0) {
         micros_posix_release_client(slot);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : VFS_RESULT_IO);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
     }
     return (ssize_t)res.count;
 }
 
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client = NULL;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client = NULL;
     size_t chunk;
     int slot = -1;
 
@@ -259,34 +259,34 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
             return -1;
         }
     }
-    err = micros_application_map_pwrite(
+    err = app_map_pwrite(
         client, (uint32_t)fd, VFS_MAP_IO_USER_FD, offset, (const uint8_t *)buf, chunk, &res
     );
     if (slot >= 0) {
         micros_posix_release_client(slot);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+            (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
-        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : VFS_RESULT_IO);
+        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
     }
     return (ssize_t)res.count;
 }
 
 int close(int fd)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_close((uint32_t)fd, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    err = app_close((uint32_t)fd, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -302,8 +302,8 @@ int posix_close(int fildes, int flag)
 
 off_t lseek(int fd, off_t offset, int whence)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return (off_t)micros_posix_set_errno(EBADF);
@@ -311,8 +311,8 @@ off_t lseek(int fd, off_t offset, int whence)
     if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) {
         return (off_t)micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_lseek((uint32_t)fd, offset, (uint32_t)whence, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_lseek((uint32_t)fd, offset, (uint32_t)whence, &res);
+    if (err != APP_CLIENT_OK) {
         return (off_t)micros_posix_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_RANGE) {
@@ -326,14 +326,14 @@ off_t lseek(int fd, off_t offset, int whence)
 
 int dup(int oldfd)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_dup((uint32_t)oldfd, 0, 0, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_dup((uint32_t)oldfd, 0, 0, &res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     if (
@@ -351,8 +351,8 @@ int dup(int oldfd)
 
 int dup2(int oldfd, int newfd)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (
         oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY
@@ -360,8 +360,8 @@ int dup2(int oldfd, int newfd)
     ) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_dup2((uint32_t)oldfd, (uint32_t)newfd, 0, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_dup2((uint32_t)oldfd, (uint32_t)newfd, 0, &res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_NO_SPACE) {
@@ -375,8 +375,8 @@ int dup2(int oldfd, int newfd)
 
 int dup3(int oldfd, int newfd, int flags)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
     uint32_t fd_flags = 0;
 
     if ((flags & ~(O_CLOEXEC | O_CLOFORK)) != 0) {
@@ -396,8 +396,8 @@ int dup3(int oldfd, int newfd, int flags)
     if ((flags & O_CLOFORK) != 0) {
         fd_flags |= VFS_FD_CLOFORK;
     }
-    err = micros_application_dup3((uint32_t)oldfd, (uint32_t)newfd, fd_flags, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_dup3((uint32_t)oldfd, (uint32_t)newfd, fd_flags, &res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     if (res.result == VFS_RESULT_NO_SPACE) {
@@ -411,8 +411,8 @@ int dup3(int oldfd, int newfd, int flags)
 
 int pipe2(int pipefd[2], int flags)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
     uint32_t fd_flags = 0;
     uint32_t open_flags = 0;
 
@@ -431,8 +431,8 @@ int pipe2(int pipefd[2], int flags)
     if ((flags & O_NONBLOCK) != 0) {
         open_flags |= VFS_OPEN_NONBLOCK;
     }
-    err = micros_application_pipe_flags(fd_flags, open_flags, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_pipe_flags(fd_flags, open_flags, &res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     if (
@@ -456,15 +456,15 @@ int pipe(int pipefd[2])
 
 static int uni_sync_fd(int fd)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_fsync((uint32_t)fd, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_NOT_SEEKABLE) {
+    err = app_fsync((uint32_t)fd, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_NOT_SEEKABLE) {
             return micros_posix_set_errno(EINVAL);
         }
         return micros_posix_fail_vfs(err, res.result);
@@ -484,9 +484,9 @@ int fdatasync(int fd)
 
 int unlinkat(int fd, const char *path, int flag)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
     int slot = -1;
@@ -504,11 +504,11 @@ int unlinkat(int fd, const char *path, int flag)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_unlinkat(
+    err = app_unlinkat(
         client, has_dirfd, dirfd, path, (flag & AT_REMOVEDIR) != 0, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -526,9 +526,9 @@ int rmdir(const char *pathname)
 
 int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_old = false;
     bool has_new = false;
     uint32_t old_dirfd = 0;
@@ -546,11 +546,11 @@ int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_renameat(
+    err = app_renameat(
         client, has_old, old_dirfd, oldpath, has_new, new_dirfd, newpath, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -563,9 +563,9 @@ int rename(const char *oldpath, const char *newpath)
 
 int linkat(int fd1, const char *path1, int fd2, const char *path2, int flag)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_old = false;
     bool has_new = false;
     uint32_t old_dirfd = 0;
@@ -586,12 +586,12 @@ int linkat(int fd1, const char *path1, int fd2, const char *path2, int flag)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_linkat(
+    err = app_linkat(
         client, has_old, old_dirfd, path1, has_new, new_dirfd, path2,
         (flag & AT_SYMLINK_FOLLOW) == 0, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -604,9 +604,9 @@ int link(const char *oldpath, const char *newpath)
 
 int symlinkat(const char *target, int fd, const char *linkpath)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
     int slot = -1;
@@ -633,9 +633,9 @@ int symlinkat(const char *target, int fd, const char *linkpath)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_symlinkat(client, target, has_dirfd, dirfd, linkpath, &res);
+    err = app_symlinkat(client, target, has_dirfd, dirfd, linkpath, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -648,9 +648,9 @@ int symlink(const char *target, const char *linkpath)
 
 ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t bufsize)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
     size_t path_len;
@@ -682,8 +682,8 @@ ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_readlinkat(client, has_dirfd, dirfd, path, bufsize, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
+    err = app_readlinkat(client, has_dirfd, dirfd, path, bufsize, &res);
+    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     clear_len = res.count > path_len + 1U ? (size_t)res.count : path_len + 1U;
@@ -692,7 +692,7 @@ ssize_t readlinkat(int fd, const char *restrict path, char *restrict buf, size_t
     }
     (void)micros_runtime_memset(client->page, 0, clear_len);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (ssize_t)res.count;
@@ -705,9 +705,9 @@ ssize_t readlink(const char *restrict path, char *restrict buf, size_t bufsize)
 
 int truncate(const char *path, off_t length)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (!micros_posix_check_path(path)) {
@@ -720,14 +720,14 @@ int truncate(const char *path, off_t length)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_truncate(client, path, (uint64_t)length, &res);
+    err = app_truncate(client, path, (uint64_t)length, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+            (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -736,8 +736,8 @@ int truncate(const char *path, off_t length)
 
 int ftruncate(int fd, off_t length)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
@@ -745,13 +745,13 @@ int ftruncate(int fd, off_t length)
     if (length < 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_ftruncate((uint32_t)fd, (uint64_t)length, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK
+    err = app_ftruncate((uint32_t)fd, (uint64_t)length, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE) {
-            struct micros_application_pm_result pm_res = {0};
+            struct app_pm_result pm_res = {0};
 
-            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+            (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -760,9 +760,9 @@ int ftruncate(int fd, off_t length)
 
 int chdir(const char *path)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (!micros_posix_check_path(path)) {
@@ -772,9 +772,9 @@ int chdir(const char *path)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_chdir(client, path, &res);
+    err = app_chdir(client, path, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -782,9 +782,9 @@ int chdir(const char *path)
 
 int chroot(const char *path)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (!micros_posix_check_path(path)) {
@@ -794,9 +794,9 @@ int chroot(const char *path)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_chroot(client, path, &res);
+    err = app_chroot(client, path, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -810,9 +810,9 @@ int mount(
     const void *data
 )
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (target == NULL || target[0] == '\0') {
@@ -825,12 +825,12 @@ int mount(
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_mount(
+    err = app_mount(
         client, source, target, filesystemtype, (uint32_t)mountflags,
         (const char *)data, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -838,9 +838,9 @@ int mount(
 
 int umount2(const char *target, int flags)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (target == NULL || target[0] == '\0') {
@@ -855,9 +855,9 @@ int umount2(const char *target, int flags)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_umount(client, target, 0U, &res);
+    err = app_umount(client, target, 0U, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -870,9 +870,9 @@ int umount(const char *target)
 
 int swapon(const char *path, int swapflags)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     char resolved[PATH_MAX];
     const char *send_path = path;
     int slot = -1;
@@ -895,9 +895,9 @@ int swapon(const char *path, int swapflags)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_swapon(client, send_path, (uint32_t)swapflags, &res);
+    err = app_swapon(client, send_path, (uint32_t)swapflags, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -905,9 +905,9 @@ int swapon(const char *path, int swapflags)
 
 int swapoff(const char *path)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
 
     if (path == NULL || path[0] == '\0') {
@@ -917,9 +917,9 @@ int swapoff(const char *path)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_swapoff(client, path, &res);
+    err = app_swapoff(client, path, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -979,18 +979,18 @@ static void blkdev_fill_status(
 
 static int blkdev_call(struct blkctl_wire *w)
 {
-    struct micros_application_vfs_result res = {0};
-    struct micros_application_client *client;
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    struct app_client *client;
+    enum app_client_error err;
     int slot = -1;
 
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_blkctl(client, w, &res);
+    err = app_blkctl(client, w, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1158,14 +1158,14 @@ int micros_crypt_status(const char *map_name, struct micros_blkdev_status *statu
 
 int fchdir(int fd)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_fchdir((uint32_t)fd, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    err = app_fchdir((uint32_t)fd, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1313,9 +1313,9 @@ char *getcwd(char *buf, size_t size)
 
 int faccessat(int fd, const char *path, int amode, int flag)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
     uint32_t vfs_mode;
@@ -1335,9 +1335,9 @@ int faccessat(int fd, const char *path, int amode, int flag)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_faccessat(client, has_dirfd, dirfd, path, vfs_mode, &res);
+    err = app_faccessat(client, has_dirfd, dirfd, path, vfs_mode, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1350,9 +1350,9 @@ int access(const char *pathname, int mode)
 
 int fchownat(int fd, const char *path, uid_t owner, gid_t group, int flag)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     bool has_dirfd = false;
     uint32_t dirfd = 0;
     int slot = -1;
@@ -1370,11 +1370,11 @@ int fchownat(int fd, const char *path, uid_t owner, gid_t group, int flag)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_fchownat(
+    err = app_fchownat(
         client, has_dirfd, dirfd, path, owner, group, (flag & AT_SYMLINK_NOFOLLOW) != 0, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1392,14 +1392,14 @@ int lchown(const char *pathname, uid_t owner, gid_t group)
 
 int fchown(int fd, uid_t owner, gid_t group)
 {
-    struct micros_application_vfs_result res = {0};
-    enum micros_application_client_error err;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    err = micros_application_fchown((uint32_t)fd, owner, group, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+    err = app_fchown((uint32_t)fd, owner, group, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1428,10 +1428,10 @@ static void micros_posix_reset_pid_cache(void)
 
 pid_t _Fork(void)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_posix_fork_call(&res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = micros_posix_fork_call(&res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
@@ -1474,8 +1474,8 @@ pid_t _Fork(void)
 
 pid_t fork(void)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
     void (*sysv_prep)(void);
     void (*slog_prep)(void);
     bool locked_sysv = false;
@@ -1499,7 +1499,7 @@ pid_t fork(void)
     }
     micros_posix_crt_atfork_prepare();
     err = micros_posix_fork_call(&res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         micros_posix_crt_atfork_parent();
         if (locked_syslog) {
             void (*slog_parent)(void) =
@@ -1610,8 +1610,8 @@ static __attribute__((noinline)) bool try_execve_shebang(
     size_t argc,
     const char *const *ev,
     size_t envc,
-    struct micros_application_pm_result *res_out,
-    enum micros_application_client_error *err_out,
+    struct app_pm_result *res_out,
+    enum app_client_error *err_out,
     int *override_errno
 )
 {
@@ -1623,7 +1623,7 @@ static __attribute__((noinline)) bool try_execve_shebang(
     size_t new_argc = 0U;
     void (*pre_exec)(void);
     bool prepared_sysv = false;
-    struct micros_application_client *client;
+    struct app_client *client;
     int slot = -1;
 
     *override_errno = 0;
@@ -1707,7 +1707,7 @@ static __attribute__((noinline)) bool try_execve_shebang(
         free(sb);
         return true;
     }
-    *err_out = micros_application_exec(
+    *err_out = app_exec(
         client, sb->interp, sb->new_av, new_argc, ev, envc, res_out
     );
     micros_posix_release_client(slot);
@@ -1727,9 +1727,9 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
 {
     size_t argc = 0;
     size_t envc = 0;
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
     bool prepared_sysv = false;
     void (*pre_exec)(void);
@@ -1780,7 +1780,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
         }
         return -1;
     }
-    err = micros_application_exec(client, pathname, av, argc, ev, envc, &res);
+    err = app_exec(client, pathname, av, argc, ev, envc, &res);
     micros_posix_release_client(slot);
     if (prepared_sysv) {
         void (*exec_failed)(void) =
@@ -1790,7 +1790,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
             exec_failed();
         }
     }
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_EXECUTABLE) {
+    if (err == APP_CLIENT_OK && res.result == PM_RESULT_EXECUTABLE) {
         int override_err = 0;
 
         if (try_execve_shebang(pathname, av, argc, ev, envc, &res, &err, &override_err)) {
@@ -1799,7 +1799,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
             }
         }
     }
-    if (err == MICROS_APPLICATION_CLIENT_OK) {
+    if (err == APP_CLIENT_OK) {
         if (res.result == PM_RESULT_NOT_FOUND) {
             return micros_posix_set_errno(ENOENT);
         }
@@ -1814,9 +1814,9 @@ int fexecve(int fd, char *const argv[], char *const envp[])
 {
     size_t argc = 0;
     size_t envc = 0;
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
-    struct micros_application_client *client;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
+    struct app_client *client;
     int slot = -1;
     bool prepared_sysv = false;
     void (*pre_exec)(void);
@@ -1871,7 +1871,7 @@ int fexecve(int fd, char *const argv[], char *const envp[])
         }
         return -1;
     }
-    err = micros_application_fexec(client, (uint32_t)fd, av, argc, ev, envc, &res);
+    err = app_fexec(client, (uint32_t)fd, av, argc, ev, envc, &res);
     micros_posix_release_client(slot);
     if (prepared_sysv) {
         void (*exec_failed)(void) =
@@ -1881,7 +1881,7 @@ int fexecve(int fd, char *const argv[], char *const envp[])
             exec_failed();
         }
     }
-    if (err == MICROS_APPLICATION_CLIENT_OK) {
+    if (err == APP_CLIENT_OK) {
         if (res.result == PM_RESULT_ACCESS) {
             return micros_posix_set_errno(EACCES);
         }
@@ -2085,11 +2085,11 @@ pid_t getpid(void)
 {
     if (__atomic_load_n(&posix_pid_synced, __ATOMIC_ACQUIRE) == 0) {
         int saved_errno = errno;
-        struct micros_application_container_info info = {0};
-        struct micros_application_pm_result cres = {0};
+        struct app_container_info info = {0};
+        struct app_pm_result cres = {0};
 
-        if (micros_application_container_get_info(&info, NULL, 0U, &cres)
-                == MICROS_APPLICATION_CLIENT_OK
+        if (app_container_get_info(&info, NULL, 0U, &cres)
+                == APP_CLIENT_OK
             && cres.result == PM_RESULT_OK
             && info.ns_pid != 0U) {
             micros_application_pid = info.ns_pid;
@@ -2103,17 +2103,17 @@ pid_t getpid(void)
 pid_t getppid(void)
 {
     int saved_errno = errno;
-    struct micros_application_container_info info = {0};
-    struct micros_application_pm_result cres = {0};
+    struct app_container_info info = {0};
+    struct app_pm_result cres = {0};
 
-    if (micros_application_container_get_info(&info, NULL, 0U, &cres)
-            == MICROS_APPLICATION_CLIENT_OK
+    if (app_container_get_info(&info, NULL, 0U, &cres)
+            == APP_CLIENT_OK
         && cres.result == PM_RESULT_OK) {
         errno = saved_errno;
         return (pid_t)info.ns_ppid;
     }
 
-    struct micros_application_client *client;
+    struct app_client *client;
     int slot = -1;
     uint64_t ppid = 1;
     enum pm_result pm_res = PM_RESULT_OK;
@@ -2121,8 +2121,8 @@ pid_t getppid(void)
     client = micros_posix_acquire_client(&slot);
     if (client != NULL) {
         if (
-            micros_application_getppid(client, &ppid, &pm_res)
-                != MICROS_APPLICATION_CLIENT_OK
+            app_getppid(client, &ppid, &pm_res)
+                != APP_CLIENT_OK
             || pm_res != PM_RESULT_OK
         ) {
             ppid = 1;
@@ -2135,14 +2135,14 @@ pid_t getppid(void)
 
 int setpgid(pid_t pid, pid_t pgid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (pid < 0 || pgid < 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_setpgid((uint64_t)pid, (uint64_t)pgid, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_setpgid((uint64_t)pid, (uint64_t)pgid, &res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.result == PM_RESULT_ACCESS) {
@@ -2156,14 +2156,14 @@ int setpgid(pid_t pid, pid_t pgid)
 
 pid_t getpgid(pid_t pid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (pid < 0) {
         return (pid_t)micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_getpgid((uint64_t)pid, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_getpgid((uint64_t)pid, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2176,10 +2176,10 @@ pid_t getpgrp(void)
 
 pid_t setsid(void)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setsid(&res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setsid(&res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2187,14 +2187,14 @@ pid_t setsid(void)
 
 pid_t getsid(pid_t pid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (pid < 0) {
         return (pid_t)micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_getsid((uint64_t)pid, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_getsid((uint64_t)pid, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2202,14 +2202,14 @@ pid_t getsid(pid_t pid)
 
 pid_t tcgetpgrp(int fd)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return (pid_t)micros_posix_set_errno(EBADF);
     }
-    err = micros_application_tcgetpgrp((uint32_t)fd, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_tcgetpgrp((uint32_t)fd, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2217,8 +2217,8 @@ pid_t tcgetpgrp(int fd)
 
 int tcsetpgrp(int fd, pid_t pgrp)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
@@ -2226,53 +2226,53 @@ int tcsetpgrp(int fd, pid_t pgrp)
     if (pgrp <= 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_tcsetpgrp((uint32_t)fd, (uint64_t)pgrp, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_tcsetpgrp((uint32_t)fd, (uint64_t)pgrp, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
 }
 
-static bool uni_getcred(struct micros_application_cred_result *out)
+static bool uni_getcred(struct app_cred_result *out)
 {
-    return micros_application_getcred(out) == MICROS_APPLICATION_CLIENT_OK
+    return app_getcred(out) == APP_CLIENT_OK
         && out->result == PM_RESULT_OK;
 }
 
 uid_t getuid(void)
 {
-    struct micros_application_cred_result c = {0};
+    struct app_cred_result c = {0};
 
     return uni_getcred(&c) ? c.ruid : 0;
 }
 
 uid_t geteuid(void)
 {
-    struct micros_application_cred_result c = {0};
+    struct app_cred_result c = {0};
 
     return uni_getcred(&c) ? c.euid : 0;
 }
 
 gid_t getgid(void)
 {
-    struct micros_application_cred_result c = {0};
+    struct app_cred_result c = {0};
 
     return uni_getcred(&c) ? c.rgid : 0;
 }
 
 gid_t getegid(void)
 {
-    struct micros_application_cred_result c = {0};
+    struct app_cred_result c = {0};
 
     return uni_getcred(&c) ? c.egid : 0;
 }
 
 int setuid(uid_t uid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setuid(uid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setuid(uid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2280,10 +2280,10 @@ int setuid(uid_t uid)
 
 int seteuid(uid_t euid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_seteuid(euid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_seteuid(euid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2291,10 +2291,10 @@ int seteuid(uid_t euid)
 
 int setreuid(uid_t ruid, uid_t euid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setreuid(ruid, euid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setreuid(ruid, euid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2302,14 +2302,14 @@ int setreuid(uid_t ruid, uid_t euid)
 
 int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid)
 {
-    struct micros_application_cred_result c = {0};
-    enum micros_application_client_error err;
+    struct app_cred_result c = {0};
+    enum app_client_error err;
 
     if (ruid == NULL || euid == NULL || suid == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    err = micros_application_getcred(&c);
-    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != PM_RESULT_OK) {
+    err = app_getcred(&c);
+    if (err != APP_CLIENT_OK || c.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, c.result);
     }
     *ruid = c.ruid;
@@ -2320,10 +2320,10 @@ int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid)
 
 int setresuid(uid_t ruid, uid_t euid, uid_t suid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setresuid(ruid, euid, suid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setresuid(ruid, euid, suid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2331,10 +2331,10 @@ int setresuid(uid_t ruid, uid_t euid, uid_t suid)
 
 int setgid(gid_t gid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setgid(gid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setgid(gid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2342,10 +2342,10 @@ int setgid(gid_t gid)
 
 int setegid(gid_t egid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setegid(egid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setegid(egid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2353,10 +2353,10 @@ int setegid(gid_t egid)
 
 int setregid(gid_t rgid, gid_t egid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setregid(rgid, egid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setregid(rgid, egid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2364,14 +2364,14 @@ int setregid(gid_t rgid, gid_t egid)
 
 int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
 {
-    struct micros_application_cred_result c = {0};
-    enum micros_application_client_error err;
+    struct app_cred_result c = {0};
+    enum app_client_error err;
 
     if (rgid == NULL || egid == NULL || sgid == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    err = micros_application_getcred(&c);
-    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != PM_RESULT_OK) {
+    err = app_getcred(&c);
+    if (err != APP_CLIENT_OK || c.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, c.result);
     }
     *rgid = c.rgid;
@@ -2382,10 +2382,10 @@ int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
 
 int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_setresgid(rgid, egid, sgid, &res);
+    struct app_pm_result res = {0};
+    enum app_client_error err = app_setresgid(rgid, egid, sgid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2393,10 +2393,10 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
 
 int getgroups(int size, gid_t list[])
 {
-    struct micros_application_groups_result grps = {0};
-    enum micros_application_client_error err = micros_application_getgroups(&grps);
+    struct app_groups_result grps = {0};
+    enum app_client_error err = app_getgroups(&grps);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || grps.result != PM_RESULT_OK) {
+    if (err != APP_CLIENT_OK || grps.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, grps.result);
     }
     if (size < 0) {
@@ -2419,14 +2419,14 @@ int getgroups(int size, gid_t list[])
 
 int setgroups(size_t size, const gid_t *list)
 {
-    struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err;
+    struct app_pm_result res = {0};
+    enum app_client_error err;
 
     if (size > PM_CRED_GROUPS_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_setgroups((uint32_t)size, list, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+    err = app_setgroups((uint32_t)size, list, &res);
+    if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2463,10 +2463,10 @@ int usleep(useconds_t usec)
 
 unsigned int alarm(unsigned int seconds)
 {
-    struct micros_application_time_result tr = {0};
+    struct app_time_result tr = {0};
 
     if (
-        micros_application_alarm(seconds, &tr) == MICROS_APPLICATION_CLIENT_OK
+        app_alarm(seconds, &tr) == APP_CLIENT_OK
         && tr.result == PM_RESULT_OK
     ) {
         return tr.value_u32;

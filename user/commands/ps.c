@@ -8,10 +8,10 @@
 #include "micros/application_runtime.h"
 #include "user/common/text.h"
 
-static struct micros_application_client ps_client;
+static struct app_client ps_client;
 static union {
-    struct micros_application_process_snapshot pm;
-    struct micros_application_system_process_snapshot sys;
+    struct app_process_snapshot pm;
+    struct app_system_process_snapshot sys;
 } ps_snap;
 static uint8_t ps_line[256];
 
@@ -63,13 +63,13 @@ static int ps_write(
     enum vfs_result result;
 
     if (
-        micros_application_write_all(
+        app_write_all(
             &ps_client,
             descriptor,
             bytes,
             size,
             &result
-        ) != MICROS_APPLICATION_CLIENT_OK
+        ) != APP_CLIENT_OK
     ) {
         return -1;
     }
@@ -621,11 +621,11 @@ int micros_ps_run(
     }
     if (argc == 1) {
         if (
-            micros_application_process_list(
+            app_process_list(
                 &ps_client,
                 &ps_snap.pm,
                 &result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }
@@ -655,11 +655,11 @@ int micros_ps_run(
             return ps_write_error() ? 1 : -1;
         }
         if (
-            micros_application_system_process_list(
+            app_system_process_list(
                 &ps_client,
                 &ps_snap.sys,
                 &result
-            ) != MICROS_APPLICATION_CLIENT_OK
+            ) != APP_CLIENT_OK
         ) {
             return -1;
         }

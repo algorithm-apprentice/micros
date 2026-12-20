@@ -17,14 +17,14 @@ static void fixed_q16_to_ieee754_double(uint32_t fixed, double *out)
 
 int getloadinfo(struct micros_load_info *info)
 {
-    struct micros_application_pm_result pm_res;
-    enum micros_application_client_error err;
+    struct app_pm_result pm_res;
+    enum app_client_error err;
 
     if (info == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    err = micros_application_load_info(info, &pm_res);
-    if (err != MICROS_APPLICATION_CLIENT_OK) {
+    err = app_load_info(info, &pm_res);
+    if (err != APP_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
     if (pm_res.result != PM_RESULT_OK) {
