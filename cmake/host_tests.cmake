@@ -1867,50 +1867,6 @@ add_executable(
     lib/tty/tty_ldisc.c
 )
 add_executable(
-    posix_shell_test
-    tests/host/posix_shell_test.c
-    user/posix_sh/psh_arith.c
-    user/posix_sh/psh_lexer.c
-    user/posix_sh/psh_parse.c
-    user/posix_sh/psh_expand.c
-    user/posix_sh/psh_vars.c
-    user/posix_sh/psh_jobs.c
-    user/posix_sh/psh_builtins.c
-    user/posix_sh/psh_edit.c
-    user/posix_sh/psh_exec.c
-    user/posix_sh/psh_main.c
-)
-target_compile_definitions(posix_shell_test PRIVATE MICROS_HOST_TEST=1)
-add_executable(
-    posix_utils_test
-    tests/host/posix_utils_test.c
-    user/posix_utils/pu_algo.c
-    user/posix_utils/pu_fs.c
-    user/posix_utils/pu_text.c
-    user/posix_utils/pu_sys.c
-)
-add_executable(
-    posix_ext_utils_test
-    tests/host/posix_ext_utils_test.c
-    user/posix_ext_utils/xu_common.c
-    user/posix_ext_utils/xu_sed.c
-    user/posix_ext_utils/xu_awk.c
-    user/posix_ext_utils/xu_find.c
-    user/posix_ext_utils/xu_xargs.c
-    user/posix_ext_utils/xu_diff.c
-    user/posix_ext_utils/xu_pax.c
-)
-add_executable(
-    posix_base_utils_test
-    tests/host/posix_base_utils_test.c
-    user/posix_base_utils/bu_main.c
-    user/posix_base_utils/bu_text.c
-    user/posix_base_utils/bu_fmt.c
-    user/posix_base_utils/bu_sys.c
-    user/posix_base_utils/bu_mount.c
-)
-target_compile_definitions(posix_base_utils_test PRIVATE MICROS_HOST_TEST=1)
-add_executable(
     posix_tool_utils_test
     tests/host/posix_tool_utils_test.c
     user/posix_tool_utils/tu_main.c
@@ -2478,10 +2434,6 @@ foreach(
         posix_spawn_test
         posix_xsi_test
         tty_ldisc_test
-        posix_shell_test
-        posix_utils_test
-        posix_ext_utils_test
-        posix_base_utils_test
         posix_tool_utils_test
         posix_auth_utils_test
         posix_net_utils_test
@@ -2578,10 +2530,6 @@ add_test(NAME posix-issue8 COMMAND posix_issue8_test)
 add_test(NAME posix-spawn COMMAND posix_spawn_test)
 add_test(NAME posix-xsi COMMAND posix_xsi_test)
 add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
-add_test(NAME posix-shell COMMAND posix_shell_test)
-add_test(NAME posix-utils COMMAND posix_utils_test)
-add_test(NAME posix-ext-utils COMMAND posix_ext_utils_test)
-add_test(NAME posix-base-utils COMMAND posix_base_utils_test)
 add_test(NAME posix-tool-utils COMMAND posix_tool_utils_test)
 add_test(NAME posix-auth-utils COMMAND posix_auth_utils_test)
 add_test(NAME posix-net-utils COMMAND posix_net_utils_test)
@@ -2658,10 +2606,6 @@ add_dependencies(
     posix_spawn_test
     posix_xsi_test
     tty_ldisc_test
-    posix_shell_test
-    posix_utils_test
-    posix_ext_utils_test
-    posix_base_utils_test
     posix_tool_utils_test
     posix_auth_utils_test
     posix_net_utils_test
@@ -2737,10 +2681,6 @@ add_dependencies(
     posix_spawn_test
     posix_xsi_test
     tty_ldisc_test
-    posix_shell_test
-    posix_utils_test
-    posix_ext_utils_test
-    posix_base_utils_test
     posix_tool_utils_test
     posix_auth_utils_test
     posix_net_utils_test

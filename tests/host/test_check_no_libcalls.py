@@ -84,7 +84,7 @@ class CollectTargetObjectsTest(unittest.TestCase):
             rng_lib_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "lib" / "virtio" / "virtio_rng.c.obj"
             rng_hosted_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "user" / "drivers" / "virtio_rngd.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
-            app_obj = build / "CMakeFiles" / "micros_posix_utils.dir" / "user" / "posix_utils" / "u.c.obj"
+            app_obj = build / "CMakeFiles" / "micros_posix_net_utils.dir" / "user" / "posix_net_utils" / "u.c.obj"
             for path in (
                 k_obj,
                 s_obj,

@@ -92,7 +92,7 @@ jobs:
           test -x "$python_bin"
           printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
 
-      - name: Configure, build, and run all 117 host CTests plus fast Python suite
+      - name: Configure, build, and run all 114 host CTests plus fast Python suite
         env:
           OPENSSL_CONF: /dev/null
           SSL_CERT_FILE: /dev/null
