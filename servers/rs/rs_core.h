@@ -17,6 +17,8 @@ struct rs_service {
     bool has_checkpoint;
     bool auto_ready;
     bool has_hw_policy;
+    bool update_has_hw_policy;
+    bool update_hw_transferred;
     uint8_t state;
     uint8_t state_policy;
     uint8_t max_restarts;
@@ -26,14 +28,19 @@ struct rs_service {
     uint8_t heartbeat_limit;
     uint8_t missed_heartbeats;
     uint8_t label_length;
+    uint8_t reserved0;
     uint16_t active_pos;
+    uint16_t update_count;
+    uint16_t reserved2;
     endpoint_t endpoint;
     endpoint_t last_crashed_endpoint;
+    endpoint_t update_endpoint;
     uint32_t instance_id;
     uint32_t reserved1;
     uint64_t sched_quantum;
     uint64_t checkpoint;
     struct rs_hw_policy hw_policy;
+    struct rs_hw_policy update_hw_policy;
     char label[RS_LABEL_BUFFER_SIZE];
 };
 
