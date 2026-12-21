@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 interactive /bin/sh (libedit), 73 coreutils, and bmake (M22.1)."""
+"""Two-boot 4-hart QEMU verification of the standalone micros + unmodified NetBSD 10 ext2 OS (M22.2)."""
 
 from __future__ import annotations
 

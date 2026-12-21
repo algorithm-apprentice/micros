@@ -107,6 +107,7 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
 
             # Security-critical POSIX modes are preserved on Unix filesystems.
             if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
                 self.assertEqual(stat.S_IMODE((staging / "tmp").stat().st_mode), 0o1777)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "shadow").stat().st_mode), 0o600)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "sudoers").stat().st_mode), 0o440)
@@ -117,6 +118,51 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
                     (staging / "bin" / "autils").stat().st_ino,
                 )
 
+    def test_extra_file_replaces_symlink_without_touching_target_and_ignores_host_umask(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="micros-nb-img-sym-") as tmp:
+            base = Path(tmp)
+            app_dir, nb_root, fake_mount = _make_fake_inputs(base)
+            # Install an absolute host-pointing symlink in the fake NetBSD rootfs
+            # (mirroring /usr/bin/make -> /bin/bmake) and a host sentinel file.
+            sentinel = base / "host-sentinel"
+            sentinel.write_text("UNTOUCHED\n", encoding="ascii")
+            (nb_root / "usr" / "bin").mkdir(parents=True, exist_ok=True)
+            os.symlink(str(sentinel), nb_root / "usr" / "bin" / "make")
+            (nb_root / "usr" / "share" / "mk").mkdir(parents=True, exist_ok=True)
+            (nb_root / "usr" / "share" / "mk" / "sys.mk").write_text("# mk\n", encoding="ascii")
+
+            override = base / "override"
+            override.write_text("OVERRIDE\n", encoding="ascii")
+            staging = base / "staging"
+
+            old_umask = os.umask(0o077)
+            try:
+                nb_img.assemble_netbsd_os_tree(
+                    repo_root=REPO_ROOT,
+                    app_dir=app_dir,
+                    netbsd_rootfs=nb_root,
+                    staging_dir=staging,
+                    prebuilt_mount=fake_mount,
+                    extra_files=(
+                        ("/usr/bin/make", override, 0o755),
+                        ("/usr/share/nbtest/a.txt", override, 0o644),
+                    ),
+                )
+            finally:
+                os.umask(old_umask)
+
+            # Replacing a symlink in staging must NOT write through to the host target.
+            self.assertEqual(sentinel.read_text(encoding="ascii"), "UNTOUCHED\n")
+            make_dst = staging / "usr" / "bin" / "make"
+            self.assertFalse(make_dst.is_symlink())
+            self.assertEqual(make_dst.read_text(encoding="ascii"), "OVERRIDE\n")
+
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "share" / "mk").stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "share" / "nbtest").stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "include" / "sys").stat().st_mode), 0o755)
+
     def test_rejects_traversal_and_invalid_size(self) -> None:
         with tempfile.TemporaryDirectory(prefix="micros-nb-img-bad-") as tmp:
             base = Path(tmp)
@@ -124,14 +170,27 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             extra = base / "x"
             extra.write_text("x", encoding="ascii")
 
+            for bad_guest in ("/etc/../escape", "/..\\escape", "relative/path"):
+                with self.subTest(bad_guest=bad_guest), self.assertRaises(ValueError):
+                    nb_img.assemble_netbsd_os_tree(
+                        repo_root=REPO_ROOT,
+                        app_dir=app_dir,
+                        netbsd_rootfs=nb_root,
+                        staging_dir=base / "s1",
+                        prebuilt_mount=fake_mount,
+                        extra_files=((bad_guest, extra, None),),
+                    )
+            # Symlink parent traversal must be rejected.
+            (nb_root / "usr" / "share").mkdir(parents=True, exist_ok=True)
+            os.symlink("/tmp", nb_root / "usr" / "share" / "escape_dir")
             with self.assertRaises(ValueError):
                 nb_img.assemble_netbsd_os_tree(
                     repo_root=REPO_ROOT,
                     app_dir=app_dir,
                     netbsd_rootfs=nb_root,
-                    staging_dir=base / "s1",
+                    staging_dir=base / "s_sym",
                     prebuilt_mount=fake_mount,
-                    extra_files=(("/etc/../escape", extra, None),),
+                    extra_files=(("/usr/share/escape_dir/pwn", extra, None),),
                 )
             with self.assertRaises(ValueError):
                 nb_img.build_netbsd_os_image(

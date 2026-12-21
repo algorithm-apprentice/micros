@@ -112,6 +112,8 @@ static enum net_hw_probe_status net_hw_probe_gem(
     struct net_device_info *info_out
 )
 {
+    bool saw_error = false;
+
     for (uint32_t slot = 0U; slot < snap->slot_count; ++slot) {
         const struct device_slot_entry *entry = &snap->slots[slot];
         struct device_mmio_map_request req;
@@ -133,6 +135,7 @@ static enum net_hw_probe_status net_hw_probe_gem(
         req.quiesce_offset = GEM_REG_NWCTRL;
         req.quiesce_value = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+            saw_error = true;
             continue;
         }
         net_gem_dma = (struct cadence_gem_dma *)virtio_align_page(net_dma_raw);
@@ -171,15 +174,17 @@ static enum net_hw_probe_status net_hw_probe_gem(
             *info_out = net_gem_dev.info;
             return NET_HW_PROBE_FOUND;
         }
+        saw_error = true;
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
     }
-    return NET_HW_PROBE_NONE;
+    return saw_error ? NET_HW_PROBE_ERROR : NET_HW_PROBE_NONE;
 }
 
 static bool net_hw_probe_and_init(struct net_device_info *info_out)
 {
     struct device_slot_snapshot snap;
+    bool saw_error = false;
 
     net_hw_kind = NET_HW_NONE;
     net_zero(&snap, sizeof(snap));
@@ -227,6 +232,7 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
         req.quiesce_value = 0U;
         va = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
+            saw_error = true;
             continue;
         }
         net_virtio_dma = (struct virtio_net_dma *)virtio_align_page(net_dma_raw);
@@ -258,10 +264,19 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
             *info_out = net_virtio_dev.info;
             return true;
         }
+        saw_error = true;
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
     }
-    return net_hw_probe_gem(&snap, info_out) != NET_HW_PROBE_ERROR;
+    enum net_hw_probe_status gem_status = net_hw_probe_gem(&snap, info_out);
+
+    if (gem_status == NET_HW_PROBE_FOUND) {
+        return true;
+    }
+    if (gem_status == NET_HW_PROBE_ERROR) {
+        return false;
+    }
+    return !saw_error;
 }
 
 static bool net_hw_tx_frame(void *ctx, const uint8_t *frame, size_t len)

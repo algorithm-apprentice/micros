@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
 
@@ -125,22 +124,49 @@ static bool parse_options(
     return true;
 }
 
+static bool read_bounded_line(FILE *fp, char *buf, size_t cap, bool *truncated_out)
+{
+    *truncated_out = false;
+    if (fgets(buf, (int)cap, fp) == NULL) {
+        return false;
+    }
+    if (strchr(buf, '\n') == NULL && !feof(fp)) {
+        int ch;
+
+        *truncated_out = true;
+        while ((ch = fgetc(fp)) != EOF && ch != '\n') {
+        }
+    }
+    return true;
+}
+
 static int mount_list_active(void)
 {
     FILE *fp = fopen("/proc/mounts", "r");
     char line[512];
+    int rc = 0;
+    bool truncated = false;
 
     if (fp == NULL) {
         (void)fprintf(stderr, "mount: cannot open /proc/mounts: %s\n", strerror(errno));
         return 1;
     }
-    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+    while (read_bounded_line(fp, line, sizeof(line), &truncated)) {
         const char *p = line;
         char src[128];
         char tgt[128];
         char fstype[32];
         char opts[128];
 
+        if (truncated) {
+            (void)fprintf(
+                stderr,
+                "mount: /proc/mounts line exceeds %zu bytes\n",
+                sizeof(line) - 1U
+            );
+            rc = 1;
+            continue;
+        }
         if (
             next_field(&p, src, sizeof(src))
             && next_field(&p, tgt, sizeof(tgt))
@@ -152,7 +178,7 @@ static int mount_list_active(void)
     }
     (void)fclose(fp);
     (void)fflush(stdout);
-    return 0;
+    return rc;
 }
 
 static bool target_is_mounted(const char *target)
@@ -160,15 +186,19 @@ static bool target_is_mounted(const char *target)
     FILE *fp = fopen("/proc/mounts", "r");
     char line[512];
     bool found = false;
+    bool truncated = false;
 
     if (fp == NULL) {
         return false;
     }
-    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+    while (read_bounded_line(fp, line, sizeof(line), &truncated)) {
         const char *p = line;
         char src[128];
         char tgt[128];
 
+        if (truncated) {
+            continue;
+        }
         if (
             next_field(&p, src, sizeof(src))
             && next_field(&p, tgt, sizeof(tgt))
@@ -187,12 +217,13 @@ static int mount_all_fstab(void)
     FILE *fp = fopen("/etc/fstab", "r");
     char line[512];
     int rc = 0;
+    bool truncated = false;
 
     if (fp == NULL) {
         (void)fprintf(stderr, "mount: cannot open /etc/fstab: %s\n", strerror(errno));
         return 1;
     }
-    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+    while (read_bounded_line(fp, line, sizeof(line), &truncated)) {
         const char *p = line;
         char src[128];
         char tgt[128];
@@ -202,7 +233,19 @@ static int mount_all_fstab(void)
         while (*p == ' ' || *p == '\t') {
             ++p;
         }
-        if (*p == '\0' || *p == '\n' || *p == '\r' || *p == '#') {
+        if (*p == '#') {
+            continue;
+        }
+        if (truncated) {
+            (void)fprintf(
+                stderr,
+                "mount: /etc/fstab line exceeds %zu bytes\n",
+                sizeof(line) - 1U
+            );
+            rc = 1;
+            continue;
+        }
+        if (*p == '\0' || *p == '\n' || *p == '\r') {
             continue;
         }
         if (

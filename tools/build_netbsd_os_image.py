@@ -158,20 +158,53 @@ RC_FILES: tuple[tuple[str, str, int], ...] = (
 
 
 def _safe_rel_target(root: Path, guest_path: str) -> Path:
-    """Resolve an absolute guest path safely under root, rejecting traversal."""
-    if not guest_path.startswith("/") or "\x00" in guest_path:
-        raise ValueError(f"guest path must be absolute: {guest_path!r}")
+    """Resolve an absolute guest path safely under root, rejecting traversal and symlink hops."""
+    if not guest_path.startswith("/") or "\x00" in guest_path or "\\" in guest_path:
+        raise ValueError(f"guest path must be absolute POSIX path: {guest_path!r}")
     parts = [p for p in guest_path.split("/") if p]
     if not parts or any(p in (".", "..") for p in parts):
         raise ValueError(f"invalid guest path: {guest_path!r}")
-    resolved = root.joinpath(*parts)
+    cur = root
+    for part in parts[:-1]:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"guest path traverses symlink component: {guest_path!r}")
+    resolved = cur / parts[-1]
     if root not in resolved.parents:
         raise ValueError(f"guest path escapes root: {guest_path!r}")
     return resolved
 
 
+def _ensure_dir_mode(root: Path, target_dir: Path, mode: int = 0o755) -> None:
+    """Create missing directories under root with an explicit mode independent of host umask."""
+    if target_dir == root:
+        root.mkdir(parents=True, exist_ok=True)
+        os.chmod(root, mode)
+        return
+    rel = target_dir.relative_to(root)
+    cur = root
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"directory creation traverses symlink: {cur}")
+        if not cur.exists():
+            cur.mkdir()
+            os.chmod(cur, mode)
+        elif not cur.is_dir():
+            raise NotADirectoryError(f"expected directory, found file: {cur}")
+
+
+def _prepare_regular_file_target(dst: Path) -> None:
+    """Remove any existing file or symlink at dst so writes never follow guest symlinks."""
+    if dst.is_dir() and not dst.is_symlink():
+        raise IsADirectoryError(f"cannot overwrite directory with regular file: {dst}")
+    if dst.is_symlink() or dst.exists():
+        dst.unlink()
+
+
 def _copy_tree_preserving_symlinks(src_dir: Path, dst_dir: Path, *, mode: int | None = None) -> None:
     dst_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst_dir, 0o755)
     for item in sorted(src_dir.iterdir()):
         dst = dst_dir / item.name
         if dst.is_dir() and not dst.is_symlink():
@@ -195,7 +228,8 @@ def _copy_headers(src_dir: Path, dst_dir: Path) -> None:
     for item in sorted(src_dir.rglob("*.h")):
         rel = item.relative_to(src_dir)
         dst = dst_dir / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_dir_mode(dst_dir, dst.parent, 0o755)
+        _prepare_regular_file_target(dst)
         shutil.copy2(item, dst)
         os.chmod(dst, 0o644)
 
@@ -258,7 +292,7 @@ def assemble_netbsd_os_tree(
 ) -> None:
     """Populate staging_dir with a complete standalone micros + NetBSD 10 OS root tree."""
     staging_dir.mkdir(parents=True, exist_ok=True)
-    deferred_dir_modes: list[tuple[Path, int]] = []
+    deferred_dir_modes: list[tuple[Path, int]] = [(staging_dir, 0o755)]
     for rel, mode in ROOTFS_DIRECTORIES:
         d = staging_dir / rel
         d.mkdir(parents=True, exist_ok=True)
@@ -307,6 +341,7 @@ def assemble_netbsd_os_tree(
 
     # 4. Standalone micros /bin/mount + /bin/umount.
     mount_dst = staging_dir / "bin" / "mount"
+    _prepare_regular_file_target(mount_dst)
     if prebuilt_mount is not None:
         shutil.copy2(prebuilt_mount, mount_dst)
         os.chmod(mount_dst, 0o755)
@@ -347,14 +382,16 @@ def assemble_netbsd_os_tree(
     # 7. Optional caller-supplied extra files (e.g., test fixtures).
     for guest_dst, host_src, mode in extra_files:
         dst = _safe_rel_target(staging_dir, guest_dst)
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_dir_mode(staging_dir, dst.parent, 0o755)
+        _prepare_regular_file_target(dst)
         shutil.copy2(host_src, dst)
         if mode is not None:
             os.chmod(dst, mode)
 
     # 8. Assert zero legacy self-authored coreutils/shell suites leaked into the image.
     for forbidden in ("putils", "xutils", "butils"):
-        if (staging_dir / "bin" / forbidden).exists():
+        p = staging_dir / "bin" / forbidden
+        if p.exists() or p.is_symlink():
             raise RuntimeError(f"legacy self-authored suite must not exist in NetBSD OS image: /bin/{forbidden}")
 
     # Apply directory modes (including sticky 01777 and restricted 0700) last.

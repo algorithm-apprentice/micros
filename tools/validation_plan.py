@@ -1575,6 +1575,7 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
  ('kernel/vm_snapshot_validation.c', ('kernel/vm/vm_snapshot_validation.c',)))
 
 HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
+ 'tests/host/test_build_netbsd_os_image.py',
  'tests/host/test_tty_source_layout.py',
  'tests/host/elf_spawn_client_test.c',
  'tests/host/elf_spawn_resource_test.c',
@@ -2872,7 +2873,7 @@ GATE_INPUTS["test-qemu-sifive-u-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"]
     "lib/spi/",
     "lib/net_hw/",
 )
-GATE_INPUTS["test-qemu-sysroot-pie"] = GATE_INPUTS["test-qemu-os-full"] + (
+GATE_INPUTS["test-qemu-sysroot-pie"] = GATE_INPUTS["test-qemu-ext2-root"] + (
     "tools/run_qemu_sysroot_pie.py",
 )
 GATE_INPUTS["test-qemu-upstream-pkgs"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
@@ -2885,6 +2886,7 @@ GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] 
     "ports/upstream.json",
     "user/mount/",
     "tools/fetch_upstream.py",
+    "tools/build_upstream_pkgs.py",
     "tools/build_netbsd_userland.py",
     "tools/build_netbsd_os_image.py",
     "tools/run_qemu_netbsd_userland.py",
@@ -2988,8 +2990,10 @@ IMAGE_INPUTS["build-os-full-image"] = IMAGE_INPUTS["build-mfs-root-image"] + (
 IMAGE_INPUTS["build-netbsd-os-image"] = IMAGE_INPUTS["build-os-full-image"] + (
     "ports/upstream.json",
     "user/mount/",
+    "tools/micros-rv64-cc",
     "tools/fetch_upstream.py",
     "tools/build_sysroot.py",
+    "tools/build_upstream_pkgs.py",
     "tools/build_netbsd_userland.py",
     "tools/build_netbsd_os_image.py",
     "tools/generate_ext2_root_image.py",
