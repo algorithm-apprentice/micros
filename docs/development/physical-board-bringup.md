@@ -49,6 +49,28 @@ Build and package the unified 11-service OS image (`micros.elf`, flat `booti`
 cmake --workflow --preset package-board-image
 ```
 
+To build and package the standalone **NetBSD 10 native `ext2`** OS bundle
+(`build/riscv64-os-full/netbsd-board-image/` with `rootfs.img` built from
+scratch via `tools/build_netbsd_os_image.py`, zero `mfs-root.seed.img` overlay):
+
+```bash
+cmake --workflow --preset package-netbsd-board-image
+```
+
+Boot the standalone `netbsd-board-image` bundle directly on 4-hart QEMU `virt`
+(even without attaching a NIC; `micros-net-service` cleanly falls back to
+loopback-only networking when no VirtIO-Net or Cadence GEM device is present):
+
+```bash
+cp build/riscv64-os-full/netbsd-board-image/rootfs.img /tmp/micros-root.img
+qemu-system-riscv64 -machine virt,aia=none -cpu rv64 -smp 4 -m 256M \
+  -nographic -bios default \
+  -kernel build/riscv64-os-full/netbsd-board-image/micros.Image \
+  -global virtio-mmio.force-legacy=false \
+  -drive file=/tmp/micros-root.img,if=none,format=raw,id=hd0 \
+  -device virtio-blk-device,drive=hd0
+```
+
 The output directory `build/riscv64-os-full/board-image/` contains:
 
 | File | Purpose |

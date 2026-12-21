@@ -53,6 +53,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
     "test-qemu-shell",
+    "test-qemu-shell-sifive-u",
     "test-qemu-ds",
     "test-qemu-sched",
     "test-qemu-rs",
@@ -78,8 +79,18 @@ QEMU_WORKFLOWS = (
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
     "test-qemu-smp",
+    "test-qemu-smp-sifive-u",
+    "test-qemu-board-image",
     "test-qemu-net",
+    "test-qemu-virtio-periph",
+    "test-qemu-storage",
     "test-qemu-os-full",
+    "test-qemu-os-full-core",
+    "test-qemu-os-full-net",
+    "test-qemu-os-full-toolchain",
+    "test-qemu-ext2-root",
+    "test-qemu-nvme-ext2-root",
+    "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -87,6 +98,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-base-utils",
     "test-qemu-posix-conformance",
     "test-qemu-sysroot-pie",
+    "test-qemu-upstream-pkgs",
     "test-qemu-netbsd-userland",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -123,6 +135,7 @@ IMAGE_WORKFLOWS = (
     "build-application-images",
     "build-mfs-root-image",
     "build-os-full-image",
+    "build-netbsd-os-image",
 )
 
 IMAGE_INPUTS = {
@@ -1684,6 +1697,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
     "test-qemu-shell",
+    "test-qemu-shell-sifive-u",
     "test-qemu-ds",
     "test-qemu-sched",
     "test-qemu-rs",
@@ -1709,8 +1723,18 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
     "test-qemu-smp",
+    "test-qemu-smp-sifive-u",
+    "test-qemu-board-image",
     "test-qemu-net",
+    "test-qemu-virtio-periph",
+    "test-qemu-storage",
     "test-qemu-os-full",
+    "test-qemu-os-full-core",
+    "test-qemu-os-full-net",
+    "test-qemu-os-full-toolchain",
+    "test-qemu-ext2-root",
+    "test-qemu-nvme-ext2-root",
+    "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -1718,6 +1742,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-base-utils",
     "test-qemu-posix-conformance",
     "test-qemu-sysroot-pie",
+    "test-qemu-upstream-pkgs",
     "test-qemu-netbsd-userland",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -2807,13 +2832,61 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_os_full.py",
 )
+GATE_INPUTS["test-qemu-shell-sifive-u"] = GATE_INPUTS["test-qemu-shell"] + (
+    "kernel/platform/fdt.c",
+    "kernel/platform/plic.c",
+)
+GATE_INPUTS["test-qemu-smp-sifive-u"] = GATE_INPUTS["test-qemu-smp"] + (
+    "kernel/platform/fdt.c",
+    "kernel/platform/plic.c",
+)
+GATE_INPUTS["test-qemu-board-image"] = GATE_INPUTS["test-qemu-smp"] + (
+    "tools/package_board_image.py",
+    "tools/run_qemu_reloc_boot.py",
+)
+GATE_INPUTS["test-qemu-virtio-periph"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/virtio_periph_probe.c",
+    "lib/virtio/",
+    "lib/p9/",
+    "tools/run_qemu_virtio_periph.py",
+)
+GATE_INPUTS["test-qemu-storage"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/storage_probe.c",
+    "lib/blk/",
+    "lib/fs/",
+    "tools/run_qemu_storage.py",
+)
+GATE_INPUTS["test-qemu-os-full-core"] = GATE_INPUTS["test-qemu-os-full"]
+GATE_INPUTS["test-qemu-os-full-net"] = GATE_INPUTS["test-qemu-os-full"]
+GATE_INPUTS["test-qemu-os-full-toolchain"] = GATE_INPUTS["test-qemu-os-full"]
+GATE_INPUTS["test-qemu-ext2-root"] = GATE_INPUTS["test-qemu-os-full"] + (
+    "servers/mfs/ext2_root.c",
+    "tools/generate_ext2_root_image.py",
+    "tools/run_qemu_ext2_root.py",
+)
+GATE_INPUTS["test-qemu-nvme-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
+    "lib/pcie/",
+    "lib/nvme/",
+)
+GATE_INPUTS["test-qemu-sifive-u-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
+    "lib/spi/",
+    "lib/net_hw/",
+)
 GATE_INPUTS["test-qemu-sysroot-pie"] = GATE_INPUTS["test-qemu-os-full"] + (
     "tools/run_qemu_sysroot_pie.py",
 )
-GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
+GATE_INPUTS["test-qemu-upstream-pkgs"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
     "ports/upstream.json",
     "tools/fetch_upstream.py",
+    "tools/build_upstream_pkgs.py",
+    "tools/run_qemu_upstream_pkgs.py",
+)
+GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] + (
+    "ports/upstream.json",
+    "user/mount/",
+    "tools/fetch_upstream.py",
     "tools/build_netbsd_userland.py",
+    "tools/build_netbsd_os_image.py",
     "tools/run_qemu_netbsd_userland.py",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
@@ -2911,6 +2984,15 @@ IMAGE_INPUTS["build-os-full-image"] = IMAGE_INPUTS["build-mfs-root-image"] + (
     "lib/virtio/",
     "servers/net/",
     "tools/gen_sysroot_exports.py",
+)
+IMAGE_INPUTS["build-netbsd-os-image"] = IMAGE_INPUTS["build-os-full-image"] + (
+    "ports/upstream.json",
+    "user/mount/",
+    "tools/fetch_upstream.py",
+    "tools/build_sysroot.py",
+    "tools/build_netbsd_userland.py",
+    "tools/build_netbsd_os_image.py",
+    "tools/generate_ext2_root_image.py",
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:
