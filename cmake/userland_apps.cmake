@@ -1187,6 +1187,23 @@ if(
                 )
             endif()
             add_custom_target(micros_mfs_root_seed DEPENDS "${MICROS_MFS_ROOT_SEED_IMAGE}")
+            if(MICROS_BUILD_FULL_OS)
+                set(MICROS_NETBSD_OS_ROOT_IMAGE "${CMAKE_BINARY_DIR}/netbsd-os-root.ext2.img")
+                set(
+                    MICROS_NETBSD_OS_APP_DEPENDS
+                    micros_init
+                    micros_ps
+                    micros_posix_net_utils
+                    micros_posix_tool_utils
+                    micros_posix_auth_utils
+                    micros_posix_ssh_utils
+                    micros_posix_dbg_utils
+                    micros_service_ctl
+                    micros_virtio_rngd
+                    micros_ldso
+                    micros_sysroot
+                )
+            endif()
         endif()
     endif()
     if(MICROS_BUILD_ELF_SPAWN_TEST OR MICROS_BUILD_APPLICATION_IMAGES)
