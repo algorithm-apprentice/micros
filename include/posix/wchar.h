@@ -6,6 +6,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#ifndef __STDC_ISO_10646__
+#define __STDC_ISO_10646__ 201706L
+#endif
+
 #ifndef _MICROS_LOCALE_T_DEFINED
 #define _MICROS_LOCALE_T_DEFINED
 typedef struct __micros_locale *locale_t;
@@ -192,5 +196,6 @@ wint_t putwchar(wchar_t wc);
 wint_t ungetwc(wint_t wc, FILE *stream);
 wchar_t *fgetws(wchar_t *restrict ws, int n, FILE *restrict stream);
 int fputws(const wchar_t *restrict ws, FILE *restrict stream);
+wchar_t *fgetwln(FILE *restrict stream, size_t *restrict len);
 
 #endif

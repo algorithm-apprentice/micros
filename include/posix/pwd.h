@@ -31,8 +31,15 @@ int getpwuid_r(
     struct passwd **result
 );
 struct passwd *getpwent(void);
+int getpwent_r(
+    struct passwd *pwd,
+    char *buffer,
+    size_t bufsize,
+    struct passwd **result
+);
 void setpwent(void);
 void endpwent(void);
 const char *user_from_uid(uid_t uid, int nouser);
+int uid_from_user(const char *name, uid_t *uid);
 
 #endif

@@ -47,7 +47,11 @@ static __attribute__((noinline)) ssize_t read_timed(
         int slot;
 
         if (signal_epoch != plibc_signal_epoch) {
-            return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
+            if (received == 0 && plibc_should_restart_eintr(signal_epoch)) {
+                signal_epoch = plibc_signal_epoch;
+            } else {
+                return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
+            }
         }
         struct app_client *client = plibc_acquire_client(&slot);
 
@@ -79,12 +83,25 @@ static __attribute__((noinline)) ssize_t read_timed(
             deadline = result.position + interval * TTY_TICKS_PER_DECISECOND;
         }
         if (signal_epoch != plibc_signal_epoch) {
+            if (received == 0 && plibc_should_restart_eintr(signal_epoch)) {
+                signal_epoch = plibc_signal_epoch;
+                continue;
+            }
             return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
         }
         struct app_time_result wait;
 
         error = app_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
         if (error != APP_CLIENT_OK || wait.result != PM_RESULT_OK) {
+            if (
+                received == 0
+                && error == APP_CLIENT_OK
+                && wait.result == PM_RESULT_INTERRUPTED
+                && plibc_should_restart_eintr(signal_epoch)
+            ) {
+                signal_epoch = plibc_signal_epoch;
+                continue;
+            }
             return received != 0 ? (ssize_t)received : plibc_fail_pm(
                 error, error == APP_CLIENT_OK ? wait.result : PM_RESULT_STATE
             );
@@ -113,19 +130,31 @@ ssize_t read(int fd, void *buf, size_t count)
     if (count > VFS_TRANSFER_MAX) {
         count = VFS_TRANSFER_MAX;
     }
-    if (plibc_pthread_hooks != NULL
-        && plibc_pthread_hooks->io_wait_hook(fd, false) != 0) {
-        return -1;
-    }
-    client = plibc_acquire_client(&slot);
-    if (client == NULL) {
-        return -1;
-    }
-    err = app_read(client, (uint32_t)fd, count, &res);
-    if (err != APP_CLIENT_OK
-        || (res.result != VFS_RESULT_OK && res.result != VFS_RESULT_TIMED_WAIT)) {
-        plibc_release_client(slot);
-        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
+    for (;;) {
+        signal_epoch = plibc_signal_epoch;
+        if (plibc_pthread_hooks != NULL
+            && plibc_pthread_hooks->io_wait_hook(fd, false) != 0) {
+            if (errno == EINTR && plibc_should_restart_eintr(signal_epoch)) {
+                continue;
+            }
+            return -1;
+        }
+        client = plibc_acquire_client(&slot);
+        if (client == NULL) {
+            return -1;
+        }
+        res = (struct app_vfs_result){0};
+        err = app_read(client, (uint32_t)fd, count, &res);
+        if (err != APP_CLIENT_OK
+            || (res.result != VFS_RESULT_OK && res.result != VFS_RESULT_TIMED_WAIT)) {
+            plibc_release_client(slot);
+            if (err == APP_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED
+                && plibc_should_restart_eintr(signal_epoch)) {
+                continue;
+            }
+            return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
+        }
+        break;
     }
     if (res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
@@ -162,16 +191,29 @@ ssize_t plibc_write_chunk(
         return plibc_set_errno(EFAULT);
     }
     chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : (uint32_t)count;
-    if (plibc_pthread_hooks != NULL
-        && plibc_pthread_hooks->io_wait_hook(fd, true) != 0) {
-        return -1;
+    for (;;) {
+        sig_atomic_t before_ep = plibc_signal_epoch;
+
+        if (plibc_pthread_hooks != NULL
+            && plibc_pthread_hooks->io_wait_hook(fd, true) != 0) {
+            if (errno == EINTR && plibc_should_restart_eintr(before_ep)) {
+                continue;
+            }
+            return -1;
+        }
+        client = plibc_acquire_client(&slot);
+        if (client == NULL) {
+            return -1;
+        }
+        res = (struct app_vfs_result){0};
+        err = app_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
+        plibc_release_client(slot);
+        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED
+            && plibc_should_restart_eintr(before_ep)) {
+            continue;
+        }
+        break;
     }
-    client = plibc_acquire_client(&slot);
-    if (client == NULL) {
-        return -1;
-    }
-    err = app_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
-    plibc_release_client(slot);
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
             struct app_pm_result pm_res = {0};

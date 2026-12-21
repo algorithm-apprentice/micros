@@ -39,6 +39,12 @@ typedef uint64_t u_int64_t;
 typedef int64_t quad_t;
 typedef uint64_t u_quad_t;
 
+#ifndef major
+#define major(x) ((int32_t)(((uint64_t)(x) >> 8) & 0xffU))
+#define minor(x) ((int32_t)((uint64_t)(x) & 0xffU))
+#define makedev(x, y) ((dev_t)((((uint64_t)(x) & 0xffU) << 8) | ((uint64_t)(y) & 0xffU)))
+#endif
+
 typedef struct __micros_pthread_attr {
     int __detachstate;
     size_t __stacksize;

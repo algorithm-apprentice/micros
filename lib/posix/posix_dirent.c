@@ -154,6 +154,7 @@ struct dirent *readdir(DIR *dirp)
         size_t len = rec->name_length < sizeof(dirp->current.d_name) - 1U
             ? rec->name_length : sizeof(dirp->current.d_name) - 1U;
 
+        dirp->current.d_namlen = (uint16_t)len;
         (void)micros_runtime_memcpy(dirp->current.d_name, rec->name, len);
         dirp->current.d_name[len] = '\0';
     }

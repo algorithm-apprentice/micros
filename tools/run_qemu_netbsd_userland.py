@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 /bin/sh, 45 coreutils, and bmake (M21.3/M21.4)."""
+"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 interactive /bin/sh (libedit), 73 coreutils, and bmake (M22.1)."""
 
 from __future__ import annotations
 
@@ -41,6 +41,19 @@ $(OUT): $(CLEAN)
 \techo BMAKE_ARCH=$(MACHINE)/$(MACHINE_ARCH)
 \techo BMAKE_TARGET_BUILT
 """
+
+
+def _copy_tree_preserving_symlinks(src_dir: Path, dst_dir: Path) -> None:
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for item in sorted(src_dir.iterdir()):
+        dst = dst_dir / item.name
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        if item.is_symlink():
+            os.symlink(os.readlink(item), dst)
+        else:
+            shutil.copy2(item, dst)
+            os.chmod(dst, 0o755)
 
 
 def _run_boot(
@@ -108,30 +121,15 @@ def main(argv=None) -> int:
         staging = root_tmp / "stage"
 
         ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
-        for sub in ("bin", "usr/bin", "usr/share/mk", "usr/share/nbtest"):
+        for sub in ("bin", "lib", "usr/bin", "usr/share/mk", "usr/share/nbtest"):
             (staging / sub).mkdir(parents=True, exist_ok=True)
 
-        # Install unmodified NetBSD 10 /bin/sh, 45 coreutils, and bmake into /bin.
-        # Unlink any existing symlink/hardlink first so underlying multi-call binaries are untouched.
-        for item in sorted((nb_rootfs / "bin").iterdir()):
-            dst = staging / "bin" / item.name
-            if dst.exists() or dst.is_symlink():
-                dst.unlink()
-            shutil.copy2(item, dst)
-            os.chmod(dst, 0o755)
+        # Install unmodified libz.so.1, NetBSD 10 libedit.so.0, interactive /bin/sh, 73 coreutils,
+        # true/false, bmake, and multi-name symlinks.
+        _copy_tree_preserving_symlinks(nb_rootfs / "lib", staging / "lib")
+        _copy_tree_preserving_symlinks(nb_rootfs / "bin", staging / "bin")
+        _copy_tree_preserving_symlinks(nb_rootfs / "usr" / "bin", staging / "usr" / "bin")
 
-        # Provide [ -> test and make -> bmake symlinks in /bin (and /usr/bin/bmake).
-        for link_path, target in (
-            (staging / "bin" / "[", "test"),
-            (staging / "bin" / "make", "bmake"),
-            (staging / "usr" / "bin" / "bmake", "/bin/bmake"),
-            (staging / "usr" / "bin" / "make", "/bin/bmake"),
-        ):
-            if link_path.exists() or link_path.is_symlink():
-                link_path.unlink()
-            os.symlink(target, link_path)
-
-        # Install unmodified bmake /usr/share/mk system rules and test Makefile.
         mk_dst = staging / "usr" / "share" / "mk"
         if mk_dst.exists():
             shutil.rmtree(mk_dst)
@@ -140,12 +138,16 @@ def main(argv=None) -> int:
             DEMO_MAKEFILE, encoding="ascii"
         )
 
-        # 48 MiB native ext2 root image (12288 * 4096 B, 4096 inodes).
+        # 64 MiB native ext2 root image (16384 * 4096 B, 8192 inodes).
         ext2_gen.build_ext2_image_from_dir(
-            staging, disk, disk_blocks=12288, block_size=4096, inode_count=4096, label="micros-ext2"
+            staging, disk, disk_blocks=16384, block_size=4096, inode_count=8192, label="micros-ext2"
         )
 
         boot1_cmds = (
+            (
+                "readelf -d /bin/sh | grep -q libedit.so.0 && readelf -d /bin/gzip | grep -q libz.so.1 && set -o emacs && fc -l >/dev/null && set +o emacs && echo NB_LIBEDIT_OK",
+                ("NB_LIBEDIT_OK",),
+            ),
             (
                 "cd /tmp && pwd && basename /usr/share/nbtest/Makefile && dirname /usr/share/nbtest/Makefile",
                 (
@@ -155,7 +157,7 @@ def main(argv=None) -> int:
                 ),
             ),
             (
-                "uname -s && uname -m && uname -p && hostname && id -un && logname && env NB_K=42 printenv NB_K && sleep 0.05 && echo NB_SYS_OK",
+                "uname -s && uname -m && uname -p && hostname && id -un && logname && env NB_K=42 printenv NB_K && sleep 0.05 && /bin/true && ! /bin/false && echo NB_SYS_OK",
                 (
                     "micros",
                     "riscv64",
@@ -168,17 +170,34 @@ def main(argv=None) -> int:
                 ),
             ),
             (
-                "umask 0022 && mkdir -m =rx /tmp/nbd && ls -ld /tmp/nbd | cut -d' ' -f1 && ln -s /tmp/nbd /tmp/nbl && test -L /tmp/nbl && rm -f /tmp/nbl && rmdir /tmp/nbd && echo NB_FS_OK",
+                "umask 0022 && mkdir -m =rx /tmp/nbd && ls -ld /tmp/nbd | cut -d' ' -f1 && ln -s /tmp/nbd /tmp/nbl && readlink /tmp/nbl && realpath /tmp/nbl && rm -f /tmp/nbl && rmdir /tmp/nbd && echo NB_FS_OK",
                 (
                     "dr-xr-xr-x",
+                    "/tmp/nbd",
+                    "/tmp/nbd",
                     "NB_FS_OK",
                 ),
             ),
             (
-                "f=$(mktemp /tmp/nbt.XXXXXX) && chmod 0640 \"$f\" && ls -l \"$f\" | cut -d' ' -f1 && mkfifo /tmp/nbfifo && test -p /tmp/nbfifo && rm -f \"$f\" /tmp/nbfifo && echo NB_PERM_OK",
+                "f=$(mktemp /tmp/nbt.XXXXXX) && chmod 0640 \"$f\" && chown 0:0 \"$f\" && chgrp 0 \"$f\" && ls -l \"$f\" | cut -d' ' -f1 && mkfifo /tmp/nbfifo && test -p /tmp/nbfifo && rm -f \"$f\" /tmp/nbfifo && echo NB_PERM_OK",
                 (
                     "-rw-r-----",
                     "NB_PERM_OK",
+                ),
+            ),
+            (
+                "mkdir /tmp/cp1 && printf 'hello cp\\n' > /tmp/cp1/a && touch -d '2026-06-15 12:00:00' /tmp/cp1/a && cp -rp /tmp/cp1 /tmp/cp2 && mv /tmp/cp2/a /tmp/cp2/b && stat -f '%z' /tmp/cp2/b && rm -rf /tmp/cp1 /tmp/cp2 && echo NB_CPMV_OK",
+                (
+                    "9",
+                    "NB_CPMV_OK",
+                ),
+            ),
+            (
+                "dd if=/dev/zero of=/tmp/dd.bin bs=1k count=4 2>/dev/null && stat -f '%z' /tmp/dd.bin && du -sk /tmp/dd.bin | awk '{print ($1>=4)}' && df -h / | grep -q ext2 && rm -f /tmp/dd.bin && echo NB_DDDF_OK",
+                (
+                    "4096",
+                    "1",
+                    "NB_DDDF_OK",
                 ),
             ),
             (
@@ -195,6 +214,25 @@ def main(argv=None) -> int:
                 ),
             ),
             (
+                "printf 'l1\\nl2\\nl3\\n' | tail -n 2 && printf 'abc\\n' | rev && printf 'AB' | hexdump -v -e '1/1 \"%02x\"' && echo '' && printf 'AB' | od -An -tx1 | tr -d ' \\n' && echo '' && echo NB_TAIL_OK",
+                (
+                    "l2",
+                    "l3",
+                    "cba",
+                    "4142",
+                    "4142",
+                    "NB_TAIL_OK",
+                ),
+            ),
+            (
+                "printf 'foo 10\\nbar 25\\nfoo 5\\n' | grep -E '^(foo|bar) [0-9]+' | awk '{s[$1]+=$2} END{print s[\"foo\"], s[\"bar\"]}' && printf 'x.y\\n' | fgrep 'x.y' && echo NB_GAWK_OK",
+                (
+                    "15 25",
+                    "x.y",
+                    "NB_GAWK_OK",
+                ),
+            ),
+            (
                 "printf 'a\\nhello ed\\n.\\nw /tmp/ed.out\\nq\\n' | ed -s && cat /tmp/ed.out && printf '123456\\n' | fold -w 3 && rm -f /tmp/ed.out && echo NB_ED_OK",
                 (
                     "hello ed",
@@ -204,7 +242,29 @@ def main(argv=None) -> int:
                 ),
             ),
             (
-                "kill -l 9 && kill -l 15 && sh -c 'sleep 30 & p=$!; /bin/kill -9 $p && wait $p; [ $? -eq 137 ]' >/dev/null 2>&1 && echo NB_KILL_OK",
+                "printf 'line1\\nold\\n' > /tmp/p.txt && printf '--- a\\n+++ b\\n@@ -1,2 +1,2 @@\\n line1\\n-old\\n+new\\n' | patch -s /tmp/p.txt && cat /tmp/p.txt && rm -f /tmp/p.txt && echo NB_PATCH_OK",
+                (
+                    "line1",
+                    "new",
+                    "NB_PATCH_OK",
+                ),
+            ),
+            (
+                "mkdir /tmp/tx && printf 'TAR_PAYLOAD\\n' > /tmp/tx/f.txt && tar -cf /tmp/t.tar -C /tmp/tx f.txt && gzip -k /tmp/t.tar && zcat /tmp/t.tar.gz | tar -tf - && rm -rf /tmp/tx /tmp/t.tar /tmp/t.tar.gz && echo NB_TARGZ_OK",
+                (
+                    "f.txt",
+                    "NB_TARGZ_OK",
+                ),
+            ),
+            (
+                "date -u +%Y | grep -q '^[0-9][0-9][0-9][0-9]$' && cal 6 2026 | grep -q 'June 2026' && stty -a | grep -q icanon && pathchk /tmp/ok_name && printf 'LESS_PASS\\n' | less | cat && timeout 5 /bin/true && echo NB_MISC_OK",
+                (
+                    "LESS_PASS",
+                    "NB_MISC_OK",
+                ),
+            ),
+            (
+                "kill -l 9 && kill -l 15 && sh -c 'sleep 30 & p=$!; /bin/kill -9 $p && wait $p; [ $? -eq 137 ]' >/dev/null 2>&1 && nohup /bin/true >/dev/null 2>&1 && time /bin/true 2>&1 | grep -q real && echo NB_KILL_OK",
                 (
                     "KILL",
                     "TERM",
@@ -212,17 +272,19 @@ def main(argv=None) -> int:
                 ),
             ),
             (
-                "printf 'a\\nb\\nc\\n' | xargs -s 1024 -n 1 echo ITEM && printf 'a\\nb\\nc\\n' | xargs -s 1024 echo BATCH && echo NB_XARGS_OK",
+                "printf 'a\\nb\\nc\\n' | xargs -s 1024 -n 1 echo ITEM && printf 'a\\nb\\nc\\n' | xargs -s 1024 echo BATCH && printf 'p1\\np2\\n' | pr -t -l 2 && echo NB_XARGS_OK",
                 (
                     "ITEM a",
                     "ITEM b",
                     "ITEM c",
                     "BATCH a b c",
+                    "p1",
+                    "p2",
                     "NB_XARGS_OK",
                 ),
             ),
             (
-                "bmake -f /usr/share/nbtest/Makefile all && wc -l < /persist/nb_build/report.txt | tr -d ' ' && cat /persist/nb_build/report.txt && echo NB_B1_OK",
+                "bmake -f /usr/share/nbtest/Makefile all && find /persist/nb_build -name 'report.txt' && wc -l < /persist/nb_build/report.txt | tr -d ' ' && cat /persist/nb_build/report.txt && echo NB_B1_OK",
                 (
                     "mkdir -m 0755 -p /persist/nb_build",
                     "printf 'zeta:10\\nalpha:20\\nalpha:20\\nbeta:30\\n' > /persist/nb_build/raw.txt",
@@ -233,6 +295,7 @@ def main(argv=None) -> int:
                     "BMAKE_ARCH=riscv64/riscv64",
                     "echo BMAKE_TARGET_BUILT",
                     "BMAKE_TARGET_BUILT",
+                    "/persist/nb_build/report.txt",
                     "3",
                     "ZETA",
                     "ALPHA",

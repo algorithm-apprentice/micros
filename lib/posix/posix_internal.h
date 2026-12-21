@@ -62,6 +62,13 @@ struct plibc_pthread_hooks {
 extern struct plibc_allocator plibc_heap;
 volatile sig_atomic_t *plibc_signal_epoch_location(void);
 #define plibc_signal_epoch (*plibc_signal_epoch_location())
+static inline bool plibc_should_restart_eintr(sig_atomic_t before_epoch)
+{
+    sig_atomic_t now = plibc_signal_epoch;
+
+    return now != before_epoch
+        && (((uint32_t)now >> 16) == ((uint32_t)before_epoch >> 16));
+}
 void plibc_heap_lock(void);
 void plibc_heap_unlock(void);
 void plibc_crt_atfork_prepare(void);

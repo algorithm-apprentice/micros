@@ -9,20 +9,28 @@
 #include <fnmatch.h>
 #endif
 
+static int pfn_isblank(int c)
+{
+    return c == ' ' || c == '\t';
+}
+
 static bool pfn_match_posix_class(const char *name, size_t len, unsigned char c)
 {
-    if (len == 5 && memcmp(name, "alnum", 5) == 0) return isalnum(c) != 0;
-    if (len == 5 && memcmp(name, "alpha", 5) == 0) return isalpha(c) != 0;
-    if (len == 5 && memcmp(name, "blank", 5) == 0) return c == ' ' || c == '\t';
-    if (len == 5 && memcmp(name, "cntrl", 5) == 0) return iscntrl(c) != 0;
-    if (len == 5 && memcmp(name, "digit", 5) == 0) return isdigit(c) != 0;
-    if (len == 5 && memcmp(name, "graph", 5) == 0) return isgraph(c) != 0;
-    if (len == 5 && memcmp(name, "lower", 5) == 0) return islower(c) != 0;
-    if (len == 5 && memcmp(name, "print", 5) == 0) return isprint(c) != 0;
-    if (len == 5 && memcmp(name, "punct", 5) == 0) return ispunct(c) != 0;
-    if (len == 5 && memcmp(name, "space", 5) == 0) return isspace(c) != 0;
-    if (len == 5 && memcmp(name, "upper", 5) == 0) return isupper(c) != 0;
-    if (len == 6 && memcmp(name, "xdigit", 6) == 0) return isxdigit(c) != 0;
+    static const struct {
+        const char name[7];
+        int (*fn)(int);
+    } classes[] = {
+        {"alnum", isalnum}, {"alpha", isalpha}, {"blank", pfn_isblank},
+        {"cntrl", iscntrl}, {"digit", isdigit}, {"graph", isgraph},
+        {"lower", islower}, {"print", isprint}, {"punct", ispunct},
+        {"space", isspace}, {"upper", isupper}, {"xdigit", isxdigit},
+    };
+
+    for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); ++i) {
+        if (strlen(classes[i].name) == len && memcmp(name, classes[i].name, len) == 0) {
+            return classes[i].fn((int)c) != 0;
+        }
+    }
     return false;
 }
 
@@ -33,16 +41,23 @@ static bool pfn_match_posix_class(const char *name, size_t len, unsigned char c)
  *   0 if closed and did not match `ch` (*after_out points past ']'),
  *  -1 if unclosed (caller should treat '[' as a literal character).
  */
+static unsigned char pfn_fold(unsigned char c, bool casefold)
+{
+    return casefold ? (unsigned char)tolower((int)c) : c;
+}
+
 static int pfn_match_bracket(
     const char *p,
     unsigned char ch,
     bool noescape,
+    bool casefold,
     const char **after_out
 )
 {
     bool negate = false;
     bool matched = false;
     bool first = true;
+    unsigned char fch = pfn_fold(ch, casefold);
 
     if (*p == '!' || *p == '^') {
         negate = true;
@@ -58,7 +73,18 @@ static int pfn_match_bracket(
                 ++cls_end;
             }
             if (cls_end[0] == ':' && cls_end[1] == ']') {
-                if (pfn_match_posix_class(cls_start, (size_t)(cls_end - cls_start), ch)) {
+                size_t clen = (size_t)(cls_end - cls_start);
+
+                if (
+                    pfn_match_posix_class(cls_start, clen, ch)
+                    || (
+                        casefold
+                        && (
+                            pfn_match_posix_class(cls_start, clen, (unsigned char)tolower((int)ch))
+                            || pfn_match_posix_class(cls_start, clen, (unsigned char)toupper((int)ch))
+                        )
+                    )
+                ) {
                     matched = true;
                 }
                 p = cls_end + 2;
@@ -80,10 +106,18 @@ static int pfn_match_bracket(
                     ++p;
                 }
                 hi = (unsigned char)*p++;
-                if (lo <= hi && ch >= lo && ch <= hi) {
-                    matched = true;
+                if (lo <= hi) {
+                    unsigned char lo_ch = (unsigned char)tolower((int)ch);
+                    unsigned char hi_ch = (unsigned char)toupper((int)ch);
+
+                    if (
+                        (ch >= lo && ch <= hi)
+                        || (casefold && ((lo_ch >= lo && lo_ch <= hi) || (hi_ch >= lo && hi_ch <= hi)))
+                    ) {
+                        matched = true;
+                    }
                 }
-            } else if (ch == lo) {
+            } else if (fch == pfn_fold(lo, casefold)) {
                 matched = true;
             }
         }
@@ -117,6 +151,7 @@ int plibc_fnmatch(const char *pattern, const char *string, int flags)
     const char *star_s = NULL;
     bool pathname = (flags & PLIBC_FNM_PATHNAME) != 0;
     bool noescape = (flags & PLIBC_FNM_NOESCAPE) != 0;
+    bool casefold = (flags & PLIBC_FNM_CASEFOLD) != 0;
 
     if (pattern == NULL || string == NULL) {
         return PLIBC_FNM_NOMATCH;
@@ -152,7 +187,7 @@ int plibc_fnmatch(const char *pattern, const char *string, int flags)
                 /* Even an unclosed '[' cannot match '/' or '.'. */
                 goto backtrack;
             }
-            br = pfn_match_bracket(p + 1, (unsigned char)*s, noescape, &after);
+            br = pfn_match_bracket(p + 1, (unsigned char)*s, noescape, casefold, &after);
             if (br == 1) {
                 p = after;
                 ++s;
@@ -169,7 +204,7 @@ int plibc_fnmatch(const char *pattern, const char *string, int flags)
             }
             ++p;
         }
-        if (*p != '\0' && *p == *s) {
+        if (*p != '\0' && pfn_fold((unsigned char)*p, casefold) == pfn_fold((unsigned char)*s, casefold)) {
             if (pathname && *s == '/') {
                 /* Do not let an earlier '*' backtrack across a '/' boundary. */
                 star_p = NULL;
@@ -201,6 +236,7 @@ _Static_assert(PLIBC_FNM_NOMATCH == FNM_NOMATCH, "FNM_NOMATCH mismatch");
 _Static_assert(PLIBC_FNM_PATHNAME == FNM_PATHNAME, "FNM_PATHNAME mismatch");
 _Static_assert(PLIBC_FNM_PERIOD == FNM_PERIOD, "FNM_PERIOD mismatch");
 _Static_assert(PLIBC_FNM_NOESCAPE == FNM_NOESCAPE, "FNM_NOESCAPE mismatch");
+_Static_assert(PLIBC_FNM_CASEFOLD == FNM_CASEFOLD, "FNM_CASEFOLD mismatch");
 
 int fnmatch(const char *pattern, const char *string, int flags)
 {

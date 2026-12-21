@@ -2004,10 +2004,21 @@
     {
       "id": "POSIX-UT-06",
       "binary": "/bin/bmake",
-      "description": "Unmodified upstream NetBSD 10 /bin/sh, 45 core POSIX utilities (including ed, sort, sed, xargs, chmod, rm, mktemp, mkfifo, join, paste, nl, fold, uname, id, sleep, kill), and NetBSD bmake-20260912 cross-compiled via micros-rv64-cc on native ext2 root per ADR-0267 and ADR-0268",
+      "description": "Unmodified upstream NetBSD 10 /lib/libedit.so.0, full interactive /bin/sh (-ledit), 73 core POSIX/BSD utilities (including awk/nawk, grep, find, pax/tar, gzip, less, ls, cp, mv, dd, df, du, stty, date, tail, patch, stat, hexdump, ed, sort, sed, xargs, timeout), /lib/libz.so.1, true/false, 13 multi-name symlinks (90 /bin commands), and NetBSD bmake-20260912 cross-compiled via micros-rv64-cc on native ext2 root per ADR-0267 and ADR-0268",
       "som_ids": ["SOM-19"],
       "adrs": ["0267", "0268"],
-      "applets": ["sh", "bmake", "cat", "chmod", "echo", "ed", "hostname", "kill", "ln", "mkdir", "pwd", "rm", "rmdir", "sleep", "sync", "test", "basename", "cmp", "comm", "cut", "dirname", "env", "expand", "fold", "head", "id", "join", "logname", "mkfifo", "mktemp", "nl", "paste", "printenv", "printf", "sed", "seq", "sort", "split", "tee", "tr", "tty", "uname", "unexpand", "uniq", "wc", "xargs", "yes"],
+      "applets": [
+        "sh", "bmake", "make", "awk", "basename", "cal", "cat", "chgrp", "chmod", "chown",
+        "cmp", "comm", "cp", "cut", "date", "dd", "df", "dirname", "du", "echo", "ed",
+        "egrep", "env", "expand", "false", "fgrep", "find", "fold", "grep", "gunzip",
+        "gzcat", "gzip", "head", "hexdump", "hostname", "id", "join", "kill", "less",
+        "ln", "logname", "ls", "mkdir", "mkfifo", "mktemp", "more", "mv", "nl", "nohup",
+        "od", "page", "paste", "patch", "pathchk", "pax", "pr", "printenv", "printf",
+        "pwd", "readlink", "realpath", "rev", "rm", "rmdir", "sed", "seq", "sleep",
+        "sort", "split", "stat", "stty", "sync", "tail", "tar", "tee", "test", "[",
+        "time", "timeout", "touch", "tr", "true", "tty", "uname", "unexpand", "uniq",
+        "wc", "xargs", "yes", "zcat"
+      ],
       "implementations": ["ports/upstream.json", "tools/build_netbsd_userland.py"],
       "native_tests": ["bsd-compat"],
       "qemu_workflows": ["test-qemu-netbsd-userland"]
@@ -2090,7 +2101,7 @@
     {
       "id": "OPT-05",
       "surface": "Remaining Optional Batch Utility (uucp)",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; C-Language Development (CD) and Software Development (SD) are delivered via upstream Clang/LLD RV64 --sysroot (micros-rv64-cc, /lib/ld.so, POSIX-UT-05, ADR-0267, ADR-0268), unmodified NetBSD bmake + 45 coreutils (POSIX-UT-06), and binary/archive utilities ar/nm/strings/strip in /bin/tutils (ADR-0221, POSIX-UT-10)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; C-Language Development (CD) and Software Development (SD) are delivered via upstream Clang/LLD RV64 --sysroot (micros-rv64-cc, /lib/ld.so, POSIX-UT-05, ADR-0267, ADR-0268), unmodified NetBSD bmake + interactive /bin/sh + 73 coreutils (POSIX-UT-06), and binary/archive utilities ar/nm/strings/strip in /bin/tutils (ADR-0221, POSIX-UT-10)",
       "classification": "unclaimed_optional"
     },
     {
@@ -2114,7 +2125,7 @@
     {
       "id": "FUT-01",
       "surface": "External Physical NIC and Bare-Metal Hardware Drivers Beyond QEMU VirtIO",
-      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), fine-grained rank-ordered SMP kernel lock hierarchy, BKL-free multi-hart fast paths, /proc/lockstat, CPU affinity (sched_setaffinity/sched_getaffinity/sched_getcpu, /bin/taskset, ADR-0249, smp-lock), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS/ext2 + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and 167 /bin entries alongside upstream Clang/LLD --sysroot and unmodified NetBSD 10 /bin/sh + 45 coreutils + bmake-20260912 on native ext2 root (ADR-0267, ADR-0268), network namespaces, veth pairs, L3 forwarding & stateful SNAT/DNAT NAT (CLONE_NEWNET, /proc/net/{netns,nat}, /bin/ip, unshare -n, /bin/nsenter, ADR-0251, net-ns-nat), loopback block devices & MCRYPT1 ChaCha20-Poly1305 AEAD authenticated encrypted volumes (/dev/loop0..3, /dev/mapper/<name>, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, /bin/cryptsetup, blk-crypt), OS containers (UTS/PID/Mount/Network namespaces, cgroups v2 pids.max/memory.max/cpu.weight, /bin/hostname, /bin/unshare, /bin/nsenter, /bin/cgctl), elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons via MFS hardlinks (ADR-0207..ADR-0268, build-os-full-image, test-qemu-os-full, test-qemu-sysroot-pie, test-qemu-netbsd-userland) are complete; only bare-metal physical NIC and board drivers beyond QEMU virt/sifive_u remain future platform work",
+      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), fine-grained rank-ordered SMP kernel lock hierarchy, BKL-free multi-hart fast paths, /proc/lockstat, CPU affinity (sched_setaffinity/sched_getaffinity/sched_getcpu, /bin/taskset, ADR-0249, smp-lock), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS/ext2 + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and 167 /bin entries alongside upstream Clang/LLD --sysroot and unmodified NetBSD 10 interactive /bin/sh (/lib/libedit.so.0) + 73 coreutils + /lib/libz.so.1 + bmake-20260912 on native ext2 root (ADR-0267, ADR-0268), network namespaces, veth pairs, L3 forwarding & stateful SNAT/DNAT NAT (CLONE_NEWNET, /proc/net/{netns,nat}, /bin/ip, unshare -n, /bin/nsenter, ADR-0251, net-ns-nat), loopback block devices & MCRYPT1 ChaCha20-Poly1305 AEAD authenticated encrypted volumes (/dev/loop0..3, /dev/mapper/<name>, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, /bin/cryptsetup, blk-crypt), OS containers (UTS/PID/Mount/Network namespaces, cgroups v2 pids.max/memory.max/cpu.weight, /bin/hostname, /bin/unshare, /bin/nsenter, /bin/cgctl), elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons via MFS hardlinks (ADR-0207..ADR-0268, build-os-full-image, test-qemu-os-full, test-qemu-sysroot-pie, test-qemu-netbsd-userland) are complete; only bare-metal physical NIC and board drivers beyond QEMU virt/sifive_u remain future platform work",
       "classification": "future_platform_extension"
     }
   ],

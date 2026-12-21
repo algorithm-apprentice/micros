@@ -1,6 +1,7 @@
 #ifndef _MICROS_BSD_SYS_PARAM_H
 #define _MICROS_BSD_SYS_PARAM_H
 
+#include <inttypes.h>
 #include <limits.h>
 #include <signal.h>
 #include <sys/cdefs.h>
@@ -22,6 +23,9 @@
 #define NBPW ((int)sizeof(int))
 #define NCARGS ARG_MAX
 #define NOFILE OPEN_MAX
+#ifndef SIZE_T_MAX
+#define SIZE_T_MAX SIZE_MAX
+#endif
 
 #ifndef MIN
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))

@@ -2222,6 +2222,10 @@ add_executable(
     lib/bsd/bsd_fts.c
     lib/bsd/bsd_setmode.c
     lib/bsd/bsd_util.c
+    lib/bsd/bsd_vis.c
+    lib/bsd/bsd_termcap.c
+    lib/bsd/bsd_kqueue.c
+    lib/bsd/bsd_ext.c
     tests/host/bsd_compat_test.c
 )
 target_compile_definitions(bsd_compat_test PRIVATE MICROS_BSD_HOST_TEST=1 _XOPEN_SOURCE=700)

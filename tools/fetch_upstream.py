@@ -385,11 +385,9 @@ def fetch_git_sparse_package(pkg: GitSparsePackage, cache_dir: Path, extract_roo
     try:
         subprocess.run([git, "-C", str(tmp_dir), "init", "--quiet"], check=True)
         subprocess.run([git, "-C", str(tmp_dir), "remote", "add", "origin", pkg.url], check=True)
-        subprocess.run([git, "-C", str(tmp_dir), "config", "core.sparseCheckout", "true"], check=True)
-        subprocess.run([git, "-C", str(tmp_dir), "config", "core.sparseCheckoutCone", "true"], check=True)
-        sparse_lines = ["/*", "!/*/", *(f"/{p}/" for p in pkg.sparse_paths)]
-        (tmp_dir / ".git" / "info" / "sparse-checkout").write_text(
-            "\n".join(sparse_lines) + "\n", encoding="ascii"
+        subprocess.run(
+            [git, "-C", str(tmp_dir), "sparse-checkout", "set", "--cone", "--", *pkg.sparse_paths],
+            check=True,
         )
         subprocess.run(
             [git, "-C", str(tmp_dir), "fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", pkg.commit],

@@ -1822,8 +1822,10 @@ static __attribute__((noinline)) bool workload_iconv_sub(void)
 
 static __attribute__((noinline)) bool workload_statvfs_and_priority_sub(const char *scratch_dir)
 {
-    struct statvfs sv_root;
-    struct statvfs sv_fd;
+    struct statvfs sv;
+    unsigned long root_frsize;
+    fsblkcnt_t root_blocks;
+    unsigned long root_namemax;
     char path[128];
     int fd;
     int p1[2] = {-1, -1};
@@ -1835,17 +1837,20 @@ static __attribute__((noinline)) bool workload_statvfs_and_priority_sub(const ch
     bool ok = false;
 
     if (
-        statvfs(scratch_dir, &sv_root) != 0
-        || sv_root.f_bsize == 0
-        || sv_root.f_frsize == 0
-        || sv_root.f_blocks == 0
-        || sv_root.f_bfree > sv_root.f_blocks
-        || sv_root.f_namemax == 0
+        statvfs(scratch_dir, &sv) != 0
+        || sv.f_bsize == 0
+        || sv.f_frsize == 0
+        || sv.f_blocks == 0
+        || sv.f_bfree > sv.f_blocks
+        || sv.f_namemax == 0
     ) {
         return false;
     }
+    root_frsize = sv.f_frsize;
+    root_blocks = sv.f_blocks;
+    root_namemax = sv.f_namemax;
     errno = 0;
-    if (statvfs("/nonexistent_statvfs_probe_xyz", &sv_fd) != -1 || errno != ENOENT) {
+    if (statvfs("/nonexistent_statvfs_probe_xyz", &sv) != -1 || errno != ENOENT) {
         return false;
     }
     (void)snprintf(path, sizeof(path), "%s/sv_%ld.dat", scratch_dir, (long)getpid());
@@ -1854,10 +1859,10 @@ static __attribute__((noinline)) bool workload_statvfs_and_priority_sub(const ch
         return false;
     }
     if (
-        fstatvfs(fd, &sv_fd) != 0
-        || sv_fd.f_frsize != sv_root.f_frsize
-        || sv_fd.f_blocks != sv_root.f_blocks
-        || sv_fd.f_namemax != sv_root.f_namemax
+        fstatvfs(fd, &sv) != 0
+        || sv.f_frsize != root_frsize
+        || sv.f_blocks != root_blocks
+        || sv.f_namemax != root_namemax
     ) {
         (void)close(fd);
         (void)unlink(path);

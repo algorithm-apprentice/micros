@@ -215,7 +215,15 @@ int micros_shell_run(
 }
 
 #ifndef MICROS_USERLAND_TEST
-static struct app_client shell_client;
+/* Keep .bss alignment <= 8 so .data avoids a 4 KiB on-disk alignment pad page. */
+_Alignas(8) static uint8_t shell_client_storage[sizeof(struct app_client) + 4095U];
+
+static struct app_client *shell_client_ptr(void)
+{
+    uintptr_t raw = (uintptr_t)shell_client_storage;
+
+    return (struct app_client *)((raw + 4095U) & ~(uintptr_t)4095U);
+}
 
 int micros_application_main(
     int argc,
@@ -228,7 +236,7 @@ int micros_application_main(
     if (!micros_shell_startup_valid(argc, argv, envp)) {
         __builtin_trap();
     }
-    result = micros_shell_run(&shell_client);
+    result = micros_shell_run(shell_client_ptr());
     if (result < 0) {
         __builtin_trap();
     }

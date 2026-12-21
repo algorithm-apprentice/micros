@@ -63,16 +63,26 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
     if ((options & WCONTINUED) != 0) {
         pm_flags |= PM_WAIT_CONTINUED;
     }
-    if (pid > 0) {
-        err = app_wait_flags((uint64_t)pid, pm_flags, &res);
-    } else if (pid == -1) {
-        err = app_wait_flags(0, pm_flags, &res);
-    } else if (pid == 0) {
-        err = app_wait_pgid(0, pm_flags, &res);
-    } else {
-        uint64_t pgid = (uint64_t)(-(pid + 1)) + 1U;
+    for (;;) {
+        sig_atomic_t before_ep = plibc_signal_epoch;
 
-        err = app_wait_pgid(pgid, pm_flags, &res);
+        res = (struct app_pm_result){0};
+        if (pid > 0) {
+            err = app_wait_flags((uint64_t)pid, pm_flags, &res);
+        } else if (pid == -1) {
+            err = app_wait_flags(0, pm_flags, &res);
+        } else if (pid == 0) {
+            err = app_wait_pgid(0, pm_flags, &res);
+        } else {
+            uint64_t pgid = (uint64_t)(-(pid + 1)) + 1U;
+
+            err = app_wait_pgid(pgid, pm_flags, &res);
+        }
+        if (err == APP_CLIENT_OK && res.result == PM_RESULT_INTERRUPTED
+            && plibc_should_restart_eintr(before_ep)) {
+            continue;
+        }
+        break;
     }
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return plibc_fail_pm(err, res.result);
@@ -139,7 +149,17 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
         pm_flags |= PM_WAIT_PGID;
         selector = (uint64_t)id;
     }
-    err = app_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
+    for (;;) {
+        sig_atomic_t before_ep = plibc_signal_epoch;
+
+        res = (struct app_pm_result){0};
+        err = app_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
+        if (err == APP_CLIENT_OK && res.result == PM_RESULT_INTERRUPTED
+            && plibc_should_restart_eintr(before_ep)) {
+            continue;
+        }
+        break;
+    }
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return plibc_fail_pm(err, res.result);
     }

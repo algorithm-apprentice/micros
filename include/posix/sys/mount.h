@@ -1,6 +1,8 @@
 #ifndef _MICROS_POSIX_SYS_MOUNT_H
 #define _MICROS_POSIX_SYS_MOUNT_H
 
+#include <sys/statvfs.h>
+
 #define MS_RDONLY  0x0001UL
 #define MS_NOSUID  0x0002UL
 #define MS_NODEV   0x0004UL

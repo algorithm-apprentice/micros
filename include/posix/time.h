@@ -112,6 +112,18 @@ extern int getdate_err;
 char *strptime(const char *restrict buf, const char *restrict format, struct tm *restrict tm);
 struct tm *getdate(const char *string);
 
+typedef struct __micros_tz *timezone_t;
+timezone_t tzalloc(const char *name);
+void tzfree(timezone_t tz);
+struct tm *localtime_rz(const timezone_t tz, const time_t *restrict timer, struct tm *restrict result);
+size_t strftime_z(
+    const timezone_t tz,
+    char *restrict s,
+    size_t maxsize,
+    const char *restrict format,
+    const struct tm *restrict timeptr
+);
+
 #ifndef timespeccmp
 #define timespecisset(tsp) ((tsp)->tv_sec != 0 || (tsp)->tv_nsec != 0)
 #define timespecclear(tsp) ((tsp)->tv_sec = (tsp)->tv_nsec = 0)

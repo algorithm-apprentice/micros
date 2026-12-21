@@ -468,7 +468,7 @@ static __attribute__((noinline)) int check_stdio_review_regressions(void)
     return ok;
 }
 
-static int check_stdio_edge_cases(void)
+static __attribute__((noinline)) int check_stdio_edge_cases(void)
 {
     FILE *fp;
     int fd;
@@ -546,7 +546,7 @@ static int check_stdio_edge_cases(void)
     return 1;
 }
 
-static int check_core_libc(void)
+static __attribute__((noinline)) int check_core_libc(void)
 {
     char *p;
     char *q;
@@ -865,7 +865,7 @@ fail:
     return 0;
 }
 
-static int check_fs_and_errno(void)
+static __attribute__((noinline)) int check_fs_and_errno(void)
 {
     int pfd[2];
     int fd;
@@ -1410,7 +1410,7 @@ static __attribute__((noinline)) int raise_crossing_next_page(size_t extra_pages
     return (int)pad[pad_len - 1U];
 }
 
-static int check_proc_signals_and_timers(void)
+static __attribute__((noinline)) int check_proc_signals_and_timers(void)
 {
     struct sigaction act;
     struct timespec t0;
@@ -1424,12 +1424,22 @@ static int check_proc_signals_and_timers(void)
     int spfd[2];
     char sbyte = 0;
 
-    /* 1. sigaction(SA_RESTART) -> EINVAL; sigaction(SA_SIGINFO) + raise + async write/getppid */
+    /* 1. Unknown sa_flags -> EINVAL; SA_RESTART round-trips; SA_SIGINFO + raise + async write/getppid */
     memset(&act, 0, sizeof(act));
     act.sa_handler = SIG_IGN;
-    act.sa_flags = SA_RESTART;
+    act.sa_flags = 0x40000000;
     errno = 0;
     if (sigaction(SIGUSR1, &act, NULL) != -1 || errno != EINVAL) {
+        return 0;
+    }
+    memset(&act, 0, sizeof(act));
+    act.sa_sigaction = on_sigusr1;
+    act.sa_flags = SA_SIGINFO | SA_RESTART;
+    if (sigaction(SIGUSR1, &act, NULL) != 0) {
+        return 0;
+    }
+    memset(&act, 0, sizeof(act));
+    if (sigaction(SIGUSR1, NULL, &act) != 0 || (act.sa_flags & SA_RESTART) == 0) {
         return 0;
     }
     if (pipe(spfd) != 0) {
@@ -1518,8 +1528,13 @@ static int check_proc_signals_and_timers(void)
         return 0;
     }
     {
-        char *const big_args[] = {"a", "b", "c", "d", "e", "f", "g", "h", "i", NULL};
+        char arg_a[] = "a";
+        char *big_args[34];
 
+        for (size_t i = 0; i < 33U; ++i) {
+            big_args[i] = arg_a;
+        }
+        big_args[33] = NULL;
         errno = 0;
         if (execve("/sbin/posixtest", big_args, environ) != -1 || errno != E2BIG) {
             return 0;

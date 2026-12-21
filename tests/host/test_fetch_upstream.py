@@ -212,6 +212,8 @@ class FetchUpstreamTest(unittest.TestCase):
             _git(work, "config", "user.name", "micros-test")
             (work / "bin" / "demo").mkdir(parents=True)
             (work / "bin" / "demo" / "hello.c").write_text("int main(void) { return 0; }\n", encoding="ascii")
+            (work / "external" / "bsd" / "sub").mkdir(parents=True)
+            (work / "external" / "bsd" / "sub" / "nested.c").write_text("int x = 1;\n", encoding="ascii")
             (work / "other").mkdir()
             (work / "other" / "ignored.txt").write_text("ignored\n", encoding="ascii")
             _git(work, "add", ".")
@@ -228,11 +230,12 @@ class FetchUpstreamTest(unittest.TestCase):
                 license_name="BSD-3-Clause",
                 url=bare.as_uri(),
                 commit=commit,
-                sparse_paths=("bin/demo",),
+                sparse_paths=("bin/demo", "external/bsd/sub"),
             )
             out1 = fetch_upstream.fetch_git_sparse_package(pkg, cache, extract)
             self.assertEqual(out1, cache / f"demo-{commit[:12]}")
             self.assertTrue((out1 / "bin" / "demo" / "hello.c").is_file())
+            self.assertTrue((out1 / "external" / "bsd" / "sub" / "nested.c").is_file())
             self.assertFalse((out1 / "other").exists())
 
             # Second call with remote removed must hit the verified clean cache offline.
