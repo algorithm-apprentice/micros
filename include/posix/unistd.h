@@ -255,6 +255,22 @@ int undelete(const char *path);
 #define _SC_XOPEN_UNIX 75
 #define _SC_XOPEN_CRYPT 76
 #define _SC_XOPEN_SHM 77
+#define _SC_BC_BASE_MAX 78
+#define _SC_BC_DIM_MAX 79
+#define _SC_BC_SCALE_MAX 80
+#define _SC_BC_STRING_MAX 81
+#define _SC_COLL_WEIGHTS_MAX 82
+#define _SC_EXPR_NEST_MAX 83
+#define _SC_2_C_BIND 84
+#define _SC_2_C_DEV 85
+#define _SC_2_CHAR_TERM 86
+#define _SC_2_FORT_DEV 87
+#define _SC_2_FORT_RUN 88
+#define _SC_2_LOCALEDEF 89
+#define _SC_2_SW_DEV 90
+#define _SC_2_UPE 91
+#define _SC_PRIORITY_SCHEDULING 92
+#define _SC_IOV_MAX 93
 
 #define F_ULOCK 0
 #define F_LOCK  1
@@ -269,6 +285,9 @@ int undelete(const char *path);
 #define _PC_PIPE_BUF 6
 #define _PC_CHOWN_RESTRICTED 7
 #define _PC_NO_TRUNC 8
+#define _PC_VDISABLE 9
+#define _PC_SYNC_IO 10
+#define _PC_FILESIZEBITS 11
 
 #define _CS_PATH 1
 #define _CS_POSIX_V8_ILP32_OFF32_CFLAGS 2

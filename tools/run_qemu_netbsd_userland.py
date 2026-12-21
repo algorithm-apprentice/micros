@@ -241,6 +241,15 @@ def main(argv=None) -> int:
                 ),
             ),
             (
+                "expr 6 '*' 7 && getconf _POSIX_VERSION && getconf NPROCESSORS_ONLN && nice -n 5 /bin/true && renice 0 $$ >/dev/null 2>&1 && logger -t nbchk -p user.notice NB_LOG_OK && grep -q NB_LOG_OK /tmp/syslog && rm -f /tmp/syslog && echo NB_EXT5_OK",
+                (
+                    "42",
+                    "202405",
+                    "4",
+                    "NB_EXT5_OK",
+                ),
+            ),
+            (
                 "kill -l 9 && kill -l 15 && sh -c 'sleep 30 & p=$!; /bin/kill -9 $p && wait $p; [ $? -eq 137 ]' >/dev/null 2>&1 && nohup /bin/true >/dev/null 2>&1 && time /bin/true 2>&1 | grep -q real && echo NB_KILL_OK",
                 (
                     "KILL",

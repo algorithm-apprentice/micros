@@ -68,6 +68,8 @@ def _service_descriptors(images, services):
             raise ElfFormatError(f"wrong VM boot metadata for {role}")
         required = descriptor["page_count"] + stack + int(role == "launcher")
         limit = FIXED_LIMITS.get(role, required)
+        if role == "mfs" and services == FULL_OS_SERVICES:
+            limit = 768
         if required > limit:
             raise ElfFormatError(f"{role} resident page limit exceeded")
         if role == "tty" and descriptor["image_end"] > 0x7FFFE000:

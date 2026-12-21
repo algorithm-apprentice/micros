@@ -1,10 +1,11 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Cross-compile unmodified NetBSD 10 libedit, interactive /bin/sh, 73 core utilities, and bmake via micros --sysroot."""
+"""Cross-compile unmodified NetBSD 10 libedit, interactive /bin/sh, 78 core utilities, and bmake via micros --sysroot."""
 
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -161,6 +162,7 @@ NETBSD_COREUTILS: tuple[
         ("-include", "limits.h"),
         (),
     ),
+    ("expr", ("{EXPR_C}",), (), ()),
     ("hostname", ("bin/hostname/hostname.c",), (), ()),
     ("kill", ("bin/kill/kill.c",), (), ()),
     ("ln", ("bin/ln/ln.c",), (), ()),
@@ -232,6 +234,7 @@ NETBSD_COREUTILS: tuple[
         (),
     ),
     ("fold", ("usr.bin/fold/fold.c",), (), ()),
+    ("getconf", ("usr.bin/getconf/getconf.c",), ("-D_NETBSD_SOURCE",), ()),
     (
         "grep",
         (
@@ -273,9 +276,11 @@ NETBSD_COREUTILS: tuple[
     ),
     ("id", ("usr.bin/id/id.c",), (), ()),
     ("join", ("usr.bin/join/join.c",), (), ()),
+    ("logger", ("usr.bin/logger/logger.c",), (), ()),
     ("logname", ("usr.bin/logname/logname.c",), (), ()),
     ("mkfifo", ("usr.bin/mkfifo/mkfifo.c",), (), ()),
     ("mktemp", ("usr.bin/mktemp/mktemp.c",), (), ()),
+    ("nice", ("usr.bin/nice/nice.c",), (), ()),
     ("nl", ("usr.bin/nl/nl.c",), (), ()),
     ("nohup", ("usr.bin/nohup/nohup.c",), (), ()),
     ("paste", ("usr.bin/paste/paste.c",), (), ()),
@@ -297,6 +302,7 @@ NETBSD_COREUTILS: tuple[
     ("printenv", ("usr.bin/printenv/printenv.c",), (), ()),
     ("printf", ("usr.bin/printf/printf.c",), (), ()),
     ("realpath", ("usr.bin/realpath/realpath.c",), (), ()),
+    ("renice", ("usr.bin/renice/renice.c",), (), ()),
     ("rev", ("usr.bin/rev/rev.c",), (), ()),
     ("sed", ("usr.bin/sed/compile.c", "usr.bin/sed/main.c", "usr.bin/sed/misc.c", "usr.bin/sed/process.c"), (), ()),
     ("seq", ("usr.bin/seq/seq.c",), (), ()),
@@ -634,6 +640,54 @@ def _build_netbsd_sh(cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: 
     return sh_bin
 
 
+BYACC_HOST_SOURCES = (
+    "closure.c",
+    "error.c",
+    "graph.c",
+    "lalr.c",
+    "lr0.c",
+    "main.c",
+    "mkpar.c",
+    "mstring.c",
+    "output.c",
+    "reader.c",
+    "symtab.c",
+    "verbose.c",
+    "warshall.c",
+    "yaccpar.c",
+)
+
+
+def _build_host_byacc(nb_src: Path, obj_dir: Path) -> Path:
+    host_cc = (
+        os.environ.get("MICROS_CLANG")
+        or os.environ.get("CC")
+        or shutil.which("clang")
+        or shutil.which("cc")
+    )
+    if not host_cc:
+        raise RuntimeError("no host C compiler found to build NetBSD byacc")
+    byacc_dist = nb_src / "external" / "bsd" / "byacc" / "dist"
+    byacc_inc = nb_src / "external" / "bsd" / "byacc" / "include"
+    byacc_bin = obj_dir / "host_byacc"
+    _run([
+        host_cc,
+        "-O2",
+        "-DHAVE_CONFIG_H",
+        "-D__dead=__attribute__((__noreturn__))",
+        "-D__unused=__attribute__((__unused__))",
+        "-D__printflike(a,b)=__attribute__((__format__(__printf__,a,b)))",
+        "-D__RCSID(x)=",
+        "-D__COPYRIGHT(x)=",
+        f"-I{byacc_inc}",
+        f"-I{byacc_dist}",
+        *[str(byacc_dist / s) for s in BYACC_HOST_SOURCES],
+        "-o",
+        str(byacc_bin),
+    ])
+    return byacc_bin
+
+
 def _build_netbsd_coreutils(
     cc: Path,
     nb_src: Path,
@@ -647,6 +701,10 @@ def _build_netbsd_coreutils(
     nawk_inc.mkdir(exist_ok=True)
     shutil.copy2(nb_src / "external" / "historical" / "nawk" / "dist" / "ytab.h", nawk_inc / "awkgram.h")
 
+    byacc_bin = _build_host_byacc(nb_src, obj_dir)
+    expr_c = obj_dir / "expr.c"
+    _run([str(byacc_bin), "-o", str(expr_c), str(nb_src / "bin" / "expr" / "expr.y")])
+
     date_nonet = obj_dir / "date_nonet.c"
     date_nonet.write_text(DATE_NONET_C, encoding="ascii")
 
@@ -656,6 +714,7 @@ def _build_netbsd_coreutils(
         "NAWK_INC": str(nawk_inc),
         "LIB_DIR": str(rootfs / "lib"),
         "DATE_NONET_C": str(date_nonet),
+        "EXPR_C": str(expr_c),
     }
 
     compile_cmds: list[list[str]] = []
@@ -682,6 +741,47 @@ def _build_netbsd_coreutils(
     return [out_bin for out_bin, _, _ in link_specs]
 
 
+def _compute_build_fingerprint(repo_root: Path, sysroot: Path) -> str:
+    h = hashlib.sha256()
+    fixed_inputs = (
+        repo_root / "ports" / "upstream.json",
+        repo_root / "tools" / "build_netbsd_userland.py",
+        sysroot / "bin" / "micros-rv64-cc",
+        sysroot / "usr" / "lib" / "libc.so",
+        sysroot / "usr" / "lib" / "crt0.o",
+    )
+    for p in fixed_inputs:
+        if not p.is_file():
+            raise FileNotFoundError(f"missing NetBSD userland build input: {p}")
+        h.update(str(p.name).encode("utf-8"))
+        h.update(b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    inc_root = sysroot / "usr" / "include"
+    if inc_root.is_dir():
+        for hdr in sorted(inc_root.rglob("*.h")):
+            if hdr.is_file():
+                h.update(hdr.relative_to(inc_root).as_posix().encode("utf-8"))
+                h.update(b"\0")
+                h.update(hdr.read_bytes())
+                h.update(b"\0")
+    return h.hexdigest()
+
+
+def _rootfs_looks_complete(rootfs: Path) -> bool:
+    required = (
+        rootfs / "lib" / "libz.so.1",
+        rootfs / "lib" / "libedit.so.0",
+        rootfs / "bin" / "sh",
+        rootfs / "bin" / "bmake",
+        rootfs / "bin" / "true",
+        rootfs / "bin" / "false",
+        *(rootfs / "bin" / name for name, _, _, _ in NETBSD_COREUTILS),
+        *(rootfs / "bin" / alias for alias, _ in NETBSD_BIN_SYMLINKS),
+    )
+    return all(p.exists() or p.is_symlink() for p in required)
+
+
 def build_all(
     repo_root: Path,
     sysroot: Path,
@@ -696,6 +796,17 @@ def build_all(
     manifest = repo_root / "ports" / "upstream.json"
     src_root = work_dir / "src"
     rootfs = work_dir / "rootfs"
+    stamp_path = work_dir / ".netbsd-userland.stamp"
+    fingerprint = _compute_build_fingerprint(repo_root, sysroot)
+    if (
+        stamp_path.is_file()
+        and stamp_path.read_text(encoding="ascii").strip() == fingerprint
+        and _rootfs_looks_complete(rootfs)
+    ):
+        return rootfs
+
+    if stamp_path.exists():
+        stamp_path.unlink()
     if rootfs.exists():
         shutil.rmtree(rootfs)
     (rootfs / "bin").mkdir(parents=True, exist_ok=True)
@@ -740,6 +851,7 @@ def build_all(
             lp.unlink()
         os.symlink("/bin/bmake", lp)
 
+    stamp_path.write_text(fingerprint + "\n", encoding="ascii")
     return rootfs
 
 
