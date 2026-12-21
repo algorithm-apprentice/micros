@@ -47,7 +47,11 @@ static __attribute__((noinline)) ssize_t read_timed(
         int slot;
 
         if (signal_epoch != plibc_signal_epoch) {
-            return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
+            if (received == 0 && plibc_should_restart_eintr(signal_epoch)) {
+                signal_epoch = plibc_signal_epoch;
+            } else {
+                return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
+            }
         }
         struct app_client *client = plibc_acquire_client(&slot);
 
@@ -79,12 +83,25 @@ static __attribute__((noinline)) ssize_t read_timed(
             deadline = result.position + interval * TTY_TICKS_PER_DECISECOND;
         }
         if (signal_epoch != plibc_signal_epoch) {
+            if (received == 0 && plibc_should_restart_eintr(signal_epoch)) {
+                signal_epoch = plibc_signal_epoch;
+                continue;
+            }
             return received == 0 ? plibc_set_errno(EINTR) : (ssize_t)received;
         }
         struct app_time_result wait;
 
         error = app_clock_nanosleep(PM_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
         if (error != APP_CLIENT_OK || wait.result != PM_RESULT_OK) {
+            if (
+                received == 0
+                && error == APP_CLIENT_OK
+                && wait.result == PM_RESULT_INTERRUPTED
+                && plibc_should_restart_eintr(signal_epoch)
+            ) {
+                signal_epoch = plibc_signal_epoch;
+                continue;
+            }
             return received != 0 ? (ssize_t)received : plibc_fail_pm(
                 error, error == APP_CLIENT_OK ? wait.result : PM_RESULT_STATE
             );

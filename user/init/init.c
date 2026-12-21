@@ -4,7 +4,7 @@
 
 #ifndef MICROS_USERLAND_TEST
 /* Keep .bss alignment <= 8 so .data avoids a 4 KiB on-disk alignment pad page. */
-static uint64_t init_client_storage[(sizeof(struct app_client) + 4096U) / sizeof(uint64_t)];
+_Alignas(8) static uint8_t init_client_storage[sizeof(struct app_client) + 4095U];
 
 static struct app_client *init_client_ptr(void)
 {

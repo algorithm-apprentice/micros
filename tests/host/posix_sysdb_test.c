@@ -44,6 +44,12 @@ static bool test_fnmatch(void)
     EXPECT_TRUE(plibc_fnmatch("a*b*c*d", "aaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0) == PLIBC_FNM_NOMATCH);
     EXPECT_TRUE(plibc_fnmatch("*.TXT", "readme.txt", PLIBC_FNM_CASEFOLD) == 0);
     EXPECT_TRUE(plibc_fnmatch("[A-F]oo", "doo", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[[:upper:]]", "a", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[[:lower:]]", "A", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[Z-a]", "z", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[Z-a]", "A", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[Z-a]", "_", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[Z-a]", "b", PLIBC_FNM_CASEFOLD) == PLIBC_FNM_NOMATCH);
     EXPECT_TRUE(plibc_fnmatch("*.TXT", "readme.txt", 0) == PLIBC_FNM_NOMATCH);
     return true;
 }

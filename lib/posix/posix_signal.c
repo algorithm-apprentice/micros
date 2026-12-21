@@ -21,10 +21,16 @@ static struct sig_handler_slot sig_table[NSIG];
 static void sig_bump_epoch(int flags)
 {
     volatile sig_atomic_t *ep = plibc_signal_epoch_location();
-    uint32_t seq = ((uint32_t)*ep) & ~1U;
+    uint32_t cur = (uint32_t)*ep;
+    uint32_t hi = (cur >> 16) & 0x7fffU;
+    uint32_t lo = cur & 0xffffU;
 
-    seq = (seq >= 0x7ffffffcU) ? 2U : (seq + 2U);
-    *ep = (sig_atomic_t)(seq | ((flags & SA_RESTART) != 0 ? 1U : 0U));
+    if ((flags & SA_RESTART) != 0) {
+        lo = (lo + 1U) & 0xffffU;
+    } else {
+        hi = (hi + 1U) & 0x7fffU;
+    }
+    *ep = (sig_atomic_t)((hi << 16) | lo);
 }
 
 bool plibc_signal_dispatch_user(int signum, const siginfo_t *fwd_info)

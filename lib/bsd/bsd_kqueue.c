@@ -33,10 +33,25 @@ struct bsd_kq_item {
 struct bsd_kq_table {
     bool in_use;
     int fd;
+    dev_t fd_dev;
+    ino_t fd_ino;
     struct bsd_kq_item items[BSD_KQ_EVENTS_PER_QUEUE];
 };
 
 static struct bsd_kq_table bsd_kqueues[BSD_KQ_CAPACITY];
+
+static bool bsd_kq_slot_live(const struct bsd_kq_table *tbl)
+{
+    struct stat st;
+
+    if (!tbl->in_use) {
+        return false;
+    }
+    if (fcntl(tbl->fd, F_GETFD) < 0 || fstat(tbl->fd, &st) != 0) {
+        return false;
+    }
+    return st.st_dev == tbl->fd_dev && st.st_ino == tbl->fd_ino;
+}
 
 static struct bsd_kq_table *bsd_kq_find(int kq)
 {
@@ -45,6 +60,10 @@ static struct bsd_kq_table *bsd_kq_find(int kq)
     }
     for (size_t i = 0U; i < BSD_KQ_CAPACITY; ++i) {
         if (bsd_kqueues[i].in_use && bsd_kqueues[i].fd == kq) {
+            if (!bsd_kq_slot_live(&bsd_kqueues[i])) {
+                memset(&bsd_kqueues[i], 0, sizeof(bsd_kqueues[i]));
+                return NULL;
+            }
             return &bsd_kqueues[i];
         }
     }
@@ -54,15 +73,22 @@ static struct bsd_kq_table *bsd_kq_find(int kq)
 int kqueue(void)
 {
     int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    struct stat st;
 
     if (fd < 0) {
         return -1;
     }
+    if (fstat(fd, &st) != 0) {
+        (void)close(fd);
+        return -1;
+    }
     for (size_t i = 0U; i < BSD_KQ_CAPACITY; ++i) {
-        if (!bsd_kqueues[i].in_use || bsd_kqueues[i].fd == fd) {
+        if (!bsd_kqueues[i].in_use || bsd_kqueues[i].fd == fd || !bsd_kq_slot_live(&bsd_kqueues[i])) {
             memset(&bsd_kqueues[i], 0, sizeof(bsd_kqueues[i]));
             bsd_kqueues[i].in_use = true;
             bsd_kqueues[i].fd = fd;
+            bsd_kqueues[i].fd_dev = st.st_dev;
+            bsd_kqueues[i].fd_ino = st.st_ino;
             return fd;
         }
     }
@@ -88,6 +114,14 @@ static int bsd_kq_apply_change(struct bsd_kq_table *tbl, const struct kevent *ch
     struct bsd_kq_item *slot = NULL;
     struct bsd_kq_item *free_slot = NULL;
 
+    if (
+        ch->filter != EVFILT_READ
+        && ch->filter != EVFILT_WRITE
+        && ch->filter != EVFILT_VNODE
+    ) {
+        errno = EINVAL;
+        return -1;
+    }
     for (size_t i = 0U; i < BSD_KQ_EVENTS_PER_QUEUE; ++i) {
         if (
             tbl->items[i].in_use
@@ -126,7 +160,9 @@ static int bsd_kq_apply_change(struct bsd_kq_table *tbl, const struct kevent *ch
         } else if ((ch->flags & EV_ENABLE) != 0U) {
             slot->enabled = true;
         }
-        bsd_kq_snapshot_stat(slot);
+        if (ch->filter == EVFILT_VNODE) {
+            bsd_kq_snapshot_stat(slot);
+        }
         return 0;
     }
     if (slot == NULL) {
@@ -142,11 +178,12 @@ static int bsd_kq_apply_change(struct bsd_kq_table *tbl, const struct kevent *ch
     return 0;
 }
 
-static size_t bsd_kq_collect(
+static ssize_t bsd_kq_collect(
     struct bsd_kq_table *tbl,
     struct kevent *eventlist,
     size_t nevents,
-    int poll_ms
+    int poll_ms,
+    bool *polled
 )
 {
     struct pollfd pfds[BSD_KQ_EVENTS_PER_QUEUE];
@@ -154,6 +191,7 @@ static size_t bsd_kq_collect(
     nfds_t nfds = 0U;
     size_t out = 0U;
 
+    *polled = false;
     for (size_t i = 0U; i < BSD_KQ_EVENTS_PER_QUEUE && out < nevents; ++i) {
         struct bsd_kq_item *it = &tbl->items[i];
         struct stat st;
@@ -216,10 +254,18 @@ static size_t bsd_kq_collect(
         }
     }
     if (out > 0U || nfds == 0U) {
-        return out;
+        return (ssize_t)out;
     }
-    if (poll(pfds, nfds, poll_ms) <= 0) {
-        return 0U;
+    *polled = true;
+    {
+        int prc = poll(pfds, nfds, poll_ms);
+
+        if (prc < 0) {
+            return -1;
+        }
+        if (prc == 0) {
+            return 0;
+        }
     }
     for (nfds_t j = 0U; j < nfds && out < nevents; ++j) {
         if (pfds[j].revents == 0) {
@@ -228,16 +274,23 @@ static size_t bsd_kq_collect(
         struct bsd_kq_item *it = &tbl->items[pmap[j]];
         struct kevent ev = it->kev;
 
-        if ((pfds[j].revents & POLLHUP) != 0) {
+        if ((pfds[j].revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
             ev.flags |= EV_EOF;
         }
-        ev.data = 1;
+        if ((pfds[j].revents & POLLNVAL) != 0) {
+            ev.flags |= EV_ERROR;
+            ev.data = EBADF;
+            eventlist[out++] = ev;
+            memset(it, 0, sizeof(*it));
+            continue;
+        }
+        ev.data = ((pfds[j].revents & (POLLIN | POLLOUT)) != 0) ? 1 : 0;
         eventlist[out++] = ev;
         if ((it->kev.flags & EV_ONESHOT) != 0U) {
             memset(it, 0, sizeof(*it));
         }
     }
-    return out;
+    return (ssize_t)out;
 }
 
 int kevent(
@@ -267,22 +320,33 @@ int kevent(
         return 0;
     }
     if (timeout != NULL) {
-        rem_ms = (int64_t)timeout->tv_sec * 1000 + (int64_t)(timeout->tv_nsec / 1000000L);
-        if (rem_ms < 0) {
-            rem_ms = 0;
+        if (timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1000000000L) {
+            errno = EINVAL;
+            return -1;
+        }
+        if (timeout->tv_sec > (INT64_MAX / 1000) - 2) {
+            rem_ms = INT64_MAX;
+        } else {
+            rem_ms = (int64_t)timeout->tv_sec * 1000 + (int64_t)(timeout->tv_nsec / 1000000L);
         }
     }
     for (;;) {
         int slice = (rem_ms < 0 || rem_ms > 50) ? 50 : (int)rem_ms;
-        size_t got = bsd_kq_collect(tbl, eventlist, nevents, slice);
+        bool polled = false;
+        ssize_t got = bsd_kq_collect(tbl, eventlist, nevents, slice, &polled);
 
-        if (got > 0U || rem_ms == 0) {
+        if (got < 0) {
+            return -1;
+        }
+        if (got > 0 || rem_ms == 0) {
             return (int)got;
         }
-        struct timespec ts = { 0, (long)slice * 1000000L };
+        if (!polled) {
+            struct timespec ts = { 0, (long)slice * 1000000L };
 
-        if (nanosleep(&ts, NULL) != 0 && errno == EINTR) {
-            return -1;
+            if (nanosleep(&ts, NULL) != 0) {
+                return -1;
+            }
         }
         if (rem_ms > 0) {
             rem_ms = (rem_ms > slice) ? (rem_ms - slice) : 0;

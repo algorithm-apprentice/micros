@@ -12,7 +12,7 @@
 #define TTYDEF_SPEED B9600
 
 #define CEOF     CTRL('d')
-#define CEOL     ((unsigned char)0xff)
+#define CEOL     ((unsigned char)_POSIX_VDISABLE)
 #define CERASE   0177
 #define CERASE2  CTRL('h')
 #define CINTR    CTRL('c')

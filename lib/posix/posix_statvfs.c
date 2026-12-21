@@ -59,15 +59,38 @@ static void sv_match_proc_mounts(const char *path, struct statvfs *buf)
     int saved_errno = errno;
     char line[192];
     char rbuf[64];
+    char joined[192];
     int fd;
     size_t line_len = 0U;
     size_t best_len = 0U;
+    bool skip_line = false;
     const char *match_path = path;
-    char cwd[128];
 
     if (path[0] != '/') {
-        if (getcwd(cwd, sizeof(cwd)) != NULL) {
-            match_path = cwd;
+        if (getcwd(joined, sizeof(joined)) != NULL) {
+            const char *rel = path;
+            size_t clen = strlen(joined);
+
+            while (rel[0] == '.' && rel[1] == '/') {
+                rel += 2;
+            }
+            if (rel[0] != '\0' && !(rel[0] == '.' && rel[1] == '\0')) {
+                size_t rlen = strlen(rel);
+
+                if (clen > 0U && joined[clen - 1U] != '/' && clen + 1U < sizeof(joined)) {
+                    joined[clen++] = '/';
+                }
+                if (clen + 1U < sizeof(joined)) {
+                    size_t copy = rlen < (sizeof(joined) - 1U - clen)
+                        ? rlen
+                        : (sizeof(joined) - 1U - clen);
+
+                    (void)micros_runtime_memcpy(joined + clen, rel, copy);
+                    clen += copy;
+                }
+                joined[clen] = '\0';
+            }
+            match_path = joined;
         } else {
             match_path = "/";
         }
@@ -86,7 +109,13 @@ static void sv_match_proc_mounts(const char *path, struct statvfs *buf)
         for (ssize_t i = 0; i < n; ++i) {
             char ch = rbuf[i];
 
-            if (ch == '\n' || line_len + 1U >= sizeof(line)) {
+            if (skip_line) {
+                if (ch == '\n') {
+                    skip_line = false;
+                }
+                continue;
+            }
+            if (ch == '\n') {
                 line[line_len] = '\0';
                 if (line_len > 0U) {
                     const char *p = line;
@@ -115,11 +144,11 @@ static void sv_match_proc_mounts(const char *path, struct statvfs *buf)
                     }
                 }
                 line_len = 0U;
-                if (ch != '\n') {
-                    line[line_len++] = ch;
-                }
-            } else {
+            } else if (line_len + 1U < sizeof(line)) {
                 line[line_len++] = ch;
+            } else {
+                line_len = 0U;
+                skip_line = true;
             }
         }
     }

@@ -291,6 +291,19 @@ int tigetnum(const char *capname)
     return tgetnum(capname);
 }
 
+static int bsd_is_known_cap(const char *id)
+{
+    if (id == NULL) {
+        return 0;
+    }
+    for (size_t i = 0U; i < sizeof(k_vt100_caps) / sizeof(k_vt100_caps[0]); ++i) {
+        if (strcmp(id, k_vt100_caps[i].ti) == 0 || strcmp(id, k_vt100_caps[i].tc) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 char *tigetstr(const char *capname)
 {
     const char *val = bsd_lookup_cap(capname, 1);
@@ -298,7 +311,10 @@ char *tigetstr(const char *capname)
     if (val == NULL) {
         val = bsd_lookup_cap(capname, 0);
     }
-    return val != NULL ? (char *)(uintptr_t)val : (char *)-1;
+    if (val != NULL) {
+        return (char *)(uintptr_t)val;
+    }
+    return bsd_is_known_cap(capname) ? NULL : (char *)-1;
 }
 
 char *tparm(const char *str, ...)
@@ -306,11 +322,26 @@ char *tparm(const char *str, ...)
     va_list ap;
     long p1 = 0;
     long p2 = 0;
+    int need = 0;
 
-    va_start(ap, str);
-    p1 = va_arg(ap, long);
-    p2 = va_arg(ap, long);
-    va_end(ap);
+    if (str != NULL) {
+        for (const char *p = str; *p != '\0' && need < 2; ++p) {
+            if (*p == '%' && p[1] != '\0') {
+                ++p;
+                if (*p == 'd') {
+                    ++need;
+                }
+            }
+        }
+    }
+    if (need > 0) {
+        va_start(ap, str);
+        p1 = va_arg(ap, long);
+        if (need > 1) {
+            p2 = va_arg(ap, long);
+        }
+        va_end(ap);
+    }
     return tgoto(str, (int)p2, (int)p1);
 }
 

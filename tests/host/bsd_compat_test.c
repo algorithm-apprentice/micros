@@ -792,6 +792,12 @@ static bool test_setmode_signals_and_util(void)
         CHECK(strnvis(enc, 4U, "hello", 0) == -1 && errno == ENOSPC);
         CHECK(stravis(&alloc_enc, "x y", VIS_WHITE | VIS_CSTYLE) == 4 && strcmp(alloc_enc, "x\\sy") == 0);
         free(alloc_enc);
+        errno = 0;
+        CHECK(strnunvis(dec, sizeof(dec), "abc\\") == -1 && errno == EINVAL);
+        errno = 0;
+        CHECK(strnunvis(dec, sizeof(dec), "abc\\^") == -1 && errno == EINVAL);
+        errno = 0;
+        CHECK(strnunvis(dec, sizeof(dec), "abc\\M-") == -1 && errno == EINVAL);
     }
 
     /* termcap / terminfo VT100 + dumb checks. */
@@ -804,10 +810,15 @@ static bool test_setmode_signals_and_util(void)
         CHECK(tgetnum("co") >= 20 && tgetnum("li") >= 10);
         char *cm = tgetstr("cm", &area);
         CHECK(cm != NULL && strcmp(tgoto(cm, 4, 2), "\033[3;5H") == 0);
+        CHECK(strcmp(tparm(cm, 2L, 4L), "\033[3;5H") == 0);
         char *ri = tgetstr("RI", &area);
         CHECK(ri != NULL && strcmp(tgoto(ri, 7, 7), "\033[7C") == 0);
+        CHECK(strcmp(tparm(ri, 7L), "\033[7C") == 0);
+        CHECK(strcmp(tparm("\033[H"), "\033[H") == 0);
         CHECK(setupterm("dumb", STDOUT_FILENO, NULL) == 0);
         CHECK(tgetstr("cm", NULL) == NULL && tgetstr("cr", NULL) != NULL);
+        CHECK(tigetstr("clear") == NULL);
+        CHECK(tigetstr("no_such_micros_cap") == (char *)-1);
         CHECK(tgetent(NULL, "xterm") == 1);
     }
 
@@ -822,6 +833,12 @@ static bool test_setmode_signals_and_util(void)
         CHECK(strcmp(hbuf, "0B") == 0);
         CHECK(humanize_number(hbuf, 5U, 1536, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
         CHECK(strcmp(hbuf, "1.5K") == 0);
+        CHECK(humanize_number(hbuf, 5U, 1023488, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
+        CHECK(strcmp(hbuf, "1.0M") == 0);
+        CHECK(humanize_number(hbuf, 5U, -1536, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
+        CHECK(strcmp(hbuf, "-2K") == 0);
+        CHECK(humanize_number(hbuf, sizeof(hbuf), 500, "", HN_AUTOSCALE, 0) == 3);
+        CHECK(strcmp(hbuf, "500") == 0);
         CHECK(humanize_number(hbuf, 6U, 1536, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
         CHECK(strcmp(hbuf, "1536B") == 0);
         CHECK(humanize_number(hbuf, 5U, 2000000, "", HN_AUTOSCALE, HN_DIVISOR_1000 | HN_NOSPACE) > 0);
@@ -831,6 +848,10 @@ static bool test_setmode_signals_and_util(void)
         char ebuf[128];
         CHECK(strsuftollx("bs", "4k*2", 1, 65536, ebuf, sizeof(ebuf)) == 8192 && ebuf[0] == '\0');
         CHECK(strsuftollx("bs", "2b", 1, 4096, ebuf, sizeof(ebuf)) == 1024 && ebuf[0] == '\0');
+        CHECK(strsuftollx("bs", "5*-2", -100, 100, ebuf, sizeof(ebuf)) == -10 && ebuf[0] == '\0');
+        CHECK(strsuftollx("bs", "1*-1", -100, 100, ebuf, sizeof(ebuf)) == -1 && ebuf[0] == '\0');
+        (void)strsuftollx("bs", "-9223372036854775808*-1", LLONG_MIN, LLONG_MAX, ebuf, sizeof(ebuf));
+        CHECK(ebuf[0] != '\0');
         (void)strsuftollx("bs", "999g", 1, 4096, ebuf, sizeof(ebuf));
         CHECK(ebuf[0] != '\0');
 
@@ -844,6 +865,13 @@ static bool test_setmode_signals_and_util(void)
         CHECK(parsedate("yesterday", &ref, NULL) == ref - 86400);
         CHECK(parsedate("2026-06-15 12:30:00", &ref, NULL) != (time_t)-1);
         CHECK(parsedate("not-a-date", &ref, NULL) == (time_t)-1);
+        CHECK(parsedate("+999999999999999999999 weeks", &ref, NULL) == (time_t)-1);
+        CHECK(parsedate("+1000000000000000 weeks", &ref, NULL) == (time_t)-1);
+        {
+            char bigp[32];
+            uintmax_t den = UINTMAX_MAX - 1U;
+            CHECK(strpct(bigp, sizeof(bigp), den - 1U, den, 2U)[0] != '\0');
+        }
 
         uid_t u = (uid_t)-1;
         gid_t g = (gid_t)-1;
@@ -876,19 +904,44 @@ static bool test_setmode_signals_and_util(void)
         CHECK(fgetwln(wf, &wlen) == NULL);
         CHECK(fclose(wf) == 0);
 
-        /* Poll-backed kqueue/kevent: pipe EVFILT_READ + file EVFILT_VNODE NOTE_EXTEND. */
+        /* Poll-backed kqueue/kevent: EVFILT_READ, EVFILT_VNODE NOTE_EXTEND, slot reclaim, EVFILT_TIMER EINVAL. */
         int kq = kqueue();
         int pfd[2];
         CHECK(kq >= 0 && pipe(pfd) == 0);
         struct kevent ch;
         struct kevent ev;
         struct timespec zero_to = { 0, 0 };
+        EV_SET(&ch, 1, EVFILT_TIMER, EV_ADD | EV_ENABLE, 0, 100, NULL);
+        errno = 0;
+        CHECK(kevent(kq, &ch, 1U, NULL, 0U, NULL) == -1 && errno == EINVAL);
         EV_SET(&ch, pfd[0], EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, NULL);
         CHECK(kevent(kq, &ch, 1U, NULL, 0U, NULL) == 0);
         CHECK(kevent(kq, NULL, 0U, &ev, 1U, &zero_to) == 0);
         CHECK(write(pfd[1], "x", 1U) == 1);
         CHECK(kevent(kq, NULL, 0U, &ev, 1U, &zero_to) == 1 && ev.ident == (uintptr_t)pfd[0]);
-        CHECK(close(pfd[0]) == 0 && close(pfd[1]) == 0 && close(kq) == 0);
+        CHECK(close(pfd[0]) == 0 && close(pfd[1]) == 0);
+
+        FILE *vf = tmpfile();
+        CHECK(vf != NULL);
+        int vfd = fileno(vf);
+        EV_SET(&ch, (uintptr_t)vfd, EVFILT_VNODE, EV_ADD | EV_ENABLE, NOTE_EXTEND | NOTE_WRITE, 0, NULL);
+        CHECK(kevent(kq, &ch, 1U, NULL, 0U, NULL) == 0);
+        CHECK(write(vfd, "grow", 4U) == 4);
+        CHECK(kevent(kq, NULL, 0U, &ev, 1U, &zero_to) == 1 && (ev.fflags & NOTE_EXTEND) != 0U);
+        CHECK(fclose(vf) == 0);
+        CHECK(close(kq) == 0);
+
+        /* Verify closed kq fd reused by pipe() does not alias stale kqueue, and > 8 open/close cycles never leak. */
+        CHECK(pipe(pfd) == 0);
+        if (pfd[0] == kq) {
+            errno = 0;
+            CHECK(kevent(pfd[0], NULL, 0U, &ev, 1U, &zero_to) == -1 && errno == EBADF);
+        }
+        CHECK(close(pfd[0]) == 0 && close(pfd[1]) == 0);
+        for (int cyc = 0; cyc < 12; ++cyc) {
+            int tkq = kqueue();
+            CHECK(tkq >= 0 && close(tkq) == 0);
+        }
     }
     return true;
 }

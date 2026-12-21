@@ -73,9 +73,18 @@ static int pfn_match_bracket(
                 ++cls_end;
             }
             if (cls_end[0] == ':' && cls_end[1] == ']') {
-                if (pfn_match_posix_class(cls_start, (size_t)(cls_end - cls_start), ch)
-                    || (casefold
-                        && pfn_match_posix_class(cls_start, (size_t)(cls_end - cls_start), fch))) {
+                size_t clen = (size_t)(cls_end - cls_start);
+
+                if (
+                    pfn_match_posix_class(cls_start, clen, ch)
+                    || (
+                        casefold
+                        && (
+                            pfn_match_posix_class(cls_start, clen, (unsigned char)tolower((int)ch))
+                            || pfn_match_posix_class(cls_start, clen, (unsigned char)toupper((int)ch))
+                        )
+                    )
+                ) {
                     matched = true;
                 }
                 p = cls_end + 2;
@@ -88,7 +97,7 @@ static int pfn_match_bracket(
             if (!noescape && *p == '\\' && p[1] != '\0') {
                 ++p;
             }
-            lo = pfn_fold((unsigned char)*p++, casefold);
+            lo = (unsigned char)*p++;
             if (*p == '-' && p[1] != '\0' && p[1] != ']') {
                 unsigned char hi;
 
@@ -96,11 +105,19 @@ static int pfn_match_bracket(
                 if (!noescape && *p == '\\' && p[1] != '\0') {
                     ++p;
                 }
-                hi = pfn_fold((unsigned char)*p++, casefold);
-                if (lo <= hi && fch >= lo && fch <= hi) {
-                    matched = true;
+                hi = (unsigned char)*p++;
+                if (lo <= hi) {
+                    unsigned char lo_ch = (unsigned char)tolower((int)ch);
+                    unsigned char hi_ch = (unsigned char)toupper((int)ch);
+
+                    if (
+                        (ch >= lo && ch <= hi)
+                        || (casefold && ((lo_ch >= lo && lo_ch <= hi) || (hi_ch >= lo && hi_ch <= hi)))
+                    ) {
+                        matched = true;
+                    }
                 }
-            } else if (fch == lo) {
+            } else if (fch == pfn_fold(lo, casefold)) {
                 matched = true;
             }
         }

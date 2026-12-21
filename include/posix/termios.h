@@ -30,7 +30,9 @@ typedef char linedn_t[32];
 #define VEOL2 17
 #define VERASE2 18
 
-#define _POSIX_VDISABLE 0xffU
+#ifndef _POSIX_VDISABLE
+#define _POSIX_VDISABLE 0
+#endif
 
 #define IGNBRK 0x0001U
 #define BRKINT 0x0002U

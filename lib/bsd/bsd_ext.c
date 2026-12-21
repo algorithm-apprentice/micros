@@ -183,6 +183,7 @@ int humanize_number(
     int maxscale = 6;
     int i = 0;
     uint64_t rem = 0U;
+    uint64_t max_val = 1U;
 
     if (buf == NULL || len == 0U) {
         return -1;
@@ -192,7 +193,6 @@ int humanize_number(
     }
     if (scale == HN_AUTOSCALE || scale == HN_GETSCALE) {
         size_t reserve = strlen(suf) + strlen(sep) + (size_t)neg + 2U;
-        uint64_t max_val = 1U;
         size_t digits = (len > reserve) ? (len - reserve) : 1U;
 
         if (digits > 18U) {
@@ -218,9 +218,13 @@ int humanize_number(
     }
 
     const char *pfx = (i == 0 && (flags & HN_B) != 0) ? "B" : prefixes[i];
+    const char *eff_sep = (pfx[0] != '\0' || suf[0] != '\0') ? sep : "";
     int r;
 
-    if ((flags & HN_DECIMAL) != 0 && i > 0 && mag < 10U) {
+    if (
+        (flags & HN_DECIMAL) != 0 && i > 0 && mag < 10U
+        && len > strlen(suf) + strlen(eff_sep) + (size_t)neg + strlen(pfx) + 3U
+    ) {
         uint64_t tenths = (rem * 10U + divisor / 2U) / divisor;
 
         if (tenths >= 10U) {
@@ -233,18 +237,48 @@ int humanize_number(
                 neg ? "-" : "",
                 (unsigned long long)mag,
                 (unsigned long long)tenths,
-                sep, pfx, suf
+                eff_sep, pfx, suf
             );
             return (r >= 0 && (size_t)r < len) ? r : -1;
         }
     } else if (i > 0 && rem * 2U >= divisor) {
         ++mag;
+        if (scale == HN_AUTOSCALE && mag >= max_val && i < maxscale) {
+            rem = mag % divisor;
+            mag /= divisor;
+            ++i;
+            pfx = prefixes[i];
+            eff_sep = (pfx[0] != '\0' || suf[0] != '\0') ? sep : "";
+            if (
+                (flags & HN_DECIMAL) != 0 && mag < 10U
+                && len > strlen(suf) + strlen(eff_sep) + (size_t)neg + strlen(pfx) + 3U
+            ) {
+                uint64_t tenths = (rem * 10U + divisor / 2U) / divisor;
+
+                if (tenths >= 10U) {
+                    ++mag;
+                    tenths = 0U;
+                }
+                if (mag < 10U) {
+                    r = snprintf(
+                        buf, len, "%s%llu.%llu%s%s%s",
+                        neg ? "-" : "",
+                        (unsigned long long)mag,
+                        (unsigned long long)tenths,
+                        eff_sep, pfx, suf
+                    );
+                    return (r >= 0 && (size_t)r < len) ? r : -1;
+                }
+            } else if (rem * 2U >= divisor) {
+                ++mag;
+            }
+        }
     }
     r = snprintf(
         buf, len, "%s%llu%s%s%s",
         neg ? "-" : "",
         (unsigned long long)mag,
-        sep, pfx, suf
+        eff_sep, pfx, suf
     );
     return (r >= 0 && (size_t)r < len) ? r : -1;
 }
@@ -271,11 +305,8 @@ static int bsd_parse_suf_factor(const char **pp, long long *out)
     case 'w': case 'W': mult = (long long)sizeof(int); ++p; break;
     default: break;
     }
-    if (mult != 1) {
-        if (v > LLONG_MAX / mult || v < LLONG_MIN / mult) {
-            return -1;
-        }
-        v *= mult;
+    if (mult != 1 && __builtin_mul_overflow(v, mult, &v)) {
+        return -1;
     }
     *pp = p;
     *out = v;
@@ -318,13 +349,15 @@ long long strsuftollx(
             }
             return 0;
         }
-        if (factor != 0 && (acc > LLONG_MAX / factor || acc < LLONG_MIN / factor)) {
+        long long prod = 0;
+
+        if (__builtin_mul_overflow(acc, factor, &prod)) {
             if (ebuf != NULL && ebuflen > 0U) {
                 (void)snprintf(ebuf, ebuflen, "%s '%s': overflow", desc ? desc : "value", val);
             }
             return 0;
         }
-        acc *= factor;
+        acc = prod;
     }
     if (*p != '\0') {
         if (ebuf != NULL && ebuflen > 0U) {
@@ -483,26 +516,39 @@ time_t parsedate(const char *datestr, const time_t *timep, const int *tzoff)
     /* Relative +/-N sec|min|hour|day|week */
     {
         char *end = NULL;
-        long long delta = strtoll(p, &end, 10);
+        long long delta;
 
-        if (end != p) {
+        errno = 0;
+        delta = strtoll(p, &end, 10);
+        if (end != p && errno != ERANGE) {
+            long long unit = 0;
+
             while (*end != '\0' && isspace((unsigned char)*end)) {
                 ++end;
             }
             if (strncmp(end, "sec", 3U) == 0) {
-                return base + (time_t)delta;
+                unit = 1LL;
+            } else if (strncmp(end, "min", 3U) == 0) {
+                unit = 60LL;
+            } else if (strncmp(end, "hour", 4U) == 0) {
+                unit = 3600LL;
+            } else if (strncmp(end, "day", 3U) == 0) {
+                unit = 86400LL;
+            } else if (strncmp(end, "week", 4U) == 0) {
+                unit = 604800LL;
             }
-            if (strncmp(end, "min", 3U) == 0) {
-                return base + (time_t)(delta * 60LL);
-            }
-            if (strncmp(end, "hour", 4U) == 0) {
-                return base + (time_t)(delta * 3600LL);
-            }
-            if (strncmp(end, "day", 3U) == 0) {
-                return base + (time_t)(delta * 86400LL);
-            }
-            if (strncmp(end, "week", 4U) == 0) {
-                return base + (time_t)(delta * 604800LL);
+            if (unit != 0) {
+                long long off_sec = 0;
+                long long total = 0;
+
+                if (
+                    __builtin_mul_overflow(delta, unit, &off_sec)
+                    || __builtin_add_overflow((long long)base, off_sec, &total)
+                ) {
+                    errno = EOVERFLOW;
+                    return (time_t)-1;
+                }
+                return (time_t)total;
             }
         }
     }
@@ -670,7 +716,7 @@ char *strpct(
         uintmax_t mult = 100U * scale;
         uintmax_t q = numerator / denominator;
         uintmax_t r = numerator % denominator;
-        uintmax_t frac = (r <= UINTMAX_MAX / mult)
+        uintmax_t frac = (r <= (UINTMAX_MAX - denominator / 2U) / mult)
             ? ((r * mult + denominator / 2U) / denominator)
             : ((r / (denominator / mult + 1U)));
 
@@ -927,12 +973,17 @@ int lutimens(const char *path, const struct timespec times[2])
     return utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW);
 }
 
-static void bsd_tv2ts(const struct timeval tv[2], struct timespec ts[2])
+static bool bsd_tv2ts(const struct timeval tv[2], struct timespec ts[2])
 {
     for (int i = 0; i < 2; ++i) {
+        if (tv[i].tv_usec < 0 || tv[i].tv_usec >= 1000000L) {
+            errno = EINVAL;
+            return false;
+        }
         ts[i].tv_sec = tv[i].tv_sec;
         ts[i].tv_nsec = (long)tv[i].tv_usec * 1000L;
     }
+    return true;
 }
 
 int futimes(int fd, const struct timeval times[2])
@@ -942,7 +993,9 @@ int futimes(int fd, const struct timeval times[2])
     if (times == NULL) {
         return futimens(fd, NULL);
     }
-    bsd_tv2ts(times, ts);
+    if (!bsd_tv2ts(times, ts)) {
+        return -1;
+    }
     return futimens(fd, ts);
 }
 
@@ -953,7 +1006,9 @@ int lutimes(const char *path, const struct timeval times[2])
     if (times == NULL) {
         return utimensat(AT_FDCWD, path, NULL, AT_SYMLINK_NOFOLLOW);
     }
-    bsd_tv2ts(times, ts);
+    if (!bsd_tv2ts(times, ts)) {
+        return -1;
+    }
     return utimensat(AT_FDCWD, path, ts, AT_SYMLINK_NOFOLLOW);
 }
 

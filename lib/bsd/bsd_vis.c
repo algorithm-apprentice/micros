@@ -392,13 +392,21 @@ int strnunvis(char *dst, size_t dlen, const char *src)
             return -1;
         }
     }
-    if (unvis(&ch, 0, &state, UNVIS_END) == UNVIS_VALID) {
-        if (pos + 1U >= dlen) {
+    {
+        int rc = unvis(&ch, 0, &state, UNVIS_END);
+
+        if (rc == UNVIS_VALID) {
+            if (pos + 1U >= dlen) {
+                dst[pos] = '\0';
+                errno = ENOSPC;
+                return -1;
+            }
+            dst[pos++] = ch;
+        } else if (rc == UNVIS_SYNBAD) {
             dst[pos] = '\0';
-            errno = ENOSPC;
+            errno = EINVAL;
             return -1;
         }
-        dst[pos++] = ch;
     }
     dst[pos] = '\0';
     return (int)pos;

@@ -69,7 +69,9 @@ int isatty(int fd);
 char *ttyname(int fd);
 int ttyname_r(int fd, char *name, size_t size);
 
+#ifndef _POSIX_VDISABLE
 #define _POSIX_VDISABLE 0
+#endif
 
 pid_t fork(void);
 pid_t _Fork(void);

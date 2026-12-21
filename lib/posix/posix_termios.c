@@ -98,13 +98,15 @@ int tcgetattr(int fd, struct termios *attributes)
 
 int tcsetattr(int fd, int action, const struct termios *attributes)
 {
-    if (action < TCSANOW || action > TCSAFLUSH) {
+    int base = action & ~TCSASOFT;
+
+    if (base < TCSANOW || base > TCSAFLUSH) {
         return plibc_set_errno(EINVAL);
     }
     if (attributes == NULL) {
         return plibc_set_errno(EFAULT);
     }
-    return terminal_operation(fd, VFS_TTY_IOCTL_TCSETS + (uint32_t)action, 0,
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCSETS + (uint32_t)base, 0,
                               attributes, NULL, sizeof(*attributes), NULL);
 }
 
