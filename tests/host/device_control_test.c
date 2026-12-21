@@ -406,6 +406,33 @@ static bool test_bus_windows_pcie_spi_gem(void)
     };
     CHECK(device_core_prepare_mmio_map(&state, &dyn_prof, proc, dyn_ep, &req, &slot, &va)
           == SYSCALL_ABI_OK);
+
+    /* Register google,goldfish-rtc as DEVICE_BUS_RTC and verify RS policy delegation. */
+    CHECK(device_core_register_slot_ex(
+        &state, UINT64_C(0x00101000), 4096U, 11U, DEVICE_BUS_RTC, 0U
+    ));
+    device_core_query_slots(&state, &snap);
+    CHECK(snap.slot_count == 13U);
+    CHECK(snap.slots[12].bus_kind == DEVICE_BUS_RTC && snap.slots[12].irq_source == 11U);
+    memset(&spec, 0, sizeof(spec));
+    spec.version = DEVICE_CONTROL_VERSION;
+    spec.window_count = 1U;
+    spec.max_dma_pages = 0U;
+    spec.windows[0] = (struct device_mmio_window){
+        .physical_base = UINT64_C(0x00101000),
+        .length = 4096U,
+        .quiesce_offset = DEVICE_QUIESCE_NONE,
+        .irq_source = 11U,
+    };
+    CHECK(device_core_set_policy(&state, dyn_ep, &spec, NULL) == SYSCALL_ABI_OK);
+    req = (struct device_mmio_map_request){
+        .version = DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x00101000),
+        .length = 4096U,
+        .quiesce_offset = DEVICE_QUIESCE_NONE,
+    };
+    CHECK(device_core_prepare_mmio_map(&state, &dyn_prof, proc, dyn_ep, &req, &slot, &va)
+          == SYSCALL_ABI_OK);
     return true;
 }
 

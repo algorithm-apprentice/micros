@@ -55,6 +55,7 @@ _Static_assert(
 #define PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT UINT32_C(0x00000002)
 #define PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT UINT32_C(0x00000004)
 #define PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC UINT32_C(0x00000008)
+#define PLATFORM_SNAPSHOT_FLAG_PCIE_PRESENT UINT32_C(0x00000010)
 
 #define PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK UINT32_C(0x00000001)
 #define PLATFORM_VIRTIO_SLOT_FLAG_BOUND UINT32_C(0x00000002)
@@ -135,13 +136,17 @@ struct platform_snapshot {
     uint64_t fdt_ram_bytes;
     uint64_t managed_ram_bytes;
     uint64_t clamped_ram_bytes;
+    uint64_t pcie_ecam_base;
+    uint64_t pcie_ecam_size;
+    uint64_t pcie_mmio32_base;
+    uint64_t pcie_mmio32_size;
     struct platform_virtio_slot_snapshot
         virtio_slots[FDT_MAX_VIRTIO_SLOTS];
 };
 
 _Static_assert(
-    sizeof(struct platform_snapshot) == 1592U,
-    "platform_snapshot ABI must remain 1592 bytes"
+    sizeof(struct platform_snapshot) == 1624U,
+    "platform_snapshot ABI must remain 1624 bytes"
 );
 
 #endif

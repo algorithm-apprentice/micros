@@ -175,6 +175,21 @@ void device_runtime_reset(void)
             device_core_set_gem_mac(&device_state, plat->gem.mac);
         }
     }
+    if (plat->rtc.present && (plat->rtc.base & (SV39_PAGE_SIZE - 1U)) == 0U) {
+        uint64_t len = plat->rtc.size >= SV39_PAGE_SIZE ? plat->rtc.size : SV39_PAGE_SIZE;
+
+        len = (len + SV39_PAGE_SIZE - 1U) & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+        if (runtime_range_safe_from_core_mmio(plat, plat->rtc.base, len)) {
+            (void)device_core_register_slot_ex(
+                &device_state,
+                plat->rtc.base,
+                len,
+                plat->rtc.irq_source,
+                DEVICE_BUS_RTC,
+                0U
+            );
+        }
+    }
 }
 
 struct device_core_state *device_runtime_state(void)

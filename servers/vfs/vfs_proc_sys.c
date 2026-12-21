@@ -555,6 +555,18 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_str(buf, cap, pos, "none");
     }
 
+    pos = vfs_virt_append_str(buf, cap, pos, "\npcie\t\t: ");
+    if ((p->flags & PLATFORM_SNAPSHOT_FLAG_PCIE_PRESENT) != 0U) {
+        pos = vfs_virt_append_str(buf, cap, pos, "ecam base=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->pcie_ecam_base);
+        pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->pcie_ecam_size);
+        pos = vfs_virt_append_str(buf, cap, pos, " mmio32=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->pcie_mmio32_base);
+    } else {
+        pos = vfs_virt_append_str(buf, cap, pos, "none");
+    }
+
     pos = vfs_virt_append_str(buf, cap, pos, "\nram_fdt_bytes\t: ");
     pos = vfs_virt_append_u64(buf, cap, pos, p->fdt_ram_bytes);
     pos = vfs_virt_append_str(buf, cap, pos, "\nram_managed_bytes\t: ");
