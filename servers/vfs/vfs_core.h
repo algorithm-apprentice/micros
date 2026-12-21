@@ -606,6 +606,7 @@ struct vfs_spawn_transaction {
     uint16_t executable_vnode;
     uint8_t exec_mount_id;
     uint8_t reserved1;
+    bool interp_rewritten;
     grant_t executable_grant;
     grant_t request_grant;
     uint64_t pm_spawn_token;

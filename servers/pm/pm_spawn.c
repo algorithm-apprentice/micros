@@ -135,6 +135,7 @@ static enum pm_model_error allocate_record(
         table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
         table->ext[slot].rlim_cpu_warn_count = 0;
         table->sandbox[slot] = table->sandbox[parent.slot];
+        table->sandbox[slot].flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
         if ((table->sandbox[slot].flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
             table->sandbox[slot].flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
             table->sandbox[slot].promises = table->sandbox[slot].exec_promises;
@@ -732,6 +733,7 @@ enum pm_model_error pm_fork_complete(
     pm_common_clear_record(record, PM_PROCESS_RUNNING);
     pm_common_zero_bytes(&table->ext[slot], sizeof(table->ext[slot]));
     table->sandbox[slot] = table->sandbox[parent.slot];
+    table->sandbox[slot].flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
     table->ext[slot].rlim_core_cur = table->ext[parent.slot].rlim_core_cur;
     table->ext[slot].rlim_core_max = table->ext[parent.slot].rlim_core_max;
     table->ext[slot].rlim_nofile_cur = table->ext[parent.slot].rlim_nofile_cur;

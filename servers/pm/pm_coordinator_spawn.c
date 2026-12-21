@@ -99,6 +99,7 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
     }
     if (result.output[3] != 0U) {
         spawn->expected_stack = result.output[3];
+        spawn->interp_rewritten = true;
     }
     spawn->executable_grant = result.output[1];
     spawn->request_grant = result.output[2];
@@ -267,9 +268,12 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
             }
         }
         {
-            const struct pm_sandbox_state *csb =
+            struct pm_sandbox_state *csb =
                 &spawn->coordinator->table->sandbox[spawn->child.slot];
 
+            if (spawn->interp_rewritten && (csb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
+                csb->flags |= SANDBOX_FLAG_LDSO_BOOTSTRAP;
+            }
             if (csb->flags != 0U || csb->promises != 0U) {
                 uint64_t sb_args[5] = {
                     resources->prepared_endpoint,

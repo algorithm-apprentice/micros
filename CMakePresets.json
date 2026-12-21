@@ -458,42 +458,6 @@
       }
     },
     {
-      "name": "riscv64-posix-shell-test",
-      "displayName": "RISC-V 64 POSIX shell language integration test",
-      "inherits": "riscv64-shell-test",
-      "binaryDir": "${sourceDir}/build/riscv64-posix-shell-test",
-      "cacheVariables": {
-        "MICROS_BUILD_POSIX_SHELL_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-posix-utils-test",
-      "displayName": "RISC-V 64 mandatory POSIX utilities integration test",
-      "inherits": "riscv64-shell-test",
-      "binaryDir": "${sourceDir}/build/riscv64-posix-utils-test",
-      "cacheVariables": {
-        "MICROS_BUILD_POSIX_UTILS_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-posix-ext-utils-test",
-      "displayName": "RISC-V 64 specialized POSIX utilities integration test",
-      "inherits": "riscv64-shell-test",
-      "binaryDir": "${sourceDir}/build/riscv64-posix-ext-utils-test",
-      "cacheVariables": {
-        "MICROS_BUILD_POSIX_EXT_UTILS_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-posix-base-utils-test",
-      "displayName": "RISC-V 64 remaining mandatory POSIX Base utilities integration test",
-      "inherits": "riscv64-shell-test",
-      "binaryDir": "${sourceDir}/build/riscv64-posix-base-utils-test",
-      "cacheVariables": {
-        "MICROS_BUILD_POSIX_BASE_UTILS_TEST": "ON"
-      }
-    },
-    {
       "name": "riscv64-posix-conformance-test",
       "displayName": "RISC-V 64 unchanged POSIX.1-2024 conformance workload integration test",
       "inherits": "riscv64-shell-test",
@@ -1133,7 +1097,7 @@
     {
       "name": "build-os-full-image",
       "configurePreset": "riscv64-os-full",
-      "targets": ["micros"]
+      "targets": ["micros", "build-netbsd-os-image"]
     },
     {
       "name": "build-netbsd-os-image",
@@ -1304,26 +1268,6 @@
       "name": "test-qemu-posix-libc",
       "configurePreset": "riscv64-posix-libc-test",
       "targets": ["test-qemu-posix-libc"]
-    },
-    {
-      "name": "test-qemu-posix-shell",
-      "configurePreset": "riscv64-posix-shell-test",
-      "targets": ["test-qemu-posix-shell"]
-    },
-    {
-      "name": "test-qemu-posix-utils",
-      "configurePreset": "riscv64-posix-utils-test",
-      "targets": ["test-qemu-posix-utils"]
-    },
-    {
-      "name": "test-qemu-posix-ext-utils",
-      "configurePreset": "riscv64-posix-ext-utils-test",
-      "targets": ["test-qemu-posix-ext-utils"]
-    },
-    {
-      "name": "test-qemu-posix-base-utils",
-      "configurePreset": "riscv64-posix-base-utils-test",
-      "targets": ["test-qemu-posix-base-utils"]
     },
     {
       "name": "test-qemu-posix-conformance",
@@ -2371,34 +2315,6 @@
       "steps": [
         { "type": "configure", "name": "riscv64-posix-libc-test" },
         { "type": "build", "name": "test-qemu-posix-libc" }
-      ]
-    },
-    {
-      "name": "test-qemu-posix-shell",
-      "steps": [
-        { "type": "configure", "name": "riscv64-posix-shell-test" },
-        { "type": "build", "name": "test-qemu-posix-shell" }
-      ]
-    },
-    {
-      "name": "test-qemu-posix-utils",
-      "steps": [
-        { "type": "configure", "name": "riscv64-posix-utils-test" },
-        { "type": "build", "name": "test-qemu-posix-utils" }
-      ]
-    },
-    {
-      "name": "test-qemu-posix-ext-utils",
-      "steps": [
-        { "type": "configure", "name": "riscv64-posix-ext-utils-test" },
-        { "type": "build", "name": "test-qemu-posix-ext-utils" }
-      ]
-    },
-    {
-      "name": "test-qemu-posix-base-utils",
-      "steps": [
-        { "type": "configure", "name": "riscv64-posix-base-utils-test" },
-        { "type": "build", "name": "test-qemu-posix-base-utils" }
       ]
     },
     {

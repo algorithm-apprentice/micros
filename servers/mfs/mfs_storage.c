@@ -67,58 +67,200 @@ static union mfs_block *find_edit(struct mfs_state *state, uint32_t target)
     return NULL;
 }
 
+_Static_assert(
+    (MFS_DATA_CACHE_HASH_SLOTS & (MFS_DATA_CACHE_HASH_SLOTS - 1U)) == 0U
+        && MFS_DATA_CACHE_HASH_SLOTS >= MFS_DATA_CACHE_SLOTS * 2U
+        && MFS_DATA_CACHE_HASH_SLOTS <= 1024U,
+    "MFS data cache hash table must be a power of two <= 1024 and >= 2x slots"
+);
+
+static uint32_t cache_hash_bucket(uint32_t block)
+{
+    uint64_t x = (uint64_t)block * UINT64_C(11400714819323198485);
+
+    return (uint32_t)(x >> 54) & (uint32_t)(MFS_DATA_CACHE_HASH_SLOTS - 1U);
+}
+
+static int16_t cache_hash_find(const struct mfs_state *state, uint32_t block)
+{
+    uint32_t mask = (uint32_t)(MFS_DATA_CACHE_HASH_SLOTS - 1U);
+    uint32_t idx = cache_hash_bucket(block);
+
+    for (uint32_t probe = 0U; probe < (uint32_t)MFS_DATA_CACHE_HASH_SLOTS; ++probe) {
+        int16_t slot = state->cache_hash[idx];
+
+        if (slot == MFS_CACHE_INDEX_NONE) {
+            return MFS_CACHE_INDEX_NONE;
+        }
+        if (
+            slot >= 0
+            && (uint32_t)slot < (uint32_t)MFS_DATA_CACHE_SLOTS
+            && state->data_cache[slot].valid
+            && state->data_cache[slot].block == block
+        ) {
+            return slot;
+        }
+        idx = (idx + 1U) & mask;
+    }
+    return MFS_CACHE_INDEX_NONE;
+}
+
+static void cache_hash_insert(struct mfs_state *state, uint32_t block, int16_t slot)
+{
+    uint32_t mask = (uint32_t)(MFS_DATA_CACHE_HASH_SLOTS - 1U);
+    uint32_t idx = cache_hash_bucket(block);
+
+    for (uint32_t probe = 0U; probe < (uint32_t)MFS_DATA_CACHE_HASH_SLOTS; ++probe) {
+        if (state->cache_hash[idx] == MFS_CACHE_INDEX_NONE) {
+            state->cache_hash[idx] = slot;
+            return;
+        }
+        idx = (idx + 1U) & mask;
+    }
+}
+
+static void cache_hash_remove(struct mfs_state *state, uint32_t block)
+{
+    uint32_t mask = (uint32_t)(MFS_DATA_CACHE_HASH_SLOTS - 1U);
+    uint32_t idx = cache_hash_bucket(block);
+
+    for (uint32_t probe = 0U; probe < (uint32_t)MFS_DATA_CACHE_HASH_SLOTS; ++probe) {
+        int16_t slot = state->cache_hash[idx];
+
+        if (slot == MFS_CACHE_INDEX_NONE) {
+            return;
+        }
+        if (
+            slot >= 0
+            && (uint32_t)slot < (uint32_t)MFS_DATA_CACHE_SLOTS
+            && state->data_cache[slot].valid
+            && state->data_cache[slot].block == block
+        ) {
+            /* Backward-shift deletion preserves probe chains without tombstones. */
+            uint32_t hole = idx;
+            uint32_t next = (hole + 1U) & mask;
+
+            while (state->cache_hash[next] != MFS_CACHE_INDEX_NONE) {
+                int16_t cand = state->cache_hash[next];
+                uint32_t home = cache_hash_bucket(state->data_cache[cand].block);
+                uint32_t dist_cand = (next - home) & mask;
+                uint32_t dist_hole = (hole - home) & mask;
+
+                if (dist_hole < dist_cand) {
+                    state->cache_hash[hole] = cand;
+                    hole = next;
+                }
+                next = (next + 1U) & mask;
+            }
+            state->cache_hash[hole] = MFS_CACHE_INDEX_NONE;
+            return;
+        }
+        idx = (idx + 1U) & mask;
+    }
+}
+
+static void cache_lru_detach(struct mfs_state *state, int16_t slot)
+{
+    struct mfs_cache_slot *entry = &state->data_cache[slot];
+
+    if (entry->lru_prev != MFS_CACHE_INDEX_NONE) {
+        state->data_cache[entry->lru_prev].lru_next = entry->lru_next;
+    } else if (state->cache_lru_head == slot) {
+        state->cache_lru_head = entry->lru_next;
+    }
+    if (entry->lru_next != MFS_CACHE_INDEX_NONE) {
+        state->data_cache[entry->lru_next].lru_prev = entry->lru_prev;
+    } else if (state->cache_lru_tail == slot) {
+        state->cache_lru_tail = entry->lru_prev;
+    }
+    entry->lru_prev = MFS_CACHE_INDEX_NONE;
+    entry->lru_next = MFS_CACHE_INDEX_NONE;
+}
+
+static void cache_lru_push_head(struct mfs_state *state, int16_t slot)
+{
+    struct mfs_cache_slot *entry = &state->data_cache[slot];
+
+    entry->lru_prev = MFS_CACHE_INDEX_NONE;
+    entry->lru_next = state->cache_lru_head;
+    if (state->cache_lru_head != MFS_CACHE_INDEX_NONE) {
+        state->data_cache[state->cache_lru_head].lru_prev = slot;
+    } else {
+        state->cache_lru_tail = slot;
+    }
+    state->cache_lru_head = slot;
+}
+
 void mfs_invalidate_cache(struct mfs_state *state)
 {
     if (state == NULL) {
         return;
     }
+    state->cache_lru_head = MFS_CACHE_INDEX_NONE;
+    state->cache_lru_tail = MFS_CACHE_INDEX_NONE;
+    state->cache_used_count = 0U;
+    for (size_t i = 0; i < MFS_DATA_CACHE_HASH_SLOTS; ++i) {
+        state->cache_hash[i] = MFS_CACHE_INDEX_NONE;
+    }
     for (size_t i = 0; i < MFS_DATA_CACHE_SLOTS; ++i) {
         state->data_cache[i].valid = false;
-        state->data_cache[i].block = 0;
-        state->data_cache[i].stamp = 0;
+        state->data_cache[i].lru_prev = MFS_CACHE_INDEX_NONE;
+        state->data_cache[i].lru_next = MFS_CACHE_INDEX_NONE;
+        state->data_cache[i].block = 0U;
     }
 }
 
 static struct mfs_cache_slot *cache_lookup(struct mfs_state *state, uint32_t block)
 {
-    for (size_t i = 0; i < MFS_DATA_CACHE_SLOTS; ++i) {
-        if (state->data_cache[i].valid && state->data_cache[i].block == block) {
-            state->data_cache[i].stamp = ++state->cache_clock;
-            return &state->data_cache[i];
-        }
+    int16_t slot = cache_hash_find(state, block);
+
+    if (slot == MFS_CACHE_INDEX_NONE) {
+        return NULL;
     }
-    return NULL;
+    if (state->cache_lru_head != slot) {
+        cache_lru_detach(state, slot);
+        cache_lru_push_head(state, slot);
+    }
+    return &state->data_cache[slot];
 }
 
 static void cache_store_raw(
     struct mfs_state *state, uint32_t block, const uint8_t bytes[MFS_BLOCK_SIZE]
 )
 {
-    size_t victim = 0;
-    uint64_t oldest = UINT64_MAX;
+    int16_t slot;
 
     if (block >= state->device_blocks) {
         return;
     }
-    for (size_t i = 0; i < MFS_DATA_CACHE_SLOTS; ++i) {
-        if (state->data_cache[i].valid && state->data_cache[i].block == block) {
-            victim = i;
-            break;
+    slot = cache_hash_find(state, block);
+    if (slot != MFS_CACHE_INDEX_NONE) {
+        if (state->cache_lru_head != slot) {
+            cache_lru_detach(state, slot);
+            cache_lru_push_head(state, slot);
         }
-        if (!state->data_cache[i].valid) {
-            victim = i;
-            oldest = 0;
-            continue;
+        micros_runtime_memcpy(state->data_cache[slot].data.bytes, bytes, MFS_BLOCK_SIZE);
+        return;
+    }
+    if (state->cache_used_count < (uint16_t)MFS_DATA_CACHE_SLOTS) {
+        slot = (int16_t)state->cache_used_count++;
+    } else {
+        slot = state->cache_lru_tail;
+        if (slot == MFS_CACHE_INDEX_NONE) {
+            slot = 0;
         }
-        if (state->data_cache[i].stamp < oldest) {
-            oldest = state->data_cache[i].stamp;
-            victim = i;
+        cache_lru_detach(state, slot);
+        if (state->data_cache[slot].valid) {
+            cache_hash_remove(state, state->data_cache[slot].block);
         }
     }
-    state->data_cache[victim].valid = true;
-    state->data_cache[victim].block = block;
-    state->data_cache[victim].stamp = ++state->cache_clock;
-    micros_runtime_memcpy(state->data_cache[victim].data.bytes, bytes, MFS_BLOCK_SIZE);
+    state->data_cache[slot].valid = true;
+    state->data_cache[slot].block = block;
+    state->data_cache[slot].lru_prev = MFS_CACHE_INDEX_NONE;
+    state->data_cache[slot].lru_next = MFS_CACHE_INDEX_NONE;
+    micros_runtime_memcpy(state->data_cache[slot].data.bytes, bytes, MFS_BLOCK_SIZE);
+    cache_hash_insert(state, block, slot);
+    cache_lru_push_head(state, slot);
 }
 
 static void cache_store(

@@ -5,7 +5,7 @@ Assembles the root filesystem directly from scratch with zero mfs-root.seed.img 
 zero legacy self-authored user/posix_{sh,utils,ext_utils,base_utils} binaries:
   - /sbin/init, /sbin/service, /sbin/virtio-rngd, /lib/ld.so
   - Unmodified NetBSD 10 /lib/libedit.so.0, /lib/libz.so.1, full interactive /bin/sh (-ledit),
-    73 coreutils, true/false, 13 multi-name symlinks, and bmake-20260912 (90 /bin commands)
+    78 coreutils, true/false, 13 multi-name symlinks, and bmake-20260912 (95 /bin commands)
   - Standalone micros /bin/mount + /bin/umount (PIE cross-compiled via micros-rv64-cc)
   - Retained micros platform daemons/suites: /bin/ps, /bin/nutils, /bin/tutils (non-overlapping
     OS/admin applets only), 4755 /bin/autils, /bin/sshutils, /bin/dbgutils
@@ -16,6 +16,7 @@ zero legacy self-authored user/posix_{sh,utils,ext_utils,base_utils} binaries:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -63,7 +64,7 @@ ROOTFS_DIRECTORIES: tuple[tuple[str, int], ...] = (
 )
 
 # Retained micros OS-specific suites & their non-overlapping /bin hardlinks.
-# NetBSD 10 supplies gzip/gunzip/zcat/tar/hostname and all 73 coreutils + /bin/sh.
+# NetBSD 10 supplies gzip/gunzip/zcat/tar/hostname and all 78 coreutils + /bin/sh.
 RETAINED_SUITE_APPLETS: tuple[tuple[str, str, int, tuple[str, ...]], ...] = (
     (
         "nutils.elf",
@@ -234,7 +235,9 @@ def _copy_headers(src_dir: Path, dst_dir: Path) -> None:
         os.chmod(dst, 0o644)
 
 
-def _compile_standalone_mount(repo_root: Path, sysroot: Path, out_bin: Path) -> None:
+def _compile_standalone_mount(
+    repo_root: Path, sysroot: Path, out_bin: Path, *, cache_dir: Path | None = None
+) -> None:
     cc = sysroot / "bin" / "micros-rv64-cc"
     src = repo_root / "user" / "mount" / "mount.c"
     if not cc.is_file():
@@ -242,6 +245,38 @@ def _compile_standalone_mount(repo_root: Path, sysroot: Path, out_bin: Path) -> 
     if not src.is_file():
         raise FileNotFoundError(f"missing mount source: {src}")
     out_bin.parent.mkdir(parents=True, exist_ok=True)
+    cached_bin: Path | None = None
+    cached_stamp: Path | None = None
+    fingerprint = ""
+    if cache_dir is not None:
+        h = hashlib.sha256()
+        libc_so = sysroot / "usr" / "lib" / "libc.so"
+        crt0_o = sysroot / "usr" / "lib" / "crt0.o"
+        inc_dir = sysroot / "usr" / "include"
+        for dep in (src, cc, libc_so, crt0_o):
+            if not dep.is_file():
+                raise FileNotFoundError(f"missing mount build input: {dep}")
+            h.update(dep.name.encode("ascii"))
+            h.update(b"\0")
+            h.update(dep.read_bytes())
+        if not inc_dir.is_dir():
+            raise FileNotFoundError(f"missing sysroot include directory: {inc_dir}")
+        for hdr in sorted(inc_dir.rglob("*.h")):
+            if hdr.is_file():
+                h.update(hdr.relative_to(inc_dir).as_posix().encode("ascii"))
+                h.update(b"\0")
+                h.update(hdr.read_bytes())
+        fingerprint = h.hexdigest()
+        cached_bin = cache_dir / "bin-mount"
+        cached_stamp = cache_dir / "bin-mount.stamp"
+        if (
+            cached_bin.is_file()
+            and cached_stamp.is_file()
+            and cached_stamp.read_text(encoding="ascii").strip() == fingerprint
+        ):
+            shutil.copy2(cached_bin, out_bin)
+            os.chmod(out_bin, 0o755)
+            return
     subprocess.run(
         [
             str(cc),
@@ -261,6 +296,11 @@ def _compile_standalone_mount(repo_root: Path, sysroot: Path, out_bin: Path) -> 
     )
     build_upstream_pkgs._verify_rv64_softfloat_elf(out_bin, expect_pie=True)
     os.chmod(out_bin, 0o755)
+    if cached_bin is not None and cached_stamp is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(out_bin, cached_bin)
+        os.chmod(cached_bin, 0o755)
+        cached_stamp.write_text(fingerprint + "\n", encoding="ascii")
 
 
 def parse_extra_file_spec(spec: str) -> tuple[str, Path, int | None]:
@@ -286,6 +326,7 @@ def assemble_netbsd_os_tree(
     staging_dir: Path,
     sysroot: Path | None = None,
     prebuilt_mount: Path | None = None,
+    mount_cache_dir: Path | None = None,
     motd: str = "micros NetBSD 10\n",
     extra_files: tuple[tuple[str, Path, int | None], ...] = (),
     include_sdk_headers: bool = True,
@@ -329,7 +370,7 @@ def assemble_netbsd_os_tree(
             os.link(base_dst, link_dst)
 
     # 3. Unmodified NetBSD 10 userland (/lib/libedit.so.0, /lib/libz.so.1, /bin/sh,
-    #    73 coreutils, true/false, 13 symlinks, /bin/bmake, /usr/bin/{bmake,make}, /usr/share/mk).
+    #    78 coreutils, true/false, 13 symlinks, /bin/bmake, /usr/bin/{bmake,make}, /usr/share/mk).
     for sub in ("lib", "bin", "usr/bin", "usr/share"):
         src_sub = netbsd_rootfs / sub
         if src_sub.is_dir():
@@ -348,7 +389,7 @@ def assemble_netbsd_os_tree(
     else:
         if sysroot is None:
             raise ValueError("sysroot is required to compile /bin/mount when prebuilt_mount is unset")
-        _compile_standalone_mount(repo_root, sysroot, mount_dst)
+        _compile_standalone_mount(repo_root, sysroot, mount_dst, cache_dir=mount_cache_dir)
     umount_dst = staging_dir / "bin" / "umount"
     if umount_dst.exists() or umount_dst.is_symlink():
         umount_dst.unlink()
@@ -444,6 +485,7 @@ def build_netbsd_os_image(
             staging_dir=staging,
             sysroot=sysroot.resolve() if sysroot is not None else None,
             prebuilt_mount=prebuilt_mount.resolve() if prebuilt_mount is not None else None,
+            mount_cache_dir=work_dir.resolve(),
             motd=motd,
             extra_files=extra_files,
             include_sdk_headers=include_sdk_headers,

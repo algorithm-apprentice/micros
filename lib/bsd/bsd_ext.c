@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <syslog.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -43,6 +44,7 @@ long long strsuftoll(const char *desc, const char *val, long long min, long long
 char *flags_to_string(unsigned long flags, const char *def);
 int string_to_flags(char **stringp, unsigned long *setp, unsigned long *clrp);
 wchar_t *fgetwln(FILE *restrict stream, size_t *restrict len);
+void syslogp(int priority, const char *msgid, const char *sdfmt, const char *message, ...);
 int issetugid(void);
 char *devname(dev_t dev, mode_t type);
 int snprintf_ss(char *restrict s, size_t n, const char *restrict fmt, ...);
@@ -630,6 +632,29 @@ int fcpxattr(int from_fd, int to_fd)
     (void)from_fd;
     (void)to_fd;
     return 0;
+}
+
+void syslogp(int priority, const char *msgid, const char *sdfmt, const char *message, ...)
+{
+    va_list ap;
+
+    (void)msgid;
+    (void)sdfmt;
+    if (message == NULL) {
+        return;
+    }
+    va_start(ap, message);
+#ifdef MICROS_BSD_HOST_TEST
+    {
+        char buf[512];
+
+        (void)vsnprintf(buf, sizeof(buf), message, ap);
+        syslog(priority, "%s", buf);
+    }
+#else
+    vsyslog(priority, message, ap);
+#endif
+    va_end(ap);
 }
 
 int cpxattr(const char *from, const char *to)

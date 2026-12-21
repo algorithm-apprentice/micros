@@ -161,6 +161,7 @@ bool mfs_state_initialize(
         return false;
     }
     micros_runtime_memset(state, 0, sizeof(*state));
+    mfs_invalidate_cache(state);
     state->initialized = true;
     state->device_blocks = device_blocks;
     state->client = client;

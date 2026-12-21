@@ -815,21 +815,6 @@ set(_micros_package_board_depends
 if(_MICROS_LLVM_OBJCOPY)
     list(APPEND _micros_package_board_args --objcopy "${_MICROS_LLVM_OBJCOPY}")
 endif()
-if(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
-    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
-    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
-endif()
-add_custom_target(
-    package-board-image
-    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
-        ${_micros_package_board_args}
-    DEPENDS ${_micros_package_board_depends}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    USES_TERMINAL
-    VERBATIM
-)
-
 if(MICROS_BUILD_FULL_OS)
     add_custom_target(
         build-netbsd-os-image
@@ -865,19 +850,49 @@ if(MICROS_BUILD_FULL_OS)
         USES_TERMINAL
         VERBATIM
     )
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_NETBSD_OS_ROOT_IMAGE}")
+    list(APPEND _micros_package_board_depends build-netbsd-os-image)
+elseif(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
+    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
 endif()
+add_custom_target(
+    package-board-image
+    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+        ${_micros_package_board_args}
+    DEPENDS ${_micros_package_board_depends}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    USES_TERMINAL
+    VERBATIM
+)
 
 if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
+    add_custom_target(
+        build-netbsd-os-test-image
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_netbsd_os_image.py"
+            --repo-root "${CMAKE_CURRENT_SOURCE_DIR}"
+            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
+            --output "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
+            ${MICROS_NETBSD_OS_TEST_EXTRA_ARGS}
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS} ${MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
     add_custom_target(
         test-qemu-os-full
         COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --seed-image "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
             --suite all
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros
+        DEPENDS micros build-netbsd-os-test-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -888,10 +903,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
                 --qemu "${MICROS_QEMU}"
                 --kernel "$<TARGET_FILE:micros>"
-                --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                --seed-image "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
                 --suite "${_micros_os_full_suite}"
                 --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            DEPENDS micros
+            DEPENDS micros build-netbsd-os-test-image
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             USES_TERMINAL
         )
@@ -902,9 +917,9 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -914,10 +929,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --nvme
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -927,10 +942,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --sifive-u
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -940,10 +955,11 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_sysroot_pie.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --build-dir "${CMAKE_BINARY_DIR}"
             --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --ports-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed micros_sysroot
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -953,11 +969,12 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_upstream_pkgs.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --build-dir "${CMAKE_BINARY_DIR}"
             --sysroot "${CMAKE_BINARY_DIR}/sysroot"
             --ports-work-dir "${CMAKE_BINARY_DIR}/ports"
+            --netbsd-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed micros_sysroot
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -1814,289 +1831,6 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
-    )
-elseif(MICROS_BUILD_POSIX_SHELL_TEST)
-    add_custom_target(
-        test-qemu-posix-shell
-        COMMAND
-            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --qemu "${MICROS_QEMU}"
-            --kernel "$<TARGET_FILE:micros>"
-            --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            --marker "MICROS_FDT_READY"
-            --marker "Q_PASS"
-            --marker "pipe_ok"
-            --marker "G:/etc/motd"
-            --marker "SC:2:a:b:envok"
-            --marker "F:p2"
-            --marker "R:beta:alpha"
-            --marker "NEG:exval"
-            --marker "US:1"
-            --marker "TRAP_USR1"
-            --marker "MAIN_Z:main"
-            --marker "SUB_EXIT"
-            --marker "S:a:b:bt_ok:1:26:14:7:9:24"
-            --marker "PM:usr/local/bin/sh:sh:/usr/local/bin::def"
-            --marker "RO:1:fix"
-            --marker [=[H1:7:8:ok:$V]=]
-            --marker "H2:7"
-            --marker [=[H3:$V]=]
-            --marker "CASE:yes"
-            --marker "FACT:120"
-            --marker "RET:42"
-            --marker "WR:hi"
-            --marker "CV:/bin/cat"
-            --marker "GO:a:;b:val;:4"
-            --marker "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6e3d313b6e3d323b6e3d333b6e3d343b6e3d353b6e3d363b6e3d373b6e3d383b6e3d393b6e3d31303b6e3d31313b6e3d31323b6e3d31333b6e3d31343b6e3d31353b6e3d31363b583d2768656c6c6f20776f726c64273b413d3120423d24413b6563686f202224582220247b553a2d6465667d20247b23587d20244220246e20262620212066616c7365202626205b2021203d2021205d202626206563686f20515f504153530d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6563686f20706970655f6f6b207c20636174207c20636174203e202f6574632f73685f6f7574202626206563686f206c696e6532203e3e202f6574632f73685f6f7574202626205b202d66202f6574632f73685f6f7574205d20262620636174203c202f6574632f73685f6f75740d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "666f72206620696e202f6574632f2a3b20646f206966205b202d662022246622205d3b207468656e206563686f2022473a2466223b2066693b20646f6e653b2028583d7375623b206563686f2022533a24583a242422293b206563686f2022503a24583a2424220d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6563686f20276563686f2053433a24233a24313a24323a24455827203e202f6574632f742e73682026262045583d656e766f6b202f62696e2f7368202f6574632f742e736820612062202626202f62696e2f7368202d632027666f7220783b20646f2073686966743b206563686f20463a24783b20646f6e6527207368207031207032202626206563686f2022616c706861206265746122207c207768696c652072656164206120623b20646f206563686f2022523a24623a2461223b20646f6e650d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6578706f72742045313b2045313d657876616c3b202f62696e2f7368202d632027736574202d653b20212066616c73653b206563686f204e45473a2445313b202866616c7365293b206563686f20424144273b206563686f2053543a243f3b202f62696e2f7368202d632027736574202d753b206563686f20244e4f50453b206563686f204241442720323e2f6574632f755f6572723b206563686f2055533a243f3b20756e7365742045313b206576616c2027756d61736b20303032323b20756d61736b270d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "7472617020276563686f20545241505f555352312720555352313b206b696c6c202d555352312024243b205a3d6d61696e3b206563686f2042475f4f4b202620776169742024213b206563686f204d41494e5f5a3a245a3b20287472617020276563686f205355425f45584954272045584954293b202e202f6574632f742e73683b206364202f65746320262620707764202626202f7362696e2f726d746d70202f6574632f73685f6f7574202f6574632f742e7368202f6574632f755f6572720d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "413d24286563686f2022613a24286563686f20622922293b20423d606563686f2062745f6f6b603b20433d24282066616c736520293b2043533d243f3b206b3d333b206563686f2022533a24413a24423a2443533a242828202831302b35292a322d342029293a2428286b2b3d342c6b2a3229293a246b3a242828303f312f303a3929293a242828307831302b3031302929220d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "503d2f7573722f6c6f63616c2f62696e2f73683b206563686f2022504d3a247b50232a2f7d3a247b5023232a2f7d3a247b50252f2a7d3a247b5025252f2a7d3a247b443a3d6465667d223b20726561646f6e6c7920524f3d6669783b2028524f3d6261642920323e2f6574632f68645f6572723b206563686f2022524f3a243f3a24524f220d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "7b206563686f2027563d37273b206563686f2027636174203c3c454f46273b206563686f202748313a24563a242828562b3129293a24286563686f206f6b293a5c2456273b206563686f2027454f46273b206563686f2027636174203c3c2d454e44273b206563686f20270948323a2456273b206563686f202709454e44273b206563686f2027636174203c3c224c495422273b206563686f202748333a2456273b206563686f20274c4954273b207d203e202f6574632f68642e7368202626202f62696e2f7368202f6574632f68642e73680d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "42563d6e6f3b207b2042563d7965733b207d3b206361736520666f6f2e6320696e202862617229206563686f20583b3b202a2e6329206563686f2022434153453a244256223b3b20657361633b20666163742829207b206966205b2022243122202d6c652031205d3b207468656e206563686f20313b2072657475726e20303b2066693b20703d2428666163742024282824312d312929293b206563686f2024282824312a7029293b207d3b206563686f2022464143543a242866616374203529220d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "4f5054494e443d313b20523d3b207768696c65206765746f707473202261623a22206f202d61202d622076616c20726573743b20646f20523d222452246f3a244f50544152473b223b20646f6e653b20616c6961732068693d276563686f204849273b206869206f6b3b20747970652068692074696d6573206361743b20756e616c6961732068693b2068617368202d723b2068617368206361743b2074696d6573203e2f6574632f68645f657272202626205b202d73202f6574632f68645f657272205d202626206563686f2022474f3a24523a244f5054494e44220d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "66322829207b20666f72206920696e203120323b20646f2072657475726e2034323b20646f6e653b206563686f204241443b207d3b2066323b206563686f20225245543a243f223b206563686f2829207b20636f6d6d616e64206563686f202257523a2431223b207d3b206563686f2068693b20636f6d6d616e64202d76206563686f3b20756e736574202d66206563686f20666163742066323b206563686f202243563a2428636f6d6d616e64202d762063617429223b202f7362696e2f726d746d70202f6574632f68642e7368202f6574632f68645f6572720d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "657869740d"
-            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
-            --exact-transcript-line "micros posix shell 0.1.0"
-            --exact-transcript-line [=[micros$ n=1;n=2;n=3;n=4;n=5;n=6;n=7;n=8;n=9;n=10;n=11;n=12;n=13;n=14;n=15;n=16;X='hello world';A=1 B=$A;echo "$X" ${U:-def} ${#X} $B $n && ! false && [ ! = ! ] && echo Q_PASS]=]
-            --exact-transcript-line "hello world def 11 1 16"
-            --exact-transcript-line "Q_PASS"
-            --exact-transcript-line [=[micros$ echo pipe_ok | cat | cat > /etc/sh_out && echo line2 >> /etc/sh_out && [ -f /etc/sh_out ] && cat < /etc/sh_out]=]
-            --exact-transcript-line "pipe_ok"
-            --exact-transcript-line "line2"
-            --exact-transcript-line [=[micros$ for f in /etc/*; do if [ -f "$f" ]; then echo "G:$f"; fi; done; (X=sub; echo "S:$X:$$"); echo "P:$X:$$"]=]
-            --exact-transcript-line "G:/etc/motd"
-            --exact-transcript-line "G:/etc/sh_out"
-            --exact-transcript-line "S:sub:2"
-            --exact-transcript-line "P:hello world:2"
-            --exact-transcript-line [=[micros$ echo 'echo SC:$#:$1:$2:$EX' > /etc/t.sh && EX=envok /bin/sh /etc/t.sh a b && /bin/sh -c 'for x; do shift; echo F:$x; done' sh p1 p2 && echo "alpha beta" | while read a b; do echo "R:$b:$a"; done]=]
-            --exact-transcript-line "SC:2:a:b:envok"
-            --exact-transcript-line "F:p1"
-            --exact-transcript-line "F:p2"
-            --exact-transcript-line "R:beta:alpha"
-            --exact-transcript-line [=[micros$ export E1; E1=exval; /bin/sh -c 'set -e; ! false; echo NEG:$E1; (false); echo BAD'; echo ST:$?; /bin/sh -c 'set -u; echo $NOPE; echo BAD' 2>/etc/u_err; echo US:$?; unset E1; eval 'umask 0022; umask']=]
-            --exact-transcript-line "NEG:exval"
-            --exact-transcript-line "ST:1"
-            --exact-transcript-line "US:1"
-            --exact-transcript-line "0022"
-            --exact-transcript-line [=[micros$ trap 'echo TRAP_USR1' USR1; kill -USR1 $$; Z=main; echo BG_OK & wait $!; echo MAIN_Z:$Z; (trap 'echo SUB_EXIT' EXIT); . /etc/t.sh; cd /etc && pwd && /sbin/rmtmp /etc/sh_out /etc/t.sh /etc/u_err]=]
-            --exact-transcript-line "TRAP_USR1"
-            --exact-transcript-line "BG_OK"
-            --exact-transcript-line "MAIN_Z:main"
-            --exact-transcript-line "SUB_EXIT"
-            --exact-transcript-line "SC:0:::"
-            --exact-transcript-line "/etc"
-            --exact-transcript-line [=[micros$ A=$(echo "a:$(echo b)"); B=`echo bt_ok`; C=$( false ); CS=$?; k=3; echo "S:$A:$B:$CS:$(( (10+5)*2-4 )):$((k+=4,k*2)):$k:$((0?1/0:9)):$((0x10+010))"]=]
-            --exact-transcript-line "S:a:b:bt_ok:1:26:14:7:9:24"
-            --exact-transcript-line [=[micros$ P=/usr/local/bin/sh; echo "PM:${P#*/}:${P##*/}:${P%/*}:${P%%/*}:${D:=def}"; readonly RO=fix; (RO=bad) 2>/etc/hd_err; echo "RO:$?:$RO"]=]
-            --exact-transcript-line "PM:usr/local/bin/sh:sh:/usr/local/bin::def"
-            --exact-transcript-line "RO:1:fix"
-            --exact-transcript-line [=[micros$ { echo 'V=7'; echo 'cat <<EOF'; echo 'H1:$V:$((V+1)):$(echo ok):\$V'; echo 'EOF'; echo 'cat <<-END'; echo '	H2:$V'; echo '	END'; echo 'cat <<"LIT"'; echo 'H3:$V'; echo 'LIT'; } > /etc/hd.sh && /bin/sh /etc/hd.sh]=]
-            --exact-transcript-line [=[H1:7:8:ok:$V]=]
-            --exact-transcript-line "H2:7"
-            --exact-transcript-line [=[H3:$V]=]
-            --exact-transcript-line [=[micros$ BV=no; { BV=yes; }; case foo.c in (bar) echo X;; *.c) echo "CASE:$BV";; esac; fact() { if [ "$1" -le 1 ]; then echo 1; return 0; fi; p=$(fact $(($1-1))); echo $(($1*p)); }; echo "FACT:$(fact 5)"]=]
-            --exact-transcript-line "CASE:yes"
-            --exact-transcript-line "FACT:120"
-            --exact-transcript-line [=[micros$ OPTIND=1; R=; while getopts "ab:" o -a -b val rest; do R="$R$o:$OPTARG;"; done; alias hi='echo HI'; hi ok; type hi times cat; unalias hi; hash -r; hash cat; times >/etc/hd_err && [ -s /etc/hd_err ] && echo "GO:$R:$OPTIND"]=]
-            --exact-transcript-line "HI ok"
-            --exact-transcript-line "hi is an alias for echo HI"
-            --exact-transcript-line "times is a special shell builtin"
-            --exact-transcript-line "cat is /bin/cat"
-            --exact-transcript-line "GO:a:;b:val;:4"
-            --exact-transcript-line [=[micros$ f2() { for i in 1 2; do return 42; done; echo BAD; }; f2; echo "RET:$?"; echo() { command echo "WR:$1"; }; echo hi; command -v echo; unset -f echo fact f2; echo "CV:$(command -v cat)"; /sbin/rmtmp /etc/hd.sh /etc/hd_err]=]
-            --exact-transcript-line "RET:42"
-            --exact-transcript-line "WR:hi"
-            --exact-transcript-line "echo"
-            --exact-transcript-line "CV:/bin/cat"
-            --exact-transcript-line [=[micros$ exit]=]
-            --exact-transcript-line "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
-            --report-transcript
-            --require-fdt-events
-            --require-fdt-reservations
-            --require-trap-ready
-            --require-frame-allocator-ready
-            --require-mmu-ready
-            --require-frame-ownership-ready
-            --require-objects-ready
-            --timeout 180
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
-    )
-elseif(MICROS_BUILD_POSIX_UTILS_TEST)
-    add_custom_target(
-        test-qemu-posix-utils
-        COMMAND
-            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --qemu "${MICROS_QEMU}"
-            --kernel "$<TARGET_FILE:micros>"
-            --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            --marker "MICROS_FDT_READY"
-            --marker "-rw-r-xr-- 1 0 0 3 /etc/w/a/f1"
-            --marker "FS_PASS"
-            --marker "2 10:Beta"
-            --marker "ALPHA"
-            --marker "4 4 /etc/w/data"
-            --marker "4:5:gamma"
-            --marker "TX_PASS"
-            --marker "4 /etc/w/data"
-            --marker "DISPATCH_OK_DONE"
-            --marker "K=99"
-            --marker "SYS_PASS"
-            --marker "MICROS_POSIX_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "503d2f62696e2f707574696c733b202450206d6b646972202d70202f6574632f772f612f6220262620245020746f756368202f6574632f772f612f66312026262024502063686d6f642030373530202f6574632f772f612f66312026262024502063686d6f6420752d782c6f2b72202f6574632f772f612f6631202626206563686f206869203e202f6574632f772f612f6631202626202450206c73202d6c202f6574632f772f612f66310d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "2450206370202d72202f6574632f772f61202f6574632f772f6320262620245020636d70202d73202f6574632f772f612f6631202f6574632f772f632f6631202626202450206d76202f6574632f772f632f6631202f6574632f772f632f6632202626202450206c73202f6574632f772f6320262620245020726d646972202f6574632f772f612f62202626206563686f2046535f504153530d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6563686f2031303a42657461203e202f6574632f772f64617461202626206563686f20323a616c706861203e3e202f6574632f772f64617461202626206563686f2031303a42657461203e3e202f6574632f772f64617461202626206563686f20353a67616d6d61203e3e202f6574632f772f6461746120262620245020636174202f6574632f772f64617461207c20245020746565202f6574632f772f647570207c2024502067726570202d692061207c20245020736f7274202d726e207c20245020756e6971202d630d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "245020637574202d643a202d6632202f6574632f772f64617461207c20245020747220612d7a20412d5a207c2024502068656164202d6e2033207c202450207461696c202d6e2032202626202450207763202d6c202d77202f6574632f772f646174612026262024502067726570202d6e20275e353a27202f6574632f772f64757020262620245020636d70202d73202f6574632f772f64617461202f6574632f772f647570202626206563686f2054585f504153530d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "245020726d202d7266202f6574632f772f61202f6574632f772f63202f6574632f772f647570202626202450206c6e202d73202f62696e2f707574696c73202f6574632f772f7763202626202f6574632f772f7763202d6c202f6574632f772f6461746120262620245020726d202f6574632f772f7763202626202450207472756520262620212024502066616c736520262620245020707764202626202450206563686f202d6e2044495350415443485f4f4b202626206563686f205f444f4e450d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "245020626173656e616d65202f6574632f772f646174612e747874202e747874202626202450206469726e616d65202f6574632f772f646174612e747874202626202450206964202d7520262620245020656e76202d69204b3d393920245020656e7620262620245020736c65657020302e303220262620245020726d202d7266202f6574632f772026262021205b202d65202f6574632f77205d202626206563686f205359535f504153530d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "657869740d"
-            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
-            --exact-transcript-line "micros posix shell 0.1.0"
-            --exact-transcript-line [=[micros$ P=/bin/putils; $P mkdir -p /etc/w/a/b && $P touch /etc/w/a/f1 && $P chmod 0750 /etc/w/a/f1 && $P chmod u-x,o+r /etc/w/a/f1 && echo hi > /etc/w/a/f1 && $P ls -l /etc/w/a/f1]=]
-            --exact-transcript-line "-rw-r-xr-- 1 0 0 3 /etc/w/a/f1"
-            --exact-transcript-line [=[micros$ $P cp -r /etc/w/a /etc/w/c && $P cmp -s /etc/w/a/f1 /etc/w/c/f1 && $P mv /etc/w/c/f1 /etc/w/c/f2 && $P ls /etc/w/c && $P rmdir /etc/w/a/b && echo FS_PASS]=]
-            --exact-transcript-line "b"
-            --exact-transcript-line "f2"
-            --exact-transcript-line "FS_PASS"
-            --exact-transcript-line [=[micros$ echo 10:Beta > /etc/w/data && echo 2:alpha >> /etc/w/data && echo 10:Beta >> /etc/w/data && echo 5:gamma >> /etc/w/data && $P cat /etc/w/data | $P tee /etc/w/dup | $P grep -i a | $P sort -rn | $P uniq -c]=]
-            --exact-transcript-line "2 10:Beta"
-            --exact-transcript-line "1 5:gamma"
-            --exact-transcript-line "1 2:alpha"
-            --exact-transcript-line [=[micros$ $P cut -d: -f2 /etc/w/data | $P tr a-z A-Z | $P head -n 3 | $P tail -n 2 && $P wc -l -w /etc/w/data && $P grep -n '^5:' /etc/w/dup && $P cmp -s /etc/w/data /etc/w/dup && echo TX_PASS]=]
-            --exact-transcript-line "ALPHA"
-            --exact-transcript-line "BETA"
-            --exact-transcript-line "4 4 /etc/w/data"
-            --exact-transcript-line "4:5:gamma"
-            --exact-transcript-line "TX_PASS"
-            --exact-transcript-line [=[micros$ $P rm -rf /etc/w/a /etc/w/c /etc/w/dup && $P ln -s /bin/putils /etc/w/wc && /etc/w/wc -l /etc/w/data && $P rm /etc/w/wc && $P true && ! $P false && $P pwd && $P echo -n DISPATCH_OK && echo _DONE]=]
-            --exact-transcript-line "4 /etc/w/data"
-            --exact-transcript-line "/"
-            --exact-transcript-line "DISPATCH_OK_DONE"
-            --exact-transcript-line [=[micros$ $P basename /etc/w/data.txt .txt && $P dirname /etc/w/data.txt && $P id -u && $P env -i K=99 $P env && $P sleep 0.02 && $P rm -rf /etc/w && ! [ -e /etc/w ] && echo SYS_PASS]=]
-            --exact-transcript-line "data"
-            --exact-transcript-line "/etc/w"
-            --exact-transcript-line "0"
-            --exact-transcript-line "K=99"
-            --exact-transcript-line "SYS_PASS"
-            --exact-transcript-line [=[micros$ exit]=]
-            --exact-transcript-line "MICROS_POSIX_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --report-transcript
-            --require-fdt-events
-            --require-fdt-reservations
-            --require-trap-ready
-            --require-frame-allocator-ready
-            --require-mmu-ready
-            --require-frame-ownership-ready
-            --require-objects-ready
-            --timeout 180
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
-    )
-elseif(MICROS_BUILD_POSIX_EXT_UTILS_TEST)
-    add_custom_target(
-        test-qemu-posix-ext-utils
-        COMMAND
-            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --qemu "${MICROS_QEMU}"
-            --kernel "$<TARGET_FILE:micros>"
-            --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            --marker "MICROS_FDT_READY"
-            --marker "MICROS_POSIX_EXT_UTILS_PROBE_PASS"
-            --marker "MICROS_POSIX_EXT_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "2f7362696e2f787574696c73746573740d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "657869740d"
-            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
-            --exact-transcript-line "micros shell 0.1.0"
-            --exact-transcript-line [=[micros$ /sbin/xutilstest]=]
-            --exact-transcript-line "MICROS_POSIX_EXT_UTILS_PROBE_PASS"
-            --exact-transcript-line [=[micros$ exit]=]
-            --exact-transcript-line "MICROS_POSIX_EXT_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --report-transcript
-            --require-fdt-events
-            --require-fdt-reservations
-            --require-trap-ready
-            --require-frame-allocator-ready
-            --require-mmu-ready
-            --require-frame-ownership-ready
-            --require-objects-ready
-            --timeout 180
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
-    )
-elseif(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
-    add_custom_target(
-        test-qemu-posix-base-utils
-        COMMAND
-            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --qemu "${MICROS_QEMU}"
-            --kernel "$<TARGET_FILE:micros>"
-            --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            --marker "MICROS_FDT_READY"
-            --marker "MICROS_POSIX_BASE_UTILS_PROBE_PASS"
-            --marker "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "2f7362696e2f627574696c73746573740d"
-            --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "657869740d"
-            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
-            --exact-transcript-line "micros shell 0.1.0"
-            --exact-transcript-line [=[micros$ /sbin/butilstest]=]
-            --exact-transcript-line "2+0 records in"
-            --exact-transcript-line "2+0 records out"
-            --exact-transcript-line "MICROS_POSIX_BASE_UTILS_PROBE_PASS"
-            --exact-transcript-line [=[micros$ exit]=]
-            --exact-transcript-line "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
-            --report-transcript
-            --require-fdt-events
-            --require-fdt-reservations
-            --require-trap-ready
-            --require-frame-allocator-ready
-            --require-mmu-ready
-            --require-frame-ownership-ready
-            --require-objects-ready
-            --timeout 180
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
     )
 elseif(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
     add_custom_target(

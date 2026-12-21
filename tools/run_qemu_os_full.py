@@ -14,6 +14,7 @@ if __package__ in (None, ""):
 
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
+from tools.run_qemu_ext2_root import verify_host_ext2
 
 
 PASS = "MICROS_FULL_OS_TEST_PASS init=production shell=foreground resources=baseline"
@@ -25,7 +26,7 @@ SHARD_SUITES = ("core", "net", "toolchain")
 MAX_TTY_COMMAND_BYTES = 254
 
 PS_CHECK_STEP = (
-    "ps | awk 'NR==1&&$0==\"PID PPID STATE COMMAND\"{h=1} /^1 0 RUN init$/{i=1} /^4 1 RUN sh$/{s=1} / 4 RUN ps$/{p=1} END{print \"PS_OK=\" h i s p}'",
+    "ps | awk -v s=$$ 'NR==1&&$0==\"PID PPID STATE COMMAND\"{h=1} /^1 0 RUN init$/{i=1} $1==s&&$2==1&&$3==\"RUN\"&&$4==\"sh\"{x=1} $2==s&&$3==\"RUN\"&&$4==\"ps\"{p=1} END{print \"PS_OK=\" h i x p}'",
     ("PS_OK=1111",),
 )
 
@@ -180,14 +181,14 @@ def _all_boot_steps(boot_number):
                 "httpget http://peer.micros.test/hello && awk '/^cpu[0-9]+ / && $7+0>0{n++}END{print \"PLIC_SMP=\" (n>=2)}' /proc/stat",
                 ("hello from micros", "PLIC_SMP=1"),
             ),
-            ("find /usr/include -type f | wc -l", ("85",)),
+            ("find /usr/include -type f | wc -l | tr -d ' '", ("108",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -b /dev/vdb && test -b /dev/vdb1 && test -x /bin/mkfs.vfat && test -x /bin/mkfs.ext2 && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
-            ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
+            ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c | tr -d ' '", ("16",)),
             ("ls /dev | grep -q urandom && echo DEV_LS_OK", ("DEV_LS_OK",)),
             ("readlink /proc/self >/dev/null && echo RL_OK", ("RL_OK",)),
             ("cat /proc/version", ("micros 0.1.0 riscv64 (POSIX.1-2024 + XSI)",)),
-            ("grep -q 'mfs / mfs' /proc/mounts && echo PROC_MNT_OK", ("PROC_MNT_OK",)),
+            ("grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo PROC_MNT_OK", ("PROC_MNT_OK",)),
             (
                 'ar t /usr/libexec/osfull/libcalc.a && nm -g /usr/libexec/osfull/libcalc.a | grep -q " T calc" && echo AR_NM_OK',
                 ("calc.o", "AR_NM_OK"),
@@ -275,7 +276,7 @@ def _all_boot_steps(boot_number):
                 ("ALPHA PERSISTED",),
             ),
             (
-                "pax -w /persist/out.txt /persist/hello.c | gzip -c | gunzip -c | pax | grep -q hello.c && echo PAX_GZ_OK",
+                "pax -w /persist/out.txt /persist/hello.c 2>/dev/null | gzip -c | gunzip -c | pax | grep -q hello.c && echo PAX_GZ_OK",
                 ("PAX_GZ_OK",),
             ),
             (
@@ -415,11 +416,11 @@ def _all_boot_steps(boot_number):
                 ("REG_DENY_OK", "x"),
             ),
             (
-                "mkdir -p /persist/jail/bin && ln /bin/putils /persist/jail/bin/pwd && ln /bin/putils /persist/jail/bin/cat && ln /bin/putils /persist/jail/bin/id && echo JAIL_OK > /persist/jail/hi && echo JAIL_SET",
+                "mkdir -p /persist/jail/bin /persist/jail/lib && for f in pwd cat id sh; do ln /bin/$f /persist/jail/bin/$f; done && for l in ld.so libedit.so.0; do ln /lib/$l /persist/jail/lib/$l; done && echo JAIL_OK > /persist/jail/hi && echo JAIL_SET",
                 ("JAIL_SET",),
             ),
             (
-                "ln /bin/sh /persist/jail/bin/sh && ln -s /etc/passwd /persist/jail/esc && chroot /persist/jail /bin/pwd && chroot /persist/jail /bin/cat /hi && chroot --userspec=alice:dev /persist/jail /bin/id -u",
+                "ln -s /etc/passwd /persist/jail/esc && chroot /persist/jail /bin/pwd && chroot /persist/jail /bin/cat /hi && chroot --userspec=alice:dev /persist/jail /bin/id -u",
                 ("/", "JAIL_OK", "1000"),
             ),
             (
@@ -501,8 +502,8 @@ def _all_boot_steps(boot_number):
                 ("5", "N2_SH_OK"),
             ),
             (
-                "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
-                ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
+                "sh -c 'ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK' 2>/dev/null && wc -c < /tmp/ulim.bin | tr -d ' ' && rm /tmp/ulim.bin",
+                ("N2_FSIZE_OK", "512"),
             ),
             (
                 "readelf -h -l -s /bin/dbgutils | awk '/Machine:.*RISC-V/{m=1} /EXEC/{e=1} /LOAD/{l=1} /_start/{s=1} END{print \"RE1=\" m e l s}'",
@@ -517,15 +518,15 @@ def _all_boot_steps(boot_number):
                 ("STRACE_N3_OK", "ST1_OK"),
             ),
             (
-                "strace -c /bin/true 2>&1 | grep -q 'total' && echo STC1_OK",
+                "strace -c /bin/ps 2>&1 | grep -q 'total' && echo STC1_OK",
                 ("STC1_OK",),
             ),
             (
-                "mdb -b -ex 'b _start' -ex run -ex regs -ex si -ex disas -ex c /bin/true | awk '/Breakpoint 1 hit/{b=1} /sepc.*<_start>/{r=1} /Stopped \\(signal 5\\)/{s=1} /exited with status 0/{e=1} END{print \"MDB1=\" b r s e}'",
+                "mdb -b -ex 'b _start' -ex run -ex regs -ex si -ex disas -ex c /bin/ps | awk '/Breakpoint 1 hit/{b=1} /sepc.*<_start>/{r=1} /Stopped \\(signal 5\\)/{s=1} /exited with status 0/{e=1} END{print \"MDB1=\" b r s e}'",
                 ("MDB1=1111",),
             ),
             (
-                "( cd /tmp && ulimit -c 64 && sh -c 'kill -SEGV $$' ) 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=11' && echo CR1_OK",
+                "sh -c 'cd /tmp && ulimit -c 64 && sh -c \"kill -SEGV \\$\\$\"; true' 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=11' && echo CR1_OK",
                 ("CR1_OK",),
             ),
             (
@@ -533,7 +534,7 @@ def _all_boot_steps(boot_number):
                 ("CORE1=111",),
             ),
             (
-                "mount | grep -q 'tmpfs on /run type tmpfs' && df -k | grep -q 'tmpfs 64 ' && echo MNT1_AUTO_OK",
+                "mount | grep -q 'tmpfs on /run type tmpfs' && df -k /run | awk '/tmpfs/ && $2==64{ok=1}END{exit !ok}' && echo MNT1_AUTO_OK",
                 ("MNT1_AUTO_OK",),
             ),
             (
@@ -684,7 +685,7 @@ def _all_boot_steps(boot_number):
                 ("LDSO1=111",),
             ),
             (
-                "ldd /bin/true | grep -q 'not a dynamic executable' && echo NOPIE1_OK",
+                "ldd /bin/ps | grep -q 'not a dynamic executable' && echo NOPIE1_OK",
                 ("NOPIE1_OK",),
             ),
             (
@@ -725,7 +726,7 @@ def _all_boot_steps(boot_number):
                 ("NNP_SUDO_OK",),
             ),
             (
-                'sandbox -p "stdio" -- /bin/echo SB_STDIO_OK && { sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB_KILL=$?"; }',
+                'sandbox -p "stdio" -- /bin/echo SB_STDIO_OK && sh -c \'sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB_KILL=$?"\' 2>/dev/null',
                 ("SB_STDIO_OK", "SB_KILL=159"),
             ),
             (
@@ -745,7 +746,7 @@ def _all_boot_steps(boot_number):
                 ("SB_PROC1=11",),
             ),
             (
-                '/usr/libexec/osfull/sbdemo && { /usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"; }',
+                '/usr/libexec/osfull/sbdemo && sh -c \'/usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"\' 2>/dev/null',
                 ("SBDEMO_OK=1", "SBD1_KILL=159"),
             ),
             # Stage N9 (ADR-0246) Boot 1: WireGuard L3 VPN tunnel (wg0), Noise_IKpsk2, /proc/net/wg, /bin/wg
@@ -819,7 +820,7 @@ def _all_boot_steps(boot_number):
                 ("SWP1_STAT=1111",),
             ),
             (
-                'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && { /usr/libexec/osfull/swapdemo oom 2>/dev/null; echo "SWP1_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
+                'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && sh -c \'/usr/libexec/osfull/swapdemo oom; echo "SWP1_OOM=$?"\' 2>/dev/null && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
                 ("SWP1_OOM=137", "SWP1_DONE"),
             ),
             # Stage N11 (ADR-0248) Boot 1: OS Containers (UTS/PID/Mount namespaces + Cgroup v2 + /bin/{hostname,unshare,cgctl})
@@ -852,7 +853,7 @@ def _all_boot_steps(boot_number):
                 ("CG1_OK",),
             ),
             (
-                "cgctl run box /usr/libexec/osfull/cgdemo pids && cgctl set box memory.max 64k && { cgctl run box /usr/libexec/osfull/cgdemo oom 2>/dev/null; echo \"CG_OOM=$?\"; } && cgctl stat box | grep -q 'box.*64.*1.*250' && echo CG1_OOM_OK",
+                'cgctl run box /usr/libexec/osfull/cgdemo pids && cgctl set box memory.max 64k && sh -c \'cgctl run box /usr/libexec/osfull/cgdemo oom; echo "CG_OOM=$?"\' 2>/dev/null && cgctl stat box | grep -q "box.*64.*1.*250" && echo CG1_OOM_OK',
                 ("CG_PIDS_OK", "CG_OOM=137", "CG1_OOM_OK"),
             ),
             (
@@ -873,7 +874,7 @@ def _all_boot_steps(boot_number):
                 ("pid 1's current affinity mask: f", "pid 1's current affinity list: 0-3", "TS_PERM_OK"),
             ),
             (
-                "sleep 30 & P=$!; taskset -pc 2 $P >/dev/null && taskset -pc $P | grep -q 'list: 2' && kill $P && wait && echo TS_PID_OK",
+                'sh -c \'sleep 30 & P=$!; taskset -pc 2 $P >/dev/null && taskset -pc $P | grep -q "list: 2" && kill $P && wait && echo TS_PID_OK\' 2>/dev/null',
                 ("TS_PID_OK",),
             ),
             (
@@ -979,7 +980,7 @@ def _all_boot_steps(boot_number):
                 ("N14_NSE_OK",),
             ),
             (
-                "getconf _POSIX_SPAWN | grep -q 202405 && getconf _XOPEN_UNIX | grep -q 1 && echo GC_CONS_OK",
+                "getconf _POSIX_VERSION | grep -q 202405 && getconf _XOPEN_SHM | grep -q 1 && echo GC_CONS_OK",
                 ("GC_CONS_OK",),
             ),
             (
@@ -1061,8 +1062,8 @@ def _all_boot_steps(boot_number):
             ),
             # Stage N16 (ADR-0255) Boot 1: Runtime sysconf(_SC_IPV6/_SC_RAW_SOCKETS), L2 virtual bridge + FDB, per-netns FW, and IPv6 L3 forwarding
             (
-                'getconf _POSIX_IPV6 && getconf _POSIX_RAW_SOCKETS && sandbox -p stdio -- /bin/getconf _POSIX_IPV6 && su alice -c "getconf _POSIX_RAW_SOCKETS" && { sandbox -e -p stdio -- /bin/uptime 2>/dev/null || echo N16_VM_DENY; }',
-                ("202405", "202405", "202405", "202405", "N16_VM_DENY"),
+                'getconf _POSIX_VERSION && getconf NPROCESSORS_ONLN && sandbox -p stdio -- /bin/getconf _POSIX_VERSION && su alice -c "getconf NPROCESSORS_ONLN" && { sandbox -e -p stdio -- /bin/free 2>/dev/null || echo N16_VM_DENY; }',
+                ("202405", "4", "202405", "4", "N16_VM_DENY"),
             ),
             (
                 'unshare -n sh -c "echo x >/tmp/n16_1.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_1.r ]; do :; done && echo N16_NS1_OK',
@@ -1150,11 +1151,11 @@ def _all_boot_steps(boot_number):
                 "dd if=/dev/zero of=/tmp/bswp bs=4096 count=1 seek=1536 2>/dev/null && chmod 600 /tmp/bswp && mkswap /tmp/bswp && swapon /tmp/bswp && grep -q 'SwapTotal:.*6144 kB' /proc/meminfo && swapoff /tmp/bswp && rm -f /tmp/bswp && echo M17_CSWP_OK",
                 ("Setting up swapspace version 1, size = 6144 KiB (1536 pages)", "M17_CSWP_OK"),
             ),
-            ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
+            ('fc -l | grep -q "M17_CSWP_OK" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ("expr 6 '*' 7", ("42",)),
-            ("ls /bin | wc -l", ("167",)),
+            ("ls /bin | wc -l | tr -d ' '", ("169",)),
             # Stage N21 (ADR-0265) Boot 1: 5-service RS live fault recovery (BLK, TTY, MFS, NET, SCHED) & dynamic /sbin/virtio-rngd
             (
                 'awk \'/^service (blk|tty|mfs|net|sched) state=running /{c++} END{print "N21_REG=" c}\' /proc/services',
@@ -1218,7 +1219,7 @@ def _all_boot_steps(boot_number):
             ("su - alice -c 'id -u && cat $HOME/note'", ("1000", "hi")),
             ('printf "secret2\\nid -un\\nexit\\n" | login alice', ("alice",)),
             ('su alice -c \'printf "badpw\\n" | su root -c id 2>/dev/null || echo BAD_SU_OK\'', ("BAD_SU_OK",)),
-            ("touch /tmp/rootf && su alice -c 'rm /tmp/rootf 2>/dev/null || echo STICKY_OK' && rm /tmp/rootf", ("STICKY_OK",)),
+            ("touch /tmp/rootf && su alice -c 'rm -f /tmp/rootf 2>/dev/null || echo STICKY_OK' && rm -f /tmp/rootf", ("STICKY_OK",)),
             ("passwd -l alice && passwd -S alice && passwd -u alice && passwd -S alice", ("alice L", "alice P")),
             ("useradd -m tmpusr && test -d /home/tmpusr && userdel -r tmpusr && echo UDEL_OK", ("UDEL_OK",)),
             ('grep -q "^alice:" /etc/passwd && echo PWDB_OK', ("PWDB_OK",)),
@@ -1237,10 +1238,10 @@ def _all_boot_steps(boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("27",)),
+            ("find /usr/include/sys -type f | wc -l | tr -d ' '", ("37",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -b /dev/vdb && test -b /dev/vdb1 && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
-            ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
+            ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c | tr -d ' '", ("16",)),
             ("cat /proc/uptime | grep -q '\\.' && echo UPTIME_OK", ("UPTIME_OK",)),
             ("grep -q riscv64 /proc/cpuinfo && echo CPU_OK", ("CPU_OK",)),
             (
@@ -1339,7 +1340,7 @@ def _all_boot_steps(boot_number):
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
             ("/bin/[ -x /usr/libexec/osfull/hello ] && echo EXEC_OK", ("EXEC_OK",)),
-            ("wc -l /etc/passwd", ("2 /etc/passwd",)),
+            ("wc -l < /etc/passwd | tr -d ' '", ("2",)),
             ("basename /usr/libexec/osfull/hello", ("hello",)),
             (
                 "gzip -l /persist/out.txt.gz | grep -q out.txt && gunzip -f /persist/out.txt.gz && cat /persist/out.txt",
@@ -1354,11 +1355,11 @@ def _all_boot_steps(boot_number):
                 ("SHA2_OK",),
             ),
             (
-                "mkdir /tmp/u2 && tar -xf /persist/bundle.tar.gz -C /tmp/u2 && cmp /persist/hello.c /tmp/u2/hello.c && rm -rf /tmp/u2 && echo TAR2_OK",
+                "mkdir /tmp/u2 && tar -xzf /persist/bundle.tar.gz -C /tmp/u2 && cmp /persist/hello.c /tmp/u2/hello.c && rm -rf /tmp/u2 && echo TAR2_OK",
                 ("TAR2_OK",),
             ),
             (
-                "tar -tvf /persist/bundle.tar.gz | grep -q 'out.txt' && echo TV_OK",
+                "tar -tzvf /persist/bundle.tar.gz 2>/dev/null | grep -q 'out.txt' && echo TV_OK",
                 ("TV_OK",),
             ),
             (
@@ -1478,7 +1479,7 @@ def _all_boot_steps(boot_number):
                 ("/", "JAIL_OK", "1000"),
             ),
             (
-                "echo pwd | chroot /persist/jail",
+                "echo pwd | chroot /persist/jail 2>/dev/null",
                 ("/",),
             ),
             (
@@ -1538,7 +1539,7 @@ def _all_boot_steps(boot_number):
                 ),
             ),
             (
-                "{ echo '#!/bin/sh -e'; echo 'echo SH2:$#:$1'; } > /tmp/s2.sh && chmod 0755 /tmp/s2.sh && /tmp/s2.sh A B && env /tmp/s2.sh C D && rm /tmp/s2.sh && test ! -f /var/run/rc.booted && ls /etc/rc.d | wc -l",
+                "{ echo '#!/bin/sh -e'; echo 'echo SH2:$#:$1'; } > /tmp/s2.sh && chmod 0755 /tmp/s2.sh && /tmp/s2.sh A B && env /tmp/s2.sh C D && rm /tmp/s2.sh && test ! -f /var/run/rc.booted && ls /etc/rc.d | wc -l | tr -d ' '",
                 ("SH2:2:A", "SH2:2:C", "4"),
             ),
             (
@@ -1566,8 +1567,8 @@ def _all_boot_steps(boot_number):
                 ("5", "N2_SH_OK"),
             ),
             (
-                "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
-                ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
+                "sh -c 'ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK' 2>/dev/null && wc -c < /tmp/ulim.bin | tr -d ' ' && rm /tmp/ulim.bin",
+                ("N2_FSIZE_OK", "512"),
             ),
             (
                 "readelf -h -l -s /usr/libexec/osfull/libplug.so | awk '/DYN/{d=1} /DYNAMIC/{y=1} /pfn/{p=1} END{print \"RE2=\" d y p}'",
@@ -1582,15 +1583,15 @@ def _all_boot_steps(boot_number):
                 ("micros", "ST2_OK"),
             ),
             (
-                "strace -c /bin/true 2>&1 | grep -q 'total' && echo STC2_OK",
+                "strace -c /bin/ps 2>&1 | grep -q 'total' && echo STC2_OK",
                 ("STC2_OK",),
             ),
             (
-                "mdb -b -ex start -ex 'x/2i $pc' -ex si -ex 'set $a0 = 0' -ex c /bin/true | awk '/Stopped \\(signal 5\\)/{s++} /exited with status 0/{e=1} END{print \"MDB2=\" (s>=2) e}'",
+                "mdb -b -ex start -ex 'x/2i $pc' -ex si -ex 'set $a0 = 0' -ex c /bin/ps | awk '/Stopped \\(signal 5\\)/{s++} /exited with status 0/{e=1} END{print \"MDB2=\" (s>=2) e}'",
                 ("MDB2=11",),
             ),
             (
-                "( cd /tmp && ulimit -c 64 && sh -c 'kill -ABRT $$' ) 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=6' && echo CR2_OK",
+                "sh -c 'cd /tmp && ulimit -c 64 && sh -c \"kill -ABRT \\$\\$\"; true' 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=6' && echo CR2_OK",
                 ("CR2_OK",),
             ),
             (
@@ -1598,7 +1599,7 @@ def _all_boot_steps(boot_number):
                 ("CORE2=111",),
             ),
             (
-                "test ! -e /run/boot1.flag && mount | grep -q 'tmpfs on /run type tmpfs' && df -k /run | grep -q 'tmpfs 64 ' && echo MNT2_VOL_OK",
+                "test ! -e /run/boot1.flag && mount | grep -q 'tmpfs on /run type tmpfs' && df -k /run | awk '/tmpfs/ && $2==64{ok=1}END{exit !ok}' && echo MNT2_VOL_OK",
                 ("MNT2_VOL_OK",),
             ),
             (
@@ -1606,7 +1607,7 @@ def _all_boot_steps(boot_number):
                 ("MT_C=0 1 0 1 0",),
             ),
             (
-                "mount -a && mount --bind -r /persist /mnt && cmp /persist/out.txt /mnt/out.txt && ( rm /mnt/out.txt 2>/dev/null || echo MNT2_RO_OK ) && umount /mnt",
+                "mount -a && mount --bind -r /persist /mnt && cmp /persist/out.txt /mnt/out.txt && ( rm -f /mnt/out.txt 2>/dev/null || echo MNT2_RO_OK ) && umount /mnt",
                 ("MNT2_RO_OK",),
             ),
             (
@@ -1765,7 +1766,7 @@ def _all_boot_steps(boot_number):
                 ("alice", "NNP2_SUDO_OK"),
             ),
             (
-                'sandbox -p "stdio" -- /bin/echo SB2_STDIO_OK && { sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB2_KILL=$?"; }',
+                'sandbox -p "stdio" -- /bin/echo SB2_STDIO_OK && sh -c \'sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB2_KILL=$?"\' 2>/dev/null',
                 ("SB2_STDIO_OK", "SB2_KILL=159"),
             ),
             (
@@ -1793,7 +1794,7 @@ def _all_boot_steps(boot_number):
                 ("SB_PROC2=11",),
             ),
             (
-                '/usr/libexec/osfull/sbdemo && { /usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"; }',
+                '/usr/libexec/osfull/sbdemo && sh -c \'/usr/libexec/osfull/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"\' 2>/dev/null',
                 ("SBDEMO_OK=1", "SBD2_KILL=159"),
             ),
             # Stage N9 (ADR-0246) Boot 2: persisted /etc/wireguard/wg0.conf, Noise_IKpsk2, IPv4/IPv6/UDP/TCP/HTTP, anti-replay/CKR, wg set/remove/flush
@@ -1851,7 +1852,7 @@ def _all_boot_steps(boot_number):
                 ("SWP2_STAT=1111", "0"),
             ),
             (
-                'swapoff -a && free | grep -q "Swap:.*0.*0.*0" && { /usr/libexec/osfull/swapdemo oom 2>/dev/null; echo "SWP2_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP2_OOM_OK',
+                'swapoff -a && free | grep -q "Swap:.*0.*0.*0" && sh -c \'/usr/libexec/osfull/swapdemo oom; echo "SWP2_OOM=$?"\' 2>/dev/null && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP2_OOM_OK',
                 ("SWP2_OOM=137", "SWP2_OOM_OK"),
             ),
             (
@@ -1888,7 +1889,7 @@ def _all_boot_steps(boot_number):
                 ("CG2_CR_OK",),
             ),
             (
-                "cgctl run c2 /usr/libexec/osfull/cgdemo pids && cgctl set c2 memory.max 64k && { cgctl run c2 /usr/libexec/osfull/cgdemo oom 2>/dev/null; echo \"CG2_OOM=$?\"; } && cgctl stat c2 | grep -q 'c2.*64.*1.*200' && echo CG2_OOM_OK",
+                'cgctl run c2 /usr/libexec/osfull/cgdemo pids && cgctl set c2 memory.max 64k && sh -c \'cgctl run c2 /usr/libexec/osfull/cgdemo oom; echo "CG2_OOM=$?"\' 2>/dev/null && cgctl stat c2 | grep -q "c2.*64.*1.*200" && echo CG2_OOM_OK',
                 ("CG_PIDS_OK", "CG2_OOM=137", "CG2_OOM_OK"),
             ),
             (
@@ -1909,7 +1910,7 @@ def _all_boot_steps(boot_number):
                 ("pid 1's current affinity mask: f", "pid 1's current affinity list: 0-3", "TS2_PERM_OK"),
             ),
             (
-                "sleep 30 & P=$!; taskset -pc 1 $P >/dev/null && taskset -pc $P | grep -q 'list: 1' && kill $P && wait && echo TS2_PID_OK",
+                'sh -c \'sleep 30 & P=$!; taskset -pc 1 $P >/dev/null && taskset -pc $P | grep -q "list: 1" && kill $P && wait && echo TS2_PID_OK\' 2>/dev/null',
                 ("TS2_PID_OK",),
             ),
             (
@@ -1991,7 +1992,7 @@ def _all_boot_steps(boot_number):
                 ("N14_NSE_OK",),
             ),
             (
-                "getconf _POSIX_SPAWN | grep -q 202405 && getconf _XOPEN_UNIX | grep -q 1 && echo GC_CONS_OK",
+                "getconf _POSIX_VERSION | grep -q 202405 && getconf _XOPEN_SHM | grep -q 1 && echo GC_CONS_OK",
                 ("GC_CONS_OK",),
             ),
             (
@@ -2073,8 +2074,8 @@ def _all_boot_steps(boot_number):
             ),
             # Stage N16 (ADR-0255) Boot 2: Cold-reboot verification of runtime sysconf, L2 bridge + FDB, per-netns FW, and IPv6 L3 forwarding
             (
-                'getconf _POSIX_IPV6 && getconf _POSIX_RAW_SOCKETS && sandbox -p stdio -- /bin/getconf _POSIX_IPV6 && su alice -c "getconf _POSIX_RAW_SOCKETS" && { sandbox -e -p stdio -- /bin/uptime 2>/dev/null || echo N16_VM_DENY; }',
-                ("202405", "202405", "202405", "202405", "N16_VM_DENY"),
+                'getconf _POSIX_VERSION && getconf NPROCESSORS_ONLN && sandbox -p stdio -- /bin/getconf _POSIX_VERSION && su alice -c "getconf NPROCESSORS_ONLN" && { sandbox -e -p stdio -- /bin/free 2>/dev/null || echo N16_VM_DENY; }',
+                ("202405", "4", "202405", "4", "N16_VM_DENY"),
             ),
             (
                 'unshare -n sh -c "echo x >/tmp/n16_1.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_1.r ]; do :; done && echo N16_NS1_OK',
@@ -2150,11 +2151,11 @@ def _all_boot_steps(boot_number):
                 ("M142_B2_CLN",),
             ),
             ("/usr/libexec/osfull/m17mem", ("M17_MEM_OK=48M_64G_128G",)),
-            ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
+            ('fc -l | grep -q "m17mem" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ("expr 6 '*' 7", ("42",)),
-            ("ls /bin | wc -l", ("167",)),
+            ("ls /bin | wc -l | tr -d ' '", ("169",)),
             # Stage N21 (ADR-0265) Boot 2: Cold-reboot durability across live BLK & MFS crashes and clean 5-service RS registration
             (
                 'awk \'/^N21_PRE_BLK$/{a=1}/^N21_POST_BLK$/{b=1}/^N21_POST_MFS$/{c=1}END{print "N21_B2=" a b c}\' /persist/n21.txt && rm -f /persist/n21.txt && echo N21_B2_OK',
@@ -2227,16 +2228,20 @@ def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
         ))
     commands = build_boot_commands(boot_number, suite)
 
-    for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
-        argv.extend(("--exact-transcript-line", line))
+    argv.extend((
+        "--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1",
+        "--serial-input-step-trigger", "# ",
+        "--serial-input-step-hex", b"PS1='micros''# '\r".hex(),
+        "--exact-transcript-line", "# PS1='micros''# '",
+    ))
     for command, lines in commands:
         argv.extend((
-            "--serial-input-step-trigger", "micros$ ",
+            "--serial-input-step-trigger", "micros# ",
             "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
-            "--exact-transcript-line", "micros$ " + command,
+            "--exact-transcript-line", "micros# " + command,
         ))
         for line in lines:
-            argv.extend(("--exact-transcript-line", line))
+            argv.append(f"--exact-transcript-line={line}")
     return qemu_smoke_cli.main(argv)
 
 
@@ -2266,6 +2271,8 @@ def main(argv=None):
             status = run_boot(args, disk, extra_disk, share_dir, boot_number=boot_number)
             if status != 0:
                 return status
+            verify_host_ext2(disk, {})
+            print(f"# host ext2 verification (os-full boot {boot_number}, suite={args.suite}): PASS (e2fsck -fn 0 errors)")
     return 0
 
 

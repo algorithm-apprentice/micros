@@ -36,6 +36,8 @@ bool init_shell_test_current_process(
     struct process_handle *process,
     endpoint_t *endpoint
 );
+bool init_shell_test_runtime_state_valid(void);
+bool init_shell_test_live_roots_valid(void);
 bool init_shell_test_runtime_valid(void);
 bool init_shell_test_capture_kernel(
     struct elf_spawn_kernel_resources *snapshot

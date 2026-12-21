@@ -383,10 +383,6 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-nvme-ext2-root",
                         "test-qemu-sifive-u-ext2-root",
                         "test-qemu-posix-libc",
-                        "test-qemu-posix-shell",
-                        "test-qemu-posix-utils",
-                        "test-qemu-posix-ext-utils",
-                        "test-qemu-posix-base-utils",
                         "test-qemu-posix-conformance",
                         "test-qemu-sysroot-pie",
                         "test-qemu-upstream-pkgs",
@@ -1204,10 +1200,6 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-nvme-ext2-root": "lib/nvme/nvme.c",
             "test-qemu-sifive-u-ext2-root": "lib/spi/sifive_spi.c",
             "test-qemu-posix-libc": "tests/qemu/posix_libc_probe.c",
-            "test-qemu-posix-shell": "tests/qemu/posix_shell_unlink.c",
-            "test-qemu-posix-utils": "user/posix_utils/pu_main.c",
-            "test-qemu-posix-ext-utils": "user/posix_ext_utils/xu_main.c",
-            "test-qemu-posix-base-utils": "user/posix_base_utils/bu_main.c",
             "test-qemu-posix-conformance": "tests/qemu/posix_conformance_workload.c",
             "test-qemu-sysroot-pie": "tools/run_qemu_sysroot_pie.py",
             "test-qemu-upstream-pkgs": "tools/run_qemu_upstream_pkgs.py",
@@ -1231,13 +1223,12 @@ class ValidationPlanTests(unittest.TestCase):
                 )
                 self.assert_workflow_selected(path, expected)
         for suite_dir in (
-            "user/posix_sh/",
-            "user/posix_utils/",
-            "user/posix_ext_utils/",
-            "user/posix_base_utils/",
+            "user/mount/",
             "user/posix_net_utils/",
             "user/posix_tool_utils/",
             "user/posix_auth_utils/",
+            "user/posix_ssh/",
+            "user/posix_dbg_utils/",
             "lib/ldso/",
             "lib/bsd/",
         ):

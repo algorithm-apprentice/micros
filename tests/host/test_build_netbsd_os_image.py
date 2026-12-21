@@ -207,6 +207,56 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
                     prebuilt_mount=fake_mount,
                 )
 
+    def test_compile_standalone_mount_cache_tracks_sysroot_libs_and_headers(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="micros-nb-mount-cache-") as tmp:
+            base = Path(tmp)
+            sysroot = base / "sysroot"
+            cache = base / "cache"
+            out_bin = base / "out" / "mount"
+            cc = sysroot / "bin" / "micros-rv64-cc"
+            libc_so = sysroot / "usr" / "lib" / "libc.so"
+            crt0_o = sysroot / "usr" / "lib" / "crt0.o"
+            hdr = sysroot / "usr" / "include" / "unistd.h"
+
+            cc.parent.mkdir(parents=True)
+            cc.write_text("#!/bin/sh\n", encoding="ascii")
+            # Missing libc.so/crt0.o must fail closed when cache_dir is used.
+            with self.assertRaises(FileNotFoundError):
+                nb_img._compile_standalone_mount(REPO_ROOT, sysroot, out_bin, cache_dir=cache)
+
+            libc_so.parent.mkdir(parents=True)
+            hdr.parent.mkdir(parents=True)
+            libc_so.write_bytes(b"LIBC_V1")
+            crt0_o.write_bytes(b"CRT0_V1")
+            hdr.write_text("/* v1 */\n", encoding="ascii")
+
+            calls = []
+
+            def fake_run(argv, **_kwargs):
+                calls.append(argv)
+                dst = Path(argv[argv.index("-o") + 1])
+                dst.write_bytes(f"MOUNT_BUILD_{len(calls)}".encode("ascii"))
+
+            with (
+                mock.patch.object(nb_img.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(nb_img.build_upstream_pkgs, "_verify_rv64_softfloat_elf"),
+            ):
+                nb_img._compile_standalone_mount(REPO_ROOT, sysroot, out_bin, cache_dir=cache)
+                self.assertEqual(len(calls), 1)
+                # Cache hit on identical inputs.
+                nb_img._compile_standalone_mount(REPO_ROOT, sysroot, out_bin, cache_dir=cache)
+                self.assertEqual(len(calls), 1)
+                # Changing libc.so invalidates cache.
+                libc_so.write_bytes(b"LIBC_V2")
+                nb_img._compile_standalone_mount(REPO_ROOT, sysroot, out_bin, cache_dir=cache)
+                self.assertEqual(len(calls), 2)
+                # Changing a sysroot header invalidates cache.
+                hdr.write_text("/* v2 */\n", encoding="ascii")
+                nb_img._compile_standalone_mount(REPO_ROOT, sysroot, out_bin, cache_dir=cache)
+                self.assertEqual(len(calls), 3)
+
     def test_build_ext2_image_when_e2fsprogs_available(self) -> None:
         mkfs = shutil.which("mkfs.ext2") or "/usr/sbin/mkfs.ext2"
         debugfs = shutil.which("debugfs") or "/usr/sbin/debugfs"

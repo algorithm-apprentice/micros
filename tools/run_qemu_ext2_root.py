@@ -15,7 +15,6 @@ import tempfile
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools import generate_ext2_root_image as ext2_gen
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
 
@@ -72,12 +71,12 @@ def _boot_commands(
             # 3. Simultaneous multi-file inode burst on ext2 root (1050 files on DMA VirtIO/NVMe; 64 files on PIO SPI-SD)
             (
                 (
-                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<64;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f0063 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
+                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<64;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f0063 && ls /persist/ib | wc -l | tr -d ' ' && rm -rf /persist/ib && echo E2_INO_OK",
                     ("63", "64", "E2_INO_OK"),
                 )
                 if sifive_u
                 else (
-                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<1050;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f1049 && ls /persist/ib | wc -l && rm -rf /persist/ib && echo E2_INO_OK",
+                    "mkdir /persist/ib && awk 'BEGIN{for(i=0;i<1050;i++){f=sprintf(\"/persist/ib/f%04d\",i);print i>f;close(f)}}' && cat /persist/ib/f1049 && ls /persist/ib | wc -l | tr -d ' ' && rm -rf /persist/ib && echo E2_INO_OK",
                     ("1049", "1050", "E2_INO_OK"),
                 )
             ),
@@ -231,18 +230,17 @@ def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number
             "--virtio-9p", f"hostshare:{share_dir}",
             "--report-transcript",
         ))
-    for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
-        argv.extend(("--exact-transcript-line", line))
+    argv.extend(("--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1"))
     for command, lines in _boot_commands(boot_number, nvme=args.nvme, sifive_u=args.sifive_u):
         if len(command.encode("ascii")) > 254:
             raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
         argv.extend((
-            "--serial-input-step-trigger", "micros$ ",
+            "--serial-input-step-trigger", "# ",
             "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
-            "--exact-transcript-line", "micros$ " + command,
+            "--exact-transcript-line", "# " + command,
         ))
         for line in lines:
-            argv.extend(("--exact-transcript-line", line))
+            argv.append(f"--exact-transcript-line={line}")
     return qemu_smoke_cli.main(argv)
 
 
@@ -250,7 +248,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
-    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--os-image", required=True, type=Path, help="Standalone NetBSD 10 native ext2 OS root image")
     parser.add_argument("--nvme", action="store_true", help="Attach root ext2 disk via PCIe NVMe instead of VirtIO-Blk")
     parser.add_argument("--sifive-u", action="store_true", help="Boot zero-VirtIO full OS on QEMU sifive_u (SPI-SD + Cadence GEM)")
     parser.add_argument("--timeout", type=int, default=300)
@@ -262,11 +260,7 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory(prefix="micros-ext2-root-") as tmp:
         root_tmp = Path(tmp)
         disk = root_tmp / "ext2-root.img"
-        staging = root_tmp / "stage"
-        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
-        ext2_gen.build_ext2_image_from_dir(
-            staging, disk, disk_blocks=8192, block_size=4096, inode_count=4096, label="micros-ext2"
-        )
+        shutil.copyfile(args.os_image, disk)
 
         extra_disk = root_tmp / "secondary.img"
         extra_raw = bytearray(512 * 1024)

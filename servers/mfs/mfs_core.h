@@ -60,10 +60,13 @@ struct mfs_edit {
     union mfs_block image;
 };
 
+#define MFS_CACHE_INDEX_NONE (-1)
+
 struct mfs_cache_slot {
     bool valid;
+    int16_t lru_prev;
+    int16_t lru_next;
     uint32_t block;
-    uint64_t stamp;
     union mfs_block data;
 };
 
@@ -83,9 +86,12 @@ struct mfs_state {
     endpoint_t client;
     uint32_t device_blocks;
     uint32_t swap_pinned_ino;
-    uint64_t cache_clock;
     uint64_t cache_hits;
     uint64_t cache_misses;
+    int16_t cache_lru_head;
+    int16_t cache_lru_tail;
+    uint16_t cache_used_count;
+    int16_t cache_hash[MFS_DATA_CACHE_HASH_SLOTS];
     struct mfs_cache_slot data_cache[MFS_DATA_CACHE_SLOTS];
     size_t lock_count;
     struct mfs_lock locks[MFS_LOCK_CAPACITY];

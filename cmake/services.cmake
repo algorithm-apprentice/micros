@@ -98,7 +98,7 @@ if(
                 --resident-page-limit
                 64
                 --stack-page-count
-                1
+                2
             )
         endif()
         add_custom_command(
@@ -274,7 +274,7 @@ if(
                 --resident-page-limit
                 512
                 --stack-page-count
-                1
+                4
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -515,7 +515,7 @@ if(
                 --resident-page-limit
                 96
                 --stack-page-count
-                1
+                2
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -538,6 +538,7 @@ if(
                     micros_mfs_service PRIVATE
                         MICROS_MFS_CONFIGURED_RECOVERY_DS_SERVICE_ID=9
                         MICROS_MFS_CONFIGURED_RECOVERY_RS_SERVICE_ID=11
+                        MICROS_BUILD_FULL_OS=1
                 )
             endif()
         elseif(MICROS_BUILD_MFS_SERVICE_TEST)
@@ -547,11 +548,16 @@ if(
                 MICROS_MFS_CONFIGURED_DS_SERVICE_ID=4
             )
         endif()
+        if(MICROS_BUILD_FULL_OS)
+            set(MICROS_MFS_PAGE_LIMIT 768)
+        else()
+            set(MICROS_MFS_PAGE_LIMIT 192)
+        endif()
         add_custom_command(
             TARGET micros_mfs_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 192 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit "${MICROS_MFS_PAGE_LIMIT}" --stack-page-count 2
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -575,7 +581,7 @@ if(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 160 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 160 --stack-page-count 2
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )

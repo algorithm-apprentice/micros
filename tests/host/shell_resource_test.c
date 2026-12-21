@@ -188,6 +188,31 @@ static bool test_kernel_resource_diff_mask(void)
     return true;
 }
 
+static bool test_resource_copy_and_compare_alignments(void)
+{
+    _Alignas(8) uint8_t src[64];
+    _Alignas(8) uint8_t dst[64];
+
+    for (size_t i = 0U; i < sizeof(src); ++i) {
+        src[i] = (uint8_t)(i * 17U + 3U);
+    }
+    for (size_t src_off = 0U; src_off < 8U; ++src_off) {
+        for (size_t dst_off = 0U; dst_off < 8U; ++dst_off) {
+            for (size_t len = 0U; len <= 33U; ++len) {
+                memset(dst, 0xA5, sizeof(dst));
+                elf_spawn_resource_copy(dst + dst_off, src + src_off, len);
+                EXPECT_TRUE(elf_spawn_resource_bytes_equal(dst + dst_off, src + src_off, len));
+                if (len != 0U) {
+                    dst[dst_off + len / 2U] ^= 0x01U;
+                    EXPECT_TRUE(!elf_spawn_resource_bytes_equal(dst + dst_off, src + src_off, len));
+                    dst[dst_off + len / 2U] ^= 0x01U;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -195,6 +220,7 @@ int main(void)
         || !test_live_tty_state_is_not_hidden()
         || !test_vfs_async_monotonic_counters()
         || !test_kernel_resource_diff_mask()
+        || !test_resource_copy_and_compare_alignments()
     ) {
         return 1;
     }

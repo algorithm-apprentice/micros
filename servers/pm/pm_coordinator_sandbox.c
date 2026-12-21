@@ -112,15 +112,20 @@ enum pm_coordinator_error pm_sandbox_on_exec(
     struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    uint16_t slot
+    uint16_t slot,
+    bool ldso_bootstrap
 )
 {
     struct pm_sandbox_state *sb = &coordinator->table->sandbox[slot];
     endpoint_t ep = coordinator->table->records[slot].endpoint;
 
+    sb->flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
     if ((sb->flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
         sb->flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
         sb->promises = sb->exec_promises;
+    }
+    if (ldso_bootstrap && (sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
+        sb->flags |= SANDBOX_FLAG_LDSO_BOOTSTRAP;
     }
     if (sb->flags == 0U && sb->promises == 0U) {
         return PM_COORDINATOR_OK;
@@ -493,6 +498,23 @@ enum pm_coordinator_error pm_coordinator_sandbox_request(
         pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
         return PM_COORDINATOR_OK;
     }
+
+    case PM_SANDBOX_OP_SEAL_LDSO:
+        if ((sb->flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) != 0U) {
+            next.flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
+            if (pm_sandbox_sync_peers(
+                    coordinator, backend, backend_context, proc->endpoint, &next
+                ) != PM_COORDINATOR_OK) {
+                return PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            *sb = next;
+        }
+        build_sandbox_reply(
+            PM_MESSAGE_SANDBOX, PM_RESULT_OK,
+            (uint64_t)sb->flags, (uint64_t)sb->promises, (uint64_t)sb->exec_promises,
+            &response->message
+        );
+        return PM_COORDINATOR_OK;
 
     default:
         build_sandbox_reply(

@@ -580,6 +580,24 @@ static bool test_fts_traversal_and_cycle(void)
             }
         }
         CHECK(fts_close(fts) == 0 && cnt == 7);
+
+        /* 6. FTS_NOSTAT returns FTS_NSOK for non-directories and FTS_D/FTS_DP for directories. */
+        fts = fts_open(spaths, FTS_PHYSICAL | FTS_NOCHDIR | FTS_NOSTAT, NULL);
+        CHECK(fts != NULL);
+        int nsok_cnt = 0;
+        int d_cnt = 0;
+        int dp_cnt = 0;
+        while ((ent = fts_read(fts)) != NULL) {
+            if (ent->fts_info == FTS_NSOK) {
+                ++nsok_cnt;
+            } else if (ent->fts_info == FTS_D) {
+                ++d_cnt;
+            } else if (ent->fts_info == FTS_DP) {
+                ++dp_cnt;
+            }
+        }
+        CHECK(fts_close(fts) == 0 && nsok_cnt == 7 && d_cnt == 1 && dp_cnt == 1);
+
         for (size_t i = 0U; i < 7U; ++i) {
             snprintf(fpath, sizeof(fpath), "%s/%s", sdir, names[i]);
             (void)unlink(fpath);

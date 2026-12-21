@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/platform/plic.h"
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
@@ -13,6 +14,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
+#include "micros/user_execution.h"
 
 bool init_shell_test_read_process(
     struct process_handle process,
@@ -104,6 +106,35 @@ bool init_shell_test_current_process(
     return true;
 }
 
+static bool init_shell_live_receive_buffers_valid(
+    const struct kernel_objects *objects
+)
+{
+    size_t index;
+
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
+        const struct thread *thread =
+            &objects->threads[index];
+        struct ipc_message ignored;
+
+        if (
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
+            && thread->ipc_receive_buffer != 0
+            && !init_shell_test_read_process(
+                thread->owner,
+                thread->ipc_receive_buffer,
+                &ignored,
+                sizeof(ignored),
+                SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE
+            )
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool init_shell_live_roots_valid(
     const struct kernel_objects *objects
 )
@@ -122,26 +153,6 @@ static bool init_shell_live_roots_valid(
             process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && user_address_space_validate(handle)
                 != USER_ADDRESS_SPACE_OK
-        ) {
-            return false;
-        }
-    }
-    for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct thread *thread =
-            &objects->threads[index];
-        struct ipc_message ignored;
-
-        if (
-            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
-            && thread->ipc_receive_buffer != 0
-            && !init_shell_test_read_process(
-                thread->owner,
-                thread->ipc_receive_buffer,
-                &ignored,
-                sizeof(ignored),
-                SV39_PERMISSION_READ
-                    | SV39_PERMISSION_WRITE
-            )
         ) {
             return false;
         }
@@ -261,7 +272,7 @@ static bool init_shell_live_roots_valid(
     return true;
 }
 
-bool init_shell_test_runtime_valid(void)
+bool init_shell_test_runtime_state_valid(void)
 {
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
@@ -281,8 +292,11 @@ bool init_shell_test_runtime_valid(void)
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || bootstrap->entry_count
             != INIT_SHELL_SERVICE_COUNT
-        || bootstrap_runtime_validate()
-            != BOOTSTRAP_OK
+        || bootstrap_control_validate(
+            bootstrap,
+            endpoints,
+            objects
+        ) != BOOTSTRAP_OK
         || kernel_object_runtime_validate()
             != KERNEL_OBJECT_OK
         || ipc_runtime_validate() != ENDPOINT_OK
@@ -311,7 +325,7 @@ bool init_shell_test_runtime_valid(void)
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
         || !plic_validate(PLIC_ENABLED)
-        || !init_shell_live_roots_valid(objects)
+        || !init_shell_live_receive_buffers_valid(objects)
     ) {
         return false;
     }
@@ -324,4 +338,44 @@ bool init_shell_test_runtime_valid(void)
         }
     }
     return true;
+}
+
+bool init_shell_test_live_roots_valid(void)
+{
+    const struct bootstrap_control_state *bootstrap =
+        bootstrap_runtime_state();
+    const struct kernel_objects *objects =
+        kernel_object_runtime_registry();
+
+    if (bootstrap == NULL || objects == NULL) {
+        return false;
+    }
+    /* Validate per-service roots and contexts under OBJECTS while MM is free
+     * to be acquired by user_address_space_validate(); grant/IPC/endpoint
+     * invariants were already validated inside init_shell_test_runtime_state_valid()
+     * under all 5 lock domains. */
+    for (size_t index = 0U; index < bootstrap->entry_count; ++index) {
+        struct user_context context;
+
+        if (
+            user_address_space_validate(
+                bootstrap->bindings[index].process
+            ) != USER_ADDRESS_SPACE_OK
+            || user_execution_inspect(
+                bootstrap->bindings[index].thread, &context
+            ) != USER_EXECUTION_OK
+            || user_execution_validate_context(
+                bootstrap->bindings[index].thread, &context
+            ) != USER_EXECUTION_OK
+        ) {
+            return false;
+        }
+    }
+    return init_shell_live_roots_valid(objects);
+}
+
+bool init_shell_test_runtime_valid(void)
+{
+    return init_shell_test_runtime_state_valid()
+        && init_shell_test_live_roots_valid();
 }

@@ -60,10 +60,7 @@
     }
   },
   "pure_posix_targets": [
-    "user/posix_sh",
-    "user/posix_utils",
-    "user/posix_ext_utils",
-    "user/posix_base_utils",
+    "user/mount",
     "user/posix_net_utils",
     "user/posix_tool_utils",
     "user/posix_auth_utils",
@@ -72,8 +69,6 @@
     "tests/qemu/posix_conformance_workload.c",
     "tests/qemu/posix_libc_probe.c",
     "tests/qemu/posix_sysdb_probe.c",
-    "tests/qemu/posix_ext_utils_probe.c",
-    "tests/qemu/posix_base_utils_probe.c",
     "tests/qemu/pthread_probe.c",
     "tests/qemu/sockets_probe.c",
     "tests/qemu/ptrace_coredump_probe.c",
@@ -86,6 +81,7 @@
     "tests/qemu/dlfcn_lib_override.c",
     "tests/qemu/math_fenv_probe.c",
     "tests/qemu/rt_signals_probe.c",
+    "tests/qemu/rt_signals_sh.c",
     "tests/qemu/aio_probe.c",
     "tests/qemu/smp_probe.c",
     "tests/qemu/net_probe.c",
@@ -318,7 +314,7 @@
         "lib/posix/posix_unistd.c"
       ],
       "native_tests": ["pm-lifecycle", "pm-coordinator", "tty-core", "vfs-core"],
-      "qemu_workflows": ["test-qemu-job-control", "test-qemu-termios", "test-qemu-posix-shell"]
+      "qemu_workflows": ["test-qemu-job-control", "test-qemu-termios", "test-qemu-netbsd-userland", "test-qemu-os-full"]
     },
     {
       "id": "POSIX-SI-05",
@@ -609,7 +605,7 @@
         "lib/posix/posix_unistd.c"
       ],
       "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-base-utils", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-netbsd-userland", "test-qemu-os-full", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-09",
@@ -987,7 +983,7 @@
         "lib/posix/posix_resource.c"
       ],
       "native_tests": ["kernel-objects", "scheduler-core", "pm-coordinator", "vfs-core", "vm-dynamic", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-posix-base-utils", "test-qemu-posix-conformance", "test-qemu-os-full"]
+      "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-netbsd-userland", "test-qemu-posix-conformance", "test-qemu-os-full"]
     },
     {
       "id": "POSIX-SI-17",
@@ -1874,7 +1870,7 @@
         "lib/posix/posix_sysinfo.c",
         "lib/posix/posix_unistd.c"
       ],
-      "native_tests": ["blk-crypt", "container", "load-accounting", "mfs-core", "net-ns-nat", "pm-coordinator", "rs-core", "sandbox", "sched-core", "smp-lock", "vfs-core", "vfs-mfs", "vfs-net", "vm-swap", "posix-libc", "posix-base-utils", "posix-tool-utils"],
+      "native_tests": ["blk-crypt", "container", "load-accounting", "mfs-core", "net-ns-nat", "pm-coordinator", "rs-core", "sandbox", "sched-core", "smp-lock", "vfs-core", "vfs-mfs", "vfs-net", "vm-swap", "posix-libc", "bsd-compat", "posix-tool-utils"],
       "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-shutdown", "test-qemu-sysinfo", "test-qemu-os-full"]
     }
   ],
@@ -1899,7 +1895,7 @@
     { "code": "SPI", "macro": "_POSIX_SPIN_LOCKS", "sysconf": "_SC_SPIN_LOCKS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_spin_init", "pthread_spin_lock", "pthread_spin_unlock"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "RWL", "macro": "_POSIX_READER_WRITER_LOCKS", "sysconf": "_SC_READER_WRITER_LOCKS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_rwlock_init", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock", "pthread_rwlock_clockrdlock", "pthread_rwlock_clockwrlock", "pthread_rwlock_unlock"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "REGEXP", "macro": "_POSIX_REGEXP", "sysconf": "_SC_REGEXP", "conformance": "complete", "adrs": ["0167", "0188"], "headers": ["include/posix/regex.h"], "required_symbols": ["regcomp", "regexec", "regerror", "regfree"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
-    { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "complete", "adrs": ["0165", "0186", "0188", "0191"], "headers": ["include/posix/unistd.h", "include/posix/stdlib.h", "include/posix/stdio.h"], "required_symbols": ["_POSIX_SHELL", "system", "popen", "pclose"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
+    { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "complete", "adrs": ["0165", "0186", "0188", "0191", "0267", "0268"], "headers": ["include/posix/unistd.h", "include/posix/stdlib.h", "include/posix/stdio.h"], "required_symbols": ["_POSIX_SHELL", "system", "popen", "pclose"], "qemu_workflows": ["test-qemu-netbsd-userland", "test-qemu-os-full", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "RTS", "macro": "_POSIX_REALTIME_SIGNALS", "sysconf": "_SC_REALTIME_SIGNALS", "conformance": "complete", "adrs": ["0191"], "headers": ["include/posix/signal.h", "include/posix/unistd.h"], "required_symbols": ["SIGRTMIN", "SIGRTMAX", "sigqueue", "sigwaitinfo", "sigtimedwait", "SI_QUEUE"], "qemu_workflows": ["test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "AIO", "macro": "_POSIX_ASYNCHRONOUS_IO", "sysconf": "_SC_ASYNCHRONOUS_IO", "conformance": "complete", "adrs": ["0192"], "headers": ["include/posix/aio.h", "include/posix/unistd.h"], "required_symbols": ["aio_read", "aio_write", "aio_fsync", "aio_error", "aio_return", "aio_cancel", "aio_suspend", "lio_listio"], "qemu_workflows": ["test-qemu-aio", "test-qemu-posix-conformance"] },
     { "code": "TSF", "macro": "_POSIX_THREAD_SAFE_FUNCTIONS", "sysconf": "_SC_THREAD_SAFE_FUNCTIONS", "conformance": "complete", "adrs": ["0164", "0171", "0188", "0194"], "headers": ["include/posix/stdio.h", "include/posix/stdlib.h", "include/posix/time.h", "include/posix/unistd.h", "include/posix/pwd.h", "include/posix/grp.h", "include/posix/string.h"], "required_symbols": ["flockfile", "ftrylockfile", "funlockfile", "getc_unlocked", "getchar_unlocked", "putc_unlocked", "putchar_unlocked", "gmtime_r", "localtime_r", "asctime_r", "ctime_r", "rand_r", "getlogin_r", "getpwnam_r", "getpwuid_r", "getgrnam_r", "getgrgid_r", "strerror_r", "strtok_r", "ttyname_r", "ptsname_r"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
@@ -1919,46 +1915,13 @@
     {
       "id": "POSIX-SH-01",
       "binary": "/bin/sh",
-      "description": "Complete POSIX.1-2024 Shell Command Language (quoting, expansions, arithmetic $((...)), command substitution, heredocs, pipelines, control structures, functions, job control, traps, aliases, interactive VT100 line editing/tab completion/history, and builtins)",
+      "description": "Unmodified upstream NetBSD 10 POSIX.1-2024 interactive shell (/bin/sh dynamically linked against /lib/libedit.so.0: quoting, expansions, arithmetic $((...)), command substitution, heredocs, pipelines, control structures, functions, job control, traps, aliases, VT100/Emacs line editing, command history/fc, ulimit, and builtins) superseding Stage-2 retired user/posix_sh per ADR-0267 and ADR-0268",
       "som_ids": ["SOM-18"],
-      "adrs": ["0165", "0186", "0196", "0226", "0239"],
-      "applets": [
-        "sh", ":", "true", "false", "exit", "return", "cd", "pwd", "echo",
-        "export", "readonly", "unset", "set", "shift", "break", "continue",
-        "umask", "eval", ".", "exec", "command", "test", "[", "read", "kill",
-        "jobs", "fg", "bg", "wait", "trap", "getopts", "times", "type", "hash",
-        "alias", "unalias", "history", "fc", "ulimit"
-      ],
-      "implementations": ["user/posix_sh/"],
-      "native_tests": ["posix-shell"],
-      "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-os-full"]
-    },
-    {
-      "id": "POSIX-UT-01",
-      "binary": "/bin/putils",
-      "description": "Core POSIX.1-2024 file, text, and environment utilities multi-call suite",
-      "som_ids": ["SOM-19", "SOM-21"],
-      "adrs": ["0166", "0185", "0186"],
-      "applets": [
-        "mkdir", "rmdir", "rm", "cp", "mv", "ln", "touch", "chmod", "ls", "cat",
-        "wc", "head", "tail", "grep", "sort", "uniq", "cut", "tr", "tee", "cmp",
-        "basename", "dirname", "id", "env", "sleep", "echo", "pwd", "true",
-        "false", "uptime"
-      ],
-      "implementations": ["user/posix_utils/"],
-      "native_tests": ["posix-utils"],
-      "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-sysinfo", "test-qemu-os-full"]
-    },
-    {
-      "id": "POSIX-UT-02",
-      "binary": "/bin/xutils",
-      "description": "Specialized POSIX.1-2024 text, tree, batch, comparison, and archive utilities multi-call suite",
-      "som_ids": ["SOM-19"],
-      "adrs": ["0187"],
-      "applets": ["sed", "awk", "find", "xargs", "diff", "pax"],
-      "implementations": ["user/posix_ext_utils/"],
-      "native_tests": ["posix-ext-utils"],
-      "qemu_workflows": ["test-qemu-posix-ext-utils", "test-qemu-os-full"]
+      "adrs": ["0165", "0186", "0196", "0226", "0239", "0267", "0268"],
+      "applets": ["sh"],
+      "implementations": ["ports/upstream.json", "tools/build_netbsd_userland.py"],
+      "native_tests": ["bsd-compat"],
+      "qemu_workflows": ["test-qemu-netbsd-userland", "test-qemu-os-full"]
     },
     {
       "id": "POSIX-UT-03",
@@ -1970,25 +1933,6 @@
       "implementations": ["user/commands/ps.c"],
       "native_tests": ["init-shell-user"],
       "qemu_workflows": ["test-qemu-sysinfo", "test-qemu-shell", "test-qemu-os-full"]
-    },
-    {
-      "id": "POSIX-UT-04",
-      "binary": "/bin/butils",
-      "description": "Remaining mandatory POSIX.1-2024 Base text, formatting, binary/conversion, filesystem, terminal, locale, process, and spool/mail utilities multi-call suite",
-      "som_ids": ["SOM-19"],
-      "adrs": ["0196", "0197", "0241"],
-      "applets": [
-        "comm", "join", "paste", "fold", "split", "expand", "unexpand", "pr",
-        "tsort", "patch", "cksum", "od", "dd", "iconv", "printf", "expr",
-        "date", "test", "[", "chown", "chgrp", "uname", "tty", "stty", "nohup",
-        "nice", "renice", "timeout", "kill", "df", "du", "getconf", "realpath",
-        "readlink", "file", "locale", "localedef", "logname", "logger",
-        "mkfifo", "pathchk", "tabs", "tput", "time", "who", "newgrp", "lp",
-        "mailx", "mount", "umount"
-      ],
-      "implementations": ["user/posix_base_utils/"],
-      "native_tests": ["posix-base-utils"],
-      "qemu_workflows": ["test-qemu-posix-base-utils", "test-qemu-os-full"]
     },
     {
       "id": "POSIX-UT-05",
@@ -2004,24 +1948,35 @@
     {
       "id": "POSIX-UT-06",
       "binary": "/bin/bmake",
-      "description": "Unmodified upstream NetBSD 10 /lib/libedit.so.0, full interactive /bin/sh (-ledit), 73 core POSIX/BSD utilities (including awk/nawk, grep, find, pax/tar, gzip, less, ls, cp, mv, dd, df, du, stty, date, tail, patch, stat, hexdump, ed, sort, sed, xargs, timeout), /lib/libz.so.1, true/false, 13 multi-name symlinks (90 /bin commands), and NetBSD bmake-20260912 cross-compiled via micros-rv64-cc on native ext2 root per ADR-0267 and ADR-0268",
+      "description": "Unmodified upstream NetBSD 10 /lib/libedit.so.0, full interactive /bin/sh (-ledit), 78 core POSIX/BSD utilities (including awk/nawk, expr, getconf, grep, find, logger, nice, renice, pax/tar, gzip, less, ls, cp, mv, dd, df, du, stty, date, tail, patch, stat, hexdump, ed, sort, sed, xargs, timeout), /lib/libz.so.1, true/false, 13 multi-name symlinks (95 NetBSD /bin commands), and NetBSD bmake-20260912 cross-compiled via micros-rv64-cc on standalone native ext2 root, superseding Stage-2 retired user/posix_{sh,utils,ext_utils,base_utils} per ADR-0267 and ADR-0268",
       "som_ids": ["SOM-19"],
-      "adrs": ["0267", "0268"],
+      "adrs": ["0166", "0187", "0196", "0197", "0267", "0268"],
       "applets": [
         "sh", "bmake", "make", "awk", "basename", "cal", "cat", "chgrp", "chmod", "chown",
         "cmp", "comm", "cp", "cut", "date", "dd", "df", "dirname", "du", "echo", "ed",
-        "egrep", "env", "expand", "false", "fgrep", "find", "fold", "grep", "gunzip",
-        "gzcat", "gzip", "head", "hexdump", "hostname", "id", "join", "kill", "less",
-        "ln", "logname", "ls", "mkdir", "mkfifo", "mktemp", "more", "mv", "nl", "nohup",
-        "od", "page", "paste", "patch", "pathchk", "pax", "pr", "printenv", "printf",
-        "pwd", "readlink", "realpath", "rev", "rm", "rmdir", "sed", "seq", "sleep",
-        "sort", "split", "stat", "stty", "sync", "tail", "tar", "tee", "test", "[",
-        "time", "timeout", "touch", "tr", "true", "tty", "uname", "unexpand", "uniq",
-        "wc", "xargs", "yes", "zcat"
+        "egrep", "env", "expand", "expr", "false", "fgrep", "find", "fold", "getconf",
+        "grep", "gunzip", "gzcat", "gzip", "head", "hexdump", "hostname", "id", "join",
+        "kill", "less", "ln", "logger", "logname", "ls", "mkdir", "mkfifo", "mktemp",
+        "more", "mv", "nice", "nl", "nohup", "od", "page", "paste", "patch", "pathchk",
+        "pax", "pr", "printenv", "printf", "pwd", "readlink", "realpath", "renice", "rev",
+        "rm", "rmdir", "sed", "seq", "sleep", "sort", "split", "stat", "stty", "sync",
+        "tail", "tar", "tee", "test", "[", "time", "timeout", "touch", "tr", "true", "tty",
+        "uname", "unexpand", "uniq", "wc", "xargs", "yes", "zcat"
       ],
       "implementations": ["ports/upstream.json", "tools/build_netbsd_userland.py"],
       "native_tests": ["bsd-compat"],
-      "qemu_workflows": ["test-qemu-netbsd-userland"]
+      "qemu_workflows": ["test-qemu-netbsd-userland", "test-qemu-os-full"]
+    },
+    {
+      "id": "POSIX-UT-07",
+      "binary": "/bin/mount",
+      "description": "Standalone pure-POSIX micros dynamic VFS mount/umount utility (/bin/mount, /bin/umount: /etc/fstab -a, tmpfs/mfs/vfat/ext2/9p/bind mounts, remount, and mount flags) cross-compiled as RV64 PIE on standalone NetBSD 10 native ext2 root per ADR-0241 and ADR-0268",
+      "som_ids": ["SOM-12", "SOM-19"],
+      "adrs": ["0241", "0268"],
+      "applets": ["mount", "umount"],
+      "implementations": ["user/mount/mount.c"],
+      "native_tests": ["vfs-core"],
+      "qemu_workflows": ["test-qemu-netbsd-userland", "test-qemu-os-full"]
     },
     {
       "id": "POSIX-UT-09",
@@ -2101,7 +2056,7 @@
     {
       "id": "OPT-05",
       "surface": "Remaining Optional Batch Utility (uucp)",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; C-Language Development (CD) and Software Development (SD) are delivered via upstream Clang/LLD RV64 --sysroot (micros-rv64-cc, /lib/ld.so, POSIX-UT-05, ADR-0267, ADR-0268), unmodified NetBSD bmake + interactive /bin/sh + 73 coreutils (POSIX-UT-06), and binary/archive utilities ar/nm/strings/strip in /bin/tutils (ADR-0221, POSIX-UT-10)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; C-Language Development (CD) and Software Development (SD) are delivered via upstream Clang/LLD RV64 --sysroot (micros-rv64-cc, /lib/ld.so, POSIX-UT-05, ADR-0267, ADR-0268), unmodified NetBSD bmake + interactive /bin/sh + 78 coreutils (POSIX-UT-06), and binary/archive utilities ar/nm/strings/strip in /bin/tutils (ADR-0221, POSIX-UT-10)",
       "classification": "unclaimed_optional"
     },
     {
@@ -2125,7 +2080,7 @@
     {
       "id": "FUT-01",
       "surface": "External Physical NIC and Bare-Metal Hardware Drivers Beyond QEMU VirtIO",
-      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), fine-grained rank-ordered SMP kernel lock hierarchy, BKL-free multi-hart fast paths, /proc/lockstat, CPU affinity (sched_setaffinity/sched_getaffinity/sched_getcpu, /bin/taskset, ADR-0249, smp-lock), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS/ext2 + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and 167 /bin entries alongside upstream Clang/LLD --sysroot and unmodified NetBSD 10 interactive /bin/sh (/lib/libedit.so.0) + 73 coreutils + /lib/libz.so.1 + bmake-20260912 on native ext2 root (ADR-0267, ADR-0268), network namespaces, veth pairs, L3 forwarding & stateful SNAT/DNAT NAT (CLONE_NEWNET, /proc/net/{netns,nat}, /bin/ip, unshare -n, /bin/nsenter, ADR-0251, net-ns-nat), loopback block devices & MCRYPT1 ChaCha20-Poly1305 AEAD authenticated encrypted volumes (/dev/loop0..3, /dev/mapper/<name>, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, /bin/cryptsetup, blk-crypt), OS containers (UTS/PID/Mount/Network namespaces, cgroups v2 pids.max/memory.max/cpu.weight, /bin/hostname, /bin/unshare, /bin/nsenter, /bin/cgctl), elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons via MFS hardlinks (ADR-0207..ADR-0268, build-os-full-image, test-qemu-os-full, test-qemu-sysroot-pie, test-qemu-netbsd-userland) are complete; only bare-metal physical NIC and board drivers beyond QEMU virt/sifive_u remain future platform work",
+      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), fine-grained rank-ordered SMP kernel lock hierarchy, BKL-free multi-hart fast paths, /proc/lockstat, CPU affinity (sched_setaffinity/sched_getaffinity/sched_getcpu, /bin/taskset, ADR-0249, smp-lock), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + standalone native ext2 + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping unmodified NetBSD 10 interactive /bin/sh (/lib/libedit.so.0) + 78 coreutils + /lib/libz.so.1 + bmake-20260912 (95 NetBSD /bin commands, 169 total /bin entries) alongside upstream Clang/LLD --sysroot and retained micros OS tools/daemons (ADR-0267, ADR-0268), network namespaces, veth pairs, L3 forwarding & stateful SNAT/DNAT NAT (CLONE_NEWNET, /proc/net/{netns,nat}, /bin/ip, unshare -n, /bin/nsenter, ADR-0251, net-ns-nat), loopback block devices & MCRYPT1 ChaCha20-Poly1305 AEAD authenticated encrypted volumes (/dev/loop0..3, /dev/mapper/<name>, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, /bin/cryptsetup, blk-crypt), OS containers (UTS/PID/Mount/Network namespaces, cgroups v2 pids.max/memory.max/cpu.weight, /bin/hostname, /bin/unshare, /bin/nsenter, /bin/cgctl), elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons on standalone native ext2 root (ADR-0207..ADR-0268, build-os-full-image, build-netbsd-os-image, test-qemu-os-full, test-qemu-sysroot-pie, test-qemu-netbsd-userland) are complete; only bare-metal physical NIC and board drivers beyond QEMU virt/sifive_u remain future platform work",
       "classification": "future_platform_extension"
     }
   ],
@@ -2136,27 +2091,27 @@
     { "som_id": "SOM-04", "status": "complete", "adrs": ["0154", "0155", "0247"], "native_tests": ["vm-core", "vm-dynamic", "vm-file", "vm-region", "vm-swap"], "qemu_workflows": ["test-qemu-vm-fault", "test-qemu-os-full"] },
     { "som_id": "SOM-05", "status": "complete", "adrs": ["0151", "0152", "0153"], "native_tests": ["blk-core", "blk-model", "mfs-core", "mfs-model", "vfs-mfs"], "qemu_workflows": ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root"] },
     { "som_id": "SOM-06", "status": "complete", "adrs": ["0157", "0158", "0164", "0202"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vm-core"], "qemu_workflows": ["test-qemu-exec", "test-qemu-fork", "test-qemu-rt-signals"] },
-    { "som_id": "SOM-07", "status": "complete", "adrs": ["0161", "0165", "0186"], "native_tests": ["pm-lifecycle", "tty-core", "posix-shell"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-posix-shell"] },
+    { "som_id": "SOM-07", "status": "complete", "adrs": ["0161", "0165", "0186", "0268"], "native_tests": ["pm-lifecycle", "tty-core", "bsd-compat"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-netbsd-userland", "test-qemu-os-full"] },
     { "som_id": "SOM-08", "status": "complete", "adrs": ["0177", "0205"], "native_tests": ["posix-libc", "thread-control", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-smp", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-09", "status": "complete", "adrs": ["0160", "0170", "0186"], "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-posix-shell"] },
+    { "som_id": "SOM-09", "status": "complete", "adrs": ["0160", "0170", "0186", "0268"], "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-os-full"] },
     { "som_id": "SOM-10", "status": "complete", "adrs": ["0163", "0164", "0183"], "native_tests": ["pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-timers", "test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-11", "status": "complete", "adrs": ["0162", "0167", "0202"], "native_tests": ["pm-coordinator", "vfs-core", "posix-sysdb"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-rt-signals", "test-qemu-posix-libc"] },
-    { "som_id": "SOM-12", "status": "complete", "adrs": ["0156", "0159", "0172", "0173", "0174", "0197", "0198", "0202", "0241"], "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc"], "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-base-utils"] },
+    { "som_id": "SOM-12", "status": "complete", "adrs": ["0156", "0159", "0172", "0173", "0174", "0197", "0198", "0202", "0241", "0268"], "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc"], "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-netbsd-userland", "test-qemu-os-full"] },
     { "som_id": "SOM-13", "status": "complete", "adrs": ["0168", "0169", "0170", "0171"], "native_tests": ["tty-core", "tty-ldisc", "vfs-core"], "qemu_workflows": ["test-qemu-termios"] },
     { "som_id": "SOM-14", "status": "complete", "adrs": ["0155", "0158", "0175"], "native_tests": ["vm-core", "vm-dynamic", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-mfs-root", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-15", "status": "complete", "adrs": ["0176"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-16", "status": "complete", "adrs": ["0178", "0202", "0203", "0206"], "native_tests": ["vfs-core", "vfs-net", "net-control", "net-core", "net-model", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-net", "test-qemu-rt-signals", "test-qemu-sysroot-pie", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212", "0217"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wstdio", "posix-libintl", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-spawn", "posix-xsi", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-sysroot-pie", "test-qemu-posix-conformance", "test-qemu-os-full"] },
-    { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196", "0226", "0239"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-os-full"] },
-    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197", "0203", "0218", "0221", "0222", "0224", "0226", "0229", "0230", "0231", "0232", "0233", "0234", "0235", "0236", "0237", "0238", "0240", "0241", "0242", "0243", "0244", "0245", "0246", "0247", "0248", "0249", "0250", "0251", "0267", "0268"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-base-utils", "posix-tool-utils", "posix-auth-utils", "posix-net-utils", "posix-tls-utils", "posix-ssh-utils", "posix-dbg-utils", "bsd-compat"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-base-utils", "test-qemu-sysinfo", "test-qemu-os-full", "test-qemu-sysroot-pie", "test-qemu-netbsd-userland"] },
+    { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196", "0226", "0239", "0267", "0268"], "native_tests": ["bsd-compat"], "qemu_workflows": ["test-qemu-netbsd-userland", "test-qemu-os-full"] },
+    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197", "0203", "0218", "0221", "0222", "0224", "0226", "0229", "0230", "0231", "0232", "0233", "0234", "0235", "0236", "0237", "0238", "0240", "0241", "0242", "0243", "0244", "0245", "0246", "0247", "0248", "0249", "0250", "0251", "0267", "0268"], "native_tests": ["posix-tool-utils", "posix-auth-utils", "posix-net-utils", "posix-tls-utils", "posix-ssh-utils", "posix-dbg-utils", "bsd-compat"], "qemu_workflows": ["test-qemu-sysinfo", "test-qemu-os-full", "test-qemu-sysroot-pie", "test-qemu-netbsd-userland"] },
     { "som_id": "SOM-20", "status": "complete", "adrs": ["0167", "0195", "0203"], "native_tests": ["posix-sysdb", "posix-wchar-iconv", "posix-libintl"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-sysroot-pie", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-21", "status": "complete", "adrs": ["0185"], "native_tests": ["load-accounting", "sched-control", "sched-core", "pm-service-requests", "posix-libc", "posix-utils"], "qemu_workflows": ["test-qemu-sysinfo"] },
+    { "som_id": "SOM-21", "status": "complete", "adrs": ["0185"], "native_tests": ["load-accounting", "sched-control", "sched-core", "pm-service-requests", "posix-libc"], "qemu_workflows": ["test-qemu-sysinfo", "test-qemu-os-full"] },
     { "som_id": "SOM-22", "status": "complete", "adrs": ["0185"], "native_tests": ["pm-lifecycle", "pm-service-requests", "rs-core", "init-shell-user"], "qemu_workflows": ["test-qemu-sysinfo"] },
     { "som_id": "SOM-23", "status": "complete", "adrs": ["0180"], "native_tests": ["ipc-async", "user-runtime", "endpoint-profile", "ipc-model"], "qemu_workflows": ["test-qemu-ipc-async"] },
     { "som_id": "SOM-24", "status": "complete", "adrs": ["0181"], "native_tests": ["ipc-filter", "user-runtime", "endpoint-profile", "ipc-async", "ipc-model"], "qemu_workflows": ["test-qemu-ipc-filter"] },
     { "som_id": "SOM-25", "status": "complete", "adrs": ["0182"], "native_tests": ["grant-ext", "user-runtime"], "qemu_workflows": ["test-qemu-grant-ext"] },
     { "som_id": "SOM-26", "status": "complete", "adrs": ["0183", "0239", "0240", "0243"], "native_tests": ["kernel-objects", "scheduler-core", "vfs-core", "vm-dynamic", "pm-lifecycle", "pm-coordinator", "perf-core", "vfs-perf", "posix-libc", "posix-dbg-utils"], "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-os-full"] },
     { "som_id": "SOM-27", "status": "complete", "adrs": ["0184"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vfs-core", "vfs-service-core", "vfs-mfs", "rs-core", "posix-libc"], "qemu_workflows": ["test-qemu-shutdown"] },
-    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212", "0217", "0218", "0221", "0222", "0224", "0226", "0229", "0230", "0231", "0232", "0233", "0234", "0235", "0236", "0237", "0238", "0239", "0240", "0241", "0242", "0243", "0244", "0245", "0246", "0247", "0248", "0249", "0250", "0251", "0267", "0268"], "native_tests": ["posix-conformance-workload", "posix-base-utils", "posix-tool-utils", "posix-auth-utils", "posix-net-utils", "posix-tls-utils", "posix-ssh-utils", "posix-dbg-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-spawn", "posix-xsi", "posix-dlfcn", "bsd-compat"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-base-utils", "test-qemu-os-full", "test-qemu-sysroot-pie", "test-qemu-netbsd-userland", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
+    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212", "0217", "0218", "0221", "0222", "0224", "0226", "0229", "0230", "0231", "0232", "0233", "0234", "0235", "0236", "0237", "0238", "0239", "0240", "0241", "0242", "0243", "0244", "0245", "0246", "0247", "0248", "0249", "0250", "0251", "0267", "0268"], "native_tests": ["posix-conformance-workload", "posix-tool-utils", "posix-auth-utils", "posix-net-utils", "posix-tls-utils", "posix-ssh-utils", "posix-dbg-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-spawn", "posix-xsi", "posix-dlfcn", "bsd-compat"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-os-full", "test-qemu-sysroot-pie", "test-qemu-netbsd-userland", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
   ]
 }

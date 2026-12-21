@@ -57,6 +57,9 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
         self.assertIn(".prerequisites = UINT64_C(128),", output)
         self.assertIn(".prerequisites = UINT64_C(256),", output)
         self.assertIn(".prerequisites = UINT64_C(768),", output)
+        # VFS needs multi-page stack headroom for PIE spawn + async MFS drain chains.
+        self.assertIn(".stack_page_count = 4,", output)
+        self.assertIn(".stack_page_count = 2,", output)
 
     def test_rejects_mixed_ramfs_and_mfs_topology(self):
         images = self._full_os_images()

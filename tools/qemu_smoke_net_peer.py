@@ -871,33 +871,38 @@ class VirtioNetPeer:
             elif c["step"] == 4 and b"$ " in rx_bytes:
                 c["rx"].clear()
                 c["step"] = 5
+                # Enable NetBSD sh libedit VT100 emacs editing on the PTY.
+                self._client_send(cli_key, c, b"set -o emacs\r")
+            elif c["step"] == 5 and b"$ " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 6
                 # Interactive VT100 line edit: Left x2, mid-line insert "D_", Ctrl-E, Enter -> "echo ED_OK"
                 self._client_send(cli_key, c, b"echo EOK\x1b[D\x1b[DD_\x05\r")
             elif (
-                c["step"] == 5
+                c["step"] == 6
                 and b"\nED_OK\n" in norm_rx
                 and b"$ " in norm_rx.split(b"\nED_OK\n", 1)[1]
             ):
                 c["rx"].clear()
-                c["step"] = 6
+                c["step"] = 7
                 # Up arrow recalls "echo ED_OK", Backspace deletes 'K', type '2', Enter -> "echo ED_O2"
                 self._client_send(cli_key, c, b"\x1b[A\x7f2\r")
             elif (
-                c["step"] == 6
+                c["step"] == 7
                 and b"\nED_O2\n" in norm_rx
                 and b"$ " in norm_rx.split(b"\nED_O2\n", 1)[1]
             ):
                 c["rx"].clear()
-                c["step"] = 7
-                # Tab completes "hist" -> "history ", Enter lists recalled history
-                self._client_send(cli_key, c, b"hist\t\r")
+                c["step"] = 8
+                # POSIX fc -l lists recalled command history from libedit
+                self._client_send(cli_key, c, b"fc -l\r")
             elif (
-                c["step"] == 7
-                and b"2  echo ED_O2\n" in norm_rx
-                and b"$ " in norm_rx.split(b"2  echo ED_O2\n", 1)[1]
+                c["step"] == 8
+                and b"echo ED_O2\n" in norm_rx
+                and b"$ " in norm_rx.split(b"echo ED_O2\n", 1)[1]
             ):
                 c["rx"].clear()
-                c["step"] = 8
+                c["step"] = 9
                 self._client_send(cli_key, c, b"id -un; tty; uname -s; exit\r")
 
         if (flags & 0x01) != 0:
@@ -908,7 +913,7 @@ class VirtioNetPeer:
                 self._finish_ctrl_probe(c["ctrl_key"], b"EXT_HTTP_OK\n")
             elif (
                 c["mode"] == "rlogin"
-                and c["step"] == 8
+                and c["step"] == 9
                 and c["user"].encode("ascii") in rx_bytes
                 and b"/dev/pts/" in rx_bytes
                 and b"micros" in rx_bytes

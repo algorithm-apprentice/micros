@@ -512,10 +512,34 @@ long sysconf(int name)
         return _XOPEN_CRYPT;
     case _SC_XOPEN_SHM:
         return _XOPEN_SHM;
+    case _SC_BC_BASE_MAX:
+        return _POSIX2_BC_BASE_MAX;
+    case _SC_BC_DIM_MAX:
+        return _POSIX2_BC_DIM_MAX;
+    case _SC_BC_SCALE_MAX:
+        return _POSIX2_BC_SCALE_MAX;
+    case _SC_BC_STRING_MAX:
+        return _POSIX2_BC_STRING_MAX;
+    case _SC_COLL_WEIGHTS_MAX:
+        return _POSIX2_COLL_WEIGHTS_MAX;
+    case _SC_EXPR_NEST_MAX:
+        return _POSIX2_EXPR_NEST_MAX;
+    case _SC_2_C_BIND:
+    case _SC_2_SW_DEV:
+        return 202405L;
+    case _SC_IOV_MAX:
+        return 16L;
     case _SC_RAW_SOCKETS:
         return psc_runtime_net_option(MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS);
     case _SC_IPV6:
         return psc_runtime_net_option(MICROS_RUNTIME_FEATURE_NET_IPV6);
+    case _SC_2_C_DEV:
+    case _SC_2_CHAR_TERM:
+    case _SC_2_FORT_DEV:
+    case _SC_2_FORT_RUN:
+    case _SC_2_LOCALEDEF:
+    case _SC_2_UPE:
+    case _SC_PRIORITY_SCHEDULING:
     case _SC_PRIORITIZED_IO:
     case _SC_TYPED_MEMORY_OBJECTS:
     case _SC_V8_ILP32_OFF32:
@@ -546,6 +570,12 @@ static long psc_pathconf_value(int name)
         return 1;
     case _PC_NO_TRUNC:
         return 1;
+    case _PC_VDISABLE:
+        return _POSIX_VDISABLE;
+    case _PC_SYNC_IO:
+        return 1;
+    case _PC_FILESIZEBITS:
+        return 32;
     default:
         errno = EINVAL;
         return -1;

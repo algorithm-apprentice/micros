@@ -677,12 +677,40 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         return VFS_CORE_OK;
     }
 
+    bool caller_sandboxed = false;
+    bool is_default_ldso = false;
+
+    if (caller_proc != NULL) {
+        size_t caller_slot = 0U;
+
+        if (vfs_find_process(state, caller_proc->endpoint, &caller_slot)) {
+            uint32_t cf = state->sandbox[caller_slot].flags;
+
+            caller_sandboxed = (cf & (SANDBOX_FLAG_PLEDGE_ACTIVE
+                                      | SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE
+                                      | SANDBOX_FLAG_UNVEIL_ACTIVE)) != 0U;
+        }
+    }
+    is_default_ldso =
+        interp_path_len == 10U
+        && interp_path[0] == '/' && interp_path[1] == 'l' && interp_path[2] == 'i'
+        && interp_path[3] == 'b' && interp_path[4] == '/' && interp_path[5] == 'l'
+        && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
+        && interp_path[9] == 'o';
+    if (caller_sandboxed && !is_default_ldso) {
+        *result = VFS_CONTROL_RESULT_ACCESS;
+        return VFS_CORE_OK;
+    }
+
     if (!vfs_mount_is_nosuid(state, exec_mount_id)
         && (target_lookup->mode & (VFS_MODE_ISUID | VFS_MODE_ISGID)) != 0U) {
         secure_mode = true;
     }
     if (caller_proc != NULL
         && (caller_proc->ruid != caller_proc->euid || caller_proc->rgid != caller_proc->egid)) {
+        secure_mode = true;
+    }
+    if (caller_sandboxed) {
         secure_mode = true;
     }
 
@@ -714,12 +742,6 @@ static enum vfs_core_error maybe_resolve_elf_interp(
     {
         uint8_t saved_req = state->active_unveil_req;
         uint8_t saved_sb = state->active_sandbox_flags;
-        bool is_default_ldso =
-            interp_path_len == 10U
-            && interp_path[0] == '/' && interp_path[1] == 'l' && interp_path[2] == 'i'
-            && interp_path[3] == 'b' && interp_path[4] == '/' && interp_path[5] == 'l'
-            && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
-            && interp_path[9] == 'o';
 
         state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         if (is_default_ldso) {
@@ -741,6 +763,9 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         (interp_lookup.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || vfs_mount_is_noexec(state, interp_mount_id)
         || (interp_lookup.mode & UINT32_C(0111)) == 0U
+        || (caller_sandboxed
+            && ((uint32_t)interp_lookup.position != 0U
+                || (interp_lookup.mode & UINT32_C(0022)) != 0U))
         || (caller_proc != NULL
             && !vfs_cred_check_permission(
                 caller_proc, interp_lookup.mode,
@@ -813,6 +838,7 @@ static enum vfs_core_error transfer_spawn_executable(
     uint32_t *effective_exec_size,
     uint32_t *effective_req_size,
     uint64_t *rewritten_stack_out,
+    bool *resolved_interp_out,
     grant_t *executable_grant,
     grant_t *request_grant,
     enum vfs_control_result *result
@@ -827,6 +853,7 @@ static enum vfs_core_error transfer_spawn_executable(
         : (uint32_t)lookup->file_size;
     *effective_req_size = request->request_size;
     *rewritten_stack_out = 0U;
+    *resolved_interp_out = false;
     if (*result == VFS_CONTROL_RESULT_OK) {
         /*
          * Static ELF images transferred directly to VM are bounded by
@@ -858,6 +885,7 @@ static enum vfs_core_error transfer_spawn_executable(
         if (error != VFS_CORE_OK) {
             return error;
         }
+        *resolved_interp_out = resolved_interp;
         if (*result == VFS_CONTROL_RESULT_OK && oversized && !resolved_interp) {
             *result = VFS_CONTROL_RESULT_TOO_BIG;
         }
@@ -903,6 +931,7 @@ static enum vfs_core_error commit_spawn_image(
     uint32_t effective_exec_size,
     uint32_t effective_req_size,
     uint64_t rewritten_stack,
+    bool interp_rewritten,
     grant_t executable_grant,
     grant_t request_grant,
     struct vfs_control_result_action *action
@@ -940,6 +969,7 @@ static enum vfs_core_error commit_spawn_image(
     state->spawn.request_size = effective_req_size;
     state->spawn.executable_vnode = (uint16_t)(executable_vnode_slot + 1);
     state->spawn.exec_mount_id = exec_mount_id;
+    state->spawn.interp_rewritten = interp_rewritten;
     state->spawn.executable_size = effective_exec_size;
     state->spawn.executable_grant = executable_grant;
     state->spawn.request_grant = request_grant;
@@ -984,6 +1014,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
     uint32_t effective_exec_size = 0U;
     uint32_t effective_req_size = request->request_size;
     uint64_t rewritten_stack = 0U;
+    bool interp_rewritten = false;
     bool by_fd = (request->extra & VFS_PREPARE_IMAGE_BY_FD) != 0;
     uint32_t exec_fd = 0U;
     bool fd_can_interp = false;
@@ -1157,6 +1188,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
         &effective_exec_size,
         &effective_req_size,
         &rewritten_stack,
+        &interp_rewritten,
         &executable_grant,
         &request_grant,
         &result
@@ -1193,6 +1225,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
         effective_exec_size,
         effective_req_size,
         rewritten_stack,
+        interp_rewritten,
         executable_grant,
         request_grant,
         action
@@ -1669,7 +1702,9 @@ enum vfs_core_error vfs_spawn_commit_hidden(
         size_t parent_slot;
 
         if (vfs_find_process(state, state->spawn.parent_endpoint, &parent_slot)) {
-            if (!vfs_sandbox_copy_for_spawn(state, child_slot, parent_slot)) {
+            if (!vfs_sandbox_copy_for_spawn(
+                    state, child_slot, parent_slot, state->spawn.interp_rewritten
+                )) {
                 vfs_zero_bytes(child, sizeof(*child));
                 vfs_prepare_control_result(request, VFS_CONTROL_RESULT_NO_SPACE, action);
                 return VFS_CORE_OK;
@@ -1894,7 +1929,7 @@ enum vfs_core_error vfs_spawn_exec_commit(
         uint32_t exec_uid = exec_node->uid;
         uint32_t exec_gid = exec_node->gid;
 
-        vfs_sandbox_on_exec(state, process_slot);
+        vfs_sandbox_on_exec(state, process_slot, state->spawn.interp_rewritten);
 
         vnode_slot = state->spawn.executable_vnode - 1;
         if (

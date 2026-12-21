@@ -1043,8 +1043,9 @@ static int run_boot1(void)
     CHECK(smp_accum == UINT64_C(400020000), 117);
     CHECK(run_m20_async_vfs_and_lockstat_bench(false) == 0, 243);
 
-    /* XSI _XOPEN_UNIX, crypt(), ffsl/ffsll, and persistent MFS <ndbm.h> database write (Boot 1). */
+    /* XSI _XOPEN_UNIX, runtime POSIX option sysconf() queries, crypt(), ffsl/ffsll, and persistent <ndbm.h> write (Boot 1). */
     CHECK(sysconf(_SC_XOPEN_UNIX) == 1L && sysconf(_SC_XOPEN_VERSION) == 800L && sysconf(_SC_XOPEN_CRYPT) == 1L, 118);
+    CHECK(sysconf(_SC_SPAWN) == 202405L && sysconf(_SC_IPV6) == 202405L && sysconf(_SC_RAW_SOCKETS) == 202405L, 118);
     CHECK(ffsl(0x10L) == 5 && ffsll(1LL << 40) == 41, 118);
     CHECK(run_xsi_full_checks() == 0, 118);
     {
@@ -1080,6 +1081,13 @@ static int run_boot2(void)
 
     CHECK(verify_elf_witness() == 0, 120);
     CHECK(sysconf(_SC_NPROCESSORS_ONLN) == 4L, 121);
+    CHECK(
+        sysconf(_SC_XOPEN_UNIX) == 1L
+        && sysconf(_SC_SPAWN) == 202405L
+        && sysconf(_SC_IPV6) == 202405L
+        && sysconf(_SC_RAW_SOCKETS) == 202405L,
+        121
+    );
     CHECK(run_wide_spawn_exec("boot2") == 0, 122);
 
     fill_persist_pattern(mfs_expect_buf);

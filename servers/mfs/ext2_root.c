@@ -4,7 +4,7 @@
 #include "micros/blk.h"
 
 /* Native Linux ext2 Rev 0/1 root filesystem engine hosted inside servers/mfs/
- * (Milestone 19.1b). Shares mfs_state's 64-slot 4 KiB LRU block cache and
+ * (Milestone 19.1b). Shares mfs_state's O(1) hashed 4 KiB LRU block cache and
  * POSIX record lock table while supporting >1024 inodes, 255-byte filenames,
  * 1/2/4 KiB blocks, 128/256-byte inodes, direct/single/double/triple indirect
  * files with sparse holes, fast & slow symlinks, open-then-unlink reclamation,
@@ -279,7 +279,7 @@ static uint32_t e2r_open_dec(struct ext2_root_state *e2, uint32_t ino)
     return 0U;
 }
 
-/* Block I/O routed through mfs_state's shared 64-slot 4 KiB LRU page cache. */
+/* Block I/O routed through mfs_state's shared O(1) hashed 4 KiB LRU page cache. */
 static enum mfs_result e2r_read_blk(
     struct mfs_request *request, uint32_t e2_blk, uint8_t *dst
 )
@@ -530,8 +530,44 @@ static enum mfs_result e2r_copy_name(
     return MFS_RESULT_OK;
 }
 
+static bool e2r_find_free_bit(
+    const uint8_t *bitmap, uint32_t start_bit, uint32_t limit_bits, uint32_t *bit_out
+)
+{
+    uint32_t bit = start_bit;
+
+    while (bit < limit_bits && (bit & 63U) != 0U) {
+        if (!mfs_bitmap_get(bitmap, bit)) {
+            *bit_out = bit;
+            return true;
+        }
+        ++bit;
+    }
+    while (bit + 64U <= limit_bits) {
+        uint64_t word;
+
+        __builtin_memcpy_inline(&word, bitmap + (bit >> 3), sizeof(word));
+        if (word != UINT64_MAX) {
+            *bit_out = bit + (uint32_t)__builtin_ctzll(~word);
+            return true;
+        }
+        bit += 64U;
+    }
+    while (bit < limit_bits) {
+        if (!mfs_bitmap_get(bitmap, bit)) {
+            *bit_out = bit;
+            return true;
+        }
+        ++bit;
+    }
+    return false;
+}
+
 static enum mfs_result e2r_alloc_block(
-    struct mfs_request *request, uint32_t pref_group, uint32_t *blk_out
+    struct mfs_request *request,
+    uint32_t pref_group,
+    const uint8_t *init_data,
+    uint32_t *blk_out
 )
 {
     struct ext2_root_state *e2 = &request->state->ext2;
@@ -543,6 +579,7 @@ static enum mfs_result e2r_alloc_block(
         uint32_t g = (pref_group + step) % e2->sb.group_count;
         uint32_t g_start;
         uint32_t g_len;
+        uint32_t bit = 0U;
         enum mfs_result r;
 
         if (e2->bgds[g].free_blocks_count == 0U) {
@@ -556,30 +593,32 @@ static enum mfs_result e2r_alloc_block(
         if (r != MFS_RESULT_OK) {
             return r;
         }
-        for (uint32_t bit = 0U; bit < g_len; ++bit) {
-            if (!mfs_bitmap_get(e2->blk2, bit)) {
-                uint32_t phys = g_start + bit;
+        if (e2r_find_free_bit(e2->blk2, 0U, g_len, &bit)) {
+            uint32_t phys = g_start + bit;
 
-                mfs_bitmap_set(e2->blk2, bit);
-                r = e2r_write_blk(request, e2->bgds[g].block_bitmap, e2->blk2, false);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                --e2->bgds[g].free_blocks_count;
-                r = e2r_write_bgd(request, g);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                --e2->sb.free_blocks_count;
-                e2->sb_dirty = true;
+            mfs_bitmap_set(e2->blk2, bit);
+            r = e2r_write_blk(request, e2->bgds[g].block_bitmap, e2->blk2, false);
+            if (r != MFS_RESULT_OK) {
+                return r;
+            }
+            --e2->bgds[g].free_blocks_count;
+            r = e2r_write_bgd(request, g);
+            if (r != MFS_RESULT_OK) {
+                return r;
+            }
+            --e2->sb.free_blocks_count;
+            e2->sb_dirty = true;
+            if (init_data != NULL) {
+                r = e2r_write_blk(request, phys, init_data, false);
+            } else {
                 micros_runtime_memset(e2->blk2, 0, e2->sb.block_size);
                 r = e2r_write_blk(request, phys, e2->blk2, false);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                *blk_out = phys;
-                return MFS_RESULT_OK;
             }
+            if (r != MFS_RESULT_OK) {
+                return r;
+            }
+            *blk_out = phys;
+            return MFS_RESULT_OK;
         }
     }
     return MFS_RESULT_NO_SPACE;
@@ -643,8 +682,10 @@ static enum mfs_result e2r_alloc_inode(
             return r;
         }
         start_bit = (g == 0U && e2->sb.first_ino > 1U) ? (e2->sb.first_ino - 1U) : 0U;
-        for (uint32_t bit = start_bit; bit < e2->sb.inodes_per_group; ++bit) {
-            if (!mfs_bitmap_get(e2->blk2, bit)) {
+        {
+            uint32_t bit = 0U;
+
+            if (e2r_find_free_bit(e2->blk2, start_bit, e2->sb.inodes_per_group, &bit)) {
                 uint32_t ino = g * e2->sb.inodes_per_group + bit + 1U;
 
                 mfs_bitmap_set(e2->blk2, bit);
@@ -728,6 +769,7 @@ static enum mfs_result e2r_bmap_step(
     uint32_t *ptr_slot,
     uint32_t pref_group,
     bool allocate,
+    const uint8_t *init_data,
     bool *in_dirty,
     bool *alloc_out
 )
@@ -746,7 +788,7 @@ static enum mfs_result e2r_bmap_step(
     }
     {
         uint32_t nb = 0U;
-        enum mfs_result r = e2r_alloc_block(request, pref_group, &nb);
+        enum mfs_result r = e2r_alloc_block(request, pref_group, init_data, &nb);
 
         if (r != MFS_RESULT_OK) {
             return r;
@@ -768,6 +810,7 @@ static enum mfs_result e2r_bmap_indirect_level(
     uint32_t entry_idx,
     uint32_t pref_group,
     bool allocate,
+    const uint8_t *init_data,
     uint32_t *child_out,
     bool *in_dirty,
     bool *alloc_out
@@ -786,7 +829,7 @@ static enum mfs_result e2r_bmap_indirect_level(
     }
     child = e2r_r32(e2->blk1 + entry_idx * 4U);
     if (child == 0U && allocate) {
-        r = e2r_alloc_block(request, pref_group, &child);
+        r = e2r_alloc_block(request, pref_group, init_data, &child);
         if (r != MFS_RESULT_OK) {
             return r;
         }
@@ -809,14 +852,16 @@ static enum mfs_result e2r_bmap_indirect_level(
     return MFS_RESULT_OK;
 }
 
-static enum mfs_result e2r_bmap(
+static enum mfs_result e2r_bmap_ex(
     struct mfs_request *request,
     uint32_t ino,
     struct ext2_inode *in,
     uint32_t logical,
     bool allocate,
+    const uint8_t *leaf_init_data,
     uint32_t *phys_out,
-    bool *in_dirty
+    bool *in_dirty,
+    bool *leaf_alloc_out
 )
 {
     struct ext2_root_state *e2 = &request->state->ext2;
@@ -829,8 +874,14 @@ static enum mfs_result e2r_bmap(
     enum mfs_result r;
 
     *phys_out = 0U;
+    if (leaf_alloc_out != NULL) {
+        *leaf_alloc_out = false;
+    }
     if (logical < EXT2_NDIR_BLOCKS) {
-        r = e2r_bmap_step(request, in, &in->block[logical], pref_g, allocate, in_dirty, NULL);
+        r = e2r_bmap_step(
+            request, in, &in->block[logical], pref_g, allocate, leaf_init_data,
+            in_dirty, leaf_alloc_out
+        );
         if (r != MFS_RESULT_OK) {
             return r;
         }
@@ -842,14 +893,14 @@ static enum mfs_result e2r_bmap(
         bool ind_new = false;
 
         r = e2r_bmap_step(
-            request, in, &in->block[EXT2_IND_BLOCK], pref_g, allocate, in_dirty, &ind_new
+            request, in, &in->block[EXT2_IND_BLOCK], pref_g, allocate, NULL, in_dirty, &ind_new
         );
         if (r != MFS_RESULT_OK || in->block[EXT2_IND_BLOCK] == 0U) {
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_IND_BLOCK], logical, pref_g, allocate,
-            phys_out, in_dirty, NULL
+            request, in, in->block[EXT2_IND_BLOCK], logical, pref_g, allocate, leaf_init_data,
+            phys_out, in_dirty, leaf_alloc_out
         );
         if (r != MFS_RESULT_OK && ind_new) {
             (void)e2r_free_block(request, in->block[EXT2_IND_BLOCK]);
@@ -868,13 +919,13 @@ static enum mfs_result e2r_bmap(
         bool ind_new = false;
 
         r = e2r_bmap_step(
-            request, in, &in->block[EXT2_DIND_BLOCK], pref_g, allocate, in_dirty, &dind_new
+            request, in, &in->block[EXT2_DIND_BLOCK], pref_g, allocate, NULL, in_dirty, &dind_new
         );
         if (r != MFS_RESULT_OK || in->block[EXT2_DIND_BLOCK] == 0U) {
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_DIND_BLOCK], l1, pref_g, allocate,
+            request, in, in->block[EXT2_DIND_BLOCK], l1, pref_g, allocate, NULL,
             &ind, in_dirty, &ind_new
         );
         if (r != MFS_RESULT_OK || ind == 0U) {
@@ -887,7 +938,8 @@ static enum mfs_result e2r_bmap(
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, ind, l2, pref_g, allocate, phys_out, in_dirty, NULL
+            request, in, ind, l2, pref_g, allocate, leaf_init_data,
+            phys_out, in_dirty, leaf_alloc_out
         );
         if (r != MFS_RESULT_OK) {
             if (ind_new) {
@@ -921,13 +973,13 @@ static enum mfs_result e2r_bmap(
         bool ind_new = false;
 
         r = e2r_bmap_step(
-            request, in, &in->block[EXT2_TIND_BLOCK], pref_g, allocate, in_dirty, &tind_new
+            request, in, &in->block[EXT2_TIND_BLOCK], pref_g, allocate, NULL, in_dirty, &tind_new
         );
         if (r != MFS_RESULT_OK || in->block[EXT2_TIND_BLOCK] == 0U) {
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_TIND_BLOCK], l1, pref_g, allocate,
+            request, in, in->block[EXT2_TIND_BLOCK], l1, pref_g, allocate, NULL,
             &dind, in_dirty, &dind_new
         );
         if (r != MFS_RESULT_OK || dind == 0U) {
@@ -940,7 +992,7 @@ static enum mfs_result e2r_bmap(
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, dind, l2, pref_g, allocate, &ind, in_dirty, &ind_new
+            request, in, dind, l2, pref_g, allocate, NULL, &ind, in_dirty, &ind_new
         );
         if (r != MFS_RESULT_OK || ind == 0U) {
             if (r != MFS_RESULT_OK) {
@@ -963,7 +1015,8 @@ static enum mfs_result e2r_bmap(
             return r;
         }
         r = e2r_bmap_indirect_level(
-            request, in, ind, l3, pref_g, allocate, phys_out, in_dirty, NULL
+            request, in, ind, l3, pref_g, allocate, leaf_init_data,
+            phys_out, in_dirty, leaf_alloc_out
         );
         if (r != MFS_RESULT_OK) {
             if (ind_new) {
@@ -994,6 +1047,19 @@ static enum mfs_result e2r_bmap(
     return MFS_RESULT_RANGE;
 }
 
+static enum mfs_result e2r_bmap(
+    struct mfs_request *request,
+    uint32_t ino,
+    struct ext2_inode *in,
+    uint32_t logical,
+    bool allocate,
+    uint32_t *phys_out,
+    bool *in_dirty
+)
+{
+    return e2r_bmap_ex(request, ino, in, logical, allocate, NULL, phys_out, in_dirty, NULL);
+}
+
 static enum mfs_result e2r_free_indirect_tree(
     struct mfs_request *request,
     struct ext2_inode *in,
@@ -1016,6 +1082,9 @@ static enum mfs_result e2r_free_indirect_tree(
         return MFS_RESULT_OK;
     }
     if (depth == 1U) {
+        bool batch_valid = false;
+        uint32_t batch_group = 0U;
+
         r = e2r_read_blk(request, blk, e2->ind_free);
         if (r != MFS_RESULT_OK) {
             return r;
@@ -1027,9 +1096,41 @@ static enum mfs_result e2r_free_indirect_tree(
                 continue;
             }
             if (i >= first_keep) {
-                r = e2r_free_block(request, child);
-                if (r != MFS_RESULT_OK) {
-                    return r;
+                uint32_t rel;
+                uint32_t g;
+                uint32_t bit;
+
+                if (child < e2->sb.first_data_block || child >= e2->sb.blocks_count) {
+                    r = MFS_RESULT_IO;
+                    break;
+                }
+                rel = child - e2->sb.first_data_block;
+                g = rel / e2->sb.blocks_per_group;
+                bit = rel % e2->sb.blocks_per_group;
+                if (!batch_valid || g != batch_group) {
+                    if (batch_valid) {
+                        r = e2r_write_blk(request, e2->bgds[batch_group].block_bitmap, e2->blk2, false);
+                        if (r == MFS_RESULT_OK) {
+                            r = e2r_write_bgd(request, batch_group);
+                        }
+                        if (r != MFS_RESULT_OK) {
+                            batch_valid = false;
+                            break;
+                        }
+                    }
+                    r = e2r_read_blk(request, e2->bgds[g].block_bitmap, e2->blk2);
+                    if (r != MFS_RESULT_OK) {
+                        batch_valid = false;
+                        break;
+                    }
+                    batch_group = g;
+                    batch_valid = true;
+                }
+                if (mfs_bitmap_get(e2->blk2, bit)) {
+                    mfs_bitmap_clear(e2->blk2, bit);
+                    ++e2->bgds[g].free_blocks_count;
+                    ++e2->sb.free_blocks_count;
+                    e2->sb_dirty = true;
                 }
                 if (in->blocks_512 >= sec_per_blk) {
                     in->blocks_512 -= sec_per_blk;
@@ -1039,6 +1140,21 @@ static enum mfs_result e2r_free_indirect_tree(
             } else {
                 all_zero = false;
             }
+        }
+        if (batch_valid) {
+            enum mfs_result fr = e2r_write_blk(
+                request, e2->bgds[batch_group].block_bitmap, e2->blk2, false
+            );
+
+            if (fr == MFS_RESULT_OK) {
+                fr = e2r_write_bgd(request, batch_group);
+            }
+            if (r == MFS_RESULT_OK) {
+                r = fr;
+            }
+        }
+        if (r != MFS_RESULT_OK) {
+            return r;
         }
         if (all_zero) {
             r = e2r_free_block(request, blk);
@@ -1624,15 +1740,23 @@ static enum mfs_result e2r_write_data(
         if (take > length - done) {
             take = length - done;
         }
-        r = e2r_bmap(request, ino, in, lb, true, &pb, &in_dirty);
+        bool full_block = (boff == 0U && take == bs);
+        bool leaf_alloc = false;
+
+        r = e2r_bmap_ex(
+            request, ino, in, lb, true, full_block ? (src + done) : NULL,
+            &pb, &in_dirty, &leaf_alloc
+        );
         if (r != MFS_RESULT_OK) {
             if (in_dirty) {
                 (void)e2r_write_inode(request, ino, in);
             }
             return r;
         }
-        if (boff == 0U && take == bs) {
-            r = e2r_write_blk(request, pb, src + done, false);
+        if (full_block) {
+            if (!leaf_alloc) {
+                r = e2r_write_blk(request, pb, src + done, false);
+            }
         } else {
             r = e2r_read_blk(request, pb, request->state->ext2.blk0);
             if (r == MFS_RESULT_OK) {

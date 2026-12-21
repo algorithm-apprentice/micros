@@ -347,7 +347,7 @@ static void slog_write_all(int fd, const char *buf, size_t len)
     }
 }
 
-void syslog(int priority, const char *message, ...)
+void vsyslog(int priority, const char *message, va_list ap)
 {
     int saved_errno = errno;
     int pri = LOG_PRI(priority);
@@ -360,7 +360,7 @@ void syslog(int priority, const char *message, ...)
     int hdr_len;
     int msg_len;
     size_t total;
-    va_list ap;
+    va_list ap_copy;
 
     if (message == NULL) {
         return;
@@ -407,11 +407,11 @@ void syslog(int priority, const char *message, ...)
     if ((size_t)hdr_len >= SLOG_LINE_MAX - 2U) {
         hdr_len = SLOG_LINE_MAX - 2;
     }
-    va_start(ap, message);
+    va_copy(ap_copy, ap);
     msg_len = vsnprintf(
-        line + hdr_len, (size_t)(SLOG_LINE_MAX - 1 - hdr_len), expanded, ap
+        line + hdr_len, (size_t)(SLOG_LINE_MAX - 1 - hdr_len), expanded, ap_copy
     );
-    va_end(ap);
+    va_end(ap_copy);
     free(expanded);
     if (msg_len < 0) {
         msg_len = 0;
@@ -446,4 +446,13 @@ void syslog(int priority, const char *message, ...)
     slog_release();
     free(line);
     errno = saved_errno;
+}
+
+void syslog(int priority, const char *message, ...)
+{
+    va_list ap;
+
+    va_start(ap, message);
+    vsyslog(priority, message, ap);
+    va_end(ap);
 }

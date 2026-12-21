@@ -79,7 +79,7 @@ def main(argv=None) -> int:
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--sysroot", required=True, type=Path)
     parser.add_argument("--ports-work-dir", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--timeout", type=int, default=450)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
 
@@ -238,6 +238,15 @@ def main(argv=None) -> int:
                 (
                     "LESS_PASS",
                     "NB_MISC_OK",
+                ),
+            ),
+            (
+                "expr 6 '*' 7 && getconf _POSIX_VERSION && getconf NPROCESSORS_ONLN && nice -n 5 /bin/true && renice 0 $$ >/dev/null 2>&1 && logger -t nbchk -p user.notice NB_LOG_OK && grep -q NB_LOG_OK /tmp/syslog && rm -f /tmp/syslog && echo NB_EXT5_OK",
+                (
+                    "42",
+                    "202405",
+                    "4",
+                    "NB_EXT5_OK",
                 ),
             ),
             (
