@@ -12,15 +12,43 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utime.h>
+#include <wchar.h>
 
 #include "include/bsd/err.h"
 #include "include/bsd/fts.h"
 #include "include/bsd/getopt.h"
 #include "include/bsd/paths.h"
+#include "include/bsd/sys/event.h"
+#include "include/bsd/sys/extattr.h"
 #include "include/bsd/sys/queue.h"
 #include "include/bsd/sys/sysctl.h"
 #include "include/bsd/sysexits.h"
+#include "include/bsd/term.h"
+#include "include/bsd/tzfile.h"
 #include "include/bsd/util.h"
+#include "include/bsd/vis.h"
+
+#define HN_DECIMAL      0x01
+#define HN_NOSPACE      0x02
+#define HN_B            0x04
+#define HN_DIVISOR_1000 0x08
+#define HN_GETSCALE     0x10
+#define HN_AUTOSCALE    0x20
+
+extern int uid_from_user(const char *name, uid_t *uid);
+extern int gid_from_group(const char *name, gid_t *gid);
+extern char *getbsize(int *headerlenp, long *blocksizep);
+extern int humanize_number(
+    char *buf, size_t len, int64_t bytes, const char *suffix, int scale, int flags
+);
+extern long long strsuftollx(
+    const char *desc, const char *val, long long min, long long max, char *ebuf, size_t ebuflen
+);
+extern char *flags_to_string(unsigned long flags, const char *def);
+extern int string_to_flags(char **stringp, unsigned long *setp, unsigned long *clrp);
+extern wchar_t *fgetwln(FILE *restrict stream, size_t *restrict len);
+extern int issetugid(void);
+extern char *devname(dev_t dev, mode_t type);
 
 extern const char *getprogname(void);
 extern void setprogname(const char *progname);
@@ -749,6 +777,118 @@ static bool test_setmode_signals_and_util(void)
         CHECK(getgrouplist("no_such_user_micros", (gid_t)123, gids, &ng) == 0 && ng == 1 && gids[0] == 123);
         ng = 0;
         CHECK(getgrouplist("no_such_user_micros", (gid_t)123, NULL, &ng) == -1 && ng == 1);
+    }
+
+    /* vis / unvis round-trip and truncation checks. */
+    {
+        char enc[64];
+        char dec[64];
+        char *alloc_enc = NULL;
+
+        CHECK(strvis(enc, "a\nb\tc\\d\x01", VIS_CSTYLE | VIS_WHITE) > 0);
+        CHECK(strcmp(enc, "a\\nb\\tc\\\\d\\^A") == 0);
+        CHECK(strunvis(dec, enc) == 8 && strcmp(dec, "a\nb\tc\\d\x01") == 0);
+        CHECK(strvis(enc, "a\tb\nc", VIS_CSTYLE) == 5 && strcmp(enc, "a\tb\nc") == 0);
+        CHECK(strnvis(enc, 4U, "hello", 0) == -1 && errno == ENOSPC);
+        CHECK(stravis(&alloc_enc, "x y", VIS_WHITE | VIS_CSTYLE) == 4 && strcmp(alloc_enc, "x\\sy") == 0);
+        free(alloc_enc);
+    }
+
+    /* termcap / terminfo VT100 + dumb checks. */
+    {
+        char capbuf[256];
+        char *area = capbuf;
+
+        CHECK(tgetent(NULL, "vt100") == 1);
+        CHECK(tgetflag("am") == 1 && tgetflag("xn") == 1);
+        CHECK(tgetnum("co") >= 20 && tgetnum("li") >= 10);
+        char *cm = tgetstr("cm", &area);
+        CHECK(cm != NULL && strcmp(tgoto(cm, 4, 2), "\033[3;5H") == 0);
+        char *ri = tgetstr("RI", &area);
+        CHECK(ri != NULL && strcmp(tgoto(ri, 7, 7), "\033[7C") == 0);
+        CHECK(setupterm("dumb", STDOUT_FILENO, NULL) == 0);
+        CHECK(tgetstr("cm", NULL) == NULL && tgetstr("cr", NULL) != NULL);
+        CHECK(tgetent(NULL, "xterm") == 1);
+    }
+
+    /* easprintf, humanize_number, strsuftollx, getbsize, parsedate, uid/gid lookup, fgetwln, kqueue. */
+    {
+        char *es = NULL;
+        CHECK(easprintf(&es, "v=%d", 42) == 4 && strcmp(es, "v=42") == 0);
+        free(es);
+
+        char hbuf[16];
+        CHECK(humanize_number(hbuf, 5U, 0, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
+        CHECK(strcmp(hbuf, "0B") == 0);
+        CHECK(humanize_number(hbuf, 5U, 1536, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
+        CHECK(strcmp(hbuf, "1.5K") == 0);
+        CHECK(humanize_number(hbuf, 6U, 1536, "", HN_AUTOSCALE, HN_B | HN_NOSPACE | HN_DECIMAL) > 0);
+        CHECK(strcmp(hbuf, "1536B") == 0);
+        CHECK(humanize_number(hbuf, 5U, 2000000, "", HN_AUTOSCALE, HN_DIVISOR_1000 | HN_NOSPACE) > 0);
+        CHECK(strcmp(hbuf, "2M") == 0);
+        CHECK(humanize_number(hbuf, 8U, INT64_MIN, "", HN_AUTOSCALE, HN_NOSPACE) > 0);
+
+        char ebuf[128];
+        CHECK(strsuftollx("bs", "4k*2", 1, 65536, ebuf, sizeof(ebuf)) == 8192 && ebuf[0] == '\0');
+        CHECK(strsuftollx("bs", "2b", 1, 4096, ebuf, sizeof(ebuf)) == 1024 && ebuf[0] == '\0');
+        (void)strsuftollx("bs", "999g", 1, 4096, ebuf, sizeof(ebuf));
+        CHECK(ebuf[0] != '\0');
+
+        int hlen = 0;
+        long bsz = 0;
+        CHECK(getbsize(&hlen, &bsz) != NULL && hlen > 0 && bsz >= 512L);
+
+        time_t ref = 1700000000;
+        CHECK(parsedate("@1700000123", &ref, NULL) == 1700000123);
+        CHECK(parsedate("+2 hours", &ref, NULL) == 1700007200);
+        CHECK(parsedate("yesterday", &ref, NULL) == ref - 86400);
+        CHECK(parsedate("2026-06-15 12:30:00", &ref, NULL) != (time_t)-1);
+        CHECK(parsedate("not-a-date", &ref, NULL) == (time_t)-1);
+
+        uid_t u = (uid_t)-1;
+        gid_t g = (gid_t)-1;
+        CHECK(uid_from_user("root", &u) == 0 && u == 0);
+        CHECK(uid_from_user("no_such_micros_user", &u) == -1);
+        CHECK(gid_from_group("no_such_micros_group", &g) == -1);
+
+        char *fs = flags_to_string(0UL, "-");
+        CHECK(fs != NULL && strcmp(fs, "-") == 0);
+        free(fs);
+        CHECK(issetugid() == 0);
+        CHECK(extattr_copy_fd(-1, -1, EXTATTR_NAMESPACE_USER) == 0);
+        logwtmp("tty0", "root", "local");
+        CHECK(devname((dev_t)0, S_IFCHR) == NULL);
+        CHECK(strcmp(devname((dev_t)0x0102, S_IFCHR), "1,2") == 0);
+        char pbuf2[32];
+        CHECK(strcmp(strpct(pbuf2, sizeof(pbuf2), 1U, 4U, 0U), "25") == 0);
+        CHECK(strcmp(strpct(pbuf2, sizeof(pbuf2), 1U, 8U, 1U), "12.5") == 0);
+        CHECK(strcmp(strspct(pbuf2, sizeof(pbuf2), -3, 4, 0U), "-75") == 0);
+
+        FILE *wf = tmpfile();
+        CHECK(wf != NULL);
+        CHECK(fputws(L"abc\ndef", wf) >= 0);
+        rewind(wf);
+        size_t wlen = 0U;
+        wchar_t *wl = fgetwln(wf, &wlen);
+        CHECK(wl != NULL && wlen == 4U && wl[0] == L'a' && wl[3] == L'\n');
+        wl = fgetwln(wf, &wlen);
+        CHECK(wl != NULL && wlen == 3U && wl[2] == L'f');
+        CHECK(fgetwln(wf, &wlen) == NULL);
+        CHECK(fclose(wf) == 0);
+
+        /* Poll-backed kqueue/kevent: pipe EVFILT_READ + file EVFILT_VNODE NOTE_EXTEND. */
+        int kq = kqueue();
+        int pfd[2];
+        CHECK(kq >= 0 && pipe(pfd) == 0);
+        struct kevent ch;
+        struct kevent ev;
+        struct timespec zero_to = { 0, 0 };
+        EV_SET(&ch, pfd[0], EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, NULL);
+        CHECK(kevent(kq, &ch, 1U, NULL, 0U, NULL) == 0);
+        CHECK(kevent(kq, NULL, 0U, &ev, 1U, &zero_to) == 0);
+        CHECK(write(pfd[1], "x", 1U) == 1);
+        CHECK(kevent(kq, NULL, 0U, &ev, 1U, &zero_to) == 1 && ev.ident == (uintptr_t)pfd[0]);
+        CHECK(close(pfd[0]) == 0 && close(pfd[1]) == 0 && close(kq) == 0);
     }
     return true;
 }

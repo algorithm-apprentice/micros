@@ -814,6 +814,8 @@ int plibc_regexec(
 {
     const struct prg_prog *prog;
     struct prg_vm_state *vm;
+    const char *slice;
+    size_t start_off = 0U;
     size_t slen;
     bool have_match = false;
     bool icase;
@@ -825,7 +827,17 @@ int plibc_regexec(
     prog = (const struct prg_prog *)preg->impl;
     icase = (prog->cflags & PLIBC_REG_ICASE) != 0;
     newline = (prog->cflags & PLIBC_REG_NEWLINE) != 0;
-    slen = strlen(string);
+    if ((eflags & PLIBC_REG_STARTEND) != 0) {
+        if (pmatch == NULL || pmatch[0].rm_so < 0 || pmatch[0].rm_eo < pmatch[0].rm_so) {
+            return PLIBC_REG_INVARG;
+        }
+        start_off = (size_t)pmatch[0].rm_so;
+        slen = (size_t)(pmatch[0].rm_eo - pmatch[0].rm_so);
+        slice = string + start_off;
+    } else {
+        slice = string;
+        slen = strlen(string);
+    }
 
     vm = (struct prg_vm_state *)calloc(1, sizeof(*vm));
     if (vm == NULL) {
@@ -852,10 +864,10 @@ int plibc_regexec(
     }
 
     vm->gen = 1;
-    prg_add_thread(prog, vm, vm->cur, &vm->cur_len, 0, vm->init_saved, string, 0, slen, eflags);
+    prg_add_thread(prog, vm, vm->cur, &vm->cur_len, 0, vm->init_saved, slice, 0, slen, eflags);
 
     for (size_t sp = 0; sp <= slen; ++sp) {
-        unsigned char ch = sp < slen ? (unsigned char)string[sp] : 0;
+        unsigned char ch = sp < slen ? (unsigned char)slice[sp] : 0;
 
         /* Check matches at current sp (leftmost-longest POSIX priority). */
         for (uint16_t i = 0; i < vm->cur_len; ++i) {
@@ -896,7 +908,7 @@ int plibc_regexec(
                 prg_add_thread(
                     prog, vm, vm->next, &vm->next_len,
                     (uint16_t)(vm->cur[i].pc + 1U),
-                    vm->cur[i].saved, string, sp + 1U, slen, eflags
+                    vm->cur[i].saved, slice, sp + 1U, slen, eflags
                 );
             }
         }
@@ -904,7 +916,7 @@ int plibc_regexec(
         if (!have_match) {
             prg_add_thread(
                 prog, vm, vm->next, &vm->next_len,
-                0, vm->init_saved, string, sp + 1U, slen, eflags
+                0, vm->init_saved, slice, sp + 1U, slen, eflags
             );
         }
         {
@@ -922,8 +934,8 @@ int plibc_regexec(
     if (have_match && (prog->cflags & PLIBC_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
         for (size_t i = 0; i < nmatch; ++i) {
             if (i < PRG_MAX_GROUPS && i < prog->ngroups) {
-                pmatch[i].rm_so = vm->best[i * 2U];
-                pmatch[i].rm_eo = vm->best[i * 2U + 1U];
+                pmatch[i].rm_so = vm->best[i * 2U] >= 0 ? (vm->best[i * 2U] + (int64_t)start_off) : -1;
+                pmatch[i].rm_eo = vm->best[i * 2U + 1U] >= 0 ? (vm->best[i * 2U + 1U] + (int64_t)start_off) : -1;
             } else {
                 pmatch[i].rm_so = -1;
                 pmatch[i].rm_eo = -1;
@@ -964,6 +976,7 @@ size_t plibc_regerror(
     case PLIBC_REG_ERANGE: msg = "Invalid character range"; break;
     case PLIBC_REG_ESPACE: msg = "Out of memory"; break;
     case PLIBC_REG_BADRPT: msg = "Invalid repetition operator"; break;
+    case PLIBC_REG_INVARG: msg = "Invalid argument"; break;
     default: msg = "Unknown regex error"; break;
     }
     len = strlen(msg);
@@ -998,6 +1011,7 @@ _Static_assert(PLIBC_REG_NOSUB == REG_NOSUB, "REG_NOSUB mismatch");
 _Static_assert(PLIBC_REG_NEWLINE == REG_NEWLINE, "REG_NEWLINE mismatch");
 _Static_assert(PLIBC_REG_NOTBOL == REG_NOTBOL, "REG_NOTBOL mismatch");
 _Static_assert(PLIBC_REG_NOTEOL == REG_NOTEOL, "REG_NOTEOL mismatch");
+_Static_assert(PLIBC_REG_STARTEND == REG_STARTEND, "REG_STARTEND mismatch");
 _Static_assert(PLIBC_REG_NOMATCH == REG_NOMATCH, "REG_NOMATCH mismatch");
 _Static_assert(PLIBC_REG_BADPAT == REG_BADPAT, "REG_BADPAT mismatch");
 _Static_assert(PLIBC_REG_ECOLLATE == REG_ECOLLATE, "REG_ECOLLATE mismatch");
@@ -1011,6 +1025,7 @@ _Static_assert(PLIBC_REG_BADBR == REG_BADBR, "REG_BADBR mismatch");
 _Static_assert(PLIBC_REG_ERANGE == REG_ERANGE, "REG_ERANGE mismatch");
 _Static_assert(PLIBC_REG_ESPACE == REG_ESPACE, "REG_ESPACE mismatch");
 _Static_assert(PLIBC_REG_BADRPT == REG_BADRPT, "REG_BADRPT mismatch");
+_Static_assert(PLIBC_REG_INVARG == REG_INVARG, "REG_INVARG mismatch");
 
 int regcomp(regex_t *restrict preg, const char *restrict pattern, int cflags)
 {
@@ -1039,26 +1054,38 @@ int regexec(
     struct plibc_regex tmp;
     const struct prg_prog *prog;
     struct plibc_regmatch *m = NULL;
+    bool use_se = (eflags & REG_STARTEND) != 0;
+    bool want_sub = false;
     size_t cap = nmatch;
     int rc;
 
     if (preg == NULL || preg->__re_impl == NULL) {
         return REG_BADPAT;
     }
+    if (use_se && pmatch == NULL) {
+        return REG_INVARG;
+    }
     prog = (const struct prg_prog *)preg->__re_impl;
     tmp.re_nsub = preg->re_nsub;
     tmp.impl = preg->__re_impl;
-    if ((prog->cflags & PLIBC_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
-        if (cap > PRG_MAX_GROUPS) {
+    want_sub = (prog->cflags & PLIBC_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0;
+    if (want_sub || use_se) {
+        if (!want_sub) {
+            cap = 1U;
+        } else if (cap > PRG_MAX_GROUPS) {
             cap = PRG_MAX_GROUPS;
         }
         m = (struct plibc_regmatch *)malloc(cap * sizeof(*m));
         if (m == NULL) {
             return REG_ESPACE;
         }
+        if (use_se) {
+            m[0].rm_so = (int64_t)pmatch[0].rm_so;
+            m[0].rm_eo = (int64_t)pmatch[0].rm_eo;
+        }
     }
-    rc = plibc_regexec(&tmp, string, m != NULL ? cap : 0U, m, eflags);
-    if (rc == 0 && m != NULL) {
+    rc = plibc_regexec(&tmp, string, want_sub ? cap : 0U, m, eflags);
+    if (rc == 0 && want_sub && m != NULL) {
         for (size_t i = 0; i < nmatch; ++i) {
             if (i < cap) {
                 pmatch[i].rm_so = (regoff_t)m[i].rm_so;

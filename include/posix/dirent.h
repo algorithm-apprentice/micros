@@ -15,6 +15,7 @@
 struct dirent {
     ino_t d_ino;
     unsigned char d_type;
+    uint16_t d_namlen;
     char d_name[256];
 };
 

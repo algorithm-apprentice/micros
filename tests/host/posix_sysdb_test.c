@@ -42,6 +42,9 @@ static bool test_fnmatch(void)
     EXPECT_TRUE(plibc_fnmatch("[]a]", "]", 0) == 0);
     EXPECT_TRUE(plibc_fnmatch("[a-", "[a-", 0) == 0);
     EXPECT_TRUE(plibc_fnmatch("a*b*c*d", "aaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0) == PLIBC_FNM_NOMATCH);
+    EXPECT_TRUE(plibc_fnmatch("*.TXT", "readme.txt", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("[A-F]oo", "doo", PLIBC_FNM_CASEFOLD) == 0);
+    EXPECT_TRUE(plibc_fnmatch("*.TXT", "readme.txt", 0) == PLIBC_FNM_NOMATCH);
     return true;
 }
 
@@ -265,6 +268,25 @@ static bool test_regex_bre_and_ere(void)
     EXPECT_TRUE(plibc_regexec(&re, "xxabcyy", 1, pm, 0) == 0);
     EXPECT_TRUE(pm[0].rm_so == 77 && pm[0].rm_eo == 88);
     plibc_regfree(&re);
+
+    /* BSD REG_STARTEND slice matching (including embedded NUL & anchors) */
+    {
+        const char bin_buf[] = "aa\0^foo=42\0zz";
+        EXPECT_TRUE(plibc_regcomp(&re, "^\\^foo=([0-9]+)$", PLIBC_REG_EXTENDED) == 0);
+        pm[0].rm_so = 3;
+        pm[0].rm_eo = 10;
+        EXPECT_TRUE(plibc_regexec(&re, bin_buf, 2, pm, PLIBC_REG_STARTEND) == 0);
+        EXPECT_TRUE(pm[0].rm_so == 3 && pm[0].rm_eo == 10);
+        EXPECT_TRUE(pm[1].rm_so == 8 && pm[1].rm_eo == 10);
+        pm[0].rm_so = 0;
+        pm[0].rm_eo = 2;
+        EXPECT_TRUE(plibc_regexec(&re, bin_buf, 2, pm, PLIBC_REG_STARTEND) == PLIBC_REG_NOMATCH);
+        pm[0].rm_so = 5;
+        pm[0].rm_eo = 2;
+        EXPECT_TRUE(plibc_regexec(&re, bin_buf, 2, pm, PLIBC_REG_STARTEND) == PLIBC_REG_INVARG);
+        EXPECT_TRUE(plibc_regexec(&re, bin_buf, 0, NULL, PLIBC_REG_STARTEND) == PLIBC_REG_INVARG);
+        plibc_regfree(&re);
+    }
 
     /* Zero-width star & catastrophic backtracking immunity */
     EXPECT_TRUE(plibc_regcomp(&re, "(a*)*b", PLIBC_REG_EXTENDED) == 0);

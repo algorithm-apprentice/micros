@@ -10,6 +10,7 @@ enum {
     PLIBC_FNM_PATHNAME = (1 << 0),
     PLIBC_FNM_PERIOD = (1 << 1),
     PLIBC_FNM_NOESCAPE = (1 << 2),
+    PLIBC_FNM_CASEFOLD = (1 << 3),
 };
 
 enum {
@@ -34,6 +35,7 @@ enum {
 
     PLIBC_REG_NOTBOL = (1 << 0),
     PLIBC_REG_NOTEOL = (1 << 1),
+    PLIBC_REG_STARTEND = (1 << 2),
 
     PLIBC_REG_NOMATCH = 1,
     PLIBC_REG_BADPAT = 2,
@@ -48,6 +50,7 @@ enum {
     PLIBC_REG_ERANGE = 11,
     PLIBC_REG_ESPACE = 12,
     PLIBC_REG_BADRPT = 13,
+    PLIBC_REG_INVARG = 14,
 };
 
 struct plibc_regex {

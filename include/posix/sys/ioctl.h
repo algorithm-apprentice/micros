@@ -18,6 +18,19 @@ struct winsize {
 #define TIOCGPGRP 0x540fUL
 #define TIOCSPGRP 0x5410UL
 #define TIOCSCTTY 0x540eUL
+#define TIOCGETD 0x5424UL
+#define TIOCSETD 0x5423UL
+#define TIOCOUTQ 0x5411UL
+#define TIOCFLUSH 0x540bUL
+#define TIOCSTART 0x540cUL
+#define TIOCSTOP 0x540dUL
+#define TIOCDRAIN 0x5415UL
+#define TIOCNOTTY 0x5422UL
+#define TIOCGQSIZE 0x5425UL
+#define TIOCSQSIZE 0x5426UL
+#define TIOCGLINED 0x5427UL
+#define TIOCSLINED 0x5428UL
+#define FIONREAD 0x541bUL
 
 int ioctl(int fd, unsigned long request, ...);
 

@@ -298,5 +298,10 @@ pid_t setpgrp(void);
 int lockf(int fildes, int function, off_t size);
 void swab(const void *restrict src, void *restrict dest, ssize_t nbytes);
 char *crypt(const char *key, const char *salt);
+int issetugid(void);
+int getpagesize(void);
+int fchroot(int fd);
+char *flags_to_string(unsigned long flags, const char *def);
+int string_to_flags(char **stringp, unsigned long *setp, unsigned long *clrp);
 
 #endif

@@ -30,6 +30,8 @@
 #define S_ISUID 04000U
 #define S_ISGID 02000U
 #define S_ISVTX 01000U
+#define S_ISTXT S_ISVTX
+#define S_BLKSIZE 512
 
 #define S_IRWXU 00700U
 #define S_IRUSR 00400U
@@ -62,14 +64,34 @@ struct stat {
     struct timespec st_atim;
     struct timespec st_mtim;
     struct timespec st_ctim;
+    struct timespec st_birthtim;
+    uint32_t st_flags;
+    uint32_t st_gen;
 };
 
 #define st_atime st_atim.tv_sec
 #define st_mtime st_mtim.tv_sec
 #define st_ctime st_ctim.tv_sec
+#define st_birthtime st_birthtim.tv_sec
+#define st_atimensec st_atim.tv_nsec
+#define st_mtimensec st_mtim.tv_nsec
+#define st_ctimensec st_ctim.tv_nsec
+#define st_birthtimensec st_birthtim.tv_nsec
 #define st_atimespec st_atim
 #define st_mtimespec st_mtim
 #define st_ctimespec st_ctim
+#define st_birthtimespec st_birthtim
+
+#define UF_SETTABLE  0x0000ffffU
+#define UF_NODUMP    0x00000001U
+#define UF_IMMUTABLE 0x00000002U
+#define UF_APPEND    0x00000004U
+#define UF_OPAQUE    0x00000008U
+#define SF_SETTABLE  0xffff0000U
+#define SF_ARCHIVED  0x00010000U
+#define SF_IMMUTABLE 0x00020000U
+#define SF_APPEND    0x00040000U
+#define SF_SNAPSHOT  0x00200000U
 
 #define UTIME_NOW ((1L << 30) - 1L)
 #define UTIME_OMIT ((1L << 30) - 2L)
@@ -87,7 +109,13 @@ int mkdir(const char *path, mode_t mode);
 int mkdirat(int fd, const char *path, mode_t mode);
 int mkfifo(const char *path, mode_t mode);
 int mkfifoat(int fd, const char *path, mode_t mode);
+int mknod(const char *path, mode_t mode, dev_t dev);
 int utimensat(int fd, const char *path, const struct timespec times[2], int flag);
 int futimens(int fd, const struct timespec times[2]);
+int utimens(const char *path, const struct timespec times[2]);
+int lutimens(const char *path, const struct timespec times[2]);
+int chflags(const char *path, unsigned long flags);
+int lchflags(const char *path, unsigned long flags);
+int fchflags(int fd, unsigned long flags);
 
 #endif

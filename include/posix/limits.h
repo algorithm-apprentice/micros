@@ -96,5 +96,8 @@
 #define AIO_PRIO_DELTA_MAX 0
 #define GETENTROPY_MAX 256
 #define NZERO 20
+#ifndef SIZE_T_MAX
+#define SIZE_T_MAX ULONG_MAX
+#endif
 
 #endif

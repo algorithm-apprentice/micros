@@ -605,6 +605,10 @@ if(
                 lib/bsd/bsd_fts.c
                 lib/bsd/bsd_setmode.c
                 lib/bsd/bsd_util.c
+                lib/bsd/bsd_vis.c
+                lib/bsd/bsd_termcap.c
+                lib/bsd/bsd_kqueue.c
+                lib/bsd/bsd_ext.c
             )
             add_library(
                 micros_sysroot_libc STATIC
