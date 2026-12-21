@@ -1000,6 +1000,8 @@ struct app_service_status {
     uint64_t pid;
     endpoint_t endpoint;
     uint32_t instance_id;
+    uint32_t update_count;
+    uint32_t lu_abort_reason;
     uint8_t rs_state;
     uint8_t restart_count;
     uint8_t max_restarts;
@@ -1031,10 +1033,51 @@ enum app_client_error app_service_up_hw(
     struct app_pm_result *result
 );
 
+enum app_client_error app_service_update_hw(
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint32_t timeout_ms,
+    uint8_t lu_flags,
+    const struct rs_hw_policy *hw_policy,
+    struct app_service_status *status_out,
+    struct app_pm_result *result
+);
+
 enum app_client_error app_service_control(
     uint32_t op,
     const char *label,
     struct app_service_status *status_out,
+    struct app_pm_result *result
+);
+
+enum app_client_error app_service_lu_await(
+    void *buf,
+    size_t buf_cap,
+    size_t *len_out,
+    uint32_t *ver_out,
+    uint32_t *outcome_out,
+    struct app_pm_result *result
+);
+
+enum app_client_error app_service_lu_handoff(
+    const void *buf,
+    size_t len,
+    uint32_t version,
+    uint32_t *outcome_out,
+    struct app_pm_result *result
+);
+
+enum app_client_error app_service_lu_refuse(
+    uint32_t reason,
+    struct app_pm_result *result
+);
+
+enum app_client_error app_service_lu_commit(
+    bool commit_ok,
+    uint32_t fail_code,
+    uint32_t *outcome_out,
     struct app_pm_result *result
 );
 

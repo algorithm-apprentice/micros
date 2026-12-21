@@ -21,7 +21,25 @@ static const char *rs_state_str(uint8_t st)
     case RS_STATE_RESTARTING: return "restarting";
     case RS_STATE_STOPPED: return "stopped";
     case RS_STATE_FAILED: return "failed";
+    case RS_STATE_UPDATING: return "updating";
     default: return "unknown";
+    }
+}
+
+static const char *lu_abort_str(uint32_t reason)
+{
+    switch (reason) {
+    case PM_LU_ABORT_SPAWN_FAILED: return "spawn failed";
+    case PM_LU_ABORT_CANDIDATE_DIED: return "candidate exited or crashed";
+    case PM_LU_ABORT_REFUSED: return "refused by live service";
+    case PM_LU_ABORT_REJECTED: return "rejected by candidate";
+    case PM_LU_ABORT_TIMEOUT: return "timeout";
+    case PM_LU_ABORT_STATE_TOO_BIG: return "state too large";
+    case PM_LU_ABORT_GRANT: return "grant error";
+    case PM_LU_ABORT_RS_BACKEND: return "RS backend error";
+    case PM_LU_ABORT_OLD_DIED: return "live service died";
+    case PM_LU_ABORT_SHUTDOWN: return "system shutdown";
+    default: return "rolled back";
     }
 }
 
@@ -272,17 +290,174 @@ static int cmd_status(const char *label)
         (void)fprintf(stderr, "service: status %s: %s\n", label, pm_err_str(pm_res.result));
         return 1;
     }
-    (void)printf(
-        "service %s pid=%llu state=%s endpoint=0x%08x instance=%u restarts=%u/%u\n",
-        label,
-        (unsigned long long)st.pid,
-        rs_state_str(st.rs_state),
-        (unsigned)st.endpoint,
-        (unsigned)st.instance_id,
-        (unsigned)st.restart_count,
-        (unsigned)st.max_restarts
-    );
+    if (st.update_count > 0U) {
+        (void)printf(
+            "service %s pid=%llu state=%s endpoint=0x%08x instance=%u restarts=%u/%u updates=%u\n",
+            label,
+            (unsigned long long)st.pid,
+            rs_state_str(st.rs_state),
+            (unsigned)st.endpoint,
+            (unsigned)st.instance_id,
+            (unsigned)st.restart_count,
+            (unsigned)st.max_restarts,
+            (unsigned)st.update_count
+        );
+    } else {
+        (void)printf(
+            "service %s pid=%llu state=%s endpoint=0x%08x instance=%u restarts=%u/%u\n",
+            label,
+            (unsigned long long)st.pid,
+            rs_state_str(st.rs_state),
+            (unsigned)st.endpoint,
+            (unsigned)st.instance_id,
+            (unsigned)st.restart_count,
+            (unsigned)st.max_restarts
+        );
+    }
     return 0;
+}
+
+static int cmd_update(int argc, char **argv)
+{
+    uint32_t timeout_ms = 0U;
+    uint8_t lu_flags = 0U;
+    struct rs_hw_policy hw;
+    bool has_hw = false;
+    int i = 2;
+
+    memset(&hw, 0, sizeof(hw));
+    hw.quiesce_offset = DEVICE_QUIESCE_NONE;
+
+    while (i < argc && argv[i][0] == '-') {
+        if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) {
+            char *end = NULL;
+            long v = strtol(argv[i + 1], &end, 10);
+
+            if (
+                end == argv[i + 1]
+                || *end != '\0'
+                || v < (long)PM_SERVICE_LU_TIMEOUT_MIN_MS
+                || v > (long)PM_SERVICE_LU_TIMEOUT_MAX_MS
+            ) {
+                (void)fprintf(
+                    stderr,
+                    "service: invalid -t timeout (%u..%u ms)\n",
+                    (unsigned)PM_SERVICE_LU_TIMEOUT_MIN_MS,
+                    (unsigned)PM_SERVICE_LU_TIMEOUT_MAX_MS
+                );
+                return 2;
+            }
+            timeout_ms = (uint32_t)v;
+            i += 2;
+        } else if (strcmp(argv[i], "-s") == 0) {
+            lu_flags |= PM_SERVICE_LU_FLAG_STATELESS;
+            i += 1;
+        } else if (strcmp(argv[i], "-M") == 0 && i + 1 < argc) {
+            if (!parse_mmio_spec(argv[i + 1], &hw)) {
+                (void)fprintf(stderr, "service: invalid -M <pa>:<len>[:<qoff>:<qval>]\n");
+                return 2;
+            }
+            has_hw = true;
+            i += 2;
+        } else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) {
+            char *end = NULL;
+            long v = strtol(argv[i + 1], &end, 10);
+
+            if (end == argv[i + 1] || *end != '\0' || v < 0
+                || v > (long)DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
+                (void)fprintf(stderr, "service: invalid -D value (0..%u)\n",
+                              (unsigned)DEVICE_MAX_DMA_PAGES_PER_ENDPOINT);
+                return 2;
+            }
+            hw.max_dma_pages = (uint32_t)v;
+            has_hw = true;
+            i += 2;
+        } else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) {
+            char *end = NULL;
+            long v = strtol(argv[i + 1], &end, 10);
+
+            if (end == argv[i + 1] || *end != '\0' || v < 1 || v > (long)IRQ_SOURCE_MAX) {
+                (void)fprintf(stderr, "service: invalid -I irq (1..%u)\n",
+                              (unsigned)IRQ_SOURCE_MAX);
+                return 2;
+            }
+            if (v < 32) {
+                hw.irq_mask |= UINT32_C(1) << (uint32_t)v;
+            } else {
+                hw.irq_mask_hi |= UINT32_C(1) << (uint32_t)(v - 32);
+            }
+            has_hw = true;
+            i += 2;
+        } else {
+            break;
+        }
+    }
+    if (i + 2 > argc) {
+        (void)fprintf(
+            stderr,
+            "usage: service update [-t MS] [-s] [-M pa:len[:qoff:qval]] [-D pages] [-I irq] <label> <binary> [args...]\n"
+        );
+        return 2;
+    }
+    {
+        const char *label = argv[i];
+        const char *bin = argv[i + 1];
+        size_t sv_argc = (size_t)(argc - (i + 1));
+        const char *sv_argv[PM_SERVICE_MAX_ARGC];
+        struct app_service_status st;
+        struct app_pm_result pm_res;
+        enum app_client_error err;
+
+        if (sv_argc > PM_SERVICE_MAX_ARGC) {
+            (void)fprintf(stderr, "service: too many arguments (max %u)\n",
+                          (unsigned)PM_SERVICE_MAX_ARGC);
+            return 2;
+        }
+        for (size_t k = 0U; k < sv_argc; ++k) {
+            sv_argv[k] = argv[i + 1 + (int)k];
+        }
+        memset(&st, 0, sizeof(st));
+        memset(&pm_res, 0, sizeof(pm_res));
+        err = app_service_update_hw(
+            label, bin, sv_argv, sv_argc, timeout_ms, lu_flags,
+            has_hw ? &hw : NULL, &st, &pm_res
+        );
+        if (err != APP_CLIENT_OK) {
+            (void)fprintf(stderr, "service: update %s: client error %d\n", label, (int)err);
+            return 1;
+        }
+        if (pm_res.result != PM_RESULT_OK) {
+            if (st.lu_abort_reason != 0U) {
+                (void)fprintf(
+                    stderr,
+                    "service: update %s: %s (%s; rolled back)\n",
+                    label,
+                    pm_err_str(pm_res.result),
+                    lu_abort_str(st.lu_abort_reason)
+                );
+            } else {
+                (void)fprintf(
+                    stderr,
+                    "service: update %s: %s\n",
+                    label,
+                    pm_err_str(pm_res.result)
+                );
+            }
+            return 1;
+        }
+        (void)printf(
+            "service %s updated pid=%llu state=%s endpoint=0x%08x instance=%u restarts=%u/%u updates=%u\n",
+            label,
+            (unsigned long long)st.pid,
+            rs_state_str(st.rs_state),
+            (unsigned)st.endpoint,
+            (unsigned)st.instance_id,
+            (unsigned)st.restart_count,
+            (unsigned)st.max_restarts,
+            (unsigned)st.update_count
+        );
+        return 0;
+    }
 }
 
 static int cmd_restart(const char *label)
@@ -379,6 +554,7 @@ int main(int argc, char **argv)
         (void)fprintf(
             stderr,
             "usage: service list | up [-r MAX] [-p discard|preserve] <label> <bin> [args...] | "
+            "update [-t MS] [-s] <label> <bin> [args...] | "
             "status <label> | restart <label> | down <label>\n"
         );
         return 2;
@@ -388,6 +564,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "up") == 0) {
         return cmd_up(argc, argv);
+    }
+    if (strcmp(argv[1], "update") == 0) {
+        return cmd_update(argc, argv);
     }
     if (strcmp(argv[1], "status") == 0 && argc == 3) {
         return cmd_status(argv[2]);

@@ -109,8 +109,8 @@ BOOT1_DOMAIN_SLICES = (
     (169, 202, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
     (202, 249, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
     (249, 253, "toolchain"),# Stage N18 Clang/LLD DWARF v4 + mdb source debugging
-    (253, 273, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery & dynamic /sbin/virtio-rngd
-    (273, 275, "common"),   # ps + exit
+    (253, 278, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery + M23.1 RS Live Update /sbin/virtio-rngd
+    (278, 280, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
@@ -1190,19 +1190,40 @@ def _all_boot_steps(boot_number):
                 ("N21_NS_OK",),
             ),
             (
-                'PA=$(awk \'/^rng/{print $5}\' /proc/platform); /sbin/service up -r 2 -M ${PA#base=}:0x1000:0x70:0 -D 1 rng /sbin/virtio-rngd -P /tmp/r.pid >/dev/null && while [ ! -f /tmp/r.pid ]; do :; done && echo N21_RNG_UP',
+                'PA=$(awk \'/^rng/{print $5}\' /proc/platform); /sbin/service up -r 2 -M ${PA#base=}:0x1000:0x70:0 -D 1 rng /sbin/virtio-rngd -P /tmp/r.pid -S /tmp/r.st >/dev/null && while [ ! -f /tmp/r.pid ]; do :; done && echo N21_RNG_UP',
                 ("N21_RNG_UP",),
             ),
             (
                 'grep -q driver=virtio-rngd /proc/platform && B0=$(awk \'/^rng/{print $7}\' /proc/platform) && dd if=/dev/random bs=32 count=1 >/dev/null 2>&1 && B1=$(awk \'/^rng/{print $7}\' /proc/platform) && [ "${B1#bytes=}" -gt "${B0#bytes=}" ] && echo N21_RNG_IO',
                 ("N21_RNG_IO",),
             ),
+            # Stage N23.1 (ADR-0269): RS Live Update with SEF state transfer + automatic rollback on /sbin/virtio-rngd
+            (
+                'P0=$(cat /tmp/r.pid); rm -f /tmp/r.pid; /sbin/service update rng /sbin/virtio-rngd -P /tmp/r.pid -S /tmp/r.st | grep -q "instance=2 restarts=0/2 updates=1" && while [ ! -f /tmp/r.pid ]; do :; done && echo N23_LU_OK',
+                ("N23_LU_OK",),
+            ),
+            (
+                '[ "$(cat /tmp/r.pid)" != "$P0" ] && grep -q lu_transfers=1 /tmp/r.st && grep -q "service rng .*restarts=0/2 updates=1" /proc/services && dd if=/dev/random bs=32 count=1 >/dev/null 2>&1 && echo N23_LU_ST',
+                ("N23_LU_ST",),
+            ),
+            (
+                'P1=$(cat /tmp/r.pid); ! /sbin/service update rng /usr/libexec/osfull/lufail reject 2>/dev/null && while ! grep -q lu_rollbacks=1 /tmp/r.st; do :; done && [ "$(cat /tmp/r.pid)" = "$P1" ] && echo N23_LU_RB1',
+                ("N23_LU_RB1",),
+            ),
+            (
+                '! /sbin/service update rng /usr/libexec/osfull/lufail crash 2>/dev/null && while ! grep -q lu_rollbacks=2 /tmp/r.st; do :; done && dd if=/dev/random bs=32 count=1 >/dev/null 2>&1 && echo N23_LU_RB2',
+                ("N23_LU_RB2",),
+            ),
+            (
+                '! /sbin/service update -t 500 rng /bin/sleep 5 2>/dev/null && ! /sbin/service update rng /no/bin 2>/dev/null && /sbin/service status rng | grep -q "instance=2 restarts=0/2 updates=1" && echo N23_LU_RB3',
+                ("N23_LU_RB3",),
+            ),
             (
                 'P0=$(cat /tmp/r.pid); rm -f /tmp/r.pid; kill -9 $P0; while [ ! -f /tmp/r.pid ]; do :; done; [ "$(cat /tmp/r.pid)" != "$P0" ] && /sbin/service status rng | grep -q restarts=1/2 && echo N21_RNG_RSP',
                 ("N21_RNG_RSP",),
             ),
             (
-                '/sbin/service down rng >/dev/null && rm -f /tmp/r.pid && ! grep -q driver=virtio-rngd /proc/platform && dd if=/dev/random bs=16 count=1 >/dev/null 2>&1 && echo N21_RNG_DN',
+                '/sbin/service down rng >/dev/null && rm -f /tmp/r.pid /tmp/r.st && ! grep -q driver=virtio-rngd /proc/platform && dd if=/dev/random bs=16 count=1 >/dev/null 2>&1 && echo N21_RNG_DN',
                 ("N21_RNG_DN",),
             ),
             PS_CHECK_STEP,

@@ -244,8 +244,8 @@ static enum pm_coordinator_error lu_abort_now(
 
     if (cand_tok != 0U && !skip_reply_cand) {
         err = lu_send_deferred_reply(
-            backend, backend_context, cand_tok, PM_RESULT_OK,
-            NULL, (uint32_t)PM_LU_OUTCOME_ROLLBACK, abort_reason
+            backend, backend_context, cand_tok, PM_RESULT_STATE,
+            NULL, 0U, abort_reason
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -706,8 +706,8 @@ static enum pm_coordinator_error lu_handle_await(
                 return err;
             }
             return lu_reply_response(
-                request->reply_token, PM_RESULT_OK, NULL,
-                (uint32_t)PM_LU_OUTCOME_ROLLBACK, PM_LU_ABORT_RS_BACKEND, response
+                request->reply_token, PM_RESULT_STATE, NULL,
+                0U, PM_LU_ABORT_RS_BACKEND, response
             );
         }
         lu->phase = PM_LU_PHASE_RESTORING;

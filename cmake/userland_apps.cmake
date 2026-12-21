@@ -698,10 +698,20 @@ if(
             micros_add_posix_application(
                 micros_virtio_rngd
                 virtio-rngd
+                lib/application/sef_lu.c
                 lib/virtio/virtio_rng.c
                 user/drivers/virtio_rngd.c
             )
             target_compile_options(micros_virtio_rngd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            if(MICROS_BUILD_SHELL_TEST)
+                micros_add_posix_application(
+                    micros_lu_fail_probe
+                    lufail
+                    lib/application/sef_lu.c
+                    tests/qemu/lu_fail_probe.c
+                )
+                target_compile_options(micros_lu_fail_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            endif()
         endif()
         if(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
             micros_discard_local_symbols(micros_init)
@@ -972,6 +982,7 @@ if(
                 if(MICROS_BUILD_SHELL_TEST)
                     list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
                         --extra-file "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>:0755"
+                        --extra-file "/usr/libexec/osfull/lufail=$<TARGET_FILE:micros_lu_fail_probe>:0755"
                     )
                     foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_BINS MICROS_OSFULL_PROBE_SHLIBS)
                         list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
@@ -985,6 +996,7 @@ if(
                     endforeach()
                     list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS
                         micros_os_full_probe
+                        micros_lu_fail_probe
                         ${MICROS_OSFULL_PROBE_OUTPUTS}
                     )
                 endif()
