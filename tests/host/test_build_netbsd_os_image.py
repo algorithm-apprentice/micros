@@ -126,8 +126,11 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             # (mirroring /usr/bin/make -> /bin/bmake) and a host sentinel file.
             sentinel = base / "host-sentinel"
             sentinel.write_text("UNTOUCHED\n", encoding="ascii")
-            (nb_root / "usr" / "bin").mkdir(parents=True, exist_ok=True)
-            os.symlink(str(sentinel), nb_root / "usr" / "bin" / "make")
+            make_link = nb_root / "usr" / "bin" / "make"
+            make_link.parent.mkdir(parents=True, exist_ok=True)
+            if make_link.is_symlink() or make_link.exists():
+                make_link.unlink()
+            os.symlink(str(sentinel), make_link)
             (nb_root / "usr" / "share" / "mk").mkdir(parents=True, exist_ok=True)
             (nb_root / "usr" / "share" / "mk" / "sys.mk").write_text("# mk\n", encoding="ascii")
 
@@ -170,13 +173,13 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             extra = base / "x"
             extra.write_text("x", encoding="ascii")
 
-            for bad_guest in ("/etc/../escape", "/..\\escape", "relative/path"):
+            for idx, bad_guest in enumerate(("/etc/../escape", "/..\\escape", "relative/path")):
                 with self.subTest(bad_guest=bad_guest), self.assertRaises(ValueError):
                     nb_img.assemble_netbsd_os_tree(
                         repo_root=REPO_ROOT,
                         app_dir=app_dir,
                         netbsd_rootfs=nb_root,
-                        staging_dir=base / "s1",
+                        staging_dir=base / f"s_{idx}",
                         prebuilt_mount=fake_mount,
                         extra_files=((bad_guest, extra, None),),
                     )

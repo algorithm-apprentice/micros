@@ -357,10 +357,13 @@ def assemble_netbsd_os_tree(
     # 5. /etc configuration, /etc/rc*, and /etc/motd.
     for rel, text, mode in ETC_TEXT_FILES:
         dst = staging_dir / rel
+        _prepare_regular_file_target(dst)
         dst.write_text(text, encoding="ascii", newline="\n")
         os.chmod(dst, mode)
-    (staging_dir / "etc" / "motd").write_text(motd, encoding="ascii", newline="\n")
-    os.chmod(staging_dir / "etc" / "motd", 0o444)
+    motd_dst = staging_dir / "etc" / "motd"
+    _prepare_regular_file_target(motd_dst)
+    motd_dst.write_text(motd, encoding="ascii", newline="\n")
+    os.chmod(motd_dst, 0o444)
 
     for rel, repo_rel, mode in RC_FILES:
         src = repo_root / repo_rel

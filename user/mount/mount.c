@@ -131,10 +131,12 @@ static bool read_bounded_line(FILE *fp, char *buf, size_t cap, bool *truncated_o
         return false;
     }
     if (strchr(buf, '\n') == NULL && !feof(fp)) {
-        int ch;
+        int ch = fgetc(fp);
 
-        *truncated_out = true;
-        while ((ch = fgetc(fp)) != EOF && ch != '\n') {
+        if (ch != EOF && ch != '\n') {
+            *truncated_out = true;
+            while ((ch = fgetc(fp)) != EOF && ch != '\n') {
+            }
         }
     }
     return true;
