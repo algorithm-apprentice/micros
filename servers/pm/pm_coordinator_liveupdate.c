@@ -203,13 +203,54 @@ static bool lu_rs_update_pair(
     );
 }
 
+static bool lu_retiring_has_slot(const struct pm_coordinator *coordinator)
+{
+    for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
+        if (pm_common_handle_is_none(coordinator->lu_retiring[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool lu_retiring_contains(
+    const struct pm_coordinator *coordinator,
+    struct pm_process_handle proc
+)
+{
+    for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
+        if (
+            !pm_common_handle_is_none(coordinator->lu_retiring[i])
+            && pm_common_handles_equal(coordinator->lu_retiring[i], proc)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void lu_retiring_add(
+    struct pm_coordinator *coordinator,
+    struct pm_process_handle proc
+)
+{
+    if (pm_common_handle_is_none(proc) || lu_retiring_contains(coordinator, proc)) {
+        return;
+    }
+    for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
+        if (pm_common_handle_is_none(coordinator->lu_retiring[i])) {
+            coordinator->lu_retiring[i] = proc;
+            return;
+        }
+    }
+}
+
 static enum pm_coordinator_error lu_abort_now(
     struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint32_t abort_reason,
-    bool skip_reply_old,
-    bool skip_reply_cand
+    bool skip_reply_old
 )
 {
     struct pm_live_update_state *lu = &coordinator->lu;
@@ -218,7 +259,6 @@ static enum pm_coordinator_error lu_abort_now(
     endpoint_t old_ep;
     endpoint_t cand_ep;
     struct pm_process_handle cand_proc;
-    uint64_t cand_tok;
     uint64_t old_tok;
     uint64_t admin_tok;
     enum pm_coordinator_error err;
@@ -231,7 +271,6 @@ static enum pm_coordinator_error lu_abort_now(
     old_ep = lu->old_endpoint;
     cand_ep = lu->candidate_endpoint;
     cand_proc = lu->candidate_process;
-    cand_tok = lu->candidate_reply_token;
     old_tok = lu->old_reply_token;
     admin_tok = lu->admin_reply_token;
 
@@ -242,15 +281,11 @@ static enum pm_coordinator_error lu_abort_now(
         return err;
     }
 
-    if (cand_tok != 0U && !skip_reply_cand) {
-        err = lu_send_deferred_reply(
-            backend, backend_context, cand_tok, PM_RESULT_STATE,
-            NULL, 0U, abort_reason
-        );
-        if (err != PM_COORDINATOR_OK) {
-            return err;
-        }
-    }
+    /*
+     * Keep S_new parked (do NOT reply to cand_tok) while RS_MESSAGE_UPDATE_ABORT
+     * revokes S_new's HW policy and KSIGKILL terminates S_new synchronously:
+     * prevents 4-hart SMP MMIO teardown races and deferred-kill hazards.
+     */
     if (rs_began && coordinator->bindings.rs != 0U) {
         struct ipc_message rs_reply;
         int32_t rs_res = 0;
@@ -275,7 +310,7 @@ static enum pm_coordinator_error lu_abort_now(
         ) {
             bool died = false;
 
-            slot->retiring_process = cand_proc;
+            lu_retiring_add(coordinator, cand_proc);
             err = pm_coordinator_post_signal(
                 coordinator, backend, backend_context, cand_proc,
                 KSIGKILL, false, &died
@@ -320,6 +355,7 @@ static enum pm_coordinator_error lu_finish_retirement_reply(
     struct pm_supervised_service *slot;
     uint64_t admin_tok;
     enum pm_coordinator_error err;
+    bool any_pending = false;
 
     if (lu->phase != PM_LU_PHASE_RETIRING_OLD) {
         return PM_COORDINATOR_OK;
@@ -327,6 +363,15 @@ static enum pm_coordinator_error lu_finish_retirement_reply(
     slot = &coordinator->supervised[lu->slot_index];
     admin_tok = lu->admin_reply_token;
     pm_common_zero_bytes(lu, sizeof(*lu));
+    for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
+        if (coordinator->supervised[i].in_use && coordinator->supervised[i].pending_reincarnate) {
+            any_pending = true;
+            break;
+        }
+    }
+    if (!any_pending) {
+        coordinator->pending_reincarnate = false;
+    }
     err = pm_timer_rearm_kernel(coordinator, backend, backend_context);
     if (err != PM_COORDINATOR_OK) {
         return err;
@@ -356,24 +401,19 @@ static enum pm_coordinator_error lu_deliver_state_to_candidate(
 
     *aborted_out = false;
     if (lu->state_len > cand_buf_len) {
-        *aborted_out = true;
-        if (inline_response) {
-            enum pm_coordinator_error err = lu_abort_now(
-                coordinator, backend, backend_context,
-                PM_LU_ABORT_STATE_TOO_BIG, false, true
-            );
-
-            if (err != PM_COORDINATOR_OK) {
-                return err;
-            }
-            return lu_reply_response(
-                cand_reply_token, PM_RESULT_TOO_BIG, NULL, 0U, PM_LU_ABORT_STATE_TOO_BIG, response
-            );
-        }
-        return lu_abort_now(
+        enum pm_coordinator_error err = lu_abort_now(
             coordinator, backend, backend_context,
-            PM_LU_ABORT_STATE_TOO_BIG, false, false
+            PM_LU_ABORT_STATE_TOO_BIG, false
         );
+
+        *aborted_out = true;
+        if (err != PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (inline_response) {
+            pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SERVICE_PENDING, response);
+        }
+        return PM_COORDINATOR_OK;
     }
     if (lu->state_len > 0U) {
         micros_runtime_result_t cp_st;
@@ -390,27 +430,25 @@ static enum pm_coordinator_error lu_deliver_state_to_candidate(
             lu->state_len
         );
         if (cp_st != SYSCALL_ABI_OK) {
+            enum pm_coordinator_error err;
+
             if (!pm_svc_grant_failure_is_expected(cp_st)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             *aborted_out = true;
+            err = lu_abort_now(
+                coordinator, backend, backend_context,
+                PM_LU_ABORT_GRANT, false
+            );
+            if (err != PM_COORDINATOR_OK) {
+                return err;
+            }
             if (inline_response) {
-                enum pm_coordinator_error err = lu_abort_now(
-                    coordinator, backend, backend_context,
-                    PM_LU_ABORT_GRANT, false, true
-                );
-
-                if (err != PM_COORDINATOR_OK) {
-                    return err;
-                }
-                return lu_reply_response(
-                    cand_reply_token, PM_RESULT_GRANT, NULL, 0U, PM_LU_ABORT_GRANT, response
+                pm_coordinator_no_reply_response(
+                    PM_COORDINATOR_RESPONSE_SERVICE_PENDING, response
                 );
             }
-            return lu_abort_now(
-                coordinator, backend, backend_context,
-                PM_LU_ABORT_GRANT, false, false
-            );
+            return PM_COORDINATOR_OK;
         }
     }
     lu->phase = PM_LU_PHASE_RESTORING;
@@ -462,9 +500,17 @@ static enum pm_coordinator_error lu_handle_update_begin(
     if (coordinator->bindings.rs == 0U) {
         return lu_reply_response(request->reply_token, PM_RESULT_STATE, NULL, 0U, 0U, response);
     }
+    {
+        const struct pm_container_proc *cp = &coordinator->table->container[caller.slot];
+
+        if (cp->pid_ns != 0U || cp->mnt_ns != 0U || cp->net_ns != 0U) {
+            return lu_reply_response(request->reply_token, PM_RESULT_ACCESS, NULL, 0U, 0U, response);
+        }
+    }
     if (
         coordinator->shutdown_phase != PM_SHUTDOWN_PHASE_IDLE
         || coordinator->lu.phase != PM_LU_PHASE_IDLE
+        || !lu_retiring_has_slot(coordinator)
     ) {
         return lu_reply_response(request->reply_token, PM_RESULT_BUSY, NULL, 0U, 0U, response);
     }
@@ -501,16 +547,6 @@ static enum pm_coordinator_error lu_handle_update_begin(
         return lu_reply_response(request->reply_token, PM_RESULT_MALFORMED, NULL, 0U, 0U, response);
     }
     has_hw_override = (hw_flag == PM_SERVICE_UP_HW_FLAG_PRESENT);
-    if (has_hw_override) {
-        const struct pm_container_proc *cp = &coordinator->table->container[caller.slot];
-
-        if (cp->pid_ns != 0U || cp->mnt_ns != 0U || cp->net_ns != 0U) {
-            pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
-            return lu_reply_response(
-                request->reply_token, PM_RESULT_ACCESS, NULL, 0U, 0U, response
-            );
-        }
-    }
     if (
         !pm_svc_label_is_valid((const char *)coordinator->request_bytes, label_len)
         || !pm_common_bytes_are_zero(&coordinator->request_bytes[label_len], 32U - label_len)
@@ -552,9 +588,6 @@ static enum pm_coordinator_error lu_handle_update_begin(
     if (slot->is_core_service) {
         return lu_reply_response(request->reply_token, PM_RESULT_ACCESS, NULL, 0U, 0U, response);
     }
-    if (!pm_common_handle_is_none(slot->retiring_process)) {
-        return lu_reply_response(request->reply_token, PM_RESULT_BUSY, NULL, 0U, 0U, response);
-    }
     if (
         !slot->active
         || slot->stopping
@@ -562,6 +595,9 @@ static enum pm_coordinator_error lu_handle_update_begin(
         || slot->current_pid == 0U
         || slot->last_endpoint == 0U
         || slot->last_endpoint == ENDPOINT_NONE
+        || pm_common_handles_equal(caller, slot->current_process)
+        || ((lu_flags & PM_SERVICE_LU_FLAG_STATELESS) != 0U
+            && (slot->has_hw_policy || has_hw_override))
     ) {
         return lu_reply_response(request->reply_token, PM_RESULT_STATE, NULL, 0U, 0U, response);
     }
@@ -593,7 +629,7 @@ static enum pm_coordinator_error lu_handle_update_begin(
     ) {
         bool died = false;
 
-        slot->retiring_process = cand_proc;
+        lu_retiring_add(coordinator, cand_proc);
         err = pm_coordinator_post_signal(
             coordinator, backend, backend_context, cand_proc,
             KSIGKILL, false, &died
@@ -669,7 +705,6 @@ static enum pm_coordinator_error lu_handle_await(
 )
 {
     struct pm_live_update_state *lu = &coordinator->lu;
-    struct pm_supervised_service *slot;
 
     if (
         lu->phase != PM_LU_PHASE_SPAWNING
@@ -683,33 +718,9 @@ static enum pm_coordinator_error lu_handle_await(
     if (lu->candidate_reply_token != 0U) {
         return lu_reply_response(request->reply_token, PM_RESULT_STATE, NULL, 0U, 0U, response);
     }
-    slot = &coordinator->supervised[lu->slot_index];
 
     if ((lu->lu_flags & PM_SERVICE_LU_FLAG_STATELESS) != 0U) {
-        struct ipc_message rs_reply;
-        int32_t rs_res = 0;
-
-        if (
-            !lu_rs_update_pair(
-                coordinator, backend, backend_context, slot,
-                RS_MESSAGE_UPDATE_TRANSFER, 0U, lu->old_endpoint, lu->candidate_endpoint,
-                &rs_reply, &rs_res
-            )
-            || rs_res != RS_RESULT_OK
-        ) {
-            enum pm_coordinator_error err = lu_abort_now(
-                coordinator, backend, backend_context,
-                PM_LU_ABORT_RS_BACKEND, false, true
-            );
-
-            if (err != PM_COORDINATOR_OK) {
-                return err;
-            }
-            return lu_reply_response(
-                request->reply_token, PM_RESULT_STATE, NULL,
-                0U, PM_LU_ABORT_RS_BACKEND, response
-            );
-        }
+        /* Stateless updates apply only to non-HW services; RS rotates at COMMIT. */
         lu->phase = PM_LU_PHASE_RESTORING;
         return lu_reply_response(request->reply_token, PM_RESULT_OK, NULL, 0U, 0U, response);
     }
@@ -799,7 +810,7 @@ static enum pm_coordinator_error lu_handle_handoff(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             err = lu_abort_now(
-                coordinator, backend, backend_context, PM_LU_ABORT_GRANT, true, false
+                coordinator, backend, backend_context, PM_LU_ABORT_GRANT, true
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
@@ -819,7 +830,7 @@ static enum pm_coordinator_error lu_handle_handoff(
         || rs_res != RS_RESULT_OK
     ) {
         enum pm_coordinator_error err = lu_abort_now(
-            coordinator, backend, backend_context, PM_LU_ABORT_RS_BACKEND, true, false
+            coordinator, backend, backend_context, PM_LU_ABORT_RS_BACKEND, true
         );
 
         if (err != PM_COORDINATOR_OK) {
@@ -876,6 +887,7 @@ static enum pm_coordinator_error lu_handle_refuse(
     if (
         (lu->phase != PM_LU_PHASE_SPAWNING && lu->phase != PM_LU_PHASE_QUIESCING)
         || lu->old_handed_off
+        || (lu->lu_flags & PM_SERVICE_LU_FLAG_STATELESS) != 0U
     ) {
         return lu_reply_response(request->reply_token, PM_RESULT_STATE, NULL, 0U, 0U, response);
     }
@@ -884,7 +896,7 @@ static enum pm_coordinator_error lu_handle_refuse(
     }
     slot = &coordinator->supervised[lu->slot_index];
     err = lu_abort_now(
-        coordinator, backend, backend_context, PM_LU_ABORT_REFUSED, true, false
+        coordinator, backend, backend_context, PM_LU_ABORT_REFUSED, true
     );
     if (err != PM_COORDINATOR_OK) {
         return err;
@@ -919,15 +931,8 @@ static enum pm_coordinator_error lu_handle_commit(
     slot = &coordinator->supervised[lu->slot_index];
 
     if (request->time_arg0 == 0U) {
-        err = lu_send_deferred_reply(
-            backend, backend_context, request->reply_token, PM_RESULT_OK,
-            NULL, (uint32_t)PM_LU_OUTCOME_ROLLBACK, PM_LU_ABORT_REJECTED
-        );
-        if (err != PM_COORDINATOR_OK) {
-            return err;
-        }
         err = lu_abort_now(
-            coordinator, backend, backend_context, PM_LU_ABORT_REJECTED, false, true
+            coordinator, backend, backend_context, PM_LU_ABORT_REJECTED, false
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -944,15 +949,8 @@ static enum pm_coordinator_error lu_handle_commit(
         )
         || rs_res != RS_RESULT_OK
     ) {
-        err = lu_send_deferred_reply(
-            backend, backend_context, request->reply_token, PM_RESULT_OK,
-            NULL, (uint32_t)PM_LU_OUTCOME_ROLLBACK, PM_LU_ABORT_RS_BACKEND
-        );
-        if (err != PM_COORDINATOR_OK) {
-            return err;
-        }
         err = lu_abort_now(
-            coordinator, backend, backend_context, PM_LU_ABORT_RS_BACKEND, false, true
+            coordinator, backend, backend_context, PM_LU_ABORT_RS_BACKEND, false
         );
         if (err != PM_COORDINATOR_OK) {
             return err;
@@ -968,7 +966,7 @@ static enum pm_coordinator_error lu_handle_commit(
     (void)micros_runtime_memcpy(slot->cmdline, lu->new_cmdline, lu->new_cmdline_len);
     slot->has_hw_policy = lu->new_has_hw_policy;
     pm_common_copy_bytes(&slot->hw_policy, &lu->new_hw_policy, sizeof(slot->hw_policy));
-    slot->retiring_process = lu->old_process;
+    lu_retiring_add(coordinator, lu->old_process);
     slot->current_process = lu->candidate_process;
     slot->current_pid = lu->candidate_pid;
     slot->last_endpoint = lu->candidate_endpoint;
@@ -1022,8 +1020,8 @@ static enum pm_coordinator_error lu_handle_commit(
 
     /* If S_old already exited synchronously, finish admin reply now; else wait cleanly. */
     if (
-        pm_common_handle_is_none(slot->retiring_process)
-        || lu->pending_retire_complete
+        lu->pending_retire_complete
+        || !lu_retiring_contains(coordinator, lu->old_process)
     ) {
         err = lu_finish_retirement_reply(coordinator, backend, backend_context);
         if (err != PM_COORDINATOR_OK) {
@@ -1091,18 +1089,19 @@ bool pm_lu_on_process_exit(
 
     (void)exited_endpoint;
 
-    /* 1. Silent retirement of a superseded S_old or aborted S_new. */
+    /* 1. Silent retirement of a superseded S_old or aborted S_new (survives slot teardown). */
     for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
-        struct pm_supervised_service *s = &coordinator->supervised[i];
-
         if (
-            s->in_use
-            && !pm_common_handle_is_none(s->retiring_process)
-            && pm_common_handles_equal(s->retiring_process, exited_process)
+            !pm_common_handle_is_none(coordinator->lu_retiring[i])
+            && pm_common_handles_equal(coordinator->lu_retiring[i], exited_process)
         ) {
             pm_svc_reap_zombie_now(coordinator, exited_process);
-            pm_common_zero_bytes(&s->retiring_process, sizeof(s->retiring_process));
-            if (lu->phase == PM_LU_PHASE_RETIRING_OLD && lu->slot_index == (uint8_t)i) {
+            pm_common_zero_bytes(&coordinator->lu_retiring[i], sizeof(coordinator->lu_retiring[i]));
+            if (
+                lu->phase == PM_LU_PHASE_RETIRING_OLD
+                && !pm_common_handle_is_none(lu->old_process)
+                && pm_common_handles_equal(lu->old_process, exited_process)
+            ) {
                 lu->pending_retire_complete = true;
                 coordinator->pending_reincarnate = true;
             }
@@ -1121,7 +1120,6 @@ bool pm_lu_on_process_exit(
     ) {
         lu->admin_reply_token = 0U;
         pm_common_zero_bytes(&lu->admin_process, sizeof(lu->admin_process));
-        return false;
     }
 
     /* 3. Candidate S_new crashed/exited before commit -> schedule automatic rollback. */
@@ -1177,7 +1175,7 @@ enum pm_coordinator_error pm_lu_drain_pending(
 
         lu->pending_abort = false;
         lu->pending_abort_reason = 0U;
-        return lu_abort_now(coordinator, backend, backend_context, reason, false, false);
+        return lu_abort_now(coordinator, backend, backend_context, reason, false);
     }
     return PM_COORDINATOR_OK;
 }
@@ -1195,20 +1193,19 @@ enum pm_coordinator_error pm_lu_on_timer_tick(
         return PM_COORDINATOR_OK;
     }
     if (lu->phase == PM_LU_PHASE_RETIRING_OLD) {
-        struct pm_supervised_service *slot = &coordinator->supervised[lu->slot_index];
+        struct pm_process_handle retiring_old = lu->old_process;
 
-        if (!pm_common_handle_is_none(slot->retiring_process)) {
+        if (!pm_common_handle_is_none(retiring_old)) {
             const struct pm_process_record *orec = NULL;
 
             if (
-                pm_validation_resolve_record(
-                    coordinator->table, slot->retiring_process, &orec
-                ) == PM_MODEL_OK
+                pm_validation_resolve_record(coordinator->table, retiring_old, &orec)
+                    == PM_MODEL_OK
                 && orec->state == PM_PROCESS_RUNNING
             ) {
                 bool died = false;
                 enum pm_coordinator_error err = pm_coordinator_post_signal(
-                    coordinator, backend, backend_context, slot->retiring_process,
+                    coordinator, backend, backend_context, retiring_old,
                     KSIGKILL, false, &died
                 );
 
@@ -1220,7 +1217,7 @@ enum pm_coordinator_error pm_lu_on_timer_tick(
         }
         return lu_finish_retirement_reply(coordinator, backend, backend_context);
     }
-    return lu_abort_now(coordinator, backend, backend_context, PM_LU_ABORT_TIMEOUT, false, false);
+    return lu_abort_now(coordinator, backend, backend_context, PM_LU_ABORT_TIMEOUT, false);
 }
 
 void pm_lu_on_shutdown(
@@ -1238,5 +1235,5 @@ void pm_lu_on_shutdown(
         (void)lu_finish_retirement_reply(coordinator, backend, backend_context);
         return;
     }
-    (void)lu_abort_now(coordinator, backend, backend_context, PM_LU_ABORT_SHUTDOWN, false, false);
+    (void)lu_abort_now(coordinator, backend, backend_context, PM_LU_ABORT_SHUTDOWN, false);
 }

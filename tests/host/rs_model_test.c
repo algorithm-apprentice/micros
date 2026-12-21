@@ -31,9 +31,12 @@ struct ref_service {
     uint8_t heartbeat_limit;
     uint8_t missed;
     bool has_checkpoint;
+    bool update_transferred;
+    uint16_t update_count;
     uint64_t checkpoint;
     uint32_t instance_id;
     endpoint_t endpoint;
+    endpoint_t update_endpoint;
     endpoint_t last_crashed;
 };
 
@@ -343,8 +346,8 @@ static bool check_invariants(
             endpoint_t sub = sut->dependencies[i].subscriber;
             uint16_t sub_slot = (uint16_t)(sub & ((1u << ENDPOINT_SLOT_BITS) - 1u));
 
-            if (sub_slot >= 10 && sub_slot < 10 + LABEL_POOL) {
-                size_t svc_i = (size_t)(sub_slot - 10);
+            if (sub_slot >= 10 && sub_slot < 10 + 2 * LABEL_POOL) {
+                size_t svc_i = (size_t)((sub_slot - 10) % LABEL_POOL);
 
                 if (!ref[svc_i].exists || ref[svc_i].endpoint != sub) {
                     fprintf(
@@ -367,7 +370,8 @@ static bool check_invariants(
         char state_key[32];
         struct model_ds_entry *ds_svc;
         struct model_ds_entry *ds_state;
-        uint16_t proc_slot = (uint16_t)(10 + i);
+        uint16_t proc_slot_a = (uint16_t)(10 + i);
+        uint16_t proc_slot_b = (uint16_t)(10 + LABEL_POOL + i);
         size_t j;
 
         for (j = 0; j < RS_SERVICE_CAPACITY; ++j) {
@@ -396,6 +400,7 @@ static bool check_invariants(
             ref[i].state == RS_STATE_STARTING
             || ref[i].state == RS_STATE_RUNNING
             || ref[i].state == RS_STATE_RESTARTING
+            || ref[i].state == RS_STATE_UPDATING
         ) {
             ++active_expected;
         }
@@ -403,30 +408,36 @@ static bool check_invariants(
             found->state != ref[i].state
             || found->state_policy != ref[i].policy
             || found->restart_count != ref[i].restart_count
+            || found->update_count != ref[i].update_count
             || found->missed_heartbeats != ref[i].missed
             || found->instance_id != ref[i].instance_id
             || found->endpoint != ref[i].endpoint
+            || found->update_endpoint != ref[i].update_endpoint
             || found->checkpoint != ref[i].checkpoint
             || found->has_checkpoint != ref[i].has_checkpoint
         ) {
             fprintf(
                 stderr,
-                "seed=%llu step=%zu label=%s state mismatch sut=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu,hc=%u) ref=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu,hc=%u)\n",
+                "seed=%llu step=%zu label=%s state mismatch sut=(%u,rc=%u,uc=%u,hb=%u,id=%u,ep=0x%x,uep=0x%x,cp=%llu,hc=%u) ref=(%u,rc=%u,uc=%u,hb=%u,id=%u,ep=0x%x,uep=0x%x,cp=%llu,hc=%u)\n",
                 (unsigned long long)seed,
                 step,
                 k_labels[i],
                 (unsigned)found->state,
                 (unsigned)found->restart_count,
+                (unsigned)found->update_count,
                 (unsigned)found->missed_heartbeats,
                 (unsigned)found->instance_id,
                 (unsigned)found->endpoint,
+                (unsigned)found->update_endpoint,
                 (unsigned long long)found->checkpoint,
                 (unsigned)found->has_checkpoint,
                 (unsigned)ref[i].state,
                 (unsigned)ref[i].restart_count,
+                (unsigned)ref[i].update_count,
                 (unsigned)ref[i].missed,
                 (unsigned)ref[i].instance_id,
                 (unsigned)ref[i].endpoint,
+                (unsigned)ref[i].update_endpoint,
                 (unsigned long long)ref[i].checkpoint,
                 (unsigned)ref[i].has_checkpoint
             );
@@ -438,7 +449,12 @@ static bool check_invariants(
         ds_svc = model_ds_find(ctx, svc_key, strlen(svc_key));
         ds_state = model_ds_find(ctx, state_key, strlen(state_key));
 
-        if (ref[i].state == RS_STATE_RUNNING) {
+        if (ref[i].state == RS_STATE_RUNNING || ref[i].state == RS_STATE_UPDATING) {
+            uint16_t live_slot = (uint16_t)(
+                ref[i].endpoint & ((1u << ENDPOINT_SLOT_BITS) - 1u)
+            );
+            uint16_t other_slot = live_slot == proc_slot_a ? proc_slot_b : proc_slot_a;
+
             if (
                 ds_svc == NULL
                 || (endpoint_t)ds_svc->value != ref[i].endpoint
@@ -453,7 +469,7 @@ static bool check_invariants(
                 );
                 return false;
             }
-            if (ctx->sched_ep[proc_slot] != ref[i].endpoint) {
+            if (ctx->sched_ep[live_slot] != ref[i].endpoint || ctx->sched_ep[other_slot] != ENDPOINT_NONE) {
                 fprintf(
                     stderr,
                     "seed=%llu step=%zu label=%s missing/wrong SCHED entry\n",
@@ -475,7 +491,10 @@ static bool check_invariants(
                 );
                 return false;
             }
-            if (ctx->sched_ep[proc_slot] != ENDPOINT_NONE) {
+            if (
+                ctx->sched_ep[proc_slot_a] != ENDPOINT_NONE
+                || ctx->sched_ep[proc_slot_b] != ENDPOINT_NONE
+            ) {
                 fprintf(
                     stderr,
                     "seed=%llu step=%zu label=%s leaked SCHED entry in state %u\n",
@@ -557,6 +576,7 @@ int main(void)
     memset(ref, 0, sizeof(ref));
     for (i = 0; i < LABEL_POOL; ++i) {
         ref[i].endpoint = ENDPOINT_NONE;
+        ref[i].update_endpoint = ENDPOINT_NONE;
         ref[i].last_crashed = ENDPOINT_NONE;
         next_gen[i] = 1;
     }
@@ -565,9 +585,10 @@ int main(void)
     }
 
     for (step = 0; step < MODEL_STEPS; ++step) {
-        uint64_t op = rng_next(&rng) % 8;
+        uint64_t op = rng_next(&rng) % 12;
         size_t idx = (size_t)(rng_next(&rng) % LABEL_POOL);
         uint16_t slot = (uint16_t)(10 + idx);
+        uint16_t alt_slot = (uint16_t)(10 + LABEL_POOL + idx);
         uint64_t fault_roll = rng_next(&rng) % 16;
         struct ipc_message req;
         struct ipc_message rep;
@@ -616,6 +637,9 @@ int main(void)
                 ref[idx].policy = pol;
                 ref[idx].max_restarts = mr;
                 ref[idx].restart_count = 0;
+                ref[idx].update_count = 0;
+                ref[idx].update_transferred = false;
+                ref[idx].update_endpoint = ENDPOINT_NONE;
                 ref[idx].sched_max = 6;
                 ref[idx].heartbeat_limit = hb;
                 ref[idx].missed = 0;
@@ -862,6 +886,8 @@ int main(void)
             } else {
                 ref[idx].state = RS_STATE_STOPPED;
                 ref[idx].endpoint = ENDPOINT_NONE;
+                ref[idx].update_endpoint = ENDPOINT_NONE;
+                ref[idx].update_transferred = false;
                 ref[idx].last_crashed = ENDPOINT_NONE;
                 ref[idx].missed = 0;
                 ref[idx].checkpoint = 0;
@@ -889,7 +915,7 @@ int main(void)
                 fprintf(stderr, "seed=%llu step=%zu SUBSCRIBE_DEP unexpected res=%d\n", (unsigned long long)seed, step, actual_res);
                 return 1;
             }
-        } else {
+        } else if (op == 7) {
             /* QUERY */
             req.source = dep_ep;
             req.type = RS_MESSAGE_QUERY;
@@ -904,12 +930,167 @@ int main(void)
                     || rep.payload[14] != ref[idx].restart_count
                     || read_u32(&rep.payload[16]) != ref[idx].endpoint
                     || read_u64(&rep.payload[24]) != ref[idx].checkpoint
+                    || read_u32(&rep.payload[36]) != (uint32_t)ref[idx].update_count
                 ) {
                     fprintf(stderr, "seed=%llu step=%zu QUERY mismatch\n", (unsigned long long)seed, step);
                     return 1;
                 }
             } else if (actual_res != RS_RESULT_NOT_FOUND) {
                 fprintf(stderr, "seed=%llu step=%zu QUERY expected NOT_FOUND\n", (unsigned long long)seed, step);
+                return 1;
+            }
+        } else if (op == 8) {
+            /* UPDATE_BEGIN */
+            uint16_t cur_slot = ref[idx].endpoint != ENDPOINT_NONE
+                ? (uint16_t)(ref[idx].endpoint & ((1u << ENDPOINT_SLOT_BITS) - 1u))
+                : slot;
+            uint16_t cand_slot = (cur_slot == slot) ? alt_slot : slot;
+            bool wrong_old = (rng_next(&rng) % 8) == 0;
+            bool collide_ep = (rng_next(&rng) % 8) == 0;
+            endpoint_t old_ep = (wrong_old || ref[idx].endpoint == ENDPOINT_NONE)
+                ? make_ep(slot, next_gen[idx] + 70)
+                : ref[idx].endpoint;
+            endpoint_t new_ep = make_ep(cand_slot, next_gen[idx]);
+            size_t other_i = (idx + 1) % LABEL_POOL;
+            bool collision = false;
+            int32_t exp_res;
+
+            if (collide_ep && ref[other_i].exists && ref[other_i].endpoint != ENDPOINT_NONE) {
+                new_ep = ref[other_i].endpoint;
+                collision = true;
+            } else {
+                for (i = 0; i < LABEL_POOL; ++i) {
+                    if (
+                        ref[i].exists
+                        && (ref[i].endpoint == new_ep || ref[i].update_endpoint == new_ep)
+                    ) {
+                        collision = true;
+                        break;
+                    }
+                }
+            }
+            req.source = admin_ep;
+            req.type = RS_MESSAGE_UPDATE_BEGIN;
+            write_u32(&req.payload[4], (rng_next(&rng) % 2) == 0 ? 0u : RS_LU_FLAG_STATELESS);
+            write_u32(&req.payload[8], 1);
+            write_u32(&req.payload[12], 4);
+            write_u32(&req.payload[16], old_ep);
+            write_u32(&req.payload[20], new_ep);
+            rs_handle_request(&sut, &backend, &req, &rep);
+            actual_res = (int32_t)read_u32(&rep.payload[8]);
+
+            if (!ref[idx].exists) {
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state != RS_STATE_RUNNING || ref[idx].update_endpoint != ENDPOINT_NONE) {
+                exp_res = RS_RESULT_STATE;
+            } else if (old_ep != ref[idx].endpoint) {
+                exp_res = RS_RESULT_STALE;
+            } else if (collision) {
+                exp_res = RS_RESULT_EXISTS;
+            } else {
+                exp_res = RS_RESULT_OK;
+                ref[idx].state = RS_STATE_UPDATING;
+                ref[idx].update_endpoint = new_ep;
+                ref[idx].update_transferred = false;
+                ++next_gen[idx];
+            }
+            if (actual_res != exp_res) {
+                fprintf(stderr, "seed=%llu step=%zu UPDATE_BEGIN res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
+                return 1;
+            }
+        } else if (op == 9) {
+            /* UPDATE_TRANSFER */
+            endpoint_t old_ep = ref[idx].endpoint != ENDPOINT_NONE ? ref[idx].endpoint : make_ep(slot, 1);
+            endpoint_t new_ep = ref[idx].update_endpoint != ENDPOINT_NONE ? ref[idx].update_endpoint : make_ep(alt_slot, 1);
+            int32_t exp_res;
+
+            req.source = admin_ep;
+            req.type = RS_MESSAGE_UPDATE_TRANSFER;
+            write_u32(&req.payload[8], 1);
+            write_u32(&req.payload[12], 4);
+            write_u32(&req.payload[16], old_ep);
+            write_u32(&req.payload[20], new_ep);
+            rs_handle_request(&sut, &backend, &req, &rep);
+            actual_res = (int32_t)read_u32(&rep.payload[8]);
+
+            if (!ref[idx].exists) {
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state != RS_STATE_UPDATING || ref[idx].update_transferred) {
+                exp_res = RS_RESULT_STATE;
+            } else {
+                ref[idx].update_transferred = true;
+                exp_res = RS_RESULT_OK;
+            }
+            if (actual_res != exp_res) {
+                fprintf(stderr, "seed=%llu step=%zu UPDATE_TRANSFER res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
+                return 1;
+            }
+        } else if (op == 10) {
+            /* UPDATE_COMMIT */
+            endpoint_t old_ep = ref[idx].endpoint != ENDPOINT_NONE ? ref[idx].endpoint : make_ep(slot, 1);
+            endpoint_t new_ep = ref[idx].update_endpoint != ENDPOINT_NONE ? ref[idx].update_endpoint : make_ep(alt_slot, 1);
+            int32_t exp_res;
+
+            req.source = admin_ep;
+            req.type = RS_MESSAGE_UPDATE_COMMIT;
+            write_u32(&req.payload[8], 1);
+            write_u32(&req.payload[12], 4);
+            write_u32(&req.payload[16], old_ep);
+            write_u32(&req.payload[20], new_ep);
+            rs_handle_request(&sut, &backend, &req, &rep);
+            actual_res = (int32_t)read_u32(&rep.payload[8]);
+
+            if (!ref[idx].exists) {
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state != RS_STATE_UPDATING) {
+                exp_res = RS_RESULT_STATE;
+            } else if (ctx.fail_mode == 1 || (ctx.fail_mode == 3 && ref[idx].sched_max != 0)) {
+                exp_res = RS_RESULT_BACKEND;
+            } else {
+                exp_res = RS_RESULT_OK;
+                ref[idx].endpoint = ref[idx].update_endpoint;
+                ref[idx].update_endpoint = ENDPOINT_NONE;
+                ref[idx].update_transferred = false;
+                ref[idx].state = RS_STATE_RUNNING;
+                ref[idx].missed = 0;
+                ref[idx].last_crashed = ENDPOINT_NONE;
+                ++ref[idx].instance_id;
+                if (ref[idx].update_count < UINT16_MAX) {
+                    ++ref[idx].update_count;
+                }
+            }
+            if (actual_res != exp_res) {
+                fprintf(stderr, "seed=%llu step=%zu UPDATE_COMMIT res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
+                return 1;
+            }
+        } else {
+            /* UPDATE_ABORT */
+            endpoint_t old_ep = ref[idx].endpoint != ENDPOINT_NONE ? ref[idx].endpoint : make_ep(slot, 1);
+            endpoint_t new_ep = ref[idx].update_endpoint != ENDPOINT_NONE ? ref[idx].update_endpoint : make_ep(alt_slot, 1);
+            int32_t exp_res;
+
+            req.source = admin_ep;
+            req.type = RS_MESSAGE_UPDATE_ABORT;
+            write_u32(&req.payload[4], 1u);
+            write_u32(&req.payload[8], 1);
+            write_u32(&req.payload[12], 4);
+            write_u32(&req.payload[16], old_ep);
+            write_u32(&req.payload[20], new_ep);
+            rs_handle_request(&sut, &backend, &req, &rep);
+            actual_res = (int32_t)read_u32(&rep.payload[8]);
+
+            if (!ref[idx].exists) {
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state != RS_STATE_UPDATING) {
+                exp_res = RS_RESULT_STATE;
+            } else {
+                exp_res = RS_RESULT_OK;
+                ref[idx].state = RS_STATE_RUNNING;
+                ref[idx].update_endpoint = ENDPOINT_NONE;
+                ref[idx].update_transferred = false;
+            }
+            if (actual_res != exp_res) {
+                fprintf(stderr, "seed=%llu step=%zu UPDATE_ABORT res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
                 return 1;
             }
         }

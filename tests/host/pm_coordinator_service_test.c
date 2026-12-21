@@ -1114,6 +1114,7 @@ static bool test_coordinator_service_live_update(void)
             && env.last_hw_apply_ep == ep3
             && count_zombies(&env.table) == 0U
         );
+        COORDINATOR_EXPECT(find_reply(&env, 2033U) == NULL);
         rep = find_reply(&env, 2032U);
         COORDINATOR_EXPECT(rep != NULL && rd_u32(&rep->payload[36]) == PM_LU_OUTCOME_ROLLBACK);
         rep = find_reply(&env, 2030U);
@@ -1304,7 +1305,7 @@ static bool test_coordinator_service_live_update(void)
         COORDINATOR_EXPECT(rep != NULL && rd_u32(&rep->payload[40]) == PM_LU_ABORT_STATE_TOO_BIG);
     }
 
-    /* 9. Stateless rolling Live Update (PM_SERVICE_LU_FLAG_STATELESS) */
+    /* 9. Stateless Live Update: rejected on HW-policy service, succeeds on non-HW service */
     env.reply_count = 0U;
     env.caller_len = build_up_payload_hw(
         env.caller_buf, sizeof(env.caller_buf), "web", "/sbin/virtio-rngd",
@@ -1321,13 +1322,57 @@ static bool test_coordinator_service_live_update(void)
     COORDINATOR_EXPECT(
         pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == PM_COORDINATOR_OK
+        && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_STATE
+        && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
+    );
+
+    /* Register non-HW service "logd" and perform stateless rolling Live Update */
+    env.caller_len = build_up_payload_hw(
+        env.caller_buf, sizeof(env.caller_buf), "logd", "/bin/syslogd", 0U, NULL
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = SVC_TEST_ADMIN_EP;
+    msg.type = PM_MESSAGE_SERVICE;
+    msg.reply_token = 2081U;
+    wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr_u32(&msg.payload[4], PM_SERVICE_OP_UP);
+    wr_u32(&msg.payload[8], 99U);
+    wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+    wr_u32(&msg.payload[16], 2U);
+    wr_u32(&msg.payload[20], RS_POLICY_DISCARD);
+    COORDINATOR_EXPECT(
+        pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == PM_COORDINATOR_OK
+        && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_OK
     );
     {
-        endpoint_t st_ep = env.coordinator.lu.candidate_endpoint;
+        endpoint_t log_ep1 = env.coordinator.supervised[1].last_endpoint;
+        endpoint_t st_ep;
+
+        env.reply_count = 0U;
+        env.caller_len = build_up_payload_hw(
+            env.caller_buf, sizeof(env.caller_buf), "logd", "/bin/syslogd",
+            PM_SERVICE_LU_FLAG_STATELESS, NULL
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2082U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && resp.kind == PM_COORDINATOR_RESPONSE_SERVICE_PENDING
+        );
+        st_ep = env.coordinator.lu.candidate_endpoint;
         memset(&msg, 0, sizeof(msg));
         msg.source = st_ep;
         msg.type = PM_MESSAGE_SERVICE;
-        msg.reply_token = 2081U;
+        msg.reply_token = 2083U;
         wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_AWAIT);
         COORDINATOR_EXPECT(
@@ -1340,7 +1385,7 @@ static bool test_coordinator_service_live_update(void)
         memset(&msg, 0, sizeof(msg));
         msg.source = st_ep;
         msg.type = PM_MESSAGE_SERVICE;
-        msg.reply_token = 2082U;
+        msg.reply_token = 2084U;
         wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
         wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_COMMIT);
         wr_u32(&msg.payload[16], 1U);
@@ -1348,16 +1393,333 @@ static bool test_coordinator_service_live_update(void)
             pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
                 == PM_COORDINATOR_OK
             && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
-            && env.coordinator.supervised[0].last_endpoint == st_ep
-            && env.coordinator.supervised[0].last_update_count == 3U
-            && env.coordinator.supervised[0].last_restart_count == 0U
+            && env.coordinator.supervised[1].last_endpoint == st_ep
+            && st_ep != log_ep1
+            && env.coordinator.supervised[1].last_update_count == 1U
+            && env.coordinator.supervised[1].last_restart_count == 0U
             && count_zombies(&env.table) == 0U
         );
-        rep = find_reply(&env, 2080U);
+        rep = find_reply(&env, 2082U);
         COORDINATOR_EXPECT(
             rep != NULL
             && (int32_t)rd_u32(&rep->payload[8]) == PM_RESULT_OK
-            && rd_u32(&rep->payload[36]) == 3U
+            && rd_u32(&rep->payload[36]) == 1U
+        );
+    }
+
+    /* 10. Containerized root & self-update authorization rejections */
+    env.caller_len = build_up_payload_hw(
+        env.caller_buf, sizeof(env.caller_buf), "web", "/sbin/virtio-rngd", 0U, NULL
+    );
+    env.table.container[admin_h.slot].pid_ns = 1U;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = SVC_TEST_ADMIN_EP;
+    msg.type = PM_MESSAGE_SERVICE;
+    msg.reply_token = 2090U;
+    wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+    wr_u32(&msg.payload[8], 99U);
+    wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+    COORDINATOR_EXPECT(
+        pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == PM_COORDINATOR_OK
+        && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_ACCESS
+    );
+    env.table.container[admin_h.slot].pid_ns = 0U;
+
+    /* Self-update (caller == S_old) rejected with PM_RESULT_STATE */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = PM_MESSAGE_SERVICE;
+    msg.reply_token = 2091U;
+    wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+    wr_u32(&msg.payload[8], 99U);
+    wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+    COORDINATOR_EXPECT(
+        pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == PM_COORDINATOR_OK
+        && resp.kind == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_STATE
+    );
+
+    /* 11. S_old crashes unexpectedly mid-update (SPAWNING, QUIESCING, RESTORING) */
+    for (int phase_case = 0; phase_case < 3; ++phase_case) {
+        endpoint_t cur_old = env.coordinator.supervised[0].last_endpoint;
+        endpoint_t cand_ep;
+
+        /* Ensure restart budget allows testing all 3 crash phases cleanly. */
+        env.coordinator.supervised[0].max_restarts = 6U;
+        env.rs.services[0].max_restarts = 6U;
+        env.reply_count = 0U;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2100U + (uint64_t)(phase_case * 10);
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        cand_ep = env.coordinator.lu.candidate_endpoint;
+        if (phase_case >= 1) {
+            memset(&msg, 0, sizeof(msg));
+            msg.source = cand_ep;
+            msg.type = PM_MESSAGE_SERVICE;
+            msg.reply_token = 2101U + (uint64_t)(phase_case * 10);
+            wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+            wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_AWAIT);
+            wr_u32(&msg.payload[8], 102U);
+            wr_u32(&msg.payload[12], 64U);
+            COORDINATOR_EXPECT(
+                pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                    == PM_COORDINATOR_OK
+            );
+        }
+        if (phase_case == 2) {
+            memset(&msg, 0, sizeof(msg));
+            msg.source = cur_old;
+            msg.type = PM_MESSAGE_SERVICE;
+            msg.reply_token = 2102U + (uint64_t)(phase_case * 10);
+            wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+            wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_HANDOFF);
+            wr_u32(&msg.payload[8], 101U);
+            wr_u32(&msg.payload[12], 7U);
+            COORDINATOR_EXPECT(
+                pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                    == PM_COORDINATOR_OK
+                && env.coordinator.lu.phase == PM_LU_PHASE_RESTORING
+            );
+        }
+        COORDINATOR_EXPECT(
+            pm_coordinator_fault_exit(&env.coordinator, &backend, &env, cur_old, 13)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
+            && env.coordinator.supervised[0].active
+            && env.coordinator.supervised[0].last_rs_state == RS_STATE_RUNNING
+            && env.coordinator.supervised[0].last_endpoint != cur_old
+            && env.coordinator.supervised[0].last_endpoint != cand_ep
+            && count_zombies(&env.table) == 0U
+        );
+        rep = find_reply(&env, 2100U + (uint64_t)(phase_case * 10));
+        COORDINATOR_EXPECT(
+            rep != NULL
+            && (int32_t)rd_u32(&rep->payload[8]) == PM_RESULT_STATE
+            && rd_u32(&rep->payload[40]) == PM_LU_ABORT_OLD_DIED
+        );
+    }
+
+    /* 12. PM_LU_PHASE_RETIRING_OLD timeout force-kills hung S_old after 500 ms */
+    {
+        endpoint_t cur_old = env.coordinator.supervised[0].last_endpoint;
+        endpoint_t next_ep;
+
+        env.reply_count = 0U;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2140U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        next_ep = env.coordinator.lu.candidate_endpoint;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = next_ep;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2141U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_AWAIT);
+        wr_u32(&msg.payload[8], 102U);
+        wr_u32(&msg.payload[12], 64U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = cur_old;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2142U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_HANDOFF);
+        wr_u32(&msg.payload[8], 101U);
+        wr_u32(&msg.payload[12], 7U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = next_ep;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2143U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_COMMIT);
+        wr_u32(&msg.payload[16], 1U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_RETIRING_OLD
+            && find_reply(&env, 2140U) == NULL
+        );
+        /* S_old ignores COMMITTED and hangs; 500 ms timer tick force-kills S_old. */
+        env.now_mono_ns += UINT64_C(600000000);
+        COORDINATOR_EXPECT(
+            pm_coordinator_timer_tick(&env.coordinator, &backend, &env) == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
+            && env.coordinator.supervised[0].last_endpoint == next_ep
+            && count_zombies(&env.table) == 0U
+        );
+        rep = find_reply(&env, 2140U);
+        COORDINATOR_EXPECT(
+            rep != NULL && (int32_t)rd_u32(&rep->payload[8]) == PM_RESULT_OK
+        );
+    }
+
+    /* 13. Deferred-kill retiring process survives PM_SERVICE_OP_DOWN and is reaped on exit */
+    {
+        endpoint_t log_old = env.coordinator.supervised[1].last_endpoint;
+        endpoint_t log_new;
+
+        env.reply_count = 0U;
+        env.caller_len = build_up_payload_hw(
+            env.caller_buf, sizeof(env.caller_buf), "logd", "/bin/syslogd",
+            PM_SERVICE_LU_FLAG_STATELESS, NULL
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2150U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        log_new = env.coordinator.lu.candidate_endpoint;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = log_new;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2151U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_AWAIT);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+        );
+        /* Defer both commit-time KSIGKILL and grace-timeout KSIGKILL on log_old. */
+        env.defer_next_kill = true;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = log_new;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2152U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_COMMIT);
+        wr_u32(&msg.payload[16], 1U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_RETIRING_OLD
+        );
+        env.defer_next_kill = true;
+        env.now_mono_ns += UINT64_C(600000000);
+        COORDINATOR_EXPECT(
+            pm_coordinator_timer_tick(&env.coordinator, &backend, &env) == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
+        );
+        env.defer_next_kill = false;
+        /* Immediately tear down "logd" (zeroing slot[1]) while log_old is still exiting. */
+        memcpy(env.caller_buf, "logd", 4U);
+        env.caller_len = 4U;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2153U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_DOWN);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], 4U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_OK
+            && !env.coordinator.supervised[1].in_use
+        );
+        /* Deferred-killed log_old now exits: lu_retiring[] must reap it with zero zombies. */
+        COORDINATOR_EXPECT(
+            pm_coordinator_fault_exit(&env.coordinator, &backend, &env, log_old, 9)
+                == PM_COORDINATOR_OK
+            && count_zombies(&env.table) == 0U
+        );
+    }
+
+    /* 14. PM_MESSAGE_SHUTDOWN during an active live update aborts cleanly */
+    {
+        endpoint_t cand_ep;
+        struct pm_process_handle cand_h;
+
+        env.reply_count = 0U;
+        env.caller_len = build_up_payload_hw(
+            env.caller_buf, sizeof(env.caller_buf), "web", "/sbin/virtio-rngd", 0U, NULL
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2160U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_UPDATE);
+        wr_u32(&msg.payload[8], 99U);
+        wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_SPAWNING
+        );
+        cand_ep = env.coordinator.lu.candidate_endpoint;
+        cand_h = env.coordinator.lu.candidate_process;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = cand_ep;
+        msg.type = PM_MESSAGE_SERVICE;
+        msg.reply_token = 2161U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SERVICE_OP_LU_AWAIT);
+        wr_u32(&msg.payload[8], 102U);
+        wr_u32(&msg.payload[12], 64U);
+        COORDINATOR_EXPECT(
+            pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_QUIESCING
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = SVC_TEST_ADMIN_EP;
+        msg.type = PM_MESSAGE_SHUTDOWN;
+        msg.reply_token = 2162U;
+        wr_u32(&msg.payload[0], PM_PROTOCOL_VERSION);
+        wr_u32(&msg.payload[4], PM_SHUTDOWN_POWEROFF);
+        wr_u32(&msg.payload[8], PM_SHUTDOWN_FLAG_IMMEDIATE);
+        COORDINATOR_EXPECT(
+            pm_coordinator_shutdown_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == PM_COORDINATOR_OK
+            && env.coordinator.lu.phase == PM_LU_PHASE_IDLE
+            && env.rs_shutdown_calls == 1U
+            && env.rs.shutting_down
+            && env.rs.services[0].state != RS_STATE_UPDATING
+            && env.table.records[cand_h.slot].state == PM_PROCESS_FREE
+        );
+        rep = find_reply(&env, 2160U);
+        COORDINATOR_EXPECT(
+            rep != NULL
+            && (int32_t)rd_u32(&rep->payload[8]) == PM_RESULT_STATE
+            && rd_u32(&rep->payload[40]) == PM_LU_ABORT_SHUTDOWN
         );
     }
     return true;

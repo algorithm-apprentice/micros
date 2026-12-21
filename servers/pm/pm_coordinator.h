@@ -46,7 +46,6 @@ struct pm_supervised_service {
     endpoint_t last_endpoint;
     uint64_t current_pid;
     struct pm_process_handle current_process;
-    struct pm_process_handle retiring_process;
     struct rs_hw_policy hw_policy;
     char label[32];
     char cmdline[PM_SERVICE_CMDLINE_MAX];
@@ -119,6 +118,7 @@ struct pm_coordinator {
     uint64_t ptrace_exit_pending_mask;
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     struct pm_supervised_service supervised[PM_SUPERVISED_CAPACITY];
+    struct pm_process_handle lu_retiring[PM_SUPERVISED_CAPACITY];
     struct pm_live_update_state lu;
 };
 

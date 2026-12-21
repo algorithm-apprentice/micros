@@ -640,6 +640,12 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
                     if (coordinator->shutdown_phase == PM_SHUTDOWN_PHASE_GRACE) {
                         coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
                     }
+                    if (
+                        coordinator->lu.phase != PM_LU_PHASE_IDLE
+                        && coordinator->lu.deadline_ns == 0U
+                    ) {
+                        coordinator->lu.deadline_ns = saved_lu_deadline;
+                    }
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }

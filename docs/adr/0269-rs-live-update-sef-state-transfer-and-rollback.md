@@ -60,15 +60,21 @@ instance.
    and replies `PM_RESULT_OK` to the admin `service update` caller once `S_old`
    is retired (with a bounded force-kill fallback if `S_old` fails to exit).
 5. **Fail-closed authentication and rollback**:
-   - `PM_SERVICE_OP_UPDATE` requires `euid == 0` (and root namespaces when a
-     hardware policy is supplied).
+   - `PM_SERVICE_OP_UPDATE` requires `euid == 0` in the root namespaces
+     (`pid_ns == 0 && mnt_ns == 0 && net_ns == 0`) and rejects self-updates
+     (`caller == slot->current_process`).
+   - `PM_SERVICE_LU_FLAG_STATELESS` is rejected (`PM_RESULT_STATE` /
+     `RS_RESULT_STATE`) on hardware-policy services because exclusive MMIO/DMA
+     ownership requires cooperative `S_old` quiesce and unmap before handoff.
    - `PM_SERVICE_OP_LU_AWAIT` and `PM_SERVICE_OP_LU_COMMIT` accept calls
      strictly from the exact live `lu.candidate_process` handle.
    - `PM_SERVICE_OP_LU_HANDOFF` and `PM_SERVICE_OP_LU_REFUSE` accept calls
      strictly from the exact live `lu.old_process` handle.
    - Any spawn failure, candidate crash, explicit rejection (`LU_COMMIT(0)`),
      old-instance refusal (`LU_REFUSE`), state-size mismatch, `RS` backend
-     failure, or deadline timeout aborts the update, kills and reaps `S_new`,
+     failure, or deadline timeout aborts the update: `PM` executes
+     `RS_MESSAGE_UPDATE_ABORT` and terminates/reaps `S_new` synchronously while
+     `S_new` remains parked in `CALL(PM)` (eliminating SMP MMIO teardown races),
      restores `S_old`'s hardware policy and `RS_STATE_RUNNING`, and wakes
      parked `S_old` with `PM_LU_OUTCOME_ROLLBACK`.
 

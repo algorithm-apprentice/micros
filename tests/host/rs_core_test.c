@@ -1342,6 +1342,19 @@ static bool test_rs_live_update_commit_rollback_and_hw_policy(void)
     EXPECT_TRUE(mock_rs_listed[0].restart_count == 0U);
     EXPECT_TRUE(mock_rs_listed[0].update_count == 1U);
 
+    /* 2b. Stateless update on a HW-policy service must be rejected (RS_RESULT_STATE) */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_BEGIN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], RS_LU_FLAG_STATELESS);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d2);
+    write_u32(&req.payload[20], d3);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_STATE);
+
     /* 3. DOWN while UPDATING after TRANSFER revokes d3 policy without double-revoking d2 */
     memset(&req, 0, sizeof(req));
     req.source = admin_ep;

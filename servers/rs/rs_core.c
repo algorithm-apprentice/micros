@@ -1973,7 +1973,12 @@ static void rs_handle_update_begin(
         return;
     }
     svc = &state->services[svc_idx];
-    if (svc->state != RS_STATE_RUNNING || svc->update_endpoint != ENDPOINT_NONE) {
+    if (
+        svc->state != RS_STATE_RUNNING
+        || svc->update_endpoint != ENDPOINT_NONE
+        || ((lu_flags & RS_LU_FLAG_STATELESS) != 0U
+            && (svc->has_hw_policy || has_hw_override))
+    ) {
         rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_STATE, svc, 0);
         return;
     }
