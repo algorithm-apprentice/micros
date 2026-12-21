@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Cross-compile unmodified NetBSD 10 sh, 45 core utilities, and NetBSD bmake via micros --sysroot."""
+"""Cross-compile unmodified NetBSD 10 libedit, interactive /bin/sh, 73 core utilities, and bmake via micros --sysroot."""
 
 from __future__ import annotations
 
@@ -18,6 +18,52 @@ if __package__ in (None, ""):
 from tools import build_upstream_pkgs
 from tools import fetch_upstream
 
+
+ZLIB_SOURCES = (
+    "adler32.c",
+    "compress.c",
+    "crc32.c",
+    "deflate.c",
+    "gzclose.c",
+    "gzlib.c",
+    "gzread.c",
+    "gzwrite.c",
+    "infback.c",
+    "inffast.c",
+    "inflate.c",
+    "inftrees.c",
+    "trees.c",
+    "uncompr.c",
+    "zutil.c",
+)
+
+LIBEDIT_SOURCES = (
+    "chared.c",
+    "chartype.c",
+    "common.c",
+    "el.c",
+    "eln.c",
+    "emacs.c",
+    "filecomplete.c",
+    "hist.c",
+    "history.c",
+    "historyn.c",
+    "keymacro.c",
+    "literal.c",
+    "map.c",
+    "parse.c",
+    "prompt.c",
+    "read.c",
+    "readline.c",
+    "refresh.c",
+    "search.c",
+    "sig.c",
+    "terminal.c",
+    "tokenizer.c",
+    "tokenizern.c",
+    "tty.c",
+    "vi.c",
+)
 
 BMAKE_SOURCES = (
     "arch.c",
@@ -43,7 +89,7 @@ BMAKE_SOURCES = (
     "util.c",
 )
 
-# Unmodified NetBSD 10 /bin/sh source files (SMALL profile, no libedit dependency).
+# Full interactive unmodified NetBSD 10 /bin/sh source files (linked with libedit.so.0).
 NETBSD_SH_SOURCES = (
     "bin/sh/alias.c",
     "bin/sh/arith_token.c",
@@ -75,11 +121,31 @@ NETBSD_SH_SOURCES = (
     "usr.bin/printf/printf.c",
 )
 
-# Unmodified NetBSD 10 core utilities: (name, relative source files, extra cflags).
-NETBSD_COREUTILS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
-    ("cat", ("bin/cat/cat.c",), ()),
-    ("chmod", ("bin/chmod/chmod.c",), ()),
-    ("echo", ("bin/echo/echo.c",), ()),
+# Unmodified NetBSD 10 core utilities: (name, relative source files, extra cflags, extra ldflags).
+# Placeholders {ZLIB_INC}, {NAWK_INC}, {LIB_DIR}, {DATE_NONET_C} are expanded during build.
+NETBSD_COREUTILS: tuple[
+    tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...
+] = (
+    ("cat", ("bin/cat/cat.c",), (), ()),
+    ("chmod", ("bin/chmod/chmod.c",), (), ()),
+    ("cp", ("bin/cp/cp.c", "bin/cp/utils.c"), ("-DSMALL",), ()),
+    ("date", ("bin/date/date.c", "{DATE_NONET_C}"), ("-I{NB_SRC}/bin/date",), ()),
+    (
+        "dd",
+        (
+            "bin/dd/args.c",
+            "bin/dd/conv.c",
+            "bin/dd/dd.c",
+            "bin/dd/dd_hostops.c",
+            "bin/dd/dd_swab.c",
+            "bin/dd/misc.c",
+            "bin/dd/position.c",
+        ),
+        ("-DSMALL", "-DNO_CONV", "-DNO_MSGFMT", "-DNO_IOFLAG", "-include", "sys/time.h", "-I{NB_SRC}/bin/dd"),
+        (),
+    ),
+    ("df", ("bin/df/df.c",), (), ()),
+    ("echo", ("bin/echo/echo.c",), (), ()),
     (
         "ed",
         (
@@ -93,37 +159,147 @@ NETBSD_COREUTILS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "bin/ed/undo.c",
         ),
         ("-include", "limits.h"),
+        (),
     ),
-    ("hostname", ("bin/hostname/hostname.c",), ()),
-    ("kill", ("bin/kill/kill.c",), ()),
-    ("ln", ("bin/ln/ln.c",), ()),
-    ("mkdir", ("bin/mkdir/mkdir.c",), ()),
-    ("pwd", ("bin/pwd/pwd.c",), ()),
-    ("rm", ("bin/rm/rm.c",), ()),
-    ("rmdir", ("bin/rmdir/rmdir.c",), ()),
-    ("sleep", ("bin/sleep/sleep.c",), ()),
-    ("sync", ("bin/sync/sync.c",), ()),
-    ("test", ("bin/test/test.c",), ()),
-    ("basename", ("usr.bin/basename/basename.c",), ()),
-    ("cmp", ("usr.bin/cmp/cmp.c", "usr.bin/cmp/misc.c", "usr.bin/cmp/regular.c", "usr.bin/cmp/special.c"), ()),
-    ("comm", ("usr.bin/comm/comm.c",), ()),
-    ("cut", ("usr.bin/cut/cut.c",), ()),
-    ("dirname", ("usr.bin/dirname/dirname.c",), ()),
-    ("env", ("usr.bin/env/env.c",), ()),
-    ("expand", ("usr.bin/expand/expand.c",), ()),
-    ("fold", ("usr.bin/fold/fold.c",), ()),
-    ("head", ("usr.bin/head/head.c",), ()),
-    ("id", ("usr.bin/id/id.c",), ()),
-    ("join", ("usr.bin/join/join.c",), ()),
-    ("logname", ("usr.bin/logname/logname.c",), ()),
-    ("mkfifo", ("usr.bin/mkfifo/mkfifo.c",), ()),
-    ("mktemp", ("usr.bin/mktemp/mktemp.c",), ()),
-    ("nl", ("usr.bin/nl/nl.c",), ()),
-    ("paste", ("usr.bin/paste/paste.c",), ()),
-    ("printenv", ("usr.bin/printenv/printenv.c",), ()),
-    ("printf", ("usr.bin/printf/printf.c",), ()),
-    ("sed", ("usr.bin/sed/compile.c", "usr.bin/sed/main.c", "usr.bin/sed/misc.c", "usr.bin/sed/process.c"), ()),
-    ("seq", ("usr.bin/seq/seq.c",), ()),
+    ("hostname", ("bin/hostname/hostname.c",), (), ()),
+    ("kill", ("bin/kill/kill.c",), (), ()),
+    ("ln", ("bin/ln/ln.c",), (), ()),
+    ("ls", ("bin/ls/cmp.c", "bin/ls/ls.c", "bin/ls/main.c", "bin/ls/print.c", "bin/ls/util.c"), ("-DSMALL",), ()),
+    ("mkdir", ("bin/mkdir/mkdir.c",), (), ()),
+    ("mv", ("bin/mv/mv.c",), (), ()),
+    (
+        "pax",
+        (
+            "bin/pax/ar_io.c",
+            "bin/pax/ar_subs.c",
+            "bin/pax/buf_subs.c",
+            "bin/pax/file_subs.c",
+            "bin/pax/ftree.c",
+            "bin/pax/gen_subs.c",
+            "bin/pax/getoldopt.c",
+            "bin/pax/options.c",
+            "bin/pax/pat_rep.c",
+            "bin/pax/pax.c",
+            "bin/pax/sel_subs.c",
+            "bin/pax/tables.c",
+            "bin/pax/tar.c",
+            "bin/pax/tty_subs.c",
+        ),
+        ("-DSMALL", "-DNO_CPIO", "-I{NB_SRC}/bin/pax"),
+        (),
+    ),
+    ("pwd", ("bin/pwd/pwd.c",), (), ()),
+    ("rm", ("bin/rm/rm.c",), (), ()),
+    ("rmdir", ("bin/rmdir/rmdir.c",), (), ()),
+    ("sleep", ("bin/sleep/sleep.c",), (), ()),
+    (
+        "stty",
+        (
+            "bin/stty/cchar.c",
+            "bin/stty/gfmt.c",
+            "bin/stty/key.c",
+            "bin/stty/modes.c",
+            "bin/stty/print.c",
+            "bin/stty/stty.c",
+        ),
+        ("-include", "sys/ttydefaults.h"),
+        (),
+    ),
+    ("sync", ("bin/sync/sync.c",), (), ()),
+    ("test", ("bin/test/test.c",), (), ()),
+    ("chown", ("sbin/chown/chown.c",), (), ()),
+    ("basename", ("usr.bin/basename/basename.c",), (), ()),
+    ("cal", ("usr.bin/cal/cal.c",), (), ()),
+    ("cmp", ("usr.bin/cmp/cmp.c", "usr.bin/cmp/misc.c", "usr.bin/cmp/regular.c", "usr.bin/cmp/special.c"), (), ()),
+    ("comm", ("usr.bin/comm/comm.c",), (), ()),
+    ("cut", ("usr.bin/cut/cut.c",), (), ()),
+    ("dirname", ("usr.bin/dirname/dirname.c",), (), ()),
+    ("du", ("usr.bin/du/du.c",), (), ()),
+    ("env", ("usr.bin/env/env.c",), (), ()),
+    ("expand", ("usr.bin/expand/expand.c",), (), ()),
+    (
+        "find",
+        (
+            "usr.bin/find/find.c",
+            "usr.bin/find/function.c",
+            "usr.bin/find/ls.c",
+            "usr.bin/find/main.c",
+            "usr.bin/find/misc.c",
+            "usr.bin/find/operator.c",
+            "usr.bin/find/option.c",
+        ),
+        (),
+        (),
+    ),
+    ("fold", ("usr.bin/fold/fold.c",), (), ()),
+    (
+        "grep",
+        (
+            "usr.bin/grep/fastgrep.c",
+            "usr.bin/grep/file.c",
+            "usr.bin/grep/grep.c",
+            "usr.bin/grep/queue.c",
+            "usr.bin/grep/util.c",
+        ),
+        ("-DWITHOUT_BZ2", "-DWITHOUT_GZIP", "-DWITHOUT_NLS"),
+        (),
+    ),
+    (
+        "gzip",
+        ("usr.bin/gzip/gzip.c",),
+        (
+            "-DNO_BZIP2_SUPPORT",
+            "-DNO_COMPRESS_SUPPORT",
+            "-DNO_XZ_SUPPORT",
+            "-DNO_LZ_SUPPORT",
+            "-DNO_PACK_SUPPORT",
+            "-I{ZLIB_INC}",
+        ),
+        ("-L{LIB_DIR}", "-lz", "-Wl,-rpath,/lib"),
+    ),
+    ("head", ("usr.bin/head/head.c",), (), ()),
+    (
+        "hexdump",
+        (
+            "usr.bin/hexdump/conv.c",
+            "usr.bin/hexdump/display.c",
+            "usr.bin/hexdump/hexdump.c",
+            "usr.bin/hexdump/hexsyntax.c",
+            "usr.bin/hexdump/odsyntax.c",
+            "usr.bin/hexdump/parse.c",
+        ),
+        (),
+        (),
+    ),
+    ("id", ("usr.bin/id/id.c",), (), ()),
+    ("join", ("usr.bin/join/join.c",), (), ()),
+    ("logname", ("usr.bin/logname/logname.c",), (), ()),
+    ("mkfifo", ("usr.bin/mkfifo/mkfifo.c",), (), ()),
+    ("mktemp", ("usr.bin/mktemp/mktemp.c",), (), ()),
+    ("nl", ("usr.bin/nl/nl.c",), (), ()),
+    ("nohup", ("usr.bin/nohup/nohup.c",), (), ()),
+    ("paste", ("usr.bin/paste/paste.c",), (), ()),
+    (
+        "patch",
+        (
+            "usr.bin/patch/backupfile.c",
+            "usr.bin/patch/inp.c",
+            "usr.bin/patch/mkpath.c",
+            "usr.bin/patch/patch.c",
+            "usr.bin/patch/pch.c",
+            "usr.bin/patch/util.c",
+        ),
+        (),
+        (),
+    ),
+    ("pathchk", ("usr.bin/pathchk/pathchk.c",), (), ()),
+    ("pr", ("usr.bin/pr/egetopt.c", "usr.bin/pr/pr.c"), (), ()),
+    ("printenv", ("usr.bin/printenv/printenv.c",), (), ()),
+    ("printf", ("usr.bin/printf/printf.c",), (), ()),
+    ("realpath", ("usr.bin/realpath/realpath.c",), (), ()),
+    ("rev", ("usr.bin/rev/rev.c",), (), ()),
+    ("sed", ("usr.bin/sed/compile.c", "usr.bin/sed/main.c", "usr.bin/sed/misc.c", "usr.bin/sed/process.c"), (), ()),
+    ("seq", ("usr.bin/seq/seq.c",), (), ()),
     (
         "sort",
         (
@@ -138,26 +314,129 @@ NETBSD_COREUTILS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "usr.bin/sort/tmp.c",
         ),
         (),
+        (),
     ),
-    ("split", ("usr.bin/split/split.c",), ()),
-    ("tee", ("usr.bin/tee/tee.c",), ()),
-    ("tr", ("usr.bin/tr/tr.c", "usr.bin/tr/str.c"), ()),
-    ("tty", ("usr.bin/tty/tty.c",), ()),
-    ("uname", ("usr.bin/uname/uname.c",), ()),
-    ("unexpand", ("usr.bin/unexpand/unexpand.c",), ()),
-    ("uniq", ("usr.bin/uniq/uniq.c",), ()),
-    ("wc", ("usr.bin/wc/wc.c",), ()),
-    ("xargs", ("usr.bin/xargs/xargs.c", "usr.bin/xargs/strnsubst.c"), ()),
-    ("yes", ("usr.bin/yes/yes.c",), ()),
+    ("split", ("usr.bin/split/split.c",), (), ()),
+    ("stat", ("usr.bin/stat/stat.c",), (), ()),
+    (
+        "tail",
+        (
+            "usr.bin/tail/forward.c",
+            "usr.bin/tail/misc.c",
+            "usr.bin/tail/read.c",
+            "usr.bin/tail/reverse.c",
+            "usr.bin/tail/tail.c",
+        ),
+        (),
+        (),
+    ),
+    ("tee", ("usr.bin/tee/tee.c",), (), ()),
+    (
+        "time",
+        ("usr.bin/time/time.c", "bin/csh/time.c"),
+        ("-DNOT_CSH", "-include", "sys/resource.h", "-I{NB_SRC}/usr.bin/time", "-I{NB_SRC}/bin"),
+        (),
+    ),
+    ("timeout", ("usr.bin/timeout/timeout.c",), (), ()),
+    ("touch", ("usr.bin/touch/touch.c",), (), ()),
+    ("tr", ("usr.bin/tr/tr.c", "usr.bin/tr/str.c"), (), ()),
+    ("tty", ("usr.bin/tty/tty.c",), (), ()),
+    ("uname", ("usr.bin/uname/uname.c",), (), ()),
+    ("unexpand", ("usr.bin/unexpand/unexpand.c",), (), ()),
+    ("uniq", ("usr.bin/uniq/uniq.c",), (), ()),
+    ("wc", ("usr.bin/wc/wc.c",), (), ()),
+    ("xargs", ("usr.bin/xargs/xargs.c", "usr.bin/xargs/strnsubst.c"), (), ()),
+    ("yes", ("usr.bin/yes/yes.c",), (), ()),
+    (
+        "awk",
+        (
+            "external/historical/nawk/dist/b.c",
+            "external/historical/nawk/dist/lex.c",
+            "external/historical/nawk/dist/lib.c",
+            "external/historical/nawk/dist/main.c",
+            "external/historical/nawk/dist/parse.c",
+            "external/historical/nawk/dist/proctab.c",
+            "external/historical/nawk/dist/run.c",
+            "external/historical/nawk/dist/tran.c",
+            "external/historical/nawk/dist/ytab.c",
+        ),
+        ("-I{NAWK_INC}", "-I{NB_SRC}/external/historical/nawk/dist"),
+        ("-lm",),
+    ),
+    (
+        "less",
+        (
+            "external/bsd/less/dist/main.c",
+            "external/bsd/less/dist/screen.c",
+            "external/bsd/less/dist/brac.c",
+            "external/bsd/less/dist/ch.c",
+            "external/bsd/less/dist/charset.c",
+            "external/bsd/less/dist/cmdbuf.c",
+            "external/bsd/less/dist/command.c",
+            "external/bsd/less/dist/cvt.c",
+            "external/bsd/less/dist/decode.c",
+            "external/bsd/less/dist/edit.c",
+            "external/bsd/less/dist/filename.c",
+            "external/bsd/less/dist/forwback.c",
+            "external/bsd/less/dist/help.c",
+            "external/bsd/less/dist/ifile.c",
+            "external/bsd/less/dist/input.c",
+            "external/bsd/less/dist/jump.c",
+            "external/bsd/less/dist/line.c",
+            "external/bsd/less/dist/linenum.c",
+            "external/bsd/less/dist/lsystem.c",
+            "external/bsd/less/dist/mark.c",
+            "external/bsd/less/dist/optfunc.c",
+            "external/bsd/less/dist/option.c",
+            "external/bsd/less/dist/opttbl.c",
+            "external/bsd/less/dist/os.c",
+            "external/bsd/less/dist/output.c",
+            "external/bsd/less/dist/pattern.c",
+            "external/bsd/less/dist/position.c",
+            "external/bsd/less/dist/prompt.c",
+            "external/bsd/less/dist/search.c",
+            "external/bsd/less/dist/signal.c",
+            "external/bsd/less/dist/tags.c",
+            "external/bsd/less/dist/ttyin.c",
+            "external/bsd/less/dist/version.c",
+        ),
+        (
+            "-Wno-deprecated-non-prototype",
+            "-include",
+            "sys/cdefs.h",
+            "-I{NB_SRC}/external/bsd/less/dist",
+            '-DBINDIR="/bin"',
+            '-DSYSDIR="/etc"',
+        ),
+        (),
+    ),
 )
 
-# Build-time opaque typedef stub for NetBSD bin/sh -DSMALL (input.c/histedit.c include myhistedit.h
-# unconditionally even when SMALL disables libedit calls).
-HISTEDIT_STUB_H = """#ifndef _MICROS_SH_HISTEDIT_STUB_H
-#define _MICROS_SH_HISTEDIT_STUB_H
-typedef struct history History;
-typedef struct editline EditLine;
-#endif
+# Multi-name POSIX/BSD command symlinks installed under /bin.
+NETBSD_BIN_SYMLINKS: tuple[tuple[str, str], ...] = (
+    ("[", "test"),
+    ("chgrp", "chown"),
+    ("egrep", "grep"),
+    ("fgrep", "grep"),
+    ("gunzip", "gzip"),
+    ("gzcat", "gzip"),
+    ("zcat", "gzip"),
+    ("tar", "pax"),
+    ("readlink", "stat"),
+    ("od", "hexdump"),
+    ("more", "less"),
+    ("page", "less"),
+    ("make", "bmake"),
+)
+
+# Build-time-only local timed(8) RPC fallback so unmodified bin/date/date.c sets local clock directly.
+DATE_NONET_C = """#include <time.h>
+int netsettime(time_t t);
+int netsettime(time_t t)
+{
+    (void)t;
+    return 1;
+}
 """
 
 
@@ -170,6 +449,81 @@ def _compile_parallel(jobs: list[list[str]], max_workers: int) -> None:
         futures = [pool.submit(_run, cmd) for cmd in jobs]
         for fut in futures:
             fut.result()
+
+
+def _build_libz(cc: Path, zlib_src: Path, obj_dir: Path, rootfs: Path, jobs: int) -> Path:
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    objs: list[Path] = []
+    cmds: list[list[str]] = []
+    for fname in ZLIB_SOURCES:
+        obj = obj_dir / (fname[:-2] + ".o")
+        objs.append(obj)
+        cmds.append([
+            str(cc), "-O2", "-fPIC", "-DHAVE_UNISTD_H", "-DHAVE_STDARG_H",
+            "-c", str(zlib_src / fname), "-o", str(obj),
+        ])
+    _compile_parallel(cmds, jobs)
+    libz = rootfs / "lib" / "libz.so.1"
+    _run([str(cc), "-shared", "-Wl,-soname,libz.so.1", *[str(o) for o in objs], "-o", str(libz)])
+    link = rootfs / "lib" / "libz.so"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    os.symlink("libz.so.1", link)
+    return libz
+
+
+def _build_libedit(cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: int) -> Path:
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    ed_src = nb_src / "lib" / "libedit"
+    makelist = ed_src / "makelist"
+
+    for base in ("vi", "emacs", "common"):
+        hdr = subprocess.run(
+            ["sh", str(makelist), "-h", str(ed_src / f"{base}.c")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout
+        (obj_dir / f"{base}.h").write_text(hdr, encoding="utf-8")
+
+    ahdrs = [str(obj_dir / f"{b}.h") for b in ("vi", "emacs", "common")]
+    asrcs = [str(ed_src / f"{b}.c") for b in ("vi", "emacs", "common")]
+    for flag, out_name, inputs in (
+        ("-fh", "fcns.h", ahdrs),
+        ("-fc", "func.h", ahdrs),
+        ("-bh", "help.h", asrcs),
+    ):
+        gen = subprocess.run(
+            ["sh", str(makelist), flag, *inputs],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout
+        (obj_dir / out_name).write_text(gen, encoding="utf-8")
+
+    objs: list[Path] = []
+    cmds: list[list[str]] = []
+    for fname in LIBEDIT_SOURCES:
+        obj = obj_dir / (fname[:-2] + ".o")
+        objs.append(obj)
+        cmds.append([
+            str(cc), "-O2", "-fPIC", f"-I{obj_dir}", f"-I{ed_src}",
+            "-c", str(ed_src / fname), "-o", str(obj),
+        ])
+    _compile_parallel(cmds, jobs)
+
+    libedit = rootfs / "lib" / "libedit.so.0"
+    _run([
+        str(cc), "-shared", "-Wl,-soname,libedit.so.0",
+        *[str(o) for o in objs], "-o", str(libedit),
+    ])
+    link = rootfs / "lib" / "libedit.so"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    os.symlink("libedit.so.0", link)
+    return libedit
 
 
 def _build_bmake(cc: Path, bmake_src: Path, obj_dir: Path, rootfs: Path, jobs: int) -> Path:
@@ -221,7 +575,6 @@ def _build_bmake(cc: Path, bmake_src: Path, obj_dir: Path, rootfs: Path, jobs: i
     bmake_bin = rootfs / "bin" / "bmake"
     _run([str(cc), *[str(o) for o in objs], "-o", str(bmake_bin)])
 
-    # Install unmodified bmake system mk/ rules into /usr/share/mk.
     mk_src = bmake_src / "mk"
     mk_dst = rootfs / "usr" / "share" / "mk"
     if mk_dst.exists():
@@ -233,14 +586,8 @@ def _build_bmake(cc: Path, bmake_src: Path, obj_dir: Path, rootfs: Path, jobs: i
 def _build_netbsd_sh(cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: int) -> Path:
     obj_dir.mkdir(parents=True, exist_ok=True)
     sh_src = nb_src / "bin" / "sh"
+    ed_src = nb_src / "lib" / "libedit"
 
-    # Build-time-only opaque stubs for -DSMALL (no libedit).
-    stub_inc = obj_dir / "stub_inc"
-    stub_inc.mkdir(exist_ok=True)
-    (stub_inc / "histedit.h").write_text(HISTEDIT_STUB_H, encoding="ascii")
-    (stub_inc / "filecomplete.h").write_text("/* empty stub for -DSMALL */\n", encoding="ascii")
-
-    # Run NetBSD 10 bin/sh's own unmodified code generators.
     _run(["sh", str(sh_src / "mkbuiltins"), str(sh_src / "shell.h"), str(sh_src / "builtins.def"), str(obj_dir)], cwd=obj_dir)
     _run(["sh", str(sh_src / "mknodes.sh"), str(sh_src / "nodetypes"), str(sh_src / "nodes.c.pat"), str(obj_dir)], cwd=obj_dir)
     _run(["sh", str(sh_src / "mktokens")], cwd=obj_dir)
@@ -256,7 +603,6 @@ def _build_netbsd_sh(cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: 
     (obj_dir / "nodenames.h").write_text(nodenames, encoding="utf-8")
 
     sh_paths = [nb_src / rel for rel in NETBSD_SH_SOURCES]
-    # Copy generator inputs into local tmp obj_dir so shell-based mkinit.sh avoids slow cross-FS reads.
     local_init_dir = obj_dir / "init_src"
     local_init_dir.mkdir(exist_ok=True)
     local_sh_paths: list[Path] = []
@@ -273,41 +619,67 @@ def _build_netbsd_sh(cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: 
         obj = obj_dir / f"sh_{idx:02d}_{src.stem}.o"
         objs.append(obj)
         cmds.append([
-            str(cc), "-O2", "-DSHELL", "-DSMALL", "-DNO_HISTORY",
-            f"-I{obj_dir}", f"-I{stub_inc}", f"-I{sh_src}",
+            str(cc), "-O2", "-DSHELL",
+            f"-I{obj_dir}", f"-I{sh_src}", f"-I{ed_src}",
             "-c", str(src), "-o", str(obj),
         ])
     _compile_parallel(cmds, jobs)
 
     sh_bin = rootfs / "bin" / "sh"
-    _run([str(cc), *[str(o) for o in objs], "-o", str(sh_bin)])
+    _run([
+        str(cc), *[str(o) for o in objs],
+        f"-L{rootfs / 'lib'}", "-ledit", "-Wl,-rpath,/lib",
+        "-o", str(sh_bin),
+    ])
     return sh_bin
 
 
 def _build_netbsd_coreutils(
-    cc: Path, nb_src: Path, obj_dir: Path, rootfs: Path, jobs: int
+    cc: Path,
+    nb_src: Path,
+    zlib_src: Path,
+    obj_dir: Path,
+    rootfs: Path,
+    jobs: int,
 ) -> list[Path]:
     obj_dir.mkdir(parents=True, exist_ok=True)
-    compile_cmds: list[list[str]] = []
-    link_specs: list[tuple[Path, list[Path]]] = []
+    nawk_inc = obj_dir / "nawk_inc"
+    nawk_inc.mkdir(exist_ok=True)
+    shutil.copy2(nb_src / "external" / "historical" / "nawk" / "dist" / "ytab.h", nawk_inc / "awkgram.h")
 
-    for name, rel_files, extra_cflags in NETBSD_COREUTILS:
+    date_nonet = obj_dir / "date_nonet.c"
+    date_nonet.write_text(DATE_NONET_C, encoding="ascii")
+
+    subs = {
+        "NB_SRC": str(nb_src),
+        "ZLIB_INC": str(zlib_src),
+        "NAWK_INC": str(nawk_inc),
+        "LIB_DIR": str(rootfs / "lib"),
+        "DATE_NONET_C": str(date_nonet),
+    }
+
+    compile_cmds: list[list[str]] = []
+    link_specs: list[tuple[Path, list[Path], list[str]]] = []
+
+    for name, rel_files, extra_cflags, extra_ldflags in NETBSD_COREUTILS:
+        cflags = [f.format(**subs) for f in extra_cflags]
+        ldflags = [f.format(**subs) for f in extra_ldflags]
         util_objs: list[Path] = []
         for idx, rel in enumerate(rel_files):
-            src = nb_src / rel
-            obj = obj_dir / f"{name}_{idx}_{src.stem}.o"
+            src = Path(rel.format(**subs)) if rel.startswith("{") else (nb_src / rel)
+            obj = obj_dir / f"{name}_{idx:02d}_{src.stem}.o"
             util_objs.append(obj)
-            compile_cmds.append([str(cc), "-O2", *extra_cflags, "-c", str(src), "-o", str(obj)])
-        link_specs.append((rootfs / "bin" / name, util_objs))
+            compile_cmds.append([str(cc), "-O2", *cflags, "-c", str(src), "-o", str(obj)])
+        link_specs.append((rootfs / "bin" / name, util_objs, ldflags))
 
     _compile_parallel(compile_cmds, jobs)
 
     link_cmds = [
-        [str(cc), *[str(o) for o in objs], "-o", str(out_bin)]
-        for out_bin, objs in link_specs
+        [str(cc), *[str(o) for o in objs], *ldflags, "-o", str(out_bin)]
+        for out_bin, objs, ldflags in link_specs
     ]
     _compile_parallel(link_cmds, jobs)
-    return [out_bin for out_bin, _ in link_specs]
+    return [out_bin for out_bin, _, _ in link_specs]
 
 
 def build_all(
@@ -327,21 +699,46 @@ def build_all(
     if rootfs.exists():
         shutil.rmtree(rootfs)
     (rootfs / "bin").mkdir(parents=True, exist_ok=True)
+    (rootfs / "lib").mkdir(parents=True, exist_ok=True)
+    (rootfs / "usr" / "bin").mkdir(parents=True, exist_ok=True)
     (rootfs / "usr" / "share").mkdir(parents=True, exist_ok=True)
 
+    zlib_src = fetch_upstream.ensure_package(repo_root, manifest, "zlib", cache_dir, src_root)
     bmake_src = fetch_upstream.ensure_package(repo_root, manifest, "bmake", cache_dir, src_root)
     nb_src = fetch_upstream.ensure_package(repo_root, manifest, "netbsd", cache_dir, src_root)
 
-    # Compile and run NetBSD shell/bmake generators inside local temporary storage for fast I/O.
     with tempfile.TemporaryDirectory(prefix="micros-nb-build-") as tmp_obj:
         obj_root = Path(tmp_obj)
+        libz = _build_libz(cc, zlib_src, obj_root / "zlib", rootfs, jobs)
+        libedit = _build_libedit(cc, nb_src, obj_root / "libedit", rootfs, jobs)
         bmake_bin = _build_bmake(cc, bmake_src, obj_root / "bmake", rootfs, jobs)
         sh_bin = _build_netbsd_sh(cc, nb_src, obj_root / "sh", rootfs, jobs)
-        util_bins = _build_netbsd_coreutils(cc, nb_src, obj_root / "coreutils", rootfs, jobs)
+        util_bins = _build_netbsd_coreutils(cc, nb_src, zlib_src, obj_root / "coreutils", rootfs, jobs)
 
+    for shlib in (libz, libedit):
+        build_upstream_pkgs._verify_rv64_softfloat_elf(shlib, expect_pie=False)
+        os.chmod(shlib, 0o755)
     for exe in (bmake_bin, sh_bin, *util_bins):
         build_upstream_pkgs._verify_rv64_softfloat_elf(exe, expect_pie=True)
         os.chmod(exe, 0o755)
+
+    # Install unmodified NetBSD POSIX true/false shell utilities.
+    for script_name, rel in (("true", "usr.bin/true/true.sh"), ("false", "usr.bin/false/false.sh")):
+        dst = rootfs / "bin" / script_name
+        shutil.copy2(nb_src / rel, dst)
+        os.chmod(dst, 0o755)
+
+    # Install standard multi-name symlinks.
+    for alias, target in NETBSD_BIN_SYMLINKS:
+        lp = rootfs / "bin" / alias
+        if lp.exists() or lp.is_symlink():
+            lp.unlink()
+        os.symlink(target, lp)
+    for alias in ("bmake", "make"):
+        lp = rootfs / "usr" / "bin" / alias
+        if lp.exists() or lp.is_symlink():
+            lp.unlink()
+        os.symlink("/bin/bmake", lp)
 
     return rootfs
 
