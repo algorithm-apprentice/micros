@@ -411,6 +411,18 @@ static enum pm_coordinator_error pm_tmr_arm_earliest(
             min_rem_ns = rem;
         }
     }
+    if (
+        coordinator->lu.phase != PM_LU_PHASE_IDLE
+        && coordinator->lu.deadline_ns != 0U
+    ) {
+        uint64_t rem = coordinator->lu.deadline_ns > mono_ns
+            ? coordinator->lu.deadline_ns - mono_ns : 0U;
+
+        if (!has_next || rem < min_rem_ns) {
+            has_next = true;
+            min_rem_ns = rem;
+        }
+    }
     if (has_next) {
         next_mono_ns = UINT64_MAX - mono_ns < min_rem_ns ? UINT64_MAX : mono_ns + min_rem_ns;
         if (next_mono_ns == 0) {
@@ -449,15 +461,18 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
     {
         uint64_t saved_deadline = table->kernel_timer_deadline_ns;
         uint64_t saved_shutdown_deadline = coordinator->shutdown_deadline_ns;
+        uint64_t saved_lu_deadline = coordinator->lu.deadline_ns;
 
         /* Suppress reentrant kernel timer re-arms while expired entries are still being swept. */
         table->kernel_timer_deadline_ns = 0;
         coordinator->shutdown_deadline_ns = 0;
+        coordinator->lu.deadline_ns = 0;
 
         err = pm_tmr_sweep_cpu_itimers(coordinator, backend, backend_context);
         if (err != PM_COORDINATOR_OK) {
             table->kernel_timer_deadline_ns = saved_deadline;
             coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+            coordinator->lu.deadline_ns = saved_lu_deadline;
             return err;
         }
 
@@ -579,6 +594,9 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
                         if (coordinator->shutdown_phase == PM_SHUTDOWN_PHASE_GRACE) {
                             coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
                         }
+                        if (coordinator->lu.phase != PM_LU_PHASE_IDLE && coordinator->lu.deadline_ns == 0U) {
+                            coordinator->lu.deadline_ns = saved_lu_deadline;
+                        }
                         return err;
                     }
                     (void)died;
@@ -630,12 +648,25 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
         if (coordinator->shutdown_phase == PM_SHUTDOWN_PHASE_GRACE) {
             coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
         }
+        if (coordinator->lu.phase != PM_LU_PHASE_IDLE && coordinator->lu.deadline_ns == 0U) {
+            coordinator->lu.deadline_ns = saved_lu_deadline;
+        }
     }
     if (
         coordinator->shutdown_phase == PM_SHUTDOWN_PHASE_GRACE
         && mono_ns >= coordinator->shutdown_deadline_ns
     ) {
         err = pm_shutdown_on_timer_tick(coordinator, backend, backend_context, mono_ns);
+        if (err != PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
+    if (
+        coordinator->lu.phase != PM_LU_PHASE_IDLE
+        && coordinator->lu.deadline_ns != 0U
+        && mono_ns >= coordinator->lu.deadline_ns
+    ) {
+        err = pm_lu_on_timer_tick(coordinator, backend, backend_context, mono_ns);
         if (err != PM_COORDINATOR_OK) {
             return err;
         }
@@ -678,7 +709,8 @@ enum pm_coordinator_error pm_timer_rearm_kernel(
 
     if (
         (coordinator->table->kernel_timer_deadline_ns == 0
-            && coordinator->shutdown_deadline_ns == 0)
+            && coordinator->shutdown_deadline_ns == 0
+            && coordinator->lu.deadline_ns == 0)
         || backend == NULL
         || backend->clock_read == NULL
         || backend->timer_arm == NULL

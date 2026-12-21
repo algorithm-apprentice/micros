@@ -19,7 +19,7 @@ static void svc_write_u32_le(uint8_t *b, uint32_t v)
     b[3] = (uint8_t)(v >> 24);
 }
 
-static bool svc_label_is_valid(const char *label, size_t len)
+bool pm_svc_label_is_valid(const char *label, size_t len)
 {
     if (len == 0U || len > RS_LABEL_MAX_LENGTH) {
         return false;
@@ -50,7 +50,7 @@ static bool svc_labels_equal(const char *a, size_t alen, const char *b, size_t b
     return true;
 }
 
-static struct pm_supervised_service *svc_find_by_label(
+struct pm_supervised_service *pm_svc_find_by_label(
     struct pm_coordinator *coordinator,
     const char *label,
     size_t len
@@ -78,7 +78,7 @@ static struct pm_supervised_service *svc_find_free_slot(
     return NULL;
 }
 
-static bool svc_grant_failure_is_expected(micros_runtime_result_t status)
+bool pm_svc_grant_failure_is_expected(micros_runtime_result_t status)
 {
     switch (status) {
     case SYSCALL_ABI_ARGUMENT:
@@ -103,6 +103,8 @@ static enum pm_coordinator_error svc_reply_raw(
     uint8_t state_policy,
     uint32_t instance_id,
     endpoint_t endpoint,
+    uint32_t aux0,
+    uint32_t aux1,
     struct pm_coordinator_response *response
 )
 {
@@ -112,7 +114,7 @@ static enum pm_coordinator_error svc_reply_raw(
     built.kind = PM_COORDINATOR_RESPONSE_REPLY;
     built.reply_token = reply_token;
     if (
-        pm_build_service_result(
+        pm_build_service_result_ex(
             result,
             result == PM_RESULT_OK ? pid : 0U,
             result == PM_RESULT_OK ? rs_state : 0U,
@@ -121,6 +123,8 @@ static enum pm_coordinator_error svc_reply_raw(
             result == PM_RESULT_OK ? state_policy : 0U,
             result == PM_RESULT_OK ? instance_id : 0U,
             result == PM_RESULT_OK ? endpoint : 0U,
+            result == PM_RESULT_OK ? aux0 : 0U,
+            aux1,
             &built.message
         ) != PM_MODEL_OK
     ) {
@@ -147,11 +151,13 @@ static enum pm_coordinator_error svc_reply(
         svc != NULL ? svc->state_policy : 0U,
         svc != NULL ? svc->last_instance_id : 0U,
         svc != NULL ? svc->last_endpoint : 0U,
+        svc != NULL ? (uint32_t)svc->last_update_count : 0U,
+        0U,
         response
     );
 }
 
-static bool svc_call_rs_with_label(
+bool pm_svc_call_rs_with_label(
     const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
@@ -247,7 +253,7 @@ static bool svc_rs_up(
     svc_write_u32_le(&reply_out->payload[16], initial_ep);
     reply_out->payload[20] = svc->state_policy;
     reply_out->payload[21] = svc->max_restarts;
-    ok = svc_call_rs_with_label(
+    ok = pm_svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
         RS_MESSAGE_UP, reply_out, rs_result_out
     );
@@ -273,7 +279,7 @@ static bool svc_rs_crash_report(
     svc_write_u32_le(&reply_out->payload[4], reason);
     svc_write_u32_le(&reply_out->payload[16], crashed_ep);
     svc_write_u32_le(&reply_out->payload[20], replacement_ep);
-    return svc_call_rs_with_label(
+    return pm_svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
         RS_MESSAGE_CRASH_REPORT, reply_out, rs_result_out
     );
@@ -290,13 +296,13 @@ static bool svc_rs_down(
     struct ipc_message msg;
 
     pm_common_zero_bytes(&msg, sizeof(msg));
-    return svc_call_rs_with_label(
+    return pm_svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
         RS_MESSAGE_DOWN, &msg, rs_result_out
     );
 }
 
-static bool svc_parse_cmdline(
+bool pm_svc_parse_cmdline(
     const char *buf,
     size_t len,
     uint8_t argc,
@@ -350,11 +356,14 @@ static bool svc_parse_cmdline(
     return pos == len;
 }
 
-static enum pm_coordinator_error svc_spawn_incarnation(
+enum pm_coordinator_error pm_svc_spawn_incarnation_ex(
     struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct pm_supervised_service *svc,
+    const char *cmdline,
+    uint16_t cmdline_len,
+    uint8_t argc,
+    bool is_lu_candidate,
     struct pm_process_handle *child_out,
     uint64_t *pid_out,
     endpoint_t *endpoint_out,
@@ -362,6 +371,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
 )
 {
     static const char *const default_envp[1] = {"PATH=/bin:/sbin"};
+    static const char *const lu_envp[2] = {"PATH=/bin:/sbin", "MICROS_RS_LU=1"};
     static const struct spawn_descriptor_action default_actions[3] = {
         {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
@@ -395,7 +405,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
         *rejection_out = PM_RESULT_STATE;
         return PM_COORDINATOR_OK;
     }
-    if (!svc_parse_cmdline(svc->cmdline, svc->cmdline_len, svc->argc, &path, argv)) {
+    if (!pm_svc_parse_cmdline(cmdline, cmdline_len, argc, &path, argv)) {
         *rejection_out = PM_RESULT_MALFORMED;
         return PM_COORDINATOR_OK;
     }
@@ -406,9 +416,9 @@ static enum pm_coordinator_error svc_spawn_incarnation(
             sizeof(coordinator->request_bytes),
             path,
             argv,
-            svc->argc,
-            default_envp,
-            1U,
+            argc,
+            is_lu_candidate ? lu_envp : default_envp,
+            is_lu_candidate ? 2U : 1U,
             default_actions,
             3U,
             &spawn_size
@@ -540,6 +550,53 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     return PM_COORDINATOR_OK;
 }
 
+static enum pm_coordinator_error svc_spawn_incarnation(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct pm_supervised_service *svc,
+    struct pm_process_handle *child_out,
+    uint64_t *pid_out,
+    endpoint_t *endpoint_out,
+    enum pm_result *rejection_out
+)
+{
+    return pm_svc_spawn_incarnation_ex(
+        coordinator, backend, backend_context,
+        svc->cmdline, svc->cmdline_len, svc->argc, false,
+        child_out, pid_out, endpoint_out, rejection_out
+    );
+}
+
+void pm_svc_reap_zombie_now(
+    struct pm_coordinator *coordinator,
+    struct pm_process_handle proc
+)
+{
+    struct pm_process_record *rec;
+
+    if (pm_common_handle_is_none(proc) || proc.slot >= PM_PROCESS_CAPACITY) {
+        return;
+    }
+    rec = &coordinator->table->records[proc.slot];
+    if (
+        rec->state == PM_PROCESS_ZOMBIE
+        && !rec->reap_pending
+        && rec->generation == proc.generation
+    ) {
+        pm_common_zero_bytes(
+            &coordinator->table->ext[proc.slot],
+            sizeof(coordinator->table->ext[proc.slot])
+        );
+        pm_common_zero_bytes(
+            &coordinator->table->sandbox[proc.slot],
+            sizeof(coordinator->table->sandbox[proc.slot])
+        );
+        pm_container_release_slot(coordinator->table, proc.slot);
+        pm_common_release_record(rec);
+    }
+}
+
 struct svc_saved_meta {
     uint8_t state_policy;
     uint8_t max_restarts;
@@ -611,7 +668,7 @@ static enum pm_coordinator_error svc_handle_up(
     );
     if (cp_status != SYSCALL_ABI_OK) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
-        if (!svc_grant_failure_is_expected(cp_status)) {
+        if (!pm_svc_grant_failure_is_expected(cp_status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         return svc_reply(request->reply_token, PM_RESULT_GRANT, NULL, response);
@@ -637,12 +694,12 @@ static enum pm_coordinator_error svc_handle_up(
         }
     }
     if (
-        !svc_label_is_valid((const char *)coordinator->request_bytes, label_len)
+        !pm_svc_label_is_valid((const char *)coordinator->request_bytes, label_len)
         || !pm_common_bytes_are_zero(&coordinator->request_bytes[label_len], 32U - label_len)
         || !pm_common_bytes_are_zero(&coordinator->request_bytes[37], 3U)
         || (uint32_t)cmdline_len + (has_hw_policy ? (uint32_t)sizeof(hw_policy) : 0U)
             != request->request_size - PM_SERVICE_UP_HEADER_SIZE
-        || !svc_parse_cmdline(
+        || !pm_svc_parse_cmdline(
             (const char *)&coordinator->request_bytes[PM_SERVICE_UP_HEADER_SIZE],
             cmdline_len,
             argc,
@@ -663,7 +720,7 @@ static enum pm_coordinator_error svc_handle_up(
     pm_common_zero_bytes(label, sizeof(label));
     (void)micros_runtime_memcpy(label, coordinator->request_bytes, label_len);
 
-    slot = svc_find_by_label(coordinator, label, label_len);
+    slot = pm_svc_find_by_label(coordinator, label, label_len);
     if (slot != NULL) {
         if (slot->active || slot->stopping || slot->pending_reincarnate || slot->current_pid != 0U) {
             pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
@@ -797,15 +854,15 @@ static enum pm_coordinator_error svc_handle_label_op(
         request->request_size
     );
     if (cp_status != SYSCALL_ABI_OK) {
-        if (!svc_grant_failure_is_expected(cp_status)) {
+        if (!pm_svc_grant_failure_is_expected(cp_status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         return svc_reply(request->reply_token, PM_RESULT_GRANT, NULL, response);
     }
-    if (!svc_label_is_valid(label, request->request_size)) {
+    if (!pm_svc_label_is_valid(label, request->request_size)) {
         return svc_reply(request->reply_token, PM_RESULT_MALFORMED, NULL, response);
     }
-    slot = svc_find_by_label(coordinator, label, request->request_size);
+    slot = pm_svc_find_by_label(coordinator, label, request->request_size);
     if (slot == NULL) {
         return svc_reply(request->reply_token, PM_RESULT_NOT_FOUND, NULL, response);
     }
@@ -819,6 +876,12 @@ static enum pm_coordinator_error svc_handle_label_op(
 
         if (slot->is_core_service) {
             return svc_reply(request->reply_token, PM_RESULT_ACCESS, NULL, response);
+        }
+        if (
+            coordinator->lu.phase != PM_LU_PHASE_IDLE
+            && &coordinator->supervised[coordinator->lu.slot_index] == slot
+        ) {
+            return svc_reply(request->reply_token, PM_RESULT_BUSY, NULL, response);
         }
 
         if (coordinator->bindings.rs != 0U && slot->last_rs_state != RS_STATE_STOPPED) {
@@ -853,7 +916,7 @@ static enum pm_coordinator_error svc_handle_label_op(
                 if (died) {
                     return svc_reply_raw(
                         request->reply_token, PM_RESULT_OK,
-                        0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
+                        0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, 0U, 0U, response
                     );
                 }
                 return svc_reply(request->reply_token, PM_RESULT_OK, slot, response);
@@ -862,7 +925,7 @@ static enum pm_coordinator_error svc_handle_label_op(
         pm_common_zero_bytes(slot, sizeof(*slot));
         return svc_reply_raw(
             request->reply_token, PM_RESULT_OK,
-            0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
+            0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, 0U, 0U, response
         );
     }
 
@@ -872,6 +935,8 @@ static enum pm_coordinator_error svc_handle_label_op(
         || coordinator->shutdown_phase != PM_SHUTDOWN_PHASE_IDLE
         || !slot->active
         || slot->stopping
+        || (coordinator->lu.phase != PM_LU_PHASE_IDLE
+            && &coordinator->supervised[coordinator->lu.slot_index] == slot)
     ) {
         return svc_reply(request->reply_token, PM_RESULT_STATE, NULL, response);
     }
@@ -969,6 +1034,23 @@ enum pm_coordinator_error pm_coordinator_service_request(
         return svc_reply(message->reply_token, rejection, NULL, response);
     }
     if (
+        request.flags == PM_SERVICE_OP_UPDATE
+        || request.flags == PM_SERVICE_OP_LU_AWAIT
+        || request.flags == PM_SERVICE_OP_LU_HANDOFF
+        || request.flags == PM_SERVICE_OP_LU_REFUSE
+        || request.flags == PM_SERVICE_OP_LU_COMMIT
+    ) {
+        if (
+            request.flags == PM_SERVICE_OP_UPDATE
+            && coordinator->table->records[caller.slot].euid != 0U
+        ) {
+            return svc_reply(request.reply_token, PM_RESULT_ACCESS, NULL, response);
+        }
+        return pm_lu_handle_request(
+            coordinator, backend, backend_context, caller, &request, response
+        );
+    }
+    if (
         request.flags != PM_SERVICE_OP_QUERY
         && coordinator->table->records[caller.slot].euid != 0U
     ) {
@@ -996,7 +1078,7 @@ static enum pm_coordinator_error svc_register_one_core(
     if (endpoint == 0U || endpoint == ENDPOINT_NONE) {
         return PM_COORDINATOR_OK;
     }
-    if (svc_find_by_label(coordinator, label, label_len) != NULL) {
+    if (pm_svc_find_by_label(coordinator, label, label_len) != NULL) {
         return PM_COORDINATOR_OK;
     }
     slot = svc_find_free_slot(coordinator);
@@ -1112,7 +1194,10 @@ void pm_service_on_process_exit(
 )
 {
     struct pm_supervised_service *slot = NULL;
-    struct pm_process_record *rec;
+
+    if (pm_lu_on_process_exit(coordinator, exited_process, exited_endpoint)) {
+        return;
+    }
 
     for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
         struct pm_supervised_service *cand = &coordinator->supervised[i];
@@ -1131,23 +1216,7 @@ void pm_service_on_process_exit(
     }
 
     /* Immediately reap the supervised child's zombie so zero zombies accumulate in PM. */
-    rec = &coordinator->table->records[exited_process.slot];
-    if (
-        rec->state == PM_PROCESS_ZOMBIE
-        && !rec->reap_pending
-        && rec->generation == exited_process.generation
-    ) {
-        pm_common_zero_bytes(
-            &coordinator->table->ext[exited_process.slot],
-            sizeof(coordinator->table->ext[exited_process.slot])
-        );
-        pm_common_zero_bytes(
-            &coordinator->table->sandbox[exited_process.slot],
-            sizeof(coordinator->table->sandbox[exited_process.slot])
-        );
-        pm_container_release_slot(coordinator->table, exited_process.slot);
-        pm_common_release_record(rec);
-    }
+    pm_svc_reap_zombie_now(coordinator, exited_process);
 
     slot->current_pid = 0U;
     pm_common_zero_bytes(&slot->current_process, sizeof(slot->current_process));
@@ -1191,7 +1260,13 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
         return PM_COORDINATOR_OK;
     }
     while (coordinator->pending_reincarnate) {
+        enum pm_coordinator_error lu_err;
+
         coordinator->pending_reincarnate = false;
+        lu_err = pm_lu_drain_pending(coordinator, backend, backend_context);
+        if (lu_err != PM_COORDINATOR_OK) {
+            return lu_err;
+        }
         for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
             struct pm_supervised_service *slot = &coordinator->supervised[i];
             endpoint_t exited_endpoint;
@@ -1417,6 +1492,7 @@ void pm_service_on_shutdown(
 {
     bool any_active = false;
 
+    pm_lu_on_shutdown(coordinator, backend, backend_context);
     coordinator->pending_reincarnate = false;
     for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
         struct pm_supervised_service *s = &coordinator->supervised[i];

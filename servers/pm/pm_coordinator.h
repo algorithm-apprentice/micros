@@ -39,14 +39,58 @@ struct pm_supervised_service {
     uint8_t argc;
     bool pending_reincarnate;
     uint16_t cmdline_len;
+    uint16_t last_update_count;
+    uint16_t reserved_svc;
     uint32_t pending_crash_reason;
     uint32_t last_instance_id;
     endpoint_t last_endpoint;
     uint64_t current_pid;
     struct pm_process_handle current_process;
+    struct pm_process_handle retiring_process;
     struct rs_hw_policy hw_policy;
     char label[32];
     char cmdline[PM_SERVICE_CMDLINE_MAX];
+};
+
+enum pm_lu_phase {
+    PM_LU_PHASE_IDLE = 0,
+    PM_LU_PHASE_SPAWNING = 1,
+    PM_LU_PHASE_QUIESCING = 2,
+    PM_LU_PHASE_RESTORING = 3,
+    PM_LU_PHASE_RETIRING_OLD = 4,
+};
+
+struct pm_live_update_state {
+    uint8_t phase;
+    uint8_t slot_index;
+    uint8_t new_argc;
+    uint8_t lu_flags;
+    bool new_has_hw_policy;
+    bool rs_began;
+    bool old_handed_off;
+    bool old_signaled;
+    bool pending_abort;
+    bool pending_retire_complete;
+    uint16_t new_cmdline_len;
+    uint16_t state_len;
+    uint16_t reserved0;
+    uint32_t state_version;
+    uint32_t pending_abort_reason;
+    uint64_t deadline_ns;
+    struct pm_process_handle admin_process;
+    uint64_t admin_reply_token;
+    struct pm_process_handle old_process;
+    endpoint_t old_endpoint;
+    uint64_t old_reply_token;
+    struct pm_process_handle candidate_process;
+    uint64_t candidate_pid;
+    endpoint_t candidate_endpoint;
+    uint64_t candidate_reply_token;
+    grant_t candidate_grant;
+    uint32_t candidate_buf_len;
+    struct rs_hw_policy new_hw_policy;
+    char new_cmdline[PM_SERVICE_CMDLINE_MAX];
+    uint8_t state_buf[PM_SERVICE_LU_STATE_MAX];
 };
 
 enum pm_shutdown_phase {
@@ -75,6 +119,7 @@ struct pm_coordinator {
     uint64_t ptrace_exit_pending_mask;
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     struct pm_supervised_service supervised[PM_SUPERVISED_CAPACITY];
+    struct pm_live_update_state lu;
 };
 
 enum pm_coordinator_protocol_status {
@@ -214,6 +259,7 @@ enum pm_coordinator_response_kind {
     PM_COORDINATOR_RESPONSE_EXEC_COMMITTED,
     PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED,
     PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING,
+    PM_COORDINATOR_RESPONSE_SERVICE_PENDING,
 };
 
 struct pm_coordinator_response {

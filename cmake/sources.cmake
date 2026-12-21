@@ -698,6 +698,7 @@ set(
     servers/pm/pm_coordinator_ptrace.c
     servers/pm/pm_coordinator_shutdown.c
     servers/pm/pm_coordinator_service.c
+    servers/pm/pm_coordinator_liveupdate.c
     servers/pm/pm_coordinator_exit.c
     servers/pm/pm_coordinator_wait.c
 )

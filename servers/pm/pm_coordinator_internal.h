@@ -379,6 +379,75 @@ void pm_service_on_shutdown(
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
+bool pm_svc_label_is_valid(const char *label, size_t len);
+struct pm_supervised_service *pm_svc_find_by_label(
+    struct pm_coordinator *coordinator,
+    const char *label,
+    size_t len
+);
+bool pm_svc_parse_cmdline(
+    const char *buf,
+    size_t len,
+    uint8_t argc,
+    const char **path_out,
+    const char *argv_out[PM_SERVICE_MAX_ARGC]
+);
+bool pm_svc_grant_failure_is_expected(micros_runtime_result_t status);
+bool pm_svc_call_rs_with_label(
+    const struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct pm_supervised_service *svc,
+    uint32_t msg_type,
+    struct ipc_message *msg,
+    int32_t *rs_result_out
+);
+enum pm_coordinator_error pm_svc_spawn_incarnation_ex(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context,
+    const char *cmdline,
+    uint16_t cmdline_len,
+    uint8_t argc,
+    bool is_lu_candidate,
+    struct pm_process_handle *child_out,
+    uint64_t *pid_out,
+    endpoint_t *endpoint_out,
+    enum pm_result *rejection_out
+);
+void pm_svc_reap_zombie_now(
+    struct pm_coordinator *coordinator,
+    struct pm_process_handle proc
+);
+enum pm_coordinator_error pm_lu_handle_request(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context,
+    struct pm_process_handle caller,
+    const struct pm_request *request,
+    struct pm_coordinator_response *response
+);
+bool pm_lu_on_process_exit(
+    struct pm_coordinator *coordinator,
+    struct pm_process_handle exited_process,
+    endpoint_t exited_endpoint
+);
+enum pm_coordinator_error pm_lu_drain_pending(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context
+);
+enum pm_coordinator_error pm_lu_on_timer_tick(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context,
+    uint64_t mono_ns
+);
+void pm_lu_on_shutdown(
+    struct pm_coordinator *coordinator,
+    const struct pm_coordinator_backend *backend,
+    void *backend_context
+);
 enum pm_coordinator_error pm_container_sync_proc_before_activate(
     const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
