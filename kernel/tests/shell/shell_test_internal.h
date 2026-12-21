@@ -14,6 +14,7 @@ enum init_shell_test_phase {
 struct init_shell_test_context {
     enum init_shell_test_phase phase;
     uint32_t report_attempts;
+    uint64_t retry_deadline_ticks;
     struct process_handle init_process;
     endpoint_t init_endpoint;
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)

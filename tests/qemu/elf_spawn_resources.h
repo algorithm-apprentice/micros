@@ -71,6 +71,10 @@ bool elf_spawn_resource_bytes_equal(
     const void *left, const void *right, size_t size
 );
 void elf_spawn_resource_copy(void *destination, const void *source, size_t size);
+uint32_t elf_spawn_kernel_resource_diff_mask(
+    const struct elf_spawn_kernel_resources *baseline,
+    const struct elf_spawn_kernel_resources *current
+);
 bool elf_spawn_same_kernel_resources(
     const struct elf_spawn_kernel_resources *baseline,
     const struct elf_spawn_kernel_resources *current

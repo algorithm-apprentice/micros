@@ -569,35 +569,68 @@ static bool same_kernel_pm(
     );
 }
 
+uint32_t elf_spawn_kernel_resource_diff_mask(
+    const struct elf_spawn_kernel_resources *baseline,
+    const struct elf_spawn_kernel_resources *current
+)
+{
+    uint32_t mask = 0U;
+
+    if (baseline == NULL || current == NULL) {
+        return UINT32_C(0xff);
+    }
+    if (!same_objects(&baseline->objects, &current->objects)) {
+        mask |= UINT32_C(1) << 0;
+    }
+    if (
+        !SAME(&baseline->endpoints, &current->endpoints, initialization_magic)
+        || !SAME(&baseline->endpoints, &current->endpoints, profile_count)
+        || current->endpoints.last_reply_token < baseline->endpoints.last_reply_token
+        || !SAME(&baseline->endpoints, &current->endpoints, profiles)
+        || !same_endpoints(
+            &baseline->objects, &current->objects,
+            baseline->endpoints.endpoints, current->endpoints.endpoints
+        )
+    ) {
+        mask |= UINT32_C(1) << 1;
+    }
+    if (!same_grants(&baseline->grants, &current->grants)) {
+        mask |= UINT32_C(1) << 2;
+    }
+    if (!SAME(baseline, current, allocator)) {
+        mask |= UINT32_C(1) << 3;
+    }
+    if (
+        !same_frame_owners(
+            &baseline->objects, &current->objects, &baseline->ownership, &current->ownership
+        )
+    ) {
+        mask |= UINT32_C(1) << 4;
+    }
+    if (!same_kernel_vm(&baseline->vm, &current->vm)) {
+        mask |= UINT32_C(1) << 5;
+    }
+    if (!same_kernel_pm(&baseline->pm, &current->pm)) {
+        mask |= UINT32_C(1) << 6;
+    }
+    if (
+        baseline->table_count > ELF_SPAWN_TABLE_CAPACITY
+        || baseline->table_count != current->table_count
+        || baseline->reserved != current->reserved
+        || !elf_spawn_resource_bytes_equal(
+            baseline->tables, current->tables,
+            baseline->table_count * sizeof(baseline->tables[0])
+        )
+    ) {
+        mask |= UINT32_C(1) << 7;
+    }
+    return mask;
+}
+
 bool elf_spawn_same_kernel_resources(
     const struct elf_spawn_kernel_resources *baseline,
     const struct elf_spawn_kernel_resources *current
 )
 {
-    return (
-        baseline != NULL && current != NULL
-        && same_objects(&baseline->objects, &current->objects)
-        && SAME(&baseline->endpoints, &current->endpoints, initialization_magic)
-        && SAME(&baseline->endpoints, &current->endpoints, profile_count)
-        && current->endpoints.last_reply_token >= baseline->endpoints.last_reply_token
-        && SAME(&baseline->endpoints, &current->endpoints, profiles)
-        && same_endpoints(
-            &baseline->objects, &current->objects,
-            baseline->endpoints.endpoints, current->endpoints.endpoints
-        )
-        && same_grants(&baseline->grants, &current->grants)
-        && SAME(baseline, current, allocator)
-        && same_frame_owners(
-            &baseline->objects, &current->objects, &baseline->ownership, &current->ownership
-        )
-        && same_kernel_vm(&baseline->vm, &current->vm)
-        && same_kernel_pm(&baseline->pm, &current->pm)
-        && baseline->table_count <= ELF_SPAWN_TABLE_CAPACITY
-        && baseline->table_count == current->table_count
-        && baseline->reserved == current->reserved
-        && elf_spawn_resource_bytes_equal(
-            baseline->tables, current->tables,
-            baseline->table_count * sizeof(baseline->tables[0])
-        )
-    );
+    return elf_spawn_kernel_resource_diff_mask(baseline, current) == 0U;
 }
