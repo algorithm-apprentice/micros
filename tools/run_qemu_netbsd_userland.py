@@ -1,20 +1,18 @@
 #!/usr/bin/env -S python3.15 -E -S -B
-"""Two-boot 4-hart QEMU ext2 verification of unmodified NetBSD 10 interactive /bin/sh (libedit), 73 coreutils, and bmake (M22.1)."""
+"""Two-boot 4-hart QEMU verification of the standalone micros + unmodified NetBSD 10 ext2 OS (M22.2)."""
 
 from __future__ import annotations
 
 import argparse
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools import build_netbsd_userland
-from tools import generate_ext2_root_image as ext2_gen
+from tools import build_netbsd_os_image
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
 from tools.run_qemu_ext2_root import PASS, verify_host_ext2
@@ -41,19 +39,6 @@ $(OUT): $(CLEAN)
 \techo BMAKE_ARCH=$(MACHINE)/$(MACHINE_ARCH)
 \techo BMAKE_TARGET_BUILT
 """
-
-
-def _copy_tree_preserving_symlinks(src_dir: Path, dst_dir: Path) -> None:
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    for item in sorted(src_dir.iterdir()):
-        dst = dst_dir / item.name
-        if dst.exists() or dst.is_symlink():
-            dst.unlink()
-        if item.is_symlink():
-            os.symlink(os.readlink(item), dst)
-        else:
-            shutil.copy2(item, dst)
-            os.chmod(dst, 0o755)
 
 
 def _run_boot(
@@ -91,7 +76,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
-    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--sysroot", required=True, type=Path)
     parser.add_argument("--ports-work-dir", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=300)
@@ -103,14 +88,6 @@ def main(argv=None) -> int:
     cache_override = os.environ.get("MICROS_UPSTREAM_CACHE")
     cache_dir = Path(cache_override).resolve() if cache_override else (work_dir / "cache")
 
-    nb_rootfs = build_netbsd_userland.build_all(
-        repo_root=repo_root,
-        sysroot=args.sysroot.resolve(),
-        work_dir=work_dir,
-        cache_dir=cache_dir,
-        jobs=max(1, min(4, os.cpu_count() or 2)),
-    )
-
     with tempfile.TemporaryDirectory(prefix="micros-netbsd-userland-") as tmp:
         root_tmp = Path(tmp)
         disk = root_tmp / "ext2-root.img"
@@ -118,32 +95,32 @@ def main(argv=None) -> int:
         extra_disk.write_bytes(b"\x00" * (1024 * 1024))
         share_dir = root_tmp / "share"
         share_dir.mkdir()
-        staging = root_tmp / "stage"
+        demo_mk = root_tmp / "Makefile"
+        demo_mk.write_text(DEMO_MAKEFILE, encoding="ascii")
 
-        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
-        for sub in ("bin", "lib", "usr/bin", "usr/share/mk", "usr/share/nbtest"):
-            (staging / sub).mkdir(parents=True, exist_ok=True)
-
-        # Install unmodified libz.so.1, NetBSD 10 libedit.so.0, interactive /bin/sh, 73 coreutils,
-        # true/false, bmake, and multi-name symlinks.
-        _copy_tree_preserving_symlinks(nb_rootfs / "lib", staging / "lib")
-        _copy_tree_preserving_symlinks(nb_rootfs / "bin", staging / "bin")
-        _copy_tree_preserving_symlinks(nb_rootfs / "usr" / "bin", staging / "usr" / "bin")
-
-        mk_dst = staging / "usr" / "share" / "mk"
-        if mk_dst.exists():
-            shutil.rmtree(mk_dst)
-        shutil.copytree(nb_rootfs / "usr" / "share" / "mk", mk_dst)
-        (staging / "usr" / "share" / "nbtest" / "Makefile").write_text(
-            DEMO_MAKEFILE, encoding="ascii"
-        )
-
-        # 64 MiB native ext2 root image (16384 * 4096 B, 8192 inodes).
-        ext2_gen.build_ext2_image_from_dir(
-            staging, disk, disk_blocks=16384, block_size=4096, inode_count=8192, label="micros-ext2"
+        # Build standalone 64 MiB native ext2 root image directly from scratch (no mfs-root.seed.img).
+        build_netbsd_os_image.build_netbsd_os_image(
+            repo_root=repo_root,
+            sysroot=args.sysroot.resolve(),
+            app_dir=args.build_dir.resolve() / "applications",
+            work_dir=work_dir,
+            output=disk,
+            cache_dir=cache_dir,
+            size_mb=64,
+            inode_count=8192,
+            jobs=max(1, min(4, os.cpu_count() or 2)),
+            extra_files=(("/usr/share/nbtest/Makefile", demo_mk, 0o644),),
         )
 
         boot1_cmds = (
+            (
+                "grep -q '^hostname=micros$' /var/run/rc.booted && mount | grep -q ' on / type ext2 ' && mount | grep -q ' on /run type tmpfs ' && ! test -e /bin/putils && ! test -e /bin/xutils && ! test -e /bin/butils && echo NB_STANDALONE_OK",
+                ("NB_STANDALONE_OK",),
+            ),
+            (
+                "ps -e | grep -q '\\[vfs\\]' && free -k | grep -q 'Mem:' && ifconfig | grep -q 'eth0' && readelf -d /bin/mount | grep -q 'libc.so' && echo NB_OS_TOOLS_OK",
+                ("NB_OS_TOOLS_OK",),
+            ),
             (
                 "readelf -d /bin/sh | grep -q libedit.so.0 && readelf -d /bin/gzip | grep -q libz.so.1 && set -o emacs && fc -l >/dev/null && set +o emacs && echo NB_LIBEDIT_OK",
                 ("NB_LIBEDIT_OK",),

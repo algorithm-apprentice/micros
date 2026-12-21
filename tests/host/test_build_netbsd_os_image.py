@@ -1,0 +1,246 @@
+#!/usr/bin/env -S python3.15 -E -S -B
+"""Host unit tests for tools/build_netbsd_os_image.py (standalone NetBSD 10 ext2 OS builder)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools import build_netbsd_os_image as nb_img
+
+
+def _make_fake_inputs(base: Path) -> tuple[Path, Path, Path]:
+    app_dir = base / "applications"
+    app_dir.mkdir(parents=True)
+    for name in (
+        "init.elf",
+        "service.elf",
+        "virtio-rngd.elf",
+        "ldso.elf",
+        "ps.elf",
+        "nutils.elf",
+        "tutils.elf",
+        "autils.elf",
+        "sshutils.elf",
+        "dbgutils.elf",
+    ):
+        (app_dir / name).write_bytes(b"\x7fELF" + name.encode("ascii"))
+
+    nb_root = base / "nb_rootfs"
+    (nb_root / "bin").mkdir(parents=True)
+    (nb_root / "lib").mkdir(parents=True)
+    (nb_root / "usr" / "bin").mkdir(parents=True)
+    for name in ("sh", "bmake", "ls", "cat", "grep", "awk", "pax", "gzip", "hostname"):
+        p = nb_root / "bin" / name
+        p.write_bytes(b"\x7fELFnb-" + name.encode("ascii"))
+        os.chmod(p, 0o755)
+    os.symlink("pax", nb_root / "bin" / "tar")
+    os.symlink("gzip", nb_root / "bin" / "zcat")
+    os.symlink("/bin/bmake", nb_root / "usr" / "bin" / "make")
+    for lib in ("libedit.so.0", "libz.so.1"):
+        p = nb_root / "lib" / lib
+        p.write_bytes(b"\x7fELF" + lib.encode("ascii"))
+        os.chmod(p, 0o755)
+
+    fake_mount = base / "mount.elf"
+    fake_mount.write_bytes(b"\x7fELFmount")
+    os.chmod(fake_mount, 0o755)
+    return app_dir, nb_root, fake_mount
+
+
+class BuildNetbsdOsImageTest(unittest.TestCase):
+    def test_assemble_standalone_tree_layout_modes_and_no_legacy_suites(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="micros-nb-img-test-") as tmp:
+            base = Path(tmp)
+            app_dir, nb_root, fake_mount = _make_fake_inputs(base)
+            extra = base / "demo.mk"
+            extra.write_text("all:\n\techo hi\n", encoding="ascii")
+            staging = base / "staging"
+
+            nb_img.assemble_netbsd_os_tree(
+                repo_root=REPO_ROOT,
+                app_dir=app_dir,
+                netbsd_rootfs=nb_root,
+                staging_dir=staging,
+                prebuilt_mount=fake_mount,
+                extra_files=(("/usr/share/demo/Makefile", extra, 0o644),),
+            )
+
+            # Core OS, NetBSD userland, and standalone mount/umount are present.
+            self.assertEqual((staging / "bin" / "sh").read_bytes(), b"\x7fELFnb-sh")
+            self.assertEqual((staging / "bin" / "gzip").read_bytes(), b"\x7fELFnb-gzip")
+            self.assertEqual((staging / "bin" / "hostname").read_bytes(), b"\x7fELFnb-hostname")
+            self.assertTrue((staging / "bin" / "tar").is_symlink())
+            self.assertEqual(os.readlink(staging / "bin" / "tar"), "pax")
+            self.assertTrue((staging / "bin" / "umount").is_symlink())
+            self.assertEqual(os.readlink(staging / "bin" / "umount"), "mount")
+            self.assertTrue((staging / "lib" / "ld.so").is_file())
+            self.assertTrue((staging / "lib" / "libedit.so.0").is_file())
+            self.assertTrue((staging / "lib" / "libz.so.1").is_file())
+            self.assertTrue((staging / "sbin" / "init").is_file())
+            self.assertTrue((staging / "bin" / "ps").is_file())
+            self.assertTrue((staging / "bin" / "ifconfig").is_file())
+            self.assertTrue((staging / "bin" / "free").is_file())
+            self.assertTrue((staging / "bin" / "strace").is_file())
+            self.assertTrue((staging / "usr" / "include" / "unistd.h").is_file())
+            self.assertTrue((staging / "usr" / "include" / "vis.h").is_file())
+            self.assertTrue((staging / "usr" / "share" / "demo" / "Makefile").is_file())
+
+            # Zero legacy self-authored coreutils suites.
+            for legacy in ("putils", "xutils", "butils"):
+                self.assertFalse((staging / "bin" / legacy).exists())
+
+            # /etc/fstab uses native ext2 root, not mfs.
+            fstab = (staging / "etc" / "fstab").read_text(encoding="ascii")
+            self.assertIn("ext2 / ext2 rw 0 0", fstab)
+            self.assertNotIn("mfs / mfs", fstab)
+
+            # Security-critical POSIX modes are preserved on Unix filesystems.
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "tmp").stat().st_mode), 0o1777)
+                self.assertEqual(stat.S_IMODE((staging / "etc" / "shadow").stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE((staging / "etc" / "sudoers").stat().st_mode), 0o440)
+                self.assertEqual(stat.S_IMODE((staging / "etc" / "wireguard").stat().st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE((staging / "bin" / "autils").stat().st_mode), 0o4755)
+                self.assertEqual(
+                    (staging / "bin" / "su").stat().st_ino,
+                    (staging / "bin" / "autils").stat().st_ino,
+                )
+
+    def test_extra_file_replaces_symlink_without_touching_target_and_ignores_host_umask(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="micros-nb-img-sym-") as tmp:
+            base = Path(tmp)
+            app_dir, nb_root, fake_mount = _make_fake_inputs(base)
+            # Install an absolute host-pointing symlink in the fake NetBSD rootfs
+            # (mirroring /usr/bin/make -> /bin/bmake) and a host sentinel file.
+            sentinel = base / "host-sentinel"
+            sentinel.write_text("UNTOUCHED\n", encoding="ascii")
+            make_link = nb_root / "usr" / "bin" / "make"
+            make_link.parent.mkdir(parents=True, exist_ok=True)
+            if make_link.is_symlink() or make_link.exists():
+                make_link.unlink()
+            os.symlink(str(sentinel), make_link)
+            (nb_root / "usr" / "share" / "mk").mkdir(parents=True, exist_ok=True)
+            (nb_root / "usr" / "share" / "mk" / "sys.mk").write_text("# mk\n", encoding="ascii")
+
+            override = base / "override"
+            override.write_text("OVERRIDE\n", encoding="ascii")
+            staging = base / "staging"
+
+            old_umask = os.umask(0o077)
+            try:
+                nb_img.assemble_netbsd_os_tree(
+                    repo_root=REPO_ROOT,
+                    app_dir=app_dir,
+                    netbsd_rootfs=nb_root,
+                    staging_dir=staging,
+                    prebuilt_mount=fake_mount,
+                    extra_files=(
+                        ("/usr/bin/make", override, 0o755),
+                        ("/usr/share/nbtest/a.txt", override, 0o644),
+                    ),
+                )
+            finally:
+                os.umask(old_umask)
+
+            # Replacing a symlink in staging must NOT write through to the host target.
+            self.assertEqual(sentinel.read_text(encoding="ascii"), "UNTOUCHED\n")
+            make_dst = staging / "usr" / "bin" / "make"
+            self.assertFalse(make_dst.is_symlink())
+            self.assertEqual(make_dst.read_text(encoding="ascii"), "OVERRIDE\n")
+
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "share" / "mk").stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "share" / "nbtest").stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE((staging / "usr" / "include" / "sys").stat().st_mode), 0o755)
+
+    def test_rejects_traversal_and_invalid_size(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="micros-nb-img-bad-") as tmp:
+            base = Path(tmp)
+            app_dir, nb_root, fake_mount = _make_fake_inputs(base)
+            extra = base / "x"
+            extra.write_text("x", encoding="ascii")
+
+            for idx, bad_guest in enumerate(("/etc/../escape", "/..\\escape", "relative/path")):
+                with self.subTest(bad_guest=bad_guest), self.assertRaises(ValueError):
+                    nb_img.assemble_netbsd_os_tree(
+                        repo_root=REPO_ROOT,
+                        app_dir=app_dir,
+                        netbsd_rootfs=nb_root,
+                        staging_dir=base / f"s_{idx}",
+                        prebuilt_mount=fake_mount,
+                        extra_files=((bad_guest, extra, None),),
+                    )
+            # Symlink parent traversal must be rejected.
+            (nb_root / "usr" / "share").mkdir(parents=True, exist_ok=True)
+            os.symlink("/tmp", nb_root / "usr" / "share" / "escape_dir")
+            with self.assertRaises(ValueError):
+                nb_img.assemble_netbsd_os_tree(
+                    repo_root=REPO_ROOT,
+                    app_dir=app_dir,
+                    netbsd_rootfs=nb_root,
+                    staging_dir=base / "s_sym",
+                    prebuilt_mount=fake_mount,
+                    extra_files=(("/usr/share/escape_dir/pwn", extra, None),),
+                )
+            with self.assertRaises(ValueError):
+                nb_img.build_netbsd_os_image(
+                    repo_root=REPO_ROOT,
+                    sysroot=None,
+                    app_dir=app_dir,
+                    work_dir=base / "w",
+                    output=base / "out.img",
+                    size_mb=16,
+                    prebuilt_netbsd_rootfs=nb_root,
+                    prebuilt_mount=fake_mount,
+                )
+
+    def test_build_ext2_image_when_e2fsprogs_available(self) -> None:
+        mkfs = shutil.which("mkfs.ext2") or "/usr/sbin/mkfs.ext2"
+        debugfs = shutil.which("debugfs") or "/usr/sbin/debugfs"
+        if not (os.access(mkfs, os.X_OK) and os.access(debugfs, os.X_OK)):
+            self.skipTest("mkfs.ext2 / debugfs not available on this host")
+        with tempfile.TemporaryDirectory(prefix="micros-nb-ext2-") as tmp:
+            base = Path(tmp)
+            app_dir, nb_root, fake_mount = _make_fake_inputs(base)
+            out_img = base / "netbsd-os-root.ext2.img"
+
+            nb_img.build_netbsd_os_image(
+                repo_root=REPO_ROOT,
+                sysroot=None,
+                app_dir=app_dir,
+                work_dir=base / "w",
+                output=out_img,
+                size_mb=32,
+                inode_count=2048,
+                prebuilt_netbsd_rootfs=nb_root,
+                prebuilt_mount=fake_mount,
+                include_sdk_headers=False,
+            )
+            self.assertEqual(out_img.stat().st_size, 32 * 1024 * 1024)
+            res = subprocess.run(
+                [debugfs, "-R", "stat /bin/autils", str(out_img)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Mode:  04755", res.stdout)
+            self.assertIn("Links: 9", res.stdout)
+            self.assertIn("User:     0   Group:     0", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

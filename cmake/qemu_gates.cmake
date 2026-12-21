@@ -830,6 +830,43 @@ add_custom_target(
     VERBATIM
 )
 
+if(MICROS_BUILD_FULL_OS)
+    add_custom_target(
+        build-netbsd-os-image
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_netbsd_os_image.py"
+            --repo-root "${CMAKE_CURRENT_SOURCE_DIR}"
+            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
+            --output "${MICROS_NETBSD_OS_ROOT_IMAGE}"
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    set(
+        _micros_package_netbsd_board_args
+        --elf "$<TARGET_FILE:micros>"
+        --output-dir "${CMAKE_BINARY_DIR}/netbsd-board-image"
+        --profile "micros-netbsd-os"
+        --disk-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
+    )
+    if(_MICROS_LLVM_OBJCOPY)
+        list(APPEND _micros_package_netbsd_board_args --objcopy "${_MICROS_LLVM_OBJCOPY}")
+    endif()
+    add_custom_target(
+        package-netbsd-board-image
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+            ${_micros_package_netbsd_board_args}
+        DEPENDS micros build-netbsd-os-image
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()
+
 if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
     add_custom_target(
         test-qemu-os-full
@@ -930,11 +967,11 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_netbsd_userland.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --build-dir "${CMAKE_BINARY_DIR}"
             --sysroot "${CMAKE_BINARY_DIR}/sysroot"
             --ports-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed micros_sysroot
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )

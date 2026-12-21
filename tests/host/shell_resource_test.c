@@ -147,12 +147,54 @@ static bool test_vfs_async_monotonic_counters(void)
     return true;
 }
 
+static bool test_kernel_resource_diff_mask(void)
+{
+    static struct elf_spawn_kernel_resources kb;
+    static struct elf_spawn_kernel_resources kc;
+
+    memset(&kb, 0, sizeof(kb));
+    memset(&kc, 0, sizeof(kc));
+    for (size_t s = 0U; s < GRANT_CAPACITY; ++s) {
+        kb.grants.grants[s].state = GRANT_SLOT_FREE;
+        kb.grants.grants[s].generation = 1U;
+        kb.grants.grants[s].grantor_link.previous = GRANT_NONE;
+        kb.grants.grants[s].grantor_link.next = GRANT_NONE;
+        kb.grants.grants[s].grantee_link.previous = GRANT_NONE;
+        kb.grants.grants[s].grantee_link.next = GRANT_NONE;
+        kb.grants.grants[s].free_next = (s + 1U < GRANT_CAPACITY)
+            ? ((1U << GRANT_SLOT_BITS) | (uint32_t)(s + 1U))
+            : GRANT_NONE;
+    }
+    for (size_t p = 0U; p < PROCESS_CAPACITY; ++p) {
+        kb.grants.participants[p].endpoint = ENDPOINT_NONE;
+        kb.grants.participants[p].head = GRANT_NONE;
+    }
+    kb.grants.free_head = (1U << GRANT_SLOT_BITS) | 0U;
+    kc = kb;
+    EXPECT_TRUE(elf_spawn_kernel_resource_diff_mask(&kb, &kc) == 0U);
+    EXPECT_TRUE(elf_spawn_same_kernel_resources(&kb, &kc));
+
+    kc.objects.live_thread_count = 1U;
+    EXPECT_TRUE((elf_spawn_kernel_resource_diff_mask(&kb, &kc) & (UINT32_C(1) << 0)) != 0U);
+    kc.objects.live_thread_count = 0U;
+
+    kc.allocator.free_frame_count = 1U;
+    EXPECT_TRUE((elf_spawn_kernel_resource_diff_mask(&kb, &kc) & (UINT32_C(1) << 3)) != 0U);
+    kc.allocator.free_frame_count = 0U;
+
+    kc.table_count = 1U;
+    EXPECT_TRUE((elf_spawn_kernel_resource_diff_mask(&kb, &kc) & (UINT32_C(1) << 7)) != 0U);
+    EXPECT_TRUE(!elf_spawn_same_kernel_resources(&kb, &kc));
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_empty_head_normalization()
         || !test_live_tty_state_is_not_hidden()
         || !test_vfs_async_monotonic_counters()
+        || !test_kernel_resource_diff_mask()
     ) {
         return 1;
     }

@@ -49,13 +49,37 @@ Build and package the unified 11-service OS image (`micros.elf`, flat `booti`
 cmake --workflow --preset package-board-image
 ```
 
-The output directory `build/riscv64-os-full/board-image/` contains:
+To build and package the standalone **NetBSD 10 native `ext2`** OS bundle
+(`build/riscv64-os-full/netbsd-board-image/` with `rootfs.img` built from
+scratch via `tools/build_netbsd_os_image.py`, zero `mfs-root.seed.img` overlay):
+
+```bash
+cmake --workflow --preset package-netbsd-board-image
+```
+
+Boot the standalone `netbsd-board-image` bundle directly on 4-hart QEMU `virt`
+(even without attaching a NIC; `micros-net-service` cleanly falls back to
+loopback-only networking when no VirtIO-Net or Cadence GEM device is present):
+
+```bash
+cp build/riscv64-os-full/netbsd-board-image/rootfs.img /tmp/micros-root.img
+qemu-system-riscv64 -machine virt,aia=none -cpu rv64 -smp 4 -m 256M \
+  -nographic -bios default \
+  -kernel build/riscv64-os-full/netbsd-board-image/micros.Image \
+  -global virtio-mmio.force-legacy=false \
+  -drive file=/tmp/micros-root.img,if=none,format=raw,id=hd0 \
+  -device virtio-blk-device,drive=hd0
+```
+
+The output directory `build/riscv64-os-full/board-image/` (or
+`build/riscv64-os-full/netbsd-board-image/` for `package-netbsd-board-image`)
+contains:
 
 | File | Purpose |
 | --- | --- |
 | `micros.Image` | Flat RISC-V binary with standard 64-byte Linux `booti` v0.2 header (`RSC\x05`, `text_offset = 0x200000`, `image_size = __kernel_end - __kernel_start`) |
 | `micros.elf` | Full ELF64 kernel image (for JTAG/GDB/OpenSBI ELF payload loading) |
-| `rootfs.img` | Persistent MFS v2 root filesystem seed image (when built with `MICROS_BUILD_MFS_ROOT=ON`) |
+| `rootfs.img` | Persistent MFS v2 root filesystem seed image (`package-board-image`, when `MICROS_BUILD_MFS_ROOT=ON`) or standalone `64 MiB` native Linux `ext2` NetBSD 10 OS root image (`package-netbsd-board-image`) |
 | `extlinux/extlinux.conf` | U-Boot Distro Boot (`sysboot`) menu entry loading `/micros.Image` |
 | `uEnv.txt` | U-Boot environment snippet for manual or scripted `fatload` + `booti` |
 | `manifest.json` | Deterministic JSON header metadata and SHA-256 inventory (no timestamps) |

@@ -59,9 +59,43 @@ static bool init_shell_other_harts_are_idle(const struct hart *self)
     return true;
 }
 
+static bool init_shell_has_peer_runnable_on_self(
+    const struct kernel_objects *objects,
+    const struct hart *self,
+    size_t self_slot
+)
+{
+    struct thread_handle self_thr = self->current_thread;
+
+    if (__atomic_load_n(&self->ready_count, __ATOMIC_ACQUIRE) > 1U) {
+        return true;
+    }
+    for (size_t t = 0; t < THREAD_CAPACITY; ++t) {
+        const struct thread *thr = &objects->threads[t];
+
+        if (
+            thr->slot_state != KERNEL_OBJECT_SLOT_LIVE
+            || !thr->scheduler_assigned
+        ) {
+            continue;
+        }
+        if (t == self_thr.slot && thr->generation == self_thr.generation) {
+            continue;
+        }
+        if (
+            thr->scheduler_hart.slot == self_slot
+            && (thr->runtime_flags == 0U || thr->ready_linked)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void init_shell_wait_other_harts_idle(struct hart *self)
 {
     struct kernel_objects *objects;
+    size_t self_slot;
 
     if (!smp_is_active()) {
         return;
@@ -70,10 +104,15 @@ static void init_shell_wait_other_harts_idle(struct hart *self)
     if (objects == NULL) {
         return;
     }
+    self_slot = kernel_object_runtime_current_hart_handle().slot;
     for (uint32_t attempt = 0U; attempt < 200000U; ++attempt) {
         bool other_busy = false;
         struct thread_handle self_thr = self->current_thread;
 
+        /* Never spin starving a service thread queued on our own hart: yield immediately. */
+        if (init_shell_has_peer_runnable_on_self(objects, self, self_slot)) {
+            return;
+        }
         for (size_t i = 0; i < HART_CAPACITY; ++i) {
             const struct hart *h = &objects->harts[i];
 
@@ -107,26 +146,79 @@ static void init_shell_wait_other_harts_idle(struct hart *self)
                 continue;
             }
             if (thr->runtime_flags == 0U || thr->ready_linked) {
+                if (thr->scheduler_hart.slot == self_slot) {
+                    return;
+                }
                 other_busy = true;
                 smp_kick_idle_hart(self);
                 break;
             }
         }
         if (!other_busy) {
-            if (
-                self_thr.generation != 0U
-                && self_thr.slot < THREAD_CAPACITY
-                && objects->threads[self_thr.slot].runtime_flags == THREAD_RTS_PREEMPTED
-                && !objects->threads[self_thr.slot].ready_linked
-            ) {
-                objects->threads[self_thr.slot].runtime_flags = 0U;
-                scheduler_core_queue_enqueue_head_prevalidated(objects, self, self_thr);
+            if (self_slot < HART_CAPACITY) {
+                smp_rq_lock(self_slot);
+                if (
+                    self_thr.generation != 0U
+                    && self_thr.slot < THREAD_CAPACITY
+                    && objects->threads[self_thr.slot].runtime_flags == THREAD_RTS_PREEMPTED
+                    && !objects->threads[self_thr.slot].ready_linked
+                ) {
+                    objects->threads[self_thr.slot].runtime_flags = 0U;
+                    scheduler_core_queue_enqueue_head_prevalidated(objects, self, self_thr);
+                }
+                smp_rq_unlock(self_slot);
             }
             return;
         }
         for (volatile int spin = 0; spin < 64; ++spin) {
         }
     }
+}
+
+static bool init_shell_retry_quiesce(
+    struct init_shell_test_context *context,
+    struct hart *hart
+)
+{
+    uint64_t now = riscv_read_time();
+
+    if (context->report_attempts == 0U) {
+        context->retry_deadline_ticks =
+            now + platform_ns_to_ticks_ceil(UINT64_C(2000000000));
+    }
+    if (context->report_attempts >= 8192U || now >= context->retry_deadline_ticks) {
+        return false;
+    }
+    ++context->report_attempts;
+    struct kernel_objects *objects = kernel_object_runtime_authoritative_registry();
+    size_t self_slot = kernel_object_runtime_current_hart_handle().slot;
+    bool self_peer = false;
+
+    if (objects != NULL && self_slot < HART_CAPACITY) {
+        struct thread_handle self_thr = hart->current_thread;
+
+        self_peer = init_shell_has_peer_runnable_on_self(objects, hart, self_slot);
+        /* Force scheduler_select_user_return to evaluate higher-priority and peer ready queues
+         * on this hart instead of re-entering init's ebreak in a tight starvation loop. */
+        smp_rq_lock(self_slot);
+        if (self_thr.generation != 0U && self_thr.slot < THREAD_CAPACITY) {
+            objects->threads[self_thr.slot].remaining_counter_ticks = 0U;
+        }
+        hart->reschedule_pending = true;
+        smp_rq_unlock(self_slot);
+        if (smp_is_active()) {
+            smp_kick_idle_hart(hart);
+        }
+    }
+    if (!self_peer) {
+        uint64_t until = now + platform_ns_to_ticks_ceil(UINT64_C(500000));
+
+        while (riscv_read_time() < until) {
+        }
+    }
+    /* Return via sret without advancing sepc so queued service threads and pending PLIC IRQs
+     * on this hart execute and drain before the next baseline/final quiescence check. */
+    return true;
 }
 
 static _Noreturn void init_shell_report_failure(
@@ -352,18 +444,12 @@ bool init_shell_test_process_report(
             && init_shell_other_harts_are_idle(hart)
         ) {
             context->report_attempts = 0U;
+            context->retry_deadline_ticks = 0U;
             frame->sepc += 4;
             return true;
         }
         context->phase = INIT_SHELL_TEST_BASELINE;
-        if (context->report_attempts < 128U) {
-            uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
-
-            ++context->report_attempts;
-            while (riscv_read_time() < until) {
-            }
-            /* Return via sret without advancing sepc so pending PLIC IRQs routed
-             * to this hart (e.g. UART TX-empty IRQ for TTY) can be serviced. */
+        if (init_shell_retry_quiesce(context, hart)) {
             return true;
         }
         init_shell_report_failure(
@@ -383,14 +469,7 @@ bool init_shell_test_process_report(
         ) {
             init_shell_finish(hart, frame);
         }
-        if (context->report_attempts < 128U) {
-            uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
-
-            ++context->report_attempts;
-            while (riscv_read_time() < until) {
-            }
-            /* Yield back to U-mode at the same ebreak so any PLIC IRQ routed to
-             * this hart (UART IRQ 10 / VirtIO-Net IRQ) fires and drains cleanly. */
+        if (init_shell_retry_quiesce(context, hart)) {
             return true;
         }
         {
@@ -399,6 +478,10 @@ bool init_shell_test_process_report(
             if (!init_shell_capture(&context->current)) {
                 fail_mask |= UINT64_C(1) << 0;
             } else {
+                uint32_t kdiff = elf_spawn_kernel_resource_diff_mask(
+                    &context->baseline.kernel, &context->current.kernel
+                );
+
                 if (!init_shell_runtime_idle(&context->current)) {
                     fail_mask |= UINT64_C(1) << 1;
                 }
@@ -407,10 +490,8 @@ bool init_shell_test_process_report(
                 )) {
                     fail_mask |= UINT64_C(1) << 2;
                 }
-                if (!elf_spawn_same_kernel_resources(
-                    &context->baseline.kernel, &context->current.kernel
-                )) {
-                    fail_mask |= UINT64_C(1) << 3;
+                if (kdiff != 0U) {
+                    fail_mask |= (UINT64_C(1) << 3) | ((uint64_t)kdiff << 8);
                 }
                 if (!shell_same_service_resources(
                     &context->baseline.services, &context->current.services

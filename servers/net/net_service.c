@@ -101,11 +101,19 @@ static bool net_svc_bytes_zero(const uint8_t *b, size_t len)
     return true;
 }
 
-static bool net_hw_probe_gem(
+enum net_hw_probe_status {
+    NET_HW_PROBE_NONE = 0,
+    NET_HW_PROBE_FOUND = 1,
+    NET_HW_PROBE_ERROR = 2,
+};
+
+static enum net_hw_probe_status net_hw_probe_gem(
     const struct device_slot_snapshot *snap,
     struct net_device_info *info_out
 )
 {
+    bool saw_error = false;
+
     for (uint32_t slot = 0U; slot < snap->slot_count; ++slot) {
         const struct device_slot_entry *entry = &snap->slots[slot];
         struct device_mmio_map_request req;
@@ -127,6 +135,7 @@ static bool net_hw_probe_gem(
         req.quiesce_offset = GEM_REG_NWCTRL;
         req.quiesce_value = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+            saw_error = true;
             continue;
         }
         net_gem_dma = (struct cadence_gem_dma *)virtio_align_page(net_dma_raw);
@@ -141,7 +150,7 @@ static bool net_hw_probe_gem(
             ) != SYSCALL_ABI_OK
         ) {
             (void)micros_runtime_device_mmio_unmap(va);
-            return false;
+            return NET_HW_PROBE_ERROR;
         }
         net_gem_ops = (struct cadence_gem_ops){
             .context = &net_dma_region,
@@ -163,17 +172,19 @@ static bool net_hw_probe_gem(
         ) {
             net_hw_kind = NET_HW_GEM;
             *info_out = net_gem_dev.info;
-            return true;
+            return NET_HW_PROBE_FOUND;
         }
+        saw_error = true;
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
     }
-    return false;
+    return saw_error ? NET_HW_PROBE_ERROR : NET_HW_PROBE_NONE;
 }
 
 static bool net_hw_probe_and_init(struct net_device_info *info_out)
 {
     struct device_slot_snapshot snap;
+    bool saw_error = false;
 
     net_hw_kind = NET_HW_NONE;
     net_zero(&snap, sizeof(snap));
@@ -221,6 +232,7 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
         req.quiesce_value = 0U;
         va = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
+            saw_error = true;
             continue;
         }
         net_virtio_dma = (struct virtio_net_dma *)virtio_align_page(net_dma_raw);
@@ -252,10 +264,19 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
             *info_out = net_virtio_dev.info;
             return true;
         }
+        saw_error = true;
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
     }
-    return net_hw_probe_gem(&snap, info_out);
+    enum net_hw_probe_status gem_status = net_hw_probe_gem(&snap, info_out);
+
+    if (gem_status == NET_HW_PROBE_FOUND) {
+        return true;
+    }
+    if (gem_status == NET_HW_PROBE_ERROR) {
+        return false;
+    }
+    return !saw_error;
 }
 
 static bool net_hw_tx_frame(void *ctx, const uint8_t *frame, size_t len)
@@ -390,6 +411,9 @@ static bool net_svc_drain_rx(void)
 {
     size_t rx_len = 0U;
 
+    if (net_hw_kind == NET_HW_NONE) {
+        return false;
+    }
     for (uint32_t budget = 0U; budget < 64U; ++budget) {
         if (net_hw_kind == NET_HW_GEM) {
             enum cadence_gem_rx_status st = cadence_gem_receive(
@@ -747,7 +771,10 @@ void micros_service_main(void)
     if (!net_hw_probe_and_init(&dev_info)) {
         __builtin_trap();
     }
-    net_init(&net_state, dev_info.mac);
+    net_init(&net_state, net_hw_kind != NET_HW_NONE ? dev_info.mac : NULL);
+    if (net_hw_kind == NET_HW_NONE) {
+        net_state.cfg.link_up = false;
+    }
     if (dev_info.irq_source != 0U) {
         (void)micros_runtime_irq_register(
             dev_info.irq_source,
@@ -759,7 +786,9 @@ void micros_service_main(void)
     if (!reincarnated && !net_svc_send_ready()) {
         __builtin_trap();
     }
-    net_dhcp_start(&net_state, &k_net_hw_io);
+    if (net_hw_kind != NET_HW_NONE) {
+        net_dhcp_start(&net_state, &k_net_hw_io);
+    }
     if (reincarnated) {
         (void)micros_runtime_notify(vfs_ep, VFS_NET_EVENT_READY);
     }
@@ -780,7 +809,7 @@ void micros_service_main(void)
         micros_runtime_result_t r;
 
         net_zero(&msg, sizeof(msg));
-        if (!rx_more && wait_ms == 0U && irq_hook != IRQ_HOOK_NONE) {
+        if (!rx_more && wait_ms == 0U && (irq_hook != IRQ_HOOK_NONE || net_hw_kind == NET_HW_NONE)) {
             r = micros_runtime_receive(ENDPOINT_ANY, &msg);
         } else {
             if (rx_more) {

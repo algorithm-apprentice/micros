@@ -1136,9 +1136,19 @@
       "targets": ["micros"]
     },
     {
+      "name": "build-netbsd-os-image",
+      "configurePreset": "riscv64-os-full",
+      "targets": ["build-netbsd-os-image"]
+    },
+    {
       "name": "package-board-image",
       "configurePreset": "riscv64-os-full",
       "targets": ["package-board-image"]
+    },
+    {
+      "name": "package-netbsd-board-image",
+      "configurePreset": "riscv64-os-full",
+      "targets": ["package-netbsd-board-image"]
     },
     {
       "name": "test-qemu-os-full",
@@ -2126,10 +2136,24 @@
       ]
     },
     {
+      "name": "build-netbsd-os-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full" },
+        { "type": "build", "name": "build-netbsd-os-image" }
+      ]
+    },
+    {
       "name": "package-board-image",
       "steps": [
         { "type": "configure", "name": "riscv64-os-full" },
         { "type": "build", "name": "package-board-image" }
+      ]
+    },
+    {
+      "name": "package-netbsd-board-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full" },
+        { "type": "build", "name": "package-netbsd-board-image" }
       ]
     },
     {
