@@ -109,8 +109,8 @@ BOOT1_DOMAIN_SLICES = (
     (169, 202, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
     (202, 249, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
     (249, 253, "toolchain"),# Stage N18 Clang/LLD DWARF v4 + mdb source debugging
-    (253, 278, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery + M23.1 RS Live Update /sbin/virtio-rngd
-    (278, 280, "common"),   # ps + exit
+    (253, 289, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery + M23.1 RS Live Update + M23.2 RTC/PCI/MIB services
+    (289, 291, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
@@ -1225,6 +1225,51 @@ def _all_boot_steps(boot_number):
             (
                 '/sbin/service down rng >/dev/null && rm -f /tmp/r.pid /tmp/r.st && ! grep -q driver=virtio-rngd /proc/platform && dd if=/dev/random bs=16 count=1 >/dev/null 2>&1 && echo N21_RNG_DN',
                 ("N21_RNG_DN",),
+            ),
+            # Stage N23.2 (ADR-0270): goldfish-rtc hardware wall clock + independent PCI (pcid/lspci) & MIB (mibd/sysctl) services with SEF Live Update
+            (
+                'RB=$(awk \'/^rtc/{sub(/base=/,"",$4);print $4}\' /proc/platform); /sbin/service up -r 2 -M $RB:0x1000 rtc /sbin/goldfish-rtcd -P /tmp/t.p -S /tmp/t.s >/dev/null && while [ ! -f /tmp/t.p ]; do :; done && [ "$(date +%Y)" -ge 2026 ] && echo N23_RTC_OK',
+                ("N23_RTC_OK",),
+            ),
+            (
+                'rm -f /tmp/t.p; /sbin/service update rtc /sbin/goldfish-rtcd -P /tmp/t.p -S /tmp/t.s | grep -q updates=1 && while [ ! -f /tmp/t.p ]; do :; done && grep -q lu_transfers=1 /tmp/t.s && echo N23_RTC_LU',
+                ("N23_RTC_LU",),
+            ),
+            (
+                '/sbin/service down rtc >/dev/null && rm -f /tmp/t.p /tmp/t.s && PB=$(awk \'/^pcie/{sub(/base=/,"",$4);sub(/size=/,"",$5);print $4":"$5}\' /proc/platform) && echo N23_RTC_DN',
+                ("N23_RTC_DN",),
+            ),
+            (
+                '/sbin/service up -r 2 -M $PB pci /sbin/pcid -P /tmp/p.p -S /tmp/p.s >/dev/null && while [ ! -f /tmp/p.p ]; do :; done && /sbin/lspci -vn | grep -q "00:00\\.0 .*1b36:0008" && echo N23_PCI_OK',
+                ("N23_PCI_OK",),
+            ),
+            (
+                '! su alice -c "/sbin/lspci --claim 00:00.0 evil" 2>/dev/null && /sbin/lspci --claim 00:00.0 hostbr >/dev/null && rm -f /tmp/p.p && /sbin/service update pci /sbin/pcid -P /tmp/p.p -S /tmp/p.s | grep -q updates=1 && echo N23_PCI_LU',
+                ("N23_PCI_LU",),
+            ),
+            (
+                'while [ ! -f /tmp/p.p ]; do :; done; /sbin/lspci -v | grep -q hostbr && grep -q lu_transfers=1 /tmp/p.s && /sbin/lspci --release 00:00.0 >/dev/null && /sbin/service down pci >/dev/null && rm -f /tmp/p.p /tmp/p.s /var/run/pci.sock && echo N23_PCI_DN',
+                ("N23_PCI_DN",),
+            ),
+            (
+                '/sbin/service up -r 2 mib /sbin/mibd -P /tmp/m.p -S /tmp/m.s >/dev/null && while [ ! -f /tmp/m.p ]; do :; done && /sbin/sysctl -n hw.machine_arch | grep -q "^riscv64$" && /sbin/sysctl -a | grep -q "hw.ncpu = 4" && echo N23_MIB_UP',
+                ("N23_MIB_UP",),
+            ),
+            (
+                '! su alice -c "/sbin/sysctl -w minix.debug_level=7" 2>/dev/null && /sbin/sysctl -w minix.debug_level=7 | grep -q "= 7$" && rm -f /tmp/m.p && /sbin/service update mib /sbin/mibd -P /tmp/m.p -S /tmp/m.s | grep -q updates=1 && echo N23_MIB_LU',
+                ("N23_MIB_LU",),
+            ),
+            (
+                'while [ ! -f /tmp/m.p ]; do :; done; /sbin/sysctl -w kern.hostname=box23 >/dev/null && [ "$(hostname)" = box23 ] && /sbin/sysctl -w kern.hostname=micros >/dev/null && [ "$(hostname)" = micros ] && echo N23_MIB_HN',
+                ("N23_MIB_HN",),
+            ),
+            (
+                '! unshare -u --hostname c1 /sbin/sysctl -w minix.debug_level=9 2>/dev/null && ! /sbin/sysctl -w minix.debug_level=4294967303 2>/dev/null && ! /sbin/sysctl -w vm.reclaim_limit=-1 2>/dev/null && echo N23_MIB_SEC',
+                ("N23_MIB_SEC",),
+            ),
+            (
+                '[ "$(/sbin/sysctl -n minix.debug_level)" = 7 ] && [ "$(/sbin/sysctl -n minix.mib.lu_transfers)" = 1 ] && /sbin/service down mib >/dev/null && rm -f /tmp/m.p /tmp/m.s /var/run/mib.sock && echo N23_MIB_DN',
+                ("N23_MIB_DN",),
             ),
             PS_CHECK_STEP,
             ("exit", (PASS,)),

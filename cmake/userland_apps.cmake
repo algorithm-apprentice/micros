@@ -703,6 +703,47 @@ if(
                 user/drivers/virtio_rngd.c
             )
             target_compile_options(micros_virtio_rngd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_goldfish_rtcd
+                goldfish-rtcd
+                lib/application/sef_lu.c
+                lib/rtc/goldfish_rtc.c
+                user/drivers/goldfish_rtcd.c
+            )
+            target_compile_options(micros_goldfish_rtcd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_pcid
+                pcid
+                lib/application/sef_lu.c
+                lib/pcie/pcie.c
+                lib/pci_bus/pci_bus_core.c
+                user/services/pcid.c
+            )
+            target_compile_options(micros_pcid PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_lspci
+                lspci
+                lib/pcie/pcie.c
+                lib/pci_bus/pci_bus_core.c
+                user/lspci/lspci_main.c
+            )
+            target_compile_options(micros_lspci PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_mibd
+                mibd
+                lib/application/sef_lu.c
+                lib/mib/mib_core.c
+                user/services/mibd.c
+            )
+            target_include_directories(micros_mibd SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/bsd")
+            target_compile_options(micros_mibd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_sysctl
+                sysctl
+                lib/mib/mib_core.c
+                user/sysctl/sysctl_main.c
+            )
+            target_compile_options(micros_sysctl PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(
                     micros_lu_fail_probe
@@ -974,6 +1015,11 @@ if(
                     micros_posix_dbg_utils
                     micros_service_ctl
                     micros_virtio_rngd
+                    micros_goldfish_rtcd
+                    micros_pcid
+                    micros_lspci
+                    micros_mibd
+                    micros_sysctl
                     micros_ldso
                     micros_sysroot
                 )

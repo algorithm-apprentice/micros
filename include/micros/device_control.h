@@ -35,6 +35,7 @@ enum device_bus_kind {
     DEVICE_BUS_SPI = 3,
     DEVICE_BUS_GEM = 4,
     DEVICE_BUS_PCIE_MMIO = 5,
+    DEVICE_BUS_RTC = 6,
 };
 
 enum device_control_command {

@@ -285,3 +285,4 @@ to make the project appear more consistent than it was.
 | [0267](0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md) | MINIX-style kernel/servers focus, userland freeze, and NetBSD userland ecosystem reuse | Accepted |
 | [0268](0268-phase2-netbsd-libc-evaluation-and-staged-userland-retirement.md) | Phase-2 NetBSD `libc` evaluation (retain audited `lib/posix/` + `lib/bsd/` sysroot) and staged self-authored `user/posix_*` retirement | Accepted |
 | [0269](0269-rs-live-update-sef-state-transfer-and-rollback.md) | `RS` Live Update, SEF state transfer, hardware policy handoff, and automatic rollback (`service update`) | Accepted |
+| [0270](0270-independent-mib-pci-services-and-goldfish-rtc.md) | Independent `MIB` (`sysctl`) and `PCI` bus services and `goldfish-rtc` hardware wall clock | Accepted |

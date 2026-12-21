@@ -83,6 +83,9 @@ enum syscall_abi_result platform_control_fill_snapshot(
     if (platform->rtc.present) {
         out->flags |= PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT;
     }
+    if (platform->pcie.present) {
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_PCIE_PRESENT;
+    }
     out->online_harts = online_harts;
     out->boot_hart_id = boot_hart_id;
     out->timebase_hz = platform->timebase_hz;
@@ -120,6 +123,10 @@ enum syscall_abi_result platform_control_fill_snapshot(
     out->fdt_ram_bytes = platform->fdt_ram_bytes;
     out->managed_ram_bytes = platform->managed_ram_bytes;
     out->clamped_ram_bytes = platform->clamped_ram_bytes;
+    out->pcie_ecam_base = platform->pcie.ecam_base;
+    out->pcie_ecam_size = platform->pcie.ecam_size;
+    out->pcie_mmio32_base = platform->pcie.mmio32_base;
+    out->pcie_mmio32_size = platform->pcie.mmio32_size;
 
     slot_count = platform->virtio_slot_count;
     if (slot_count > FDT_MAX_VIRTIO_SLOTS) {

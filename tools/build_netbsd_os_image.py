@@ -344,6 +344,11 @@ def assemble_netbsd_os_tree(
         ("init.elf", "sbin/init", 0o755),
         ("service.elf", "sbin/service", 0o755),
         ("virtio-rngd.elf", "sbin/virtio-rngd", 0o755),
+        ("goldfish-rtcd.elf", "sbin/goldfish-rtcd", 0o755),
+        ("pcid.elf", "sbin/pcid", 0o755),
+        ("lspci.elf", "sbin/lspci", 0o755),
+        ("mibd.elf", "sbin/mibd", 0o755),
+        ("sysctl.elf", "sbin/sysctl", 0o755),
         ("ldso.elf", "lib/ld.so", 0o755),
         ("ps.elf", "bin/ps", 0o755),
     )

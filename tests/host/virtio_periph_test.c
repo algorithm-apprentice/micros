@@ -647,6 +647,11 @@ static bool test_platform_control_snapshot_and_auth(void)
     plat.rtc.base = 0x00101000U;
     plat.rtc.size = 0x1000U;
     plat.rtc.irq_source = 11U;
+    plat.pcie.present = true;
+    plat.pcie.ecam_base = UINT64_C(0x30000000);
+    plat.pcie.ecam_size = UINT64_C(0x10000000);
+    plat.pcie.mmio32_base = UINT64_C(0x40000000);
+    plat.pcie.mmio32_size = UINT64_C(0x40000000);
     plat.fdt_ram_bytes = UINT64_C(256) * 1024U * 1024U;
     plat.managed_ram_bytes = UINT64_C(256) * 1024U * 1024U;
     plat.virtio_slot_count = 5U;
@@ -665,6 +670,11 @@ static bool test_platform_control_snapshot_and_auth(void)
         || snap.size != sizeof(snap)
         || (snap.flags & PLATFORM_SNAPSHOT_FLAG_FROM_FDT) == 0U
         || (snap.flags & PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) == 0U
+        || (snap.flags & PLATFORM_SNAPSHOT_FLAG_PCIE_PRESENT) == 0U
+        || snap.pcie_ecam_base != UINT64_C(0x30000000)
+        || snap.pcie_ecam_size != UINT64_C(0x10000000)
+        || snap.pcie_mmio32_base != UINT64_C(0x40000000)
+        || snap.pcie_mmio32_size != UINT64_C(0x40000000)
         || (snap.flags & PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U
         || snap.online_harts != 4U
         || snap.virtio_slot_count != 5U
