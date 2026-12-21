@@ -103,6 +103,13 @@ struct item {
 };
 
 static int g_cleanup_ran = 0;
+static volatile sig_atomic_t g_usr1_hits = 0;
+
+static void on_usr1(int sig)
+{
+    (void)sig;
+    ++g_usr1_hits;
+}
 
 static void cleanup_cb(void *arg)
 {
@@ -447,15 +454,53 @@ int main(int argc, char **argv)
         (void)unlink("/tmp/ut_probe");
     }
 
-    /* Exercise M21.3 BSD/NetBSD ABI symbols: siginterrupt, F_MAXFD, setmode/getmode, signals, sysctl. */
+    /* Exercise BSD/NetBSD ABI symbols: SA_RESTART + siginterrupt, F_MAXFD, setmode/getmode, signals, sysctl. */
     {
-        if (siginterrupt(SIGUSR1, 1) != 0) {
-            errx(6, "siginterrupt(SIGUSR1, 1) failed");
+        struct sigaction sa_chk;
+        struct sigaction sa_cur;
+        struct sigaction sa_old;
+
+        memset(&sa_chk, 0, sizeof(sa_chk));
+        sa_chk.sa_handler = on_usr1;
+        sa_chk.sa_flags = SA_RESTART;
+        if (sigaction(SIGUSR1, &sa_chk, &sa_old) != 0) {
+            err(6, "sigaction(SIGUSR1, SA_RESTART)");
         }
-        errno = 0;
-        if (siginterrupt(SIGUSR1, 0) != -1 || errno != ENOTSUP) {
-            errx(6, "siginterrupt(SIGUSR1, 0) did not return ENOTSUP");
+        if (siginterrupt(SIGUSR1, 1) != 0 || sigaction(SIGUSR1, NULL, &sa_cur) != 0
+            || (sa_cur.sa_flags & SA_RESTART) != 0) {
+            errx(6, "siginterrupt(SIGUSR1, 1) did not clear SA_RESTART");
         }
+        if (siginterrupt(SIGUSR1, 0) != 0 || sigaction(SIGUSR1, NULL, &sa_cur) != 0
+            || (sa_cur.sa_flags & SA_RESTART) == 0) {
+            errx(6, "siginterrupt(SIGUSR1, 0) did not set SA_RESTART");
+        }
+        {
+            int rp[2];
+            char ch = 0;
+            pid_t parent = getpid();
+            if (pipe(rp) != 0) err(6, "pipe sa_restart");
+            g_usr1_hits = 0;
+            pid_t chld = fork();
+            if (chld < 0) err(6, "fork sa_restart");
+            if (chld == 0) {
+                (void)close(rp[0]);
+                (void)kill(parent, SIGUSR1);
+                (void)write(rp[1], "R", 1U);
+                (void)close(rp[1]);
+                _exit(0);
+            }
+            (void)close(rp[1]);
+            ssize_t rn = read(rp[0], &ch, 1U);
+            (void)close(rp[0]);
+            int wst = 0;
+            if (waitpid(chld, &wst, 0) != chld || !WIFEXITED(wst) || WEXITSTATUS(wst) != 0) {
+                errx(6, "sa_restart child wait failed");
+            }
+            if (rn != 1 || ch != 'R' || g_usr1_hits < 1) {
+                errx(6, "SA_RESTART read failed: rn=%ld ch=%d hits=%d", (long)rn, (int)ch, (int)g_usr1_hits);
+            }
+        }
+        (void)sigaction(SIGUSR1, &sa_old, NULL);
         errno = 0;
         if (siginterrupt(999, 1) != -1 || errno != EINVAL) {
             errx(6, "siginterrupt(999, 1) did not return EINVAL");

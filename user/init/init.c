@@ -3,7 +3,15 @@
 #include "micros/application_runtime.h"
 
 #ifndef MICROS_USERLAND_TEST
-static struct app_client init_client;
+/* Keep .bss alignment <= 8 so .data avoids a 4 KiB on-disk alignment pad page. */
+static uint64_t init_client_storage[(sizeof(struct app_client) + 4096U) / sizeof(uint64_t)];
+
+static struct app_client *init_client_ptr(void)
+{
+    uintptr_t raw = (uintptr_t)init_client_storage;
+
+    return (struct app_client *)((raw + 4095U) & ~(uintptr_t)4095U);
+}
 
 #ifndef MICROS_BUILD_SHELL_TEST
 void micros_init_checkpoint_baseline(
@@ -31,7 +39,7 @@ int micros_application_main(
         __builtin_trap();
     }
     for (;;) {
-        if (!micros_init_run_session(&init_client)) {
+        if (!micros_init_run_session(init_client_ptr())) {
             __builtin_trap();
         }
     }

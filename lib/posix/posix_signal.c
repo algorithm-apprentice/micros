@@ -18,6 +18,15 @@ struct sig_handler_slot {
 
 static struct sig_handler_slot sig_table[NSIG];
 
+static void sig_bump_epoch(int flags)
+{
+    volatile sig_atomic_t *ep = plibc_signal_epoch_location();
+    uint32_t seq = ((uint32_t)*ep) & ~1U;
+
+    seq = (seq >= 0x7ffffffcU) ? 2U : (seq + 2U);
+    *ep = (sig_atomic_t)(seq | ((flags & SA_RESTART) != 0 ? 1U : 0U));
+}
+
 bool plibc_signal_dispatch_user(int signum, const siginfo_t *fwd_info)
 {
     if (signum < 1 || signum >= NSIG) {
@@ -51,12 +60,7 @@ bool plibc_signal_dispatch_user(int signum, const siginfo_t *fwd_info)
     if (plibc_pthread_hooks != NULL) {
         (void)plibc_pthread_hooks->sigmask_hook(SIG_BLOCK, &block_mask, &old_mask, false);
     }
-    {
-        volatile sig_atomic_t *ep = plibc_signal_epoch_location();
-        sig_atomic_t cur = *ep;
-
-        *ep = cur == INT_MAX ? 0 : cur + 1;
-    }
+    sig_bump_epoch(slot.flags);
     if (is_siginfo) {
         siginfo_t info = {0};
 
@@ -90,12 +94,7 @@ static void sig_dispatch_trampoline(uint32_t signo, struct signal_frame *frame)
         }
         struct sig_handler_slot slot = sig_table[signo];
 
-        {
-        volatile sig_atomic_t *ep = plibc_signal_epoch_location();
-        sig_atomic_t cur = *ep;
-
-        *ep = cur == INT_MAX ? 0 : cur + 1;
-    }
+        sig_bump_epoch(slot.flags);
         if ((slot.flags & SA_RESETHAND) != 0) {
             sig_table[signo] = (struct sig_handler_slot){0};
         }
@@ -192,7 +191,7 @@ int sigaction(
         bool masked = false;
 
         if (
-            (act->sa_flags & ~(SA_NOCLDSTOP | SA_RESETHAND | SA_NODEFER | SA_SIGINFO)) != 0
+            (act->sa_flags & ~(SA_NOCLDSTOP | SA_RESETHAND | SA_NODEFER | SA_SIGINFO | SA_RESTART)) != 0
         ) {
             return plibc_set_errno(EINVAL);
         }
@@ -286,6 +285,9 @@ int sigaction(
         if (res.disposition == KSIG_IGN) {
             oldact->sa_handler = SIG_IGN;
         } else if (res.disposition == KSIG_CATCH) {
+            if ((prev.flags & SA_RESTART) != 0) {
+                oldact->sa_flags |= SA_RESTART;
+            }
             if ((prev.flags & SA_SIGINFO) != 0) {
                 oldact->sa_sigaction = prev.fn.sigaction_fn;
                 oldact->sa_flags |= SA_SIGINFO;
@@ -320,10 +322,10 @@ int siginterrupt(int sig, int flag)
         return -1;
     }
     if (flag == 0) {
-        /* SA_RESTART is intentionally unsupported per ADR-0164. */
-        return plibc_set_errno(ENOTSUP);
+        act.sa_flags |= SA_RESTART;
+    } else {
+        act.sa_flags &= ~SA_RESTART;
     }
-    act.sa_flags &= ~SA_RESTART;
     return sigaction(sig, &act, NULL);
 }
 

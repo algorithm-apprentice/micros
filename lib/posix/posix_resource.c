@@ -152,9 +152,19 @@ pid_t wait4(pid_t pid, int *wstatus, int options, struct rusage *rusage)
         pm_flags |= PM_WAIT_PGID;
         selector = (uint64_t)(-(pid + 1)) + 1U;
     }
-    err = app_wait_rusage(
-        selector, pm_flags, rusage != NULL ? &snap : NULL, &res
-    );
+    for (;;) {
+        sig_atomic_t before_ep = plibc_signal_epoch;
+
+        res = (struct app_pm_result){0};
+        err = app_wait_rusage(
+            selector, pm_flags, rusage != NULL ? &snap : NULL, &res
+        );
+        if (err == APP_CLIENT_OK && res.result == PM_RESULT_INTERRUPTED
+            && plibc_should_restart_eintr(before_ep)) {
+            continue;
+        }
+        break;
+    }
     if (err != APP_CLIENT_OK || res.result != PM_RESULT_OK) {
         return plibc_fail_pm(err, res.result);
     }

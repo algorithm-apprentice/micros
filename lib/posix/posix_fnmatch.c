@@ -9,20 +9,28 @@
 #include <fnmatch.h>
 #endif
 
+static int pfn_isblank(int c)
+{
+    return c == ' ' || c == '\t';
+}
+
 static bool pfn_match_posix_class(const char *name, size_t len, unsigned char c)
 {
-    if (len == 5 && memcmp(name, "alnum", 5) == 0) return isalnum(c) != 0;
-    if (len == 5 && memcmp(name, "alpha", 5) == 0) return isalpha(c) != 0;
-    if (len == 5 && memcmp(name, "blank", 5) == 0) return c == ' ' || c == '\t';
-    if (len == 5 && memcmp(name, "cntrl", 5) == 0) return iscntrl(c) != 0;
-    if (len == 5 && memcmp(name, "digit", 5) == 0) return isdigit(c) != 0;
-    if (len == 5 && memcmp(name, "graph", 5) == 0) return isgraph(c) != 0;
-    if (len == 5 && memcmp(name, "lower", 5) == 0) return islower(c) != 0;
-    if (len == 5 && memcmp(name, "print", 5) == 0) return isprint(c) != 0;
-    if (len == 5 && memcmp(name, "punct", 5) == 0) return ispunct(c) != 0;
-    if (len == 5 && memcmp(name, "space", 5) == 0) return isspace(c) != 0;
-    if (len == 5 && memcmp(name, "upper", 5) == 0) return isupper(c) != 0;
-    if (len == 6 && memcmp(name, "xdigit", 6) == 0) return isxdigit(c) != 0;
+    static const struct {
+        const char name[7];
+        int (*fn)(int);
+    } classes[] = {
+        {"alnum", isalnum}, {"alpha", isalpha}, {"blank", pfn_isblank},
+        {"cntrl", iscntrl}, {"digit", isdigit}, {"graph", isgraph},
+        {"lower", islower}, {"print", isprint}, {"punct", ispunct},
+        {"space", isspace}, {"upper", isupper}, {"xdigit", isxdigit},
+    };
+
+    for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); ++i) {
+        if (strlen(classes[i].name) == len && memcmp(name, classes[i].name, len) == 0) {
+            return classes[i].fn((int)c) != 0;
+        }
+    }
     return false;
 }
 

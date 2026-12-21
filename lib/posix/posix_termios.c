@@ -321,6 +321,45 @@ int ioctl(int fd, unsigned long request, ...)
         *group = pid;
         return 0;
     }
+    case TIOCGLINED:
+    case TIOCSLINED: {
+        struct termios t;
+
+        va_start(arguments, request);
+        char *ldisc = va_arg(arguments, char *);
+        va_end(arguments);
+        if (ldisc == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        if (tcgetattr(fd, &t) != 0) {
+            return -1;
+        }
+        if (request == TIOCGLINED) {
+            static const char k_ldisc[] = "termios";
+            for (size_t i = 0U; i < sizeof(k_ldisc); ++i) {
+                ldisc[i] = k_ldisc[i];
+            }
+        }
+        return 0;
+    }
+    case TIOCGQSIZE:
+    case TIOCSQSIZE: {
+        struct termios t;
+
+        va_start(arguments, request);
+        int *qsize = va_arg(arguments, int *);
+        va_end(arguments);
+        if (qsize == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        if (tcgetattr(fd, &t) != 0) {
+            return -1;
+        }
+        if (request == TIOCGQSIZE) {
+            *qsize = 1024;
+        }
+        return 0;
+    }
     default:
         return plibc_set_errno(ENOTTY);
     }
