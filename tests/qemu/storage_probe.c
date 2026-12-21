@@ -135,11 +135,11 @@ static void fill_patterns(void)
 static const char *k_slow_sym_target =
     "sub/./././././././././././././././././././././././././././././././././hard_indirect.bin";
 
-static int run_boot1(void)
+static __attribute__((noinline)) int run_boot1(void)
 {
     size_t n = 0U;
     struct stat st;
-    struct statvfs sv;
+    static struct statvfs sv;
 
     /* 1. Verify /proc/blk & /dev devices (vda GPT + vdb MBR) */
     CHECK(read_all_file("/proc/blk", (uint8_t *)g_text_buf, sizeof(g_text_buf) - 1U, &n), 10);
@@ -278,7 +278,7 @@ static int run_boot1(void)
     return 0;
 }
 
-static int run_boot2(void)
+static __attribute__((noinline)) int run_boot2(void)
 {
     size_t n = 0U;
     struct stat st;
