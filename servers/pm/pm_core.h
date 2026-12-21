@@ -550,6 +550,20 @@ enum pm_model_error pm_build_process_list_result(
     struct ipc_message *message
 );
 
+enum pm_model_error pm_build_service_result_ex(
+    enum pm_result result,
+    uint64_t pid,
+    uint8_t rs_state,
+    uint8_t restart_count,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    uint32_t instance_id,
+    endpoint_t endpoint,
+    uint32_t aux0,
+    uint32_t aux1,
+    struct ipc_message *message
+);
+
 enum pm_model_error pm_build_service_result(
     enum pm_result result,
     uint64_t pid,

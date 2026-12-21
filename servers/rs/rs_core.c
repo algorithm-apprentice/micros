@@ -288,10 +288,29 @@ static bool rs_endpoint_is_bound(
         return false;
     }
     existing = state->endpoint_index[proc_slot];
-    return existing >= 0
+    if (
+        existing >= 0
         && existing != ignore_svc_idx
         && state->services[existing].in_use
-        && state->services[existing].endpoint != ENDPOINT_NONE;
+        && state->services[existing].endpoint != ENDPOINT_NONE
+    ) {
+        return true;
+    }
+    for (uint16_t i = 0; i < state->service_count; ++i) {
+        uint16_t up_slot;
+
+        if ((int16_t)i == ignore_svc_idx || !state->services[i].in_use) {
+            continue;
+        }
+        if (
+            state->services[i].update_endpoint != ENDPOINT_NONE
+            && rs_unpack_canonical_endpoint(state->services[i].update_endpoint, &up_slot)
+            && up_slot == proc_slot
+        ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void rs_active_add(struct rs_state *state, uint16_t svc_idx)
@@ -429,6 +448,7 @@ static void rs_format_reply(
         rs_write_u32_le(&response->payload[16], svc->endpoint);
         rs_write_u32_le(&response->payload[20], svc->instance_id);
         rs_write_u64_le(&response->payload[24], svc->checkpoint);
+        rs_write_u32_le(&response->payload[36], (uint32_t)svc->update_count);
     }
     rs_write_u32_le(&response->payload[32], aux0);
 }
@@ -879,6 +899,11 @@ static void rs_handle_up(
     svc->auto_ready = auto_ready;
     svc->has_hw_policy = has_hw_policy;
     svc->hw_policy = hw_policy;
+    svc->update_has_hw_policy = false;
+    svc->update_hw_transferred = false;
+    svc->update_endpoint = ENDPOINT_NONE;
+    svc->update_count = 0U;
+    rs_clear_bytes(&svc->update_hw_policy, sizeof(svc->update_hw_policy));
     svc->state = auto_ready ? RS_STATE_RUNNING : RS_STATE_STARTING;
     svc->state_policy = state_policy;
     svc->max_restarts = max_restarts;
@@ -1399,8 +1424,23 @@ static void rs_stop_service_slot(
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
 
+    if (svc->update_endpoint != ENDPOINT_NONE) {
+        if (
+            svc->update_hw_transferred
+            && svc->update_has_hw_policy
+            && backend->hw_policy_revoke != NULL
+        ) {
+            backend->hw_policy_revoke(
+                backend->context, svc->update_endpoint, &svc->update_hw_policy
+            );
+        }
+    }
     if (svc->endpoint != ENDPOINT_NONE) {
-        if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
+        if (
+            svc->has_hw_policy
+            && !svc->update_hw_transferred
+            && backend->hw_policy_revoke != NULL
+        ) {
             backend->hw_policy_revoke(backend->context, svc->endpoint, &svc->hw_policy);
         }
         if (svc->sched_max_prio != 0 && backend->sched_stop != NULL) {
@@ -1437,7 +1477,11 @@ static void rs_stop_service_slot(
     svc->checkpoint = 0;
     svc->has_checkpoint = false;
     svc->has_hw_policy = false;
+    svc->update_has_hw_policy = false;
+    svc->update_hw_transferred = false;
+    svc->update_endpoint = ENDPOINT_NONE;
     rs_clear_bytes(&svc->hw_policy, sizeof(svc->hw_policy));
+    rs_clear_bytes(&svc->update_hw_policy, sizeof(svc->update_hw_policy));
     svc->last_crashed_endpoint = ENDPOINT_NONE;
     rs_active_remove(state, svc_idx);
     (void)rs_notify_dependencies(
@@ -1770,6 +1814,7 @@ static void rs_handle_list(
         dst->sched_init_prio = svc->sched_init_prio;
         dst->sched_max_prio = svc->sched_max_prio;
         dst->label_length = svc->label_length;
+        dst->update_count = svc->update_count;
         dst->sched_quantum = svc->sched_quantum;
         for (uint8_t k = 0; k < svc->label_length && k < RS_LABEL_MAX_LENGTH; ++k) {
             dst->label[k] = svc->label[k];
@@ -1791,6 +1836,385 @@ static void rs_handle_list(
     }
     rs_clear_bytes(records, sizeof(state->list_scratch));
     rs_format_reply(response, RS_MESSAGE_LIST, RS_RESULT_OK, NULL, count);
+}
+
+static bool rs_lu_hw_transfer_now(
+    const struct rs_backend *backend,
+    struct rs_service *svc
+)
+{
+    if (svc->update_hw_transferred) {
+        return true;
+    }
+    if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
+        backend->hw_policy_revoke(backend->context, svc->endpoint, &svc->hw_policy);
+    }
+    if (svc->update_has_hw_policy && backend->hw_policy_apply != NULL) {
+        if (!backend->hw_policy_apply(backend->context, svc->update_endpoint, &svc->update_hw_policy)) {
+            if (svc->has_hw_policy && backend->hw_policy_apply != NULL) {
+                (void)backend->hw_policy_apply(backend->context, svc->endpoint, &svc->hw_policy);
+            }
+            return false;
+        }
+    }
+    svc->update_hw_transferred = true;
+    return true;
+}
+
+static void rs_lu_hw_restore_old(
+    const struct rs_backend *backend,
+    struct rs_service *svc
+)
+{
+    if (!svc->update_hw_transferred) {
+        return;
+    }
+    if (svc->update_has_hw_policy && backend->hw_policy_revoke != NULL) {
+        backend->hw_policy_revoke(
+            backend->context, svc->update_endpoint, &svc->update_hw_policy
+        );
+    }
+    if (svc->has_hw_policy && backend->hw_policy_apply != NULL) {
+        (void)backend->hw_policy_apply(backend->context, svc->endpoint, &svc->hw_policy);
+    }
+    svc->update_hw_transferred = false;
+}
+
+static void rs_lu_clear_staging(struct rs_service *svc)
+{
+    svc->update_endpoint = ENDPOINT_NONE;
+    svc->update_has_hw_policy = false;
+    svc->update_hw_transferred = false;
+    rs_clear_bytes(&svc->update_hw_policy, sizeof(svc->update_hw_policy));
+}
+
+static void rs_handle_update_begin(
+    struct rs_state *state,
+    const struct rs_backend *backend,
+    const struct ipc_message *request,
+    struct ipc_message *response
+)
+{
+    uint32_t lu_flags;
+    bool has_hw_override;
+    grant_t label_grant;
+    uint32_t label_len;
+    endpoint_t old_ep;
+    endpoint_t new_ep;
+    grant_t hw_grant = GRANT_NONE;
+    uint32_t hw_len = 0U;
+    struct rs_hw_policy hw_policy;
+    char label[RS_LABEL_BUFFER_SIZE];
+    enum rs_result err = RS_RESULT_OK;
+    int16_t svc_idx;
+    struct rs_service *svc;
+
+    if (request->source != state->admin_endpoint) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_ACCESS, NULL, 0);
+        return;
+    }
+    lu_flags = rs_read_u32_le(&request->payload[4]);
+    has_hw_override = (lu_flags & RS_LU_FLAG_HW_POLICY) != 0U;
+    if (
+        (lu_flags & ~(RS_LU_FLAG_HW_POLICY | RS_LU_FLAG_STATELESS)) != 0U
+        || (!has_hw_override && !rs_bytes_are_zero(&request->payload[24], 24))
+        || (has_hw_override && !rs_bytes_are_zero(&request->payload[32], 16))
+    ) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_MALFORMED, NULL, 0);
+        return;
+    }
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
+    label_len = rs_read_u32_le(&request->payload[12]);
+    old_ep = (endpoint_t)rs_read_u32_le(&request->payload[16]);
+    new_ep = (endpoint_t)rs_read_u32_le(&request->payload[20]);
+    if (
+        !rs_unpack_canonical_endpoint(old_ep, NULL)
+        || !rs_unpack_canonical_endpoint(new_ep, NULL)
+        || new_ep == state->self_endpoint
+        || new_ep == state->admin_endpoint
+        || new_ep == old_ep
+    ) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_MALFORMED, NULL, 0);
+        return;
+    }
+    rs_clear_bytes(&hw_policy, sizeof(hw_policy));
+    if (has_hw_override) {
+        hw_grant = (grant_t)rs_read_u32_le(&request->payload[24]);
+        hw_len = rs_read_u32_le(&request->payload[28]);
+        if (hw_grant == 0U || hw_grant == GRANT_NONE || hw_len != sizeof(hw_policy)) {
+            rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_MALFORMED, NULL, 0);
+            return;
+        }
+        if (
+            !backend->copy_label_from_caller(
+                backend->context, request->source, hw_grant,
+                (uint8_t *)&hw_policy, sizeof(hw_policy)
+            )
+        ) {
+            rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_GRANT, NULL, 0);
+            return;
+        }
+        if (!rs_hw_policy_is_valid(&hw_policy)) {
+            rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_MALFORMED, NULL, 0);
+            return;
+        }
+    }
+    if (
+        !rs_copy_validated_label(
+            backend, request->source, label_grant, label_len, false, label, &err
+        )
+    ) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, err, NULL, 0);
+        return;
+    }
+    svc_idx = rs_find_service_by_label(state, label, label_len);
+    if (svc_idx < 0) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_NOT_FOUND, NULL, 0);
+        return;
+    }
+    svc = &state->services[svc_idx];
+    if (
+        svc->state != RS_STATE_RUNNING
+        || svc->update_endpoint != ENDPOINT_NONE
+        || ((lu_flags & RS_LU_FLAG_STATELESS) != 0U
+            && (svc->has_hw_policy || has_hw_override))
+    ) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_STATE, svc, 0);
+        return;
+    }
+    if (svc->endpoint != old_ep) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_STALE, svc, 0);
+        return;
+    }
+    if (rs_endpoint_is_bound(state, new_ep, -1)) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_EXISTS, svc, 0);
+        return;
+    }
+    svc->state = RS_STATE_UPDATING;
+    svc->update_endpoint = new_ep;
+    svc->update_hw_transferred = false;
+    if (has_hw_override) {
+        svc->update_has_hw_policy = true;
+        svc->update_hw_policy = hw_policy;
+    } else {
+        svc->update_has_hw_policy = svc->has_hw_policy;
+        svc->update_hw_policy = svc->hw_policy;
+    }
+    rs_format_reply(response, RS_MESSAGE_UPDATE_BEGIN, RS_RESULT_OK, svc, 0);
+}
+
+static bool rs_lu_parse_pair_request(
+    struct rs_state *state,
+    const struct rs_backend *backend,
+    const struct ipc_message *request,
+    uint32_t msg_type,
+    bool allow_aux_flags,
+    int16_t *svc_idx_out,
+    struct ipc_message *response
+)
+{
+    grant_t label_grant;
+    uint32_t label_len;
+    endpoint_t old_ep;
+    endpoint_t new_ep;
+    char label[RS_LABEL_BUFFER_SIZE];
+    enum rs_result err = RS_RESULT_OK;
+    int16_t svc_idx;
+    struct rs_service *svc;
+
+    if (request->source != state->admin_endpoint) {
+        rs_format_reply(response, msg_type, RS_RESULT_ACCESS, NULL, 0);
+        return false;
+    }
+    if (
+        (!allow_aux_flags && rs_read_u32_le(&request->payload[4]) != 0U)
+        || !rs_bytes_are_zero(&request->payload[24], 24)
+    ) {
+        rs_format_reply(response, msg_type, RS_RESULT_MALFORMED, NULL, 0);
+        return false;
+    }
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
+    label_len = rs_read_u32_le(&request->payload[12]);
+    old_ep = (endpoint_t)rs_read_u32_le(&request->payload[16]);
+    new_ep = (endpoint_t)rs_read_u32_le(&request->payload[20]);
+    if (
+        !rs_unpack_canonical_endpoint(old_ep, NULL)
+        || !rs_unpack_canonical_endpoint(new_ep, NULL)
+    ) {
+        rs_format_reply(response, msg_type, RS_RESULT_MALFORMED, NULL, 0);
+        return false;
+    }
+    if (
+        !rs_copy_validated_label(
+            backend, request->source, label_grant, label_len, false, label, &err
+        )
+    ) {
+        rs_format_reply(response, msg_type, err, NULL, 0);
+        return false;
+    }
+    svc_idx = rs_find_service_by_label(state, label, label_len);
+    if (svc_idx < 0) {
+        rs_format_reply(response, msg_type, RS_RESULT_NOT_FOUND, NULL, 0);
+        return false;
+    }
+    svc = &state->services[svc_idx];
+    if (svc->state != RS_STATE_UPDATING) {
+        rs_format_reply(response, msg_type, RS_RESULT_STATE, svc, 0);
+        return false;
+    }
+    if (svc->endpoint != old_ep || svc->update_endpoint != new_ep) {
+        rs_format_reply(response, msg_type, RS_RESULT_STALE, svc, 0);
+        return false;
+    }
+    *svc_idx_out = svc_idx;
+    return true;
+}
+
+static void rs_handle_update_transfer(
+    struct rs_state *state,
+    const struct rs_backend *backend,
+    const struct ipc_message *request,
+    struct ipc_message *response
+)
+{
+    int16_t svc_idx = -1;
+    struct rs_service *svc;
+
+    if (
+        !rs_lu_parse_pair_request(
+            state, backend, request, RS_MESSAGE_UPDATE_TRANSFER, false, &svc_idx, response
+        )
+    ) {
+        return;
+    }
+    svc = &state->services[svc_idx];
+    if (svc->update_hw_transferred) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_TRANSFER, RS_RESULT_STATE, svc, 0);
+        return;
+    }
+    if (!rs_lu_hw_transfer_now(backend, svc)) {
+        rs_format_reply(response, RS_MESSAGE_UPDATE_TRANSFER, RS_RESULT_BACKEND, svc, 0);
+        return;
+    }
+    rs_format_reply(response, RS_MESSAGE_UPDATE_TRANSFER, RS_RESULT_OK, svc, 0);
+}
+
+static void rs_handle_update_commit(
+    struct rs_state *state,
+    const struct rs_backend *backend,
+    const struct ipc_message *request,
+    struct ipc_message *response
+)
+{
+    int16_t svc_idx = -1;
+    struct rs_service *svc;
+    endpoint_t old_ep;
+    endpoint_t new_ep;
+    bool transferred_here = false;
+    char key_buf[DS_KEY_BUFFER_SIZE];
+    size_t key_len;
+
+    if (
+        !rs_lu_parse_pair_request(
+            state, backend, request, RS_MESSAGE_UPDATE_COMMIT, false, &svc_idx, response
+        )
+    ) {
+        return;
+    }
+    svc = &state->services[svc_idx];
+    old_ep = svc->endpoint;
+    new_ep = svc->update_endpoint;
+
+    if (!svc->update_hw_transferred) {
+        if (!rs_lu_hw_transfer_now(backend, svc)) {
+            rs_format_reply(response, RS_MESSAGE_UPDATE_COMMIT, RS_RESULT_BACKEND, svc, 0);
+            return;
+        }
+        transferred_here = true;
+    }
+
+    /* Zero-gap DS rotation: publish service.<label> -> new_ep BEFORE purging old_ep. */
+    key_len = rs_build_prefixed_key("service.", 8, svc->label, svc->label_length, key_buf);
+    if (backend->ds_publish_endpoint != NULL) {
+        if (
+            !backend->ds_publish_endpoint(
+                backend->context, key_buf, key_len, new_ep, new_ep, true
+            )
+        ) {
+            if (transferred_here) {
+                rs_lu_hw_restore_old(backend, svc);
+            }
+            rs_format_reply(response, RS_MESSAGE_UPDATE_COMMIT, RS_RESULT_BACKEND, svc, 0);
+            return;
+        }
+    }
+    if (svc->sched_max_prio != 0U && backend->sched_start != NULL) {
+        if (
+            !backend->sched_start(
+                backend->context, new_ep,
+                svc->sched_max_prio, svc->sched_init_prio, svc->sched_quantum
+            )
+        ) {
+            if (backend->ds_publish_endpoint != NULL) {
+                (void)backend->ds_publish_endpoint(
+                    backend->context, key_buf, key_len, old_ep, old_ep, true
+                );
+            }
+            if (transferred_here) {
+                rs_lu_hw_restore_old(backend, svc);
+            }
+            rs_format_reply(response, RS_MESSAGE_UPDATE_COMMIT, RS_RESULT_BACKEND, svc, 0);
+            return;
+        }
+    }
+    if (svc->sched_max_prio != 0U && backend->sched_stop != NULL) {
+        (void)backend->sched_stop(backend->context, old_ep);
+    }
+    if (backend->ds_purge_owner != NULL) {
+        (void)backend->ds_purge_owner(backend->context, old_ep);
+    }
+    rs_purge_dependency_subscriber(state, old_ep);
+    rs_unbind_endpoint(state, svc_idx);
+    rs_bind_endpoint(state, svc_idx, new_ep);
+
+    svc->has_hw_policy = svc->update_has_hw_policy;
+    svc->hw_policy = svc->update_hw_policy;
+    rs_lu_clear_staging(svc);
+    svc->state = RS_STATE_RUNNING;
+    svc->missed_heartbeats = 0U;
+    svc->last_crashed_endpoint = ENDPOINT_NONE;
+    ++svc->instance_id;
+    if (svc->update_count < UINT16_MAX) {
+        ++svc->update_count;
+    }
+    (void)rs_notify_dependencies(
+        state, backend, svc->label, svc->label_length, RS_EVENT_UPDATE
+    );
+    rs_format_reply(response, RS_MESSAGE_UPDATE_COMMIT, RS_RESULT_OK, svc, 1U);
+}
+
+static void rs_handle_update_abort(
+    struct rs_state *state,
+    const struct rs_backend *backend,
+    const struct ipc_message *request,
+    struct ipc_message *response
+)
+{
+    int16_t svc_idx = -1;
+    struct rs_service *svc;
+
+    if (
+        !rs_lu_parse_pair_request(
+            state, backend, request, RS_MESSAGE_UPDATE_ABORT, true, &svc_idx, response
+        )
+    ) {
+        return;
+    }
+    svc = &state->services[svc_idx];
+    rs_lu_hw_restore_old(backend, svc);
+    rs_lu_clear_staging(svc);
+    svc->state = RS_STATE_RUNNING;
+    rs_format_reply(response, RS_MESSAGE_UPDATE_ABORT, RS_RESULT_OK, svc, 0U);
 }
 
 void rs_handle_request(
@@ -1884,6 +2308,30 @@ void rs_handle_request(
         break;
     case RS_MESSAGE_SHUTDOWN:
         rs_handle_shutdown(state, backend, request, response);
+        break;
+    case RS_MESSAGE_UPDATE_BEGIN:
+        if (state->shutting_down) {
+            rs_format_reply(response, request->type, RS_RESULT_STATE, NULL, 0);
+            break;
+        }
+        rs_handle_update_begin(state, backend, request, response);
+        break;
+    case RS_MESSAGE_UPDATE_TRANSFER:
+        if (state->shutting_down) {
+            rs_format_reply(response, request->type, RS_RESULT_STATE, NULL, 0);
+            break;
+        }
+        rs_handle_update_transfer(state, backend, request, response);
+        break;
+    case RS_MESSAGE_UPDATE_COMMIT:
+        if (state->shutting_down) {
+            rs_format_reply(response, request->type, RS_RESULT_STATE, NULL, 0);
+            break;
+        }
+        rs_handle_update_commit(state, backend, request, response);
+        break;
+    case RS_MESSAGE_UPDATE_ABORT:
+        rs_handle_update_abort(state, backend, request, response);
         break;
     default:
         rs_format_reply(response, request->type, RS_RESULT_BAD_TYPE, NULL, 0);

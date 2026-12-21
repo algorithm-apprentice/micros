@@ -315,6 +315,7 @@ void micros_service_main(void)
                 || kind == PM_COORDINATOR_RESPONSE_EXEC_COMMITTED
                 || kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
                 || kind == PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
+                || kind == PM_COORDINATOR_RESPONSE_SERVICE_PENDING
             ) {
                 if (micros_runtime_receive(ENDPOINT_ANY, &message)
                     != SYSCALL_ABI_OK) {

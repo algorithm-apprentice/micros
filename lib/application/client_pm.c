@@ -2612,37 +2612,44 @@ static size_t application_client_cstr_len(const char *s, size_t max_len)
     return n;
 }
 
-static enum app_client_error application_client_service_call(
+static enum app_client_error application_client_service_call_ex(
     uint32_t op,
-    const uint8_t *payload_buf,
+    void *payload_buf,
     size_t payload_len,
+    uint32_t grant_perms,
     uint32_t arg0,
     uint32_t arg1,
     struct app_service_status *status_out,
+    uint32_t *aux0_out,
+    uint32_t *aux1_out,
     struct app_pm_result *result
 )
 {
     struct ipc_message message;
-    grant_t grant = GRANT_NONE;
+    grant_t grant = 0U;
+    bool has_grant = false;
     enum app_client_error error;
     int32_t service_result;
-    bool revoked;
+    bool revoked = true;
 
-    if (
-        micros_runtime_grant_create(
-            micros_application_pm_endpoint,
-            (uintptr_t)payload_buf,
-            payload_len,
-            GRANT_PERMISSION_READ,
-            &grant
-        ) != SYSCALL_ABI_OK
-        || grant == GRANT_NONE
-    ) {
-        return APP_CLIENT_ERROR_RUNTIME;
+    if (payload_len > 0U) {
+        if (
+            payload_buf == NULL
+            || micros_runtime_grant_create(
+                micros_application_pm_endpoint,
+                (uintptr_t)payload_buf,
+                payload_len,
+                grant_perms,
+                &grant
+            ) != SYSCALL_ABI_OK
+            || grant == 0U
+            || grant == GRANT_NONE
+        ) {
+            return APP_CLIENT_ERROR_RUNTIME;
+        }
+        application_client_pin_buffer((uintptr_t)payload_buf, payload_len, grant_perms);
+        has_grant = true;
     }
-    application_client_pin_buffer(
-        (uintptr_t)payload_buf, payload_len, GRANT_PERMISSION_READ
-    );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_SERVICE;
     application_client_write_u32(&message.payload[0], PM_PROTOCOL_VERSION);
@@ -2653,7 +2660,9 @@ static enum app_client_error application_client_service_call(
     application_client_write_u32(&message.payload[20], arg1);
 
     error = application_client_pm_call(&message);
-    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
+    if (has_grant) {
+        revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
+    }
     if (error != APP_CLIENT_OK) {
         return error;
     }
@@ -2670,14 +2679,23 @@ static enum app_client_error application_client_service_call(
         || service_result < PM_RESULT_SANDBOX
         || service_result > PM_RESULT_OK
         || application_client_read_u32(&message.payload[12]) != 0
-        || !application_client_bytes_zero(&message.payload[36], 12)
+        || !application_client_bytes_zero(&message.payload[44], 4)
     ) {
         return APP_CLIENT_ERROR_PROTOCOL;
     }
     application_client_clear(result, sizeof(*result));
     result->result = (enum pm_result)service_result;
     if (service_result == PM_RESULT_OK) {
+        uint32_t aux0 = application_client_read_u32(&message.payload[36]);
+        uint32_t aux1 = application_client_read_u32(&message.payload[40]);
+
         result->pid = application_client_read_u64(&message.payload[16]);
+        if (aux0_out != NULL) {
+            *aux0_out = aux0;
+        }
+        if (aux1_out != NULL) {
+            *aux1_out = aux1;
+        }
         if (status_out != NULL) {
             application_client_clear(status_out, sizeof(*status_out));
             status_out->pid = result->pid;
@@ -2687,44 +2705,70 @@ static enum app_client_error application_client_service_call(
             status_out->state_policy = message.payload[27];
             status_out->instance_id = application_client_read_u32(&message.payload[28]);
             status_out->endpoint = (endpoint_t)application_client_read_u32(&message.payload[32]);
+            status_out->update_count = aux0;
+            status_out->lu_abort_reason = aux1;
         }
-    } else if (!application_client_bytes_zero(&message.payload[16], 20)) {
-        return APP_CLIENT_ERROR_PROTOCOL;
+    } else {
+        uint32_t aux1 = application_client_read_u32(&message.payload[40]);
+
+        if (!application_client_bytes_zero(&message.payload[16], 24)) {
+            return APP_CLIENT_ERROR_PROTOCOL;
+        }
+        if (aux0_out != NULL) {
+            *aux0_out = 0U;
+        }
+        if (aux1_out != NULL) {
+            *aux1_out = aux1;
+        }
+        if (status_out != NULL) {
+            application_client_clear(status_out, sizeof(*status_out));
+            status_out->lu_abort_reason = aux1;
+        }
     }
     return APP_CLIENT_OK;
 }
 
-enum app_client_error app_service_up_hw(
-    const char *label,
-    const char *path,
-    const char *const argv[],
-    size_t argc,
-    uint8_t max_restarts,
-    uint8_t state_policy,
-    const struct rs_hw_policy *hw_policy,
+static enum app_client_error application_client_service_call(
+    uint32_t op,
+    const uint8_t *payload_buf,
+    size_t payload_len,
+    uint32_t arg0,
+    uint32_t arg1,
     struct app_service_status *status_out,
     struct app_pm_result *result
 )
 {
-    uint8_t buf[
-        PM_SERVICE_UP_HEADER_SIZE
-        + PM_SERVICE_CMDLINE_MAX
-        + PM_SERVICE_HW_POLICY_SIZE
-    ];
+    return application_client_service_call_ex(
+        op, (void *)(uintptr_t)payload_buf, payload_len,
+        GRANT_PERMISSION_READ, arg0, arg1, status_out, NULL, NULL, result
+    );
+}
+
+static enum app_client_error application_client_build_service_spec(
+    uint8_t *buf,
+    size_t cap,
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint8_t lu_flags,
+    const struct rs_hw_policy *hw_policy,
+    size_t *len_out
+)
+{
     size_t label_len;
     size_t path_len;
     size_t pos = PM_SERVICE_UP_HEADER_SIZE;
     size_t cmd_len;
 
     if (
-        label == NULL
+        buf == NULL
+        || len_out == NULL
+        || label == NULL
         || path == NULL
         || argv == NULL
-        || result == NULL
         || argc == 0
         || argc > PM_SERVICE_MAX_ARGC
-        || max_restarts > 16U
-        || state_policy > 1U
         || path[0] != '/'
     ) {
         return APP_CLIENT_ERROR_ARGUMENT;
@@ -2737,7 +2781,7 @@ enum app_client_error app_service_up_hw(
     if (path_len == 0 || path_len + 1U > PM_SERVICE_CMDLINE_MAX) {
         return APP_CLIENT_ERROR_ARGUMENT;
     }
-    application_client_clear(buf, sizeof(buf));
+    application_client_clear(buf, cap);
     for (size_t i = 0; i < label_len; ++i) {
         buf[i] = (uint8_t)label[i];
     }
@@ -2763,13 +2807,50 @@ enum app_client_error app_service_up_hw(
     cmd_len = pos - PM_SERVICE_UP_HEADER_SIZE;
     buf[34] = (uint8_t)cmd_len;
     buf[35] = (uint8_t)(cmd_len >> 8);
+    buf[37] = lu_flags;
     if (hw_policy != NULL) {
         const uint8_t *hw_bytes = (const uint8_t *)hw_policy;
 
+        if (pos + sizeof(*hw_policy) > cap) {
+            return APP_CLIENT_ERROR_ARGUMENT;
+        }
         buf[36] = PM_SERVICE_UP_HW_FLAG_PRESENT;
         for (size_t i = 0; i < sizeof(*hw_policy); ++i) {
             buf[pos++] = hw_bytes[i];
         }
+    }
+    *len_out = pos;
+    return APP_CLIENT_OK;
+}
+
+enum app_client_error app_service_up_hw(
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    const struct rs_hw_policy *hw_policy,
+    struct app_service_status *status_out,
+    struct app_pm_result *result
+)
+{
+    uint8_t buf[
+        PM_SERVICE_UP_HEADER_SIZE
+        + PM_SERVICE_CMDLINE_MAX
+        + PM_SERVICE_HW_POLICY_SIZE
+    ];
+    size_t pos = 0U;
+    enum app_client_error err;
+
+    if (result == NULL || max_restarts > 16U || state_policy > 1U) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    err = application_client_build_service_spec(
+        buf, sizeof(buf), label, path, argv, argc, 0U, hw_policy, &pos
+    );
+    if (err != APP_CLIENT_OK) {
+        return err;
     }
     return application_client_service_call(
         PM_SERVICE_OP_UP,
@@ -2777,6 +2858,52 @@ enum app_client_error app_service_up_hw(
         pos,
         max_restarts,
         state_policy,
+        status_out,
+        result
+    );
+}
+
+enum app_client_error app_service_update_hw(
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint32_t timeout_ms,
+    uint8_t lu_flags,
+    const struct rs_hw_policy *hw_policy,
+    struct app_service_status *status_out,
+    struct app_pm_result *result
+)
+{
+    uint8_t buf[
+        PM_SERVICE_UP_HEADER_SIZE
+        + PM_SERVICE_CMDLINE_MAX
+        + PM_SERVICE_HW_POLICY_SIZE
+    ];
+    size_t pos = 0U;
+    enum app_client_error err;
+
+    if (
+        result == NULL
+        || (lu_flags & ~PM_SERVICE_LU_FLAG_STATELESS) != 0U
+        || (timeout_ms != 0U
+            && (timeout_ms < PM_SERVICE_LU_TIMEOUT_MIN_MS
+                || timeout_ms > PM_SERVICE_LU_TIMEOUT_MAX_MS))
+    ) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    err = application_client_build_service_spec(
+        buf, sizeof(buf), label, path, argv, argc, lu_flags, hw_policy, &pos
+    );
+    if (err != APP_CLIENT_OK) {
+        return err;
+    }
+    return application_client_service_call(
+        PM_SERVICE_OP_UPDATE,
+        buf,
+        pos,
+        timeout_ms,
+        0U,
         status_out,
         result
     );
@@ -2828,6 +2955,133 @@ enum app_client_error app_service_control(
     return application_client_service_call(
         op, lbuf, label_len, 0U, 0U, status_out, result
     );
+}
+
+enum app_client_error app_service_lu_await(
+    void *buf,
+    size_t buf_cap,
+    size_t *len_out,
+    uint32_t *ver_out,
+    uint32_t *outcome_out,
+    struct app_pm_result *result
+)
+{
+    uint32_t aux0 = 0U;
+    uint32_t aux1 = 0U;
+    enum app_client_error err;
+
+    if (
+        result == NULL
+        || buf_cap > PM_SERVICE_LU_STATE_MAX
+        || (buf_cap > 0U && buf == NULL)
+    ) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    err = application_client_service_call_ex(
+        PM_SERVICE_OP_LU_AWAIT,
+        buf_cap > 0U ? buf : NULL,
+        buf_cap,
+        GRANT_PERMISSION_WRITE,
+        0U,
+        0U,
+        NULL,
+        &aux0,
+        &aux1,
+        result
+    );
+    if (err != APP_CLIENT_OK) {
+        return err;
+    }
+    if (result->result == PM_RESULT_OK) {
+        if (len_out != NULL) {
+            *len_out = (size_t)aux0;
+        }
+        if (ver_out != NULL) {
+            *ver_out = aux1;
+        }
+        if (outcome_out != NULL) {
+            *outcome_out = PM_LU_OUTCOME_NONE;
+        }
+    } else if (outcome_out != NULL) {
+        *outcome_out = PM_LU_OUTCOME_ROLLBACK;
+    }
+    return APP_CLIENT_OK;
+}
+
+enum app_client_error app_service_lu_handoff(
+    const void *buf,
+    size_t len,
+    uint32_t version,
+    uint32_t *outcome_out,
+    struct app_pm_result *result
+)
+{
+    uint32_t aux0 = 0U;
+    enum app_client_error err;
+
+    if (result == NULL || len > PM_SERVICE_LU_STATE_MAX || (len > 0U && buf == NULL)) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    err = application_client_service_call_ex(
+        PM_SERVICE_OP_LU_HANDOFF,
+        len > 0U ? (void *)(uintptr_t)buf : NULL,
+        len,
+        GRANT_PERMISSION_READ,
+        version,
+        0U,
+        NULL,
+        &aux0,
+        NULL,
+        result
+    );
+    if (err == APP_CLIENT_OK && outcome_out != NULL) {
+        *outcome_out = result->result == PM_RESULT_OK ? aux0 : 0U;
+    }
+    return err;
+}
+
+enum app_client_error app_service_lu_refuse(
+    uint32_t reason,
+    struct app_pm_result *result
+)
+{
+    if (result == NULL) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_service_call_ex(
+        PM_SERVICE_OP_LU_REFUSE, NULL, 0U, 0U, reason, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum app_client_error app_service_lu_commit(
+    bool commit_ok,
+    uint32_t fail_code,
+    uint32_t *outcome_out,
+    struct app_pm_result *result
+)
+{
+    uint32_t aux0 = 0U;
+    enum app_client_error err;
+
+    if (result == NULL || (commit_ok && fail_code != 0U)) {
+        return APP_CLIENT_ERROR_ARGUMENT;
+    }
+    err = application_client_service_call_ex(
+        PM_SERVICE_OP_LU_COMMIT,
+        NULL,
+        0U,
+        0U,
+        commit_ok ? 1U : 0U,
+        commit_ok ? 0U : fail_code,
+        NULL,
+        &aux0,
+        NULL,
+        result
+    );
+    if (err == APP_CLIENT_OK && outcome_out != NULL) {
+        *outcome_out = result->result == PM_RESULT_OK ? aux0 : 0U;
+    }
+    return err;
 }
 
 enum app_client_error app_pm_sandbox(

@@ -1149,10 +1149,245 @@ static bool test_rs_dynamic_hw_driver_policy(void)
     return true;
 }
 
+static bool test_rs_live_update_commit_rollback_and_hw_policy(void)
+{
+    struct rs_state st;
+    struct mock_rs_env env;
+    struct rs_backend backend;
+    struct ipc_message req;
+    struct ipc_message rep;
+    struct rs_hw_policy hw_old;
+    struct rs_hw_policy hw_new;
+    endpoint_t rs_ep = make_ep(11, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t sub_ep = make_ep(6, 1);
+    endpoint_t d1 = make_ep(14, 1);
+    endpoint_t d2 = make_ep(15, 1);
+    endpoint_t d3 = make_ep(16, 1);
+
+    memset(&env, 0, sizeof(env));
+    env.rs_ep = rs_ep;
+    backend = make_backend(&env);
+    backend.copy_to_caller = mock_rs_copy_to_caller;
+    backend.hw_policy_apply = mock_hw_apply;
+    backend.hw_policy_revoke = mock_hw_revoke;
+    EXPECT_TRUE(rs_state_initialize(&st, rs_ep, admin_ep));
+
+    /* Subscribe to "rng" dependency notifications */
+    env.grant_label = "rng";
+    memset(&req, 0, sizeof(req));
+    req.source = sub_ep;
+    req.type = RS_MESSAGE_SUBSCRIBE_DEP;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+
+    memset(&hw_old, 0, sizeof(hw_old));
+    hw_old.mmio_base = UINT64_C(0x10007000);
+    hw_old.mmio_length = UINT64_C(0x1000);
+    hw_old.quiesce_offset = UINT32_C(0x70);
+    hw_old.max_dma_pages = 1U;
+    env.grant_hw = &hw_old;
+
+    req = make_up(admin_ep, 3, d1, RS_POLICY_DISCARD, 2, 5, 6, 20000, 0);
+    write_u32(&req.payload[4], RS_UP_FLAG_ADMIN_READY | RS_UP_FLAG_HW_POLICY);
+    write_u32(&req.payload[36], 2U);
+    write_u32(&req.payload[40], (uint32_t)sizeof(hw_old));
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == RS_STATE_RUNNING);
+    EXPECT_TRUE(read_u32(&rep.payload[36]) == 0U);
+    /* Seed an extra DS key owned by d1 to verify publish-before-purge on commit. */
+    mock_ds_put(&env, "rng.aux", 7, d1, 0xabcdU);
+
+    /* Non-admin UPDATE_BEGIN rejected */
+    memset(&req, 0, sizeof(req));
+    req.source = sub_ep;
+    req.type = RS_MESSAGE_UPDATE_BEGIN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d1);
+    write_u32(&req.payload[20], d2);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_ACCESS);
+
+    /* 1. Full rollback flow: BEGIN -> TRANSFER -> ABORT restores d1 HW policy and state */
+    memset(&hw_new, 0, sizeof(hw_new));
+    hw_new.mmio_base = UINT64_C(0x10007000);
+    hw_new.mmio_length = UINT64_C(0x1000);
+    hw_new.quiesce_offset = UINT32_C(0x70);
+    hw_new.max_dma_pages = 2U;
+    env.grant_hw = &hw_new;
+
+    req.source = admin_ep;
+    write_u32(&req.payload[4], RS_LU_FLAG_HW_POLICY);
+    write_u32(&req.payload[24], 2U);
+    write_u32(&req.payload[28], (uint32_t)sizeof(hw_new));
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == RS_STATE_UPDATING);
+    /* Old HW policy NOT yet revoked until UPDATE_TRANSFER */
+    EXPECT_TRUE(env.hw_revoke_calls == 0U && env.hw_apply_calls == 1U);
+
+    /* Duplicate UPDATE_BEGIN while UPDATING rejected */
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_STATE);
+
+    /* UPDATE_TRANSFER revokes d1 and applies hw_new to d2 */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_TRANSFER;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d1);
+    write_u32(&req.payload[20], d2);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(env.hw_revoke_calls == 1U && env.last_hw_revoke_ep == d1);
+    EXPECT_TRUE(env.hw_apply_calls == 2U && env.last_hw_apply_ep == d2);
+    EXPECT_TRUE(env.last_hw_policy.max_dma_pages == 2U);
+
+    /* UPDATE_ABORT revokes d2 and restores hw_old back to d1, leaving instance/restarts/updates untouched */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_ABORT;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], 1U);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d1);
+    write_u32(&req.payload[20], d2);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == RS_STATE_RUNNING);
+    EXPECT_TRUE(read_u32(&rep.payload[16]) == d1);
+    EXPECT_TRUE(read_u32(&rep.payload[20]) == 1U);
+    EXPECT_TRUE(rep.payload[14] == 0U);
+    EXPECT_TRUE(read_u32(&rep.payload[36]) == 0U);
+    EXPECT_TRUE(env.hw_revoke_calls == 2U && env.last_hw_revoke_ep == d2);
+    EXPECT_TRUE(env.hw_apply_calls == 3U && env.last_hw_apply_ep == d1);
+    EXPECT_TRUE(env.last_hw_policy.max_dma_pages == 1U);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11) != NULL);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11)->value == d1);
+
+    /* 2. Successful Live Update: BEGIN -> TRANSFER -> COMMIT rotates DS, fires RS_EVENT_UPDATE, bumps update_count */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_BEGIN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d1);
+    write_u32(&req.payload[20], d2);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK && rep.payload[12] == RS_STATE_UPDATING);
+
+    /* TRANSFER hw_apply failure must restore old policy to d1 */
+    env.fail_hw_apply = true;
+    req.type = RS_MESSAGE_UPDATE_TRANSFER;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_BACKEND);
+    EXPECT_TRUE(!st.services[0].update_hw_transferred);
+    env.fail_hw_apply = false;
+
+    req.type = RS_MESSAGE_UPDATE_TRANSFER;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(env.last_hw_revoke_ep == d1 && env.last_hw_apply_ep == d2);
+
+    /* COMMIT sched_start failure must restore DS back to d1 */
+    env.fail_sched_start = true;
+    req.type = RS_MESSAGE_UPDATE_COMMIT;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_BACKEND);
+    EXPECT_TRUE(st.services[0].state == RS_STATE_UPDATING);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11)->value == d1);
+    env.fail_sched_start = false;
+
+    req.type = RS_MESSAGE_UPDATE_COMMIT;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == RS_STATE_RUNNING);
+    EXPECT_TRUE(rep.payload[14] == 0U); /* restart_count stays 0 */
+    EXPECT_TRUE(read_u32(&rep.payload[16]) == d2);
+    EXPECT_TRUE(read_u32(&rep.payload[20]) == 2U); /* instance_id bumped */
+    EXPECT_TRUE(read_u32(&rep.payload[36]) == 1U); /* update_count bumped */
+    EXPECT_TRUE(env.last_notified_mask == RS_EVENT_UPDATE);
+    /* service.rng owned by d2, old d1 aux key purged, old d1 slot unbound cleanly */
+    EXPECT_TRUE(st.endpoint_index[14] == -1);
+    EXPECT_TRUE(st.endpoint_index[15] == 0);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11) != NULL);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11)->owner == d2);
+    EXPECT_TRUE(mock_ds_find(&env, "service.rng", 11)->value == d2);
+    EXPECT_TRUE(mock_ds_find(&env, "rng.aux", 7) == NULL);
+
+    /* RS_MESSAGE_LIST reports update_count == 1 */
+    mock_rs_listed_bytes = 0;
+    memset(mock_rs_listed, 0, sizeof(mock_rs_listed));
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_LIST;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 4U * RS_SERVICE_INFO_SIZE);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(read_u32(&rep.payload[32]) == 1U);
+    EXPECT_TRUE(mock_rs_listed[0].endpoint == d2);
+    EXPECT_TRUE(mock_rs_listed[0].instance_id == 2U);
+    EXPECT_TRUE(mock_rs_listed[0].restart_count == 0U);
+    EXPECT_TRUE(mock_rs_listed[0].update_count == 1U);
+
+    /* 2b. Stateless update on a HW-policy service must be rejected (RS_RESULT_STATE) */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_BEGIN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], RS_LU_FLAG_STATELESS);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d2);
+    write_u32(&req.payload[20], d3);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_STATE);
+
+    /* 3. DOWN while UPDATING after TRANSFER revokes d3 policy without double-revoking d2 */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_UPDATE_BEGIN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    write_u32(&req.payload[16], d2);
+    write_u32(&req.payload[20], d3);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    req.type = RS_MESSAGE_UPDATE_TRANSFER;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+
+    size_t revokes_before = env.hw_revoke_calls;
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = RS_MESSAGE_DOWN;
+    write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1U);
+    write_u32(&req.payload[12], 3U);
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
+    EXPECT_TRUE(env.hw_revoke_calls == revokes_before + 1U && env.last_hw_revoke_ep == d3);
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_rs_dynamic_hw_driver_policy()
+        || !test_rs_live_update_commit_rollback_and_hw_policy()
         ||
         !test_preserve_and_discard_lifecycle()
         || !test_preserve_failed_purges_state_and_reup_clean()

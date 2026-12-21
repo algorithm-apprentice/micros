@@ -822,11 +822,24 @@ micros_runtime_result_t micros_runtime_call(
             uint32_t op = read_u32(message->payload + 4);
             uint32_t grant = read_u32(message->payload + 8);
             uint32_t req_size = read_u32(message->payload + 12);
+            uint32_t arg0 = read_u32(message->payload + 16);
 
-            valid = grant == runtime.grant && runtime.grant_active
-                && runtime.grant_length == req_size
-                && (op == PM_SERVICE_OP_UP || op == PM_SERVICE_OP_QUERY
-                    || op == PM_SERVICE_OP_RESTART || op == PM_SERVICE_OP_DOWN);
+            if (
+                op == PM_SERVICE_OP_UP || op == PM_SERVICE_OP_QUERY
+                || op == PM_SERVICE_OP_RESTART || op == PM_SERVICE_OP_DOWN
+                || op == PM_SERVICE_OP_UPDATE
+            ) {
+                valid = grant == runtime.grant && runtime.grant_active
+                    && runtime.grant_length == req_size;
+            } else if (op == PM_SERVICE_OP_LU_AWAIT || op == PM_SERVICE_OP_LU_HANDOFF) {
+                valid = (req_size == 0U && grant == 0U)
+                    || (grant == runtime.grant && runtime.grant_active
+                        && runtime.grant_length == req_size);
+            } else if (op == PM_SERVICE_OP_LU_REFUSE || op == PM_SERVICE_OP_LU_COMMIT) {
+                valid = grant == 0U && req_size == 0U;
+            } else {
+                valid = false;
+            }
             if (valid) {
                 clear_bytes(message, sizeof(*message));
                 message->source = micros_application_pm_endpoint;
@@ -834,13 +847,29 @@ micros_runtime_result_t micros_runtime_call(
                 write_u32(message->payload + 0, PM_PROTOCOL_VERSION);
                 write_u32(message->payload + 4, PM_MESSAGE_SERVICE);
                 write_u32(message->payload + 8, (uint32_t)(int32_t)PM_RESULT_OK);
-                write_u64(message->payload + 16, op == PM_SERVICE_OP_DOWN ? 0 : 42);
-                message->payload[24] = op == PM_SERVICE_OP_DOWN ? 4 : 2;
-                message->payload[25] = op == PM_SERVICE_OP_RESTART ? 1 : 0;
-                message->payload[26] = 2;
-                message->payload[27] = 0;
-                write_u32(message->payload + 28, op == PM_SERVICE_OP_RESTART ? 2 : 1);
-                write_u32(message->payload + 32, UINT32_C(0x00002010));
+                if (op == PM_SERVICE_OP_LU_AWAIT) {
+                    write_u32(message->payload + 36, 12U);
+                    write_u32(message->payload + 40, 3U);
+                } else if (op == PM_SERVICE_OP_LU_HANDOFF) {
+                    write_u32(message->payload + 36, PM_LU_OUTCOME_COMMITTED);
+                } else if (op == PM_SERVICE_OP_LU_COMMIT) {
+                    write_u32(
+                        message->payload + 36,
+                        arg0 != 0U ? PM_LU_OUTCOME_COMMITTED : PM_LU_OUTCOME_ROLLBACK
+                    );
+                } else if (op != PM_SERVICE_OP_LU_REFUSE) {
+                    write_u64(message->payload + 16, op == PM_SERVICE_OP_DOWN ? 0 : 42);
+                    message->payload[24] = op == PM_SERVICE_OP_DOWN ? 4 : 2;
+                    message->payload[25] = op == PM_SERVICE_OP_RESTART ? 1 : 0;
+                    message->payload[26] = 2;
+                    message->payload[27] = 0;
+                    write_u32(
+                        message->payload + 28,
+                        (op == PM_SERVICE_OP_RESTART || op == PM_SERVICE_OP_UPDATE) ? 2 : 1
+                    );
+                    write_u32(message->payload + 32, UINT32_C(0x00002010));
+                    write_u32(message->payload + 36, op == PM_SERVICE_OP_UPDATE ? 1U : 0U);
+                }
             }
         } else if (valid && message->type == PM_MESSAGE_PROCESS_LIST) {
             uint32_t flags = read_u32(message->payload + 4);
@@ -1947,6 +1976,10 @@ static bool test_pm_som26_clients(void)
         {
             const char *sv_argv[2] = {"/bin/httpd", "-q"};
             struct app_service_status sst = {0};
+            uint8_t lu_buf[16] = {0};
+            size_t lu_len = 0;
+            uint32_t lu_ver = 0;
+            uint32_t lu_out = 0;
 
             EXPECT_TRUE(
                 app_service_up(
@@ -1955,6 +1988,25 @@ static bool test_pm_som26_clients(void)
                 && pm.result == PM_RESULT_OK
                 && sst.pid == 42 && sst.rs_state == 2 && sst.max_restarts == 2
                 && sst.instance_id == 1 && sst.endpoint == UINT32_C(0x00002010)
+                && app_service_update_hw(
+                    "web", "/bin/httpd", sv_argv, 2, 1000, 0, NULL, &sst, &pm
+                ) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK
+                && sst.instance_id == 2 && sst.update_count == 1 && sst.restart_count == 0
+                && app_service_lu_await(
+                    lu_buf, sizeof(lu_buf), &lu_len, &lu_ver, &lu_out, &pm
+                ) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK && lu_len == 12 && lu_ver == 3
+                && app_service_lu_handoff(
+                    lu_buf, sizeof(lu_buf), 3, &lu_out, &pm
+                ) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK && lu_out == PM_LU_OUTCOME_COMMITTED
+                && app_service_lu_refuse(7, &pm) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK
+                && app_service_lu_commit(true, 0, &lu_out, &pm) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK && lu_out == PM_LU_OUTCOME_COMMITTED
+                && app_service_lu_commit(false, 9, &lu_out, &pm) == APP_CLIENT_OK
+                && pm.result == PM_RESULT_OK && lu_out == PM_LU_OUTCOME_ROLLBACK
                 && app_service_control(
                     PM_SERVICE_OP_RESTART, "web", &sst, &pm
                 ) == APP_CLIENT_OK

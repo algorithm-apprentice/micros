@@ -633,24 +633,37 @@ enum pm_protocol_status pm_decode_request(
     } else if (message->type == PM_MESSAGE_SERVICE) {
         uint32_t grant = read_u32_le(&message->payload[8]);
         uint32_t req_size = read_u32_le(&message->payload[12]);
-        uint32_t max_restarts = read_u32_le(&message->payload[16]);
-        uint32_t state_policy = read_u32_le(&message->payload[20]);
+        uint32_t arg0 = read_u32_le(&message->payload[16]);
+        uint32_t arg1 = read_u32_le(&message->payload[20]);
 
-        if (
-            grant == 0
-            || grant == GRANT_NONE
-            || !pm_common_bytes_are_zero(&message->payload[24], 24)
-        ) {
+        if (!pm_common_bytes_are_zero(&message->payload[24], 24)) {
             return PM_PROTOCOL_MALFORMED;
         }
         if (flags == PM_SERVICE_OP_UP) {
             if (
-                req_size < PM_SERVICE_UP_HEADER_SIZE + 4U
+                grant == 0
+                || grant == GRANT_NONE
+                || req_size < PM_SERVICE_UP_HEADER_SIZE + 4U
                 || req_size > PM_SERVICE_UP_HEADER_SIZE
                     + PM_SERVICE_CMDLINE_MAX
                     + PM_SERVICE_HW_POLICY_SIZE
-                || max_restarts > 16U
-                || state_policy > 1U
+                || arg0 > 16U
+                || arg1 > 1U
+            ) {
+                return PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == PM_SERVICE_OP_UPDATE) {
+            if (
+                grant == 0
+                || grant == GRANT_NONE
+                || req_size < PM_SERVICE_UP_HEADER_SIZE + 4U
+                || req_size > PM_SERVICE_UP_HEADER_SIZE
+                    + PM_SERVICE_CMDLINE_MAX
+                    + PM_SERVICE_HW_POLICY_SIZE
+                || (arg0 != 0U
+                    && (arg0 < PM_SERVICE_LU_TIMEOUT_MIN_MS
+                        || arg0 > PM_SERVICE_LU_TIMEOUT_MAX_MS))
+                || arg1 != 0U
             ) {
                 return PM_PROTOCOL_MALFORMED;
             }
@@ -660,10 +673,48 @@ enum pm_protocol_status pm_decode_request(
             || flags == PM_SERVICE_OP_QUERY
         ) {
             if (
-                req_size == 0
+                grant == 0
+                || grant == GRANT_NONE
+                || req_size == 0
                 || req_size > 31U
-                || max_restarts != 0
-                || state_policy != 0
+                || arg0 != 0
+                || arg1 != 0
+            ) {
+                return PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == PM_SERVICE_OP_LU_AWAIT) {
+            if (
+                ((req_size == 0U && grant != 0U)
+                    || (req_size > 0U
+                        && (req_size > PM_SERVICE_LU_STATE_MAX
+                            || grant == 0U
+                            || grant == GRANT_NONE)))
+                || arg0 != 0U
+                || arg1 != 0U
+            ) {
+                return PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == PM_SERVICE_OP_LU_HANDOFF) {
+            if (
+                ((req_size == 0U && grant != 0U)
+                    || (req_size > 0U
+                        && (req_size > PM_SERVICE_LU_STATE_MAX
+                            || grant == 0U
+                            || grant == GRANT_NONE)))
+                || arg1 != 0U
+            ) {
+                return PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == PM_SERVICE_OP_LU_REFUSE) {
+            if (grant != 0U || req_size != 0U || arg1 != 0U) {
+                return PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == PM_SERVICE_OP_LU_COMMIT) {
+            if (
+                grant != 0U
+                || req_size != 0U
+                || arg0 > 1U
+                || (arg0 == 1U && arg1 != 0U)
             ) {
                 return PM_PROTOCOL_MALFORMED;
             }
@@ -978,7 +1029,7 @@ enum pm_model_error pm_build_process_list_result(
     return PM_MODEL_OK;
 }
 
-enum pm_model_error pm_build_service_result(
+enum pm_model_error pm_build_service_result_ex(
     enum pm_result result,
     uint64_t pid,
     uint8_t rs_state,
@@ -987,6 +1038,8 @@ enum pm_model_error pm_build_service_result(
     uint8_t state_policy,
     uint32_t instance_id,
     endpoint_t endpoint,
+    uint32_t aux0,
+    uint32_t aux1,
     struct ipc_message *message
 )
 {
@@ -1008,9 +1061,31 @@ enum pm_model_error pm_build_service_result(
         built.payload[27] = state_policy;
         write_u32_le(&built.payload[28], instance_id);
         write_u32_le(&built.payload[32], endpoint);
+        write_u32_le(&built.payload[36], aux0);
+        write_u32_le(&built.payload[40], aux1);
+    } else if (aux1 != 0U) {
+        write_u32_le(&built.payload[40], aux1);
     }
     pm_common_copy_bytes(message, &built, sizeof(*message));
     return PM_MODEL_OK;
+}
+
+enum pm_model_error pm_build_service_result(
+    enum pm_result result,
+    uint64_t pid,
+    uint8_t rs_state,
+    uint8_t restart_count,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    uint32_t instance_id,
+    endpoint_t endpoint,
+    struct ipc_message *message
+)
+{
+    return pm_build_service_result_ex(
+        result, pid, rs_state, restart_count, max_restarts,
+        state_policy, instance_id, endpoint, 0U, 0U, message
+    );
 }
 
 enum pm_model_error pm_build_sigaction_result(

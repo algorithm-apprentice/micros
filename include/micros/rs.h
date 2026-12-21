@@ -30,14 +30,21 @@ enum {
 #define RS_MESSAGE_RESULT UINT32_C(0x00080009)
 #define RS_MESSAGE_SHUTDOWN UINT32_C(0x0008000a)
 #define RS_MESSAGE_LIST UINT32_C(0x0008000b)
+#define RS_MESSAGE_UPDATE_BEGIN UINT32_C(0x0008000c)
+#define RS_MESSAGE_UPDATE_TRANSFER UINT32_C(0x0008000d)
+#define RS_MESSAGE_UPDATE_COMMIT UINT32_C(0x0008000e)
+#define RS_MESSAGE_UPDATE_ABORT UINT32_C(0x0008000f)
 
 #define RS_EVENT_UP UINT64_C(0x00000001)
 #define RS_EVENT_RESTART UINT64_C(0x00000002)
 #define RS_EVENT_DOWN UINT64_C(0x00000004)
 #define RS_EVENT_FAILED UINT64_C(0x00000008)
+#define RS_EVENT_UPDATE UINT64_C(0x00000010)
 
 #define RS_UP_FLAG_ADMIN_READY UINT32_C(0x00000001)
 #define RS_UP_FLAG_HW_POLICY UINT32_C(0x00000002)
+#define RS_LU_FLAG_HW_POLICY UINT32_C(0x00000001)
+#define RS_LU_FLAG_STATELESS UINT32_C(0x00000002)
 #define RS_HEARTBEAT_FLAG_CHECKPOINT UINT32_C(0x00000001)
 
 struct rs_hw_policy {
@@ -63,6 +70,7 @@ enum rs_service_state {
     RS_STATE_RESTARTING = 3,
     RS_STATE_STOPPED = 4,
     RS_STATE_FAILED = 5,
+    RS_STATE_UPDATING = 6,
 };
 
 enum rs_state_policy {
@@ -108,7 +116,7 @@ struct rs_service_info {
     uint8_t sched_init_prio;
     uint8_t sched_max_prio;
     uint8_t label_length;
-    uint16_t reserved0;
+    uint16_t update_count;
     uint64_t sched_quantum;
     char label[RS_LABEL_BUFFER_SIZE];
 };

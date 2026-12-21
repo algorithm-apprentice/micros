@@ -256,8 +256,20 @@ static uint32_t pm_message_required_promise(
     }
     case PM_MESSAGE_PTRACE:
     case PM_MESSAGE_SHUTDOWN:
-    case PM_MESSAGE_SERVICE:
+    case PM_MESSAGE_SERVICE: {
+        uint32_t op = sb_read_u32_le(&message->payload[4]);
+
+        if (
+            op == PM_SERVICE_OP_QUERY
+            || op == PM_SERVICE_OP_LU_AWAIT
+            || op == PM_SERVICE_OP_LU_HANDOFF
+            || op == PM_SERVICE_OP_LU_REFUSE
+            || op == PM_SERVICE_OP_LU_COMMIT
+        ) {
+            return SANDBOX_PLEDGE_STDIO;
+        }
         return SANDBOX_PLEDGE_ADMIN;
+    }
     case PM_MESSAGE_CLOCK: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 

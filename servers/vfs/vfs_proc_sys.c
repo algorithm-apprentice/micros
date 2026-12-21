@@ -1100,6 +1100,7 @@ size_t vfs_proc_sys_format_file(
                     case RS_STATE_RESTARTING: st_name = "restarting"; break;
                     case RS_STATE_STOPPED: st_name = "stopped"; break;
                     case RS_STATE_FAILED: st_name = "failed"; break;
+                    case RS_STATE_UPDATING: st_name = "updating"; break;
                     default: break;
                     }
                     pos = vfs_virt_append_str(buf, cap, pos, "service ");
@@ -1116,6 +1117,10 @@ size_t vfs_proc_sys_format_file(
                     pos = vfs_virt_append_u64(buf, cap, pos, si->restart_count);
                     pos = vfs_virt_append_str(buf, cap, pos, "/");
                     pos = vfs_virt_append_u64(buf, cap, pos, si->max_restarts);
+                    if (si->update_count > 0U) {
+                        pos = vfs_virt_append_str(buf, cap, pos, " updates=");
+                        pos = vfs_virt_append_u64(buf, cap, pos, si->update_count);
+                    }
                     pos = vfs_virt_append_str(buf, cap, pos, "\n");
                 }
             }
