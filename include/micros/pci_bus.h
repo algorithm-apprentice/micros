@@ -145,6 +145,8 @@ struct pci_bus_state {
     uint64_t mmio32_cursor;
     size_t device_count;
     struct pci_bus_device_slot devices[PCI_BUS_MAX_DEVICES];
+    struct pci_bus_lu_claim rescan_saved[PCI_BUS_MAX_DEVICES];
+    struct pcie_device_info rescan_raw[PCI_BUS_MAX_DEVICES];
     uint32_t scan_count;
     uint32_t req_count;
     uint32_t lu_transfers;

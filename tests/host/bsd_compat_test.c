@@ -708,6 +708,18 @@ static bool test_setmode_signals_and_util(void)
     size_t archlen = sizeof(archbuf);
     CHECK(sysctl(hwmib, 2U, archbuf, &archlen, NULL, 0U) == 0 && strcmp(archbuf, "riscv64") == 0);
 
+    int nmib[4] = {0};
+    size_t nlen = 4U;
+    int32_t pgsz = 0;
+    size_t pgsz_len = sizeof(pgsz);
+    char osbuf[32] = {0};
+    size_t oslen = sizeof(osbuf);
+    CHECK(sysctlnametomib("hw.pagesize", nmib, &nlen) == 0 && nlen == 2U
+          && nmib[0] == CTL_HW && nmib[1] == HW_PAGESIZE);
+    CHECK(sysctlbyname("hw.pagesize", &pgsz, &pgsz_len, NULL, 0U) == 0 && pgsz == 4096);
+    CHECK(sysctlbyname("kern.ostype", osbuf, &oslen, NULL, 0U) == 0 && strcmp(osbuf, "micros") == 0);
+    CHECK(sysctlnametomib("no.such.node", nmib, &nlen) == -1 && errno == ENOENT);
+
     char *dup = estrdup("netbsd");
     CHECK(strcmp(dup, "netbsd") == 0);
     free(dup);

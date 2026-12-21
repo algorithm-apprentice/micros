@@ -270,6 +270,9 @@ static bool write_full(int fd, const void *buf, size_t len)
     return true;
 }
 
+static struct device_slot_snapshot g_slot_snap;
+static struct pci_bus_dev_wire g_list_wire[PCI_BUS_MAX_DEVICES];
+
 static int pcid_discover_hw(
     struct pcie_bus_info *bus_info_out,
     struct pcid_ecam_ctx *ecam_out,
@@ -277,7 +280,6 @@ static int pcid_discover_hw(
 )
 {
     struct device_policy_spec policy;
-    struct device_slot_snapshot snap;
     const struct device_slot_entry *ecam = NULL;
     const struct device_slot_entry *mmio = NULL;
     bool got_policy = false;
@@ -296,15 +298,15 @@ static int pcid_discover_hw(
     if (!got_policy) {
         return 10;
     }
-    memset(&snap, 0, sizeof(snap));
-    if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
+    memset(&g_slot_snap, 0, sizeof(g_slot_snap));
+    if (micros_runtime_device_query_slots(&g_slot_snap) != SYSCALL_ABI_OK) {
         return 11;
     }
-    for (uint32_t i = 0U; i < snap.slot_count && i < DEVICE_MAX_SLOTS; ++i) {
-        if (snap.slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
-            ecam = &snap.slots[i];
-        } else if (snap.slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
-            mmio = &snap.slots[i];
+    for (uint32_t i = 0U; i < g_slot_snap.slot_count && i < DEVICE_MAX_SLOTS; ++i) {
+        if (g_slot_snap.slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
+            ecam = &g_slot_snap.slots[i];
+        } else if (g_slot_snap.slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
+            mmio = &g_slot_snap.slots[i];
         }
     }
     if (ecam == NULL) {
@@ -398,13 +400,12 @@ static void pcid_handle_client(
     ++st->req_count;
 
     if (req.op == PCI_BUS_OP_LIST) {
-        struct pci_bus_dev_wire list[PCI_BUS_MAX_DEVICES];
-        size_t n = pci_bus_export_list(st, list, PCI_BUS_MAX_DEVICES);
+        size_t n = pci_bus_export_list(st, g_list_wire, PCI_BUS_MAX_DEVICES);
 
         hdr.status = PCI_BUS_OK;
         hdr.count = (uint32_t)n;
         if (write_full(cfd, &hdr, sizeof(hdr)) && n > 0U) {
-            (void)write_full(cfd, list, n * sizeof(list[0]));
+            (void)write_full(cfd, g_list_wire, n * sizeof(g_list_wire[0]));
         }
         return;
     }

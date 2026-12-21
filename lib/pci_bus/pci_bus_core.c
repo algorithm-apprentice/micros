@@ -76,15 +76,17 @@ void pci_bus_init(struct pci_bus_state *st, const struct pcie_bus_info *bus_info
 
 size_t pci_bus_rescan(struct pci_bus_state *st, const struct pcie_ops *ops)
 {
-    struct pci_bus_lu_claim saved[PCI_BUS_MAX_DEVICES];
+    struct pci_bus_lu_claim *saved;
     size_t saved_count = 0U;
-    struct pcie_device_info raw[PCI_BUS_MAX_DEVICES];
+    struct pcie_device_info *raw;
     size_t total = 0U;
     uint16_t bus_limit;
 
     if (st == NULL || ops == NULL || ops->cfg_read32 == NULL) {
         return 0U;
     }
+    saved = st->rescan_saved;
+    raw = st->rescan_raw;
     /* Preserve active claims and BAR assignments across rescan for surviving BDFs. */
     for (size_t i = 0U; i < st->device_count && saved_count < PCI_BUS_MAX_DEVICES; ++i) {
         if (st->devices[i].claimed || st->devices[i].bar0_assigned) {

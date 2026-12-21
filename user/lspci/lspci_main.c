@@ -122,6 +122,8 @@ static const char *status_str(int32_t st)
     }
 }
 
+static struct pci_bus_dev_wire g_devs[PCI_BUS_MAX_DEVICES];
+
 int main(int argc, char **argv)
 {
     bool verbose = false;
@@ -235,7 +237,6 @@ int main(int argc, char **argv)
 
     {
         int fd = pci_connect();
-        struct pci_bus_dev_wire devs[PCI_BUS_MAX_DEVICES];
         size_t n;
 
         if (fd < 0) {
@@ -253,14 +254,14 @@ int main(int argc, char **argv)
             return 1;
         }
         n = (size_t)hdr.count;
-        if (n > 0U && !io_read_full(fd, devs, n * sizeof(devs[0]))) {
+        if (n > 0U && !io_read_full(fd, g_devs, n * sizeof(g_devs[0]))) {
             (void)close(fd);
             return 1;
         }
         (void)close(fd);
 
         for (size_t i = 0U; i < n; ++i) {
-            const struct pci_bus_dev_wire *d = &devs[i];
+            const struct pci_bus_dev_wire *d = &g_devs[i];
 
             if (numeric) {
                 (void)printf(
