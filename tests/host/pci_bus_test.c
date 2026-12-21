@@ -1,0 +1,178 @@
+#include "micros/pci_bus.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            fprintf(stderr, "pci_bus_test FAIL at %s:%d: %s\n",                \
+                    __FILE__, __LINE__, #cond);                                \
+            return false;                                                      \
+        }                                                                      \
+    } while (0)
+
+struct mock_pci_dev {
+    bool present;
+    uint32_t cfg[64];
+    uint32_t bar0_mask;
+    uint32_t bar0_val;
+    bool bar0_probing;
+};
+
+struct mock_pci_bus {
+    struct mock_pci_dev devs[PCIE_MAX_DEVICES];
+};
+
+static uint32_t mock_cfg_read32(void *ctx, uint8_t bus, uint8_t dev, uint8_t func, uint16_t reg)
+{
+    struct mock_pci_bus *m = (struct mock_pci_bus *)ctx;
+
+    if (bus != 0U || func != 0U || dev >= PCIE_MAX_DEVICES || !m->devs[dev].present) {
+        return UINT32_C(0xffffffff);
+    }
+    if (reg == PCIE_REG_BAR0) {
+        return m->devs[dev].bar0_probing ? m->devs[dev].bar0_mask : m->devs[dev].bar0_val;
+    }
+    if (reg < 256U && (reg & 3U) == 0U) {
+        return m->devs[dev].cfg[reg / 4U];
+    }
+    return UINT32_C(0xffffffff);
+}
+
+static void mock_cfg_write32(
+    void *ctx, uint8_t bus, uint8_t dev, uint8_t func, uint16_t reg, uint32_t value
+)
+{
+    struct mock_pci_bus *m = (struct mock_pci_bus *)ctx;
+
+    if (bus != 0U || func != 0U || dev >= PCIE_MAX_DEVICES || !m->devs[dev].present) {
+        return;
+    }
+    if (reg == PCIE_REG_BAR0) {
+        if (value == UINT32_C(0xffffffff)) {
+            m->devs[dev].bar0_probing = true;
+        } else {
+            m->devs[dev].bar0_probing = false;
+            m->devs[dev].bar0_val = value & m->devs[dev].bar0_mask;
+        }
+        return;
+    }
+    if (reg < 256U && (reg & 3U) == 0U) {
+        m->devs[dev].cfg[reg / 4U] = value;
+    }
+}
+
+static bool test_pci_bus_enumeration_claims_and_lu(void)
+{
+    struct mock_pci_bus mock;
+    struct pcie_ops ops = {
+        .context = &mock,
+        .cfg_read32 = mock_cfg_read32,
+        .cfg_write32 = mock_cfg_write32,
+    };
+    struct pcie_bus_info binfo = {
+        .ecam_base = UINT64_C(0x30000000),
+        .ecam_size = UINT64_C(0x10000000),
+        .mmio32_base = UINT64_C(0x40000000),
+        .mmio32_size = UINT64_C(0x40000000),
+        .bus_start = 0U,
+        .bus_end = 0xffU,
+        .intx_irqs = {32U, 33U, 34U, 35U},
+    };
+    struct pci_bus_state st;
+    struct pci_bus_state st2;
+    struct pci_bus_lu_state lu;
+    struct pci_bus_dev_wire list[8];
+    struct pci_bus_stats_wire stats;
+    uint64_t bar0_base = 0U;
+    uint64_t bar0_size = 0U;
+    uint32_t cfg_val = 0U;
+    uint8_t b, d, f;
+
+    memset(&mock, 0, sizeof(mock));
+    /* 00:00.0: QEMU PCIe Host Bridge (1b36:0008, class 06:00) */
+    mock.devs[0].present = true;
+    mock.devs[0].cfg[0] = (UINT32_C(0x0008) << 16) | UINT32_C(0x1b36);
+    mock.devs[0].cfg[2] = (UINT32_C(0x06) << 24) | (UINT32_C(0x00) << 16) | 0x01U;
+    mock.devs[0].cfg[3] = 0U;
+
+    /* 00:02.0: Intel e1000 Ethernet (8086:100e, class 02:00, 128 KiB 32-bit MMIO BAR0, INTA) */
+    mock.devs[2].present = true;
+    mock.devs[2].cfg[0] = (UINT32_C(0x100e) << 16) | UINT32_C(0x8086);
+    mock.devs[2].cfg[2] = (UINT32_C(0x02) << 24) | (UINT32_C(0x00) << 16) | 0x03U;
+    mock.devs[2].cfg[3] = 0U;
+    mock.devs[2].cfg[0x3c / 4U] = (UINT32_C(1) << 8); /* INTA */
+    mock.devs[2].bar0_mask = UINT32_C(0xfffe0000); /* 128 KiB */
+
+    pci_bus_init(&st, &binfo);
+    CHECK(pci_bus_rescan(&st, &ops) == 2U);
+    CHECK(pci_bus_export_list(&st, list, 8U) == 2U);
+    CHECK(list[0].vendor_id == 0x1b36U && list[0].device_id == 0x0008U && list[0].rev_id == 1U);
+    CHECK(list[1].vendor_id == 0x8086U && list[1].device_id == 0x100eU);
+    CHECK(list[1].irq_source == 34U); /* swizzle(dev=2, INTA=1) -> idx=(2+0)%4=2 -> irq 34 */
+
+    /* Non-root claim/enable/release must fail with PCI_BUS_ERR_PERM. */
+    CHECK(pci_bus_claim(&st, 0U, 2U, 0U, "e1000d", 100U, false) == PCI_BUS_ERR_PERM);
+    CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 2U, 0U, false, &bar0_base, &bar0_size)
+          == PCI_BUS_ERR_PERM);
+    CHECK(pci_bus_cfg_read32(&st, &ops, 0U, 2U, 0U, 0x00U, false, &cfg_val) == PCI_BUS_OK);
+    CHECK(cfg_val == mock.devs[2].cfg[0]);
+    CHECK(pci_bus_cfg_read32(&st, &ops, 0U, 2U, 0U, 0x40U, false, &cfg_val) == PCI_BUS_ERR_PERM);
+    CHECK(pci_bus_cfg_read32(&st, &ops, 0U, 2U, 0U, 0x40U, true, &cfg_val) == PCI_BUS_OK);
+    CHECK(pci_bus_cfg_read32(&st, &ops, 0U, 2U, 0U, 0x02U, true, &cfg_val) == PCI_BUS_ERR_INVAL);
+
+    /* Root exclusive claim + conflict + idempotent re-claim + BAR0 assignment. */
+    CHECK(pci_bus_claim(&st, 0U, 2U, 0U, "e1000d", 100U, true) == PCI_BUS_OK);
+    CHECK(pci_bus_claim(&st, 0U, 2U, 0U, "e1000d", 100U, true) == PCI_BUS_OK);
+    CHECK(pci_bus_claim(&st, 0U, 2U, 0U, "other", 101U, true) == PCI_BUS_ERR_BUSY);
+    CHECK(pci_bus_claim(&st, 0U, 2U, 0U, "bad/name", 100U, true) == PCI_BUS_ERR_INVAL);
+    CHECK(pci_bus_claim(&st, 0U, 7U, 0U, "e1000d", 100U, true) == PCI_BUS_ERR_NOENT);
+
+    CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 2U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
+    CHECK(bar0_base == UINT64_C(0x40000000) && bar0_size == UINT64_C(0x20000));
+    CHECK(st.mmio32_cursor == UINT64_C(0x40020000));
+
+    /* SEF Live Update state save & restore across a fresh pci_bus_state instance. */
+    st.req_count = 17U;
+    pci_bus_save_lu_state(&st, &lu);
+    pci_bus_init(&st2, &binfo);
+    CHECK(pci_bus_rescan(&st2, &ops) == 2U);
+    CHECK(pci_bus_restore_lu_state(&st2, &lu));
+    pci_bus_export_stats(&st2, &stats);
+    CHECK(stats.device_count == 2U && stats.claimed_count == 1U);
+    CHECK(stats.req_count == 17U && stats.lu_transfers == 1U);
+    CHECK(stats.mmio32_cursor == UINT64_C(0x40020000));
+    CHECK(pci_bus_export_list(&st2, list, 8U) == 2U);
+    CHECK(list[1].claimed == 1U && strcmp(list[1].driver_name, "e1000d") == 0);
+    CHECK(list[1].bar0_base == UINT64_C(0x40000000) && list[1].bar0_size == UINT64_C(0x20000));
+
+    /* Release & verify unclaimed */
+    CHECK(pci_bus_release(&st2, 0U, 2U, 0U, false) == PCI_BUS_ERR_PERM);
+    CHECK(pci_bus_release(&st2, 0U, 2U, 0U, true) == PCI_BUS_OK);
+    CHECK(pci_bus_release(&st2, 0U, 2U, 0U, true) == PCI_BUS_ERR_INVAL);
+
+    /* BDF parser & name helpers */
+    CHECK(pci_bus_parse_bdf("00:02.0", &b, &d, &f) && b == 0U && d == 2U && f == 0U);
+    CHECK(!pci_bus_parse_bdf("00:20.0", &b, &d, &f)); /* dev 32 out of range */
+    CHECK(!pci_bus_parse_bdf("00:02.8", &b, &d, &f)); /* func 8 out of range */
+    CHECK(!pci_bus_parse_bdf("bad", &b, &d, &f));
+    CHECK(strcmp(pci_bus_class_name(0x06U, 0x00U), "Host bridge") == 0);
+    CHECK(strcmp(pci_bus_vendor_name(0x1b36U), "Red Hat, Inc. (QEMU)") == 0);
+
+    /* Corrupt LU state rejected */
+    lu.magic = 0U;
+    CHECK(!pci_bus_restore_lu_state(&st2, &lu));
+    return true;
+}
+
+int main(void)
+{
+    if (!test_pci_bus_enumeration_claims_and_lu()) {
+        return 1;
+    }
+    printf("pci_bus_test: PASS\n");
+    return 0;
+}

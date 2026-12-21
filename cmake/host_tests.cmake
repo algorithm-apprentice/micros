@@ -2170,6 +2170,12 @@ add_executable(
     tests/host/goldfish_rtc_test.c
 )
 add_executable(
+    pci_bus_test
+    lib/pcie/pcie.c
+    lib/pci_bus/pci_bus_core.c
+    tests/host/pci_bus_test.c
+)
+add_executable(
     spi_gem_test
     lib/spi/sifive_spi.c
     lib/spi/sd_spi.c
@@ -2467,6 +2473,7 @@ foreach(
         blk_control_test
         pcie_nvme_test
         goldfish_rtc_test
+        pci_bus_test
         spi_gem_test
         bsd_compat_test
         net_control_test
@@ -2564,6 +2571,7 @@ add_test(NAME grant-ext COMMAND grant_ext_test)
 add_test(NAME blk-control COMMAND blk_control_test)
 add_test(NAME pcie-nvme COMMAND pcie_nvme_test)
 add_test(NAME goldfish-rtc COMMAND goldfish_rtc_test)
+add_test(NAME pci-bus COMMAND pci_bus_test)
 add_test(NAME spi-gem COMMAND spi_gem_test)
 add_test(NAME bsd-compat COMMAND bsd_compat_test)
 add_test(NAME net-control COMMAND net_control_test)
@@ -2641,6 +2649,7 @@ add_dependencies(
     blk_control_test
     pcie_nvme_test
     goldfish_rtc_test
+    pci_bus_test
     spi_gem_test
     bsd_compat_test
     net_control_test
@@ -2717,6 +2726,7 @@ add_dependencies(
     blk_control_test
     pcie_nvme_test
     goldfish_rtc_test
+    pci_bus_test
     spi_gem_test
     bsd_compat_test
     net_control_test
