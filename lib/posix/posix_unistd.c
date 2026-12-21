@@ -235,16 +235,41 @@ ssize_t plibc_write_chunk(
 
 ssize_t write(int fd, const void *buf, size_t count)
 {
-    return plibc_write_chunk(fd, buf, count, true);
+    const uint8_t *src = (const uint8_t *)buf;
+    size_t written = 0;
+    int saved_errno = errno;
+
+    if (count == 0) {
+        return plibc_write_chunk(fd, buf, 0, true);
+    }
+    if (count > (size_t)SSIZE_MAX) {
+        count = (size_t)SSIZE_MAX;
+    }
+    while (written < count) {
+        size_t rem = count - written;
+        size_t req = rem > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : rem;
+        ssize_t got = plibc_write_chunk(fd, src + written, req, true);
+
+        if (got < 0) {
+            if (written > 0) {
+                errno = saved_errno;
+                return (ssize_t)written;
+            }
+            return -1;
+        }
+        written += (size_t)got;
+        if ((size_t)got < req) {
+            break;
+        }
+    }
+    return (ssize_t)written;
 }
 
 ssize_t pread(int fd, void *buf, size_t count, off_t offset)
 {
-    struct app_vfs_result res = {0};
-    enum app_client_error err;
-    struct app_client *client = NULL;
-    size_t chunk;
-    int slot = -1;
+    uint8_t *dst = (uint8_t *)buf;
+    size_t done = 0;
+    int saved_errno = errno;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return plibc_set_errno(EBADF);
@@ -255,35 +280,60 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
     if (count > 0 && buf == NULL) {
         return plibc_set_errno(EFAULT);
     }
-    chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : count;
-    if (chunk > 0) {
-        client = plibc_acquire_client(&slot);
-        if (client == NULL) {
-            return -1;
+    if (count > (size_t)SSIZE_MAX) {
+        count = (size_t)SSIZE_MAX;
+    }
+    do {
+        struct app_vfs_result res = {0};
+        enum app_client_error err;
+        struct app_client *client = NULL;
+        size_t rem = count - done;
+        size_t chunk = rem > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : rem;
+        int slot = -1;
+
+        if (done > 0 && done > (size_t)(INT64_MAX - (int64_t)offset)) {
+            break;
         }
-    }
-    err = app_map_pread(
-        client, (uint32_t)fd, VFS_MAP_IO_USER_FD, offset, chunk, &res
-    );
-    if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
-        (void)micros_runtime_memcpy(buf, client->page, res.count);
-    }
-    if (slot >= 0) {
-        plibc_release_client(slot);
-    }
-    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
-    }
-    return (ssize_t)res.count;
+        if (chunk > 0) {
+            client = plibc_acquire_client(&slot);
+            if (client == NULL) {
+                if (done > 0) {
+                    errno = saved_errno;
+                    return (ssize_t)done;
+                }
+                return -1;
+            }
+        }
+        err = app_map_pread(
+            client, (uint32_t)fd, VFS_MAP_IO_USER_FD,
+            (off_t)((int64_t)offset + (int64_t)done), chunk, &res
+        );
+        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
+            (void)micros_runtime_memcpy(dst + done, client->page, res.count);
+        }
+        if (slot >= 0) {
+            plibc_release_client(slot);
+        }
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            if (done > 0) {
+                errno = saved_errno;
+                return (ssize_t)done;
+            }
+            return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
+        }
+        done += (size_t)res.count;
+        if (chunk == 0 || (size_t)res.count < chunk) {
+            break;
+        }
+    } while (done < count);
+    return (ssize_t)done;
 }
 
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
 {
-    struct app_vfs_result res = {0};
-    enum app_client_error err;
-    struct app_client *client = NULL;
-    size_t chunk;
-    int slot = -1;
+    const uint8_t *src = (const uint8_t *)buf;
+    size_t done = 0;
+    int saved_errno = errno;
 
     if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return plibc_set_errno(EBADF);
@@ -294,29 +344,56 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
     if (count > 0 && buf == NULL) {
         return plibc_set_errno(EFAULT);
     }
-    chunk = count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : count;
-    if (chunk > 0) {
-        client = plibc_acquire_client(&slot);
-        if (client == NULL) {
-            return -1;
-        }
+    if (count > (size_t)SSIZE_MAX) {
+        count = (size_t)SSIZE_MAX;
     }
-    err = app_map_pwrite(
-        client, (uint32_t)fd, VFS_MAP_IO_USER_FD, offset, (const uint8_t *)buf, chunk, &res
-    );
-    if (slot >= 0) {
-        plibc_release_client(slot);
-    }
-    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == APP_CLIENT_OK
-            && res.result == VFS_RESULT_FILE_TOO_LARGE) {
-            struct app_pm_result pm_res = {0};
+    do {
+        struct app_vfs_result res = {0};
+        enum app_client_error err;
+        struct app_client *client = NULL;
+        size_t rem = count - done;
+        size_t chunk = rem > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : rem;
+        int slot = -1;
 
-            (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+        if (done > 0 && done > (size_t)(INT64_MAX - (int64_t)offset)) {
+            break;
         }
-        return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
-    }
-    return (ssize_t)res.count;
+        if (chunk > 0) {
+            client = plibc_acquire_client(&slot);
+            if (client == NULL) {
+                if (done > 0) {
+                    errno = saved_errno;
+                    return (ssize_t)done;
+                }
+                return -1;
+            }
+        }
+        err = app_map_pwrite(
+            client, (uint32_t)fd, VFS_MAP_IO_USER_FD,
+            (off_t)((int64_t)offset + (int64_t)done), src + done, chunk, &res
+        );
+        if (slot >= 0) {
+            plibc_release_client(slot);
+        }
+        if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            if (err == APP_CLIENT_OK
+                && res.result == VFS_RESULT_FILE_TOO_LARGE) {
+                struct app_pm_result pm_res = {0};
+
+                (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+            }
+            if (done > 0) {
+                errno = saved_errno;
+                return (ssize_t)done;
+            }
+            return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
+        }
+        done += (size_t)res.count;
+        if (chunk == 0 || (size_t)res.count < chunk) {
+            break;
+        }
+    } while (done < count);
+    return (ssize_t)done;
 }
 
 int close(int fd)

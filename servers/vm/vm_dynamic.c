@@ -1052,6 +1052,7 @@ static enum vm_user_result handle_mmap(
     }
     if (
         (store->processes[slot].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        && (store->processes[slot].sandbox_flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U
         && (req->prot & VM_PROT_EXEC) != 0U
         && (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_PROT_EXEC) == 0U
     ) {
@@ -1387,6 +1388,7 @@ static enum vm_user_result handle_mprotect(
     }
     if (
         (store->processes[slot].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        && (store->processes[slot].sandbox_flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U
         && (req->prot & VM_PROT_EXEC) != 0U
         && (store->processes[slot].sandbox_promises & SANDBOX_PLEDGE_PROT_EXEC) == 0U
     ) {

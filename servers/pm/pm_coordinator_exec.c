@@ -335,6 +335,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         );
     }
     uint64_t expected_stack = SPAWN_APP_STACK_TOP - layout.occupied_size;
+    bool ldso_bootstrap = false;
 
     if (
         step != PM_COORDINATOR_ADVANCED
@@ -345,6 +346,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     }
     if (vfs_result.output[3] != 0U) {
         expected_stack = vfs_result.output[3];
+        ldso_bootstrap = true;
     }
     image_token = vfs_result.output[0];
 
@@ -454,7 +456,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
             staging_mapping_generation, &new_command
         ) != PM_MODEL_OK
         || pm_sandbox_on_exec(
-            coordinator, backend, backend_context, caller.slot
+            coordinator, backend, backend_context, caller.slot, ldso_bootstrap
         ) != PM_COORDINATOR_OK
         || pm_timer_rearm_kernel(coordinator, backend, backend_context) != PM_COORDINATOR_OK
         || (exec_setid != 0

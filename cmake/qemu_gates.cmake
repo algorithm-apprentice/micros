@@ -815,21 +815,6 @@ set(_micros_package_board_depends
 if(_MICROS_LLVM_OBJCOPY)
     list(APPEND _micros_package_board_args --objcopy "${_MICROS_LLVM_OBJCOPY}")
 endif()
-if(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
-    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
-    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
-endif()
-add_custom_target(
-    package-board-image
-    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
-        ${_micros_package_board_args}
-    DEPENDS ${_micros_package_board_depends}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    USES_TERMINAL
-    VERBATIM
-)
-
 if(MICROS_BUILD_FULL_OS)
     add_custom_target(
         build-netbsd-os-image
@@ -865,19 +850,49 @@ if(MICROS_BUILD_FULL_OS)
         USES_TERMINAL
         VERBATIM
     )
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_NETBSD_OS_ROOT_IMAGE}")
+    list(APPEND _micros_package_board_depends build-netbsd-os-image)
+elseif(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
+    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
 endif()
+add_custom_target(
+    package-board-image
+    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+        ${_micros_package_board_args}
+    DEPENDS ${_micros_package_board_depends}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    USES_TERMINAL
+    VERBATIM
+)
 
 if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
+    add_custom_target(
+        build-netbsd-os-test-image
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_netbsd_os_image.py"
+            --repo-root "${CMAKE_CURRENT_SOURCE_DIR}"
+            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
+            --output "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
+            ${MICROS_NETBSD_OS_TEST_EXTRA_ARGS}
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS} ${MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
     add_custom_target(
         test-qemu-os-full
         COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --seed-image "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
             --suite all
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros
+        DEPENDS micros build-netbsd-os-test-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -888,10 +903,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
                 --qemu "${MICROS_QEMU}"
                 --kernel "$<TARGET_FILE:micros>"
-                --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                --seed-image "${MICROS_NETBSD_OS_TEST_ROOT_IMAGE}"
                 --suite "${_micros_os_full_suite}"
                 --marker "MICROS_BOOT ${PROJECT_VERSION}"
-            DEPENDS micros
+            DEPENDS micros build-netbsd-os-test-image
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             USES_TERMINAL
         )
@@ -902,9 +917,9 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -914,10 +929,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --nvme
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -927,10 +942,10 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
             --sifive-u
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed
+        DEPENDS micros build-netbsd-os-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -940,10 +955,11 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_sysroot_pie.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --build-dir "${CMAKE_BINARY_DIR}"
             --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --ports-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed micros_sysroot
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
@@ -953,11 +969,12 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_upstream_pkgs.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
-            --mfs-seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --build-dir "${CMAKE_BINARY_DIR}"
             --sysroot "${CMAKE_BINARY_DIR}/sysroot"
             --ports-work-dir "${CMAKE_BINARY_DIR}/ports"
+            --netbsd-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
-        DEPENDS micros micros_mfs_root_seed micros_sysroot
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )

@@ -345,6 +345,7 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
                 || state->spawn.executable_size != 0
                 || state->spawn.executable_vnode != 0
                 || state->spawn.reserved1 != 0
+                || state->spawn.interp_rewritten
             ) {
                 return false;
             }

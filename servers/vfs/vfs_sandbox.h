@@ -16,11 +16,16 @@ void vfs_sandbox_fork_process(
     size_t child_slot,
     size_t parent_slot
 );
-void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot);
+void vfs_sandbox_on_exec(
+    struct vfs_state *state,
+    size_t process_slot,
+    bool ldso_bootstrap
+);
 bool vfs_sandbox_copy_for_spawn(
     struct vfs_state *state,
     size_t child_slot,
-    size_t parent_slot
+    size_t parent_slot,
+    bool ldso_bootstrap
 );
 bool vfs_sandbox_blocks_setid(const struct vfs_state *state, size_t process_slot);
 bool vfs_sandbox_unveil_is_active(const struct vfs_state *state, size_t process_slot);

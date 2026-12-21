@@ -111,13 +111,18 @@ void vfs_sandbox_fork_process(
     }
     vfs_sandbox_clear_process(state, child_slot);
     state->sandbox[child_slot] = state->sandbox[parent_slot];
+    state->sandbox[child_slot].flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
     state->sandbox[child_slot].kill_pending = 0U;
     state->sandbox[child_slot].killed = 0U;
     state->sandbox[child_slot].unveil_count = 0U;
     (void)clone_unveil_entries(state, child_slot, parent_slot);
 }
 
-void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot)
+void vfs_sandbox_on_exec(
+    struct vfs_state *state,
+    size_t process_slot,
+    bool ldso_bootstrap
+)
 {
     struct vfs_sandbox_state *sb;
 
@@ -127,6 +132,7 @@ void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot)
     sb = &state->sandbox[process_slot];
     sb->kill_pending = 0U;
     sb->killed = 0U;
+    sb->flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
     if ((sb->flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
         sb->flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
         sb->promises = sb->exec_promises;
@@ -135,12 +141,19 @@ void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot)
         clear_process_unveil_entries(state, process_slot);
         sb->flags &= ~(SANDBOX_FLAG_UNVEIL_ACTIVE | SANDBOX_FLAG_UNVEIL_LOCKED);
     }
+    if (
+        ldso_bootstrap
+        && (sb->flags & (SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_UNVEIL_ACTIVE)) != 0U
+    ) {
+        sb->flags |= SANDBOX_FLAG_LDSO_BOOTSTRAP;
+    }
 }
 
 bool vfs_sandbox_copy_for_spawn(
     struct vfs_state *state,
     size_t child_slot,
-    size_t parent_slot
+    size_t parent_slot,
+    bool ldso_bootstrap
 )
 {
     const struct vfs_sandbox_state *psb;
@@ -170,6 +183,12 @@ bool vfs_sandbox_copy_for_spawn(
         csb->flags |= psb->flags & (SANDBOX_FLAG_UNVEIL_ACTIVE
                                     | SANDBOX_FLAG_UNVEIL_LOCKED
                                     | SANDBOX_FLAG_UNVEIL_PERSIST_EXEC);
+    }
+    if (
+        ldso_bootstrap
+        && (csb->flags & (SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_UNVEIL_ACTIVE)) != 0U
+    ) {
+        csb->flags |= SANDBOX_FLAG_LDSO_BOOTSTRAP;
     }
     return true;
 }
@@ -463,6 +482,19 @@ bool vfs_sandbox_check_request(
     }
 
     state->active_unveil_req = unveil_req;
+
+    /* Trusted /lib/ld.so bootstrap before user constructors/entry: allow pure
+     * read-only open/stat of the PIE executable and its DT_NEEDED libraries
+     * until ld.so irreversibly seals via SANDBOX_UNVEIL_FLAG_SEAL_LDSO. */
+    if (
+        (sb->flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) != 0U
+        && need == SANDBOX_PLEDGE_RPATH
+        && unveil_req == SANDBOX_UNVEIL_READ
+        && (request->type == VFS_MESSAGE_OPEN || request->type == VFS_MESSAGE_STAT)
+    ) {
+        state->active_sandbox_flags |= VFS_ACTIVE_SB_SKIP_UNVEIL;
+        return true;
+    }
 
     if ((sb->flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
         if ((sb->promises & need) != need) {
@@ -825,6 +857,23 @@ enum vfs_core_error vfs_sandbox_handle_unveil(
         return VFS_CORE_OK;
     }
 
+    /* Irreversible /lib/ld.so bootstrap seal (must not combine with other flags). */
+    if ((uflags & SANDBOX_UNVEIL_FLAG_SEAL_LDSO) != 0U) {
+        if (
+            uflags != SANDBOX_UNVEIL_FLAG_SEAL_LDSO
+            || request->path_length != 0U
+            || request->grant != 0U
+            || request->grant_offset != 0U
+            || perms != 0U
+        ) {
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+            return VFS_CORE_OK;
+        }
+        sb->flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
+        return VFS_CORE_OK;
+    }
+
     /* unveil(NULL, NULL): path_length == 0 locks table irreversibly. */
     if (request->path_length == 0U) {
         if (request->grant != 0U || request->grant_offset != 0U || perms != 0U) {
@@ -1049,7 +1098,8 @@ enum vfs_core_error vfs_sandbox_handle_sync(
             uint32_t keep = sb->flags & (SANDBOX_FLAG_UNVEIL_ACTIVE
                                          | SANDBOX_FLAG_UNVEIL_LOCKED
                                          | SANDBOX_FLAG_UNVEIL_PERSIST_EXEC
-                                         | SANDBOX_FLAG_NO_NEW_PRIVS);
+                                         | SANDBOX_FLAG_NO_NEW_PRIVS
+                                         | SANDBOX_FLAG_LDSO_BOOTSTRAP);
 
             sb->flags = keep | pm_flags;
             sb->promises = pm_promises;

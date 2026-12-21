@@ -20,23 +20,23 @@ from tools.user_elf_parse import load_elf
 CORE_SERVICES = (
     ("launcher", 1, "BOOTSTRAP_LAUNCHER", 0, "CONTROLLER", 1),
     ("vm", 2, "VM", 1, "VM", 1),
-    ("pm", 3, "PM", 2, "PM", 1),
+    ("pm", 3, "PM", 2, "PM", 2),
     ("tty", 4, "TTY", 4, "CONSOLE_OWNER", 1),
 )
 RAMFS_SERVICES = CORE_SERVICES + (
     ("ramfs", 5, "RAMFS", 8, None, 1),
-    ("vfs", 6, "VFS", 16, None, 1),
+    ("vfs", 6, "VFS", 16, None, 4),
 )
 NET_SERVICES = RAMFS_SERVICES + (
-    ("net", 7, "NET", 32, None, 1),
+    ("net", 7, "NET", 32, None, 2),
 )
 MFS_SERVICES = CORE_SERVICES + (
-    ("blk", 5, "BLK", 8, None, 1),
-    ("vfs", 6, "VFS", 64, None, 1),
-    ("mfs", 7, "MFS", 16, None, 1),
+    ("blk", 5, "BLK", 8, None, 2),
+    ("vfs", 6, "VFS", 64, None, 4),
+    ("mfs", 7, "MFS", 16, None, 2),
 )
 FULL_OS_SERVICES = MFS_SERVICES + (
-    ("net", 8, "NET", 32, None, 1),
+    ("net", 8, "NET", 32, None, 2),
     ("ds", 9, "DS", 128, None, 1),
     ("sched", 10, "SCHED", 256, None, 1),
     ("rs", 11, "RS", 768, None, 1),

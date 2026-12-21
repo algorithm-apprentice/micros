@@ -33,6 +33,7 @@ struct pm_coordinator_spawn {
     uint64_t exec_setid;
     uint64_t exec_owner;
     bool init;
+    bool interp_rewritten;
 };
 
 bool pm_coordinator_spawn_backend_is_complete(
@@ -233,7 +234,8 @@ enum pm_coordinator_error pm_sandbox_on_exec(
     struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    uint16_t slot
+    uint16_t slot,
+    bool ldso_bootstrap
 );
 enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
     struct pm_coordinator *coordinator,

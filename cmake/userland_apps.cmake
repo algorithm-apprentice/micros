@@ -1189,6 +1189,7 @@ if(
             add_custom_target(micros_mfs_root_seed DEPENDS "${MICROS_MFS_ROOT_SEED_IMAGE}")
             if(MICROS_BUILD_FULL_OS)
                 set(MICROS_NETBSD_OS_ROOT_IMAGE "${CMAKE_BINARY_DIR}/netbsd-os-root.ext2.img")
+                set(MICROS_NETBSD_OS_TEST_ROOT_IMAGE "${CMAKE_BINARY_DIR}/netbsd-os-test-root.ext2.img")
                 set(
                     MICROS_NETBSD_OS_APP_DEPENDS
                     micros_init
@@ -1203,6 +1204,27 @@ if(
                     micros_ldso
                     micros_sysroot
                 )
+                set(MICROS_NETBSD_OS_TEST_EXTRA_ARGS)
+                set(MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS)
+                if(MICROS_BUILD_SHELL_TEST)
+                    list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
+                        --extra-file "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>:0755"
+                    )
+                    foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_BINS MICROS_OSFULL_PROBE_SHLIBS)
+                        list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
+                            --extra-file "/usr/libexec/osfull/${MICROS_PROBE_FILE}=${MICROS_OSFULL_PROBES_DIR}/${MICROS_PROBE_FILE}:0755"
+                        )
+                    endforeach()
+                    foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_DATA)
+                        list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
+                            --extra-file "/usr/libexec/osfull/${MICROS_PROBE_FILE}=${MICROS_OSFULL_PROBES_DIR}/${MICROS_PROBE_FILE}:0644"
+                        )
+                    endforeach()
+                    list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS
+                        micros_os_full_probe
+                        ${MICROS_OSFULL_PROBE_OUTPUTS}
+                    )
+                endif()
             endif()
         endif()
     endif()

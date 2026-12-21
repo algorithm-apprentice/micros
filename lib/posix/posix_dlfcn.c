@@ -1,5 +1,6 @@
 #include "lib/posix/posix_dlfcn_core.h"
 #include "lib/posix/posix_internal.h"
+#include "micros/sandbox.h"
 
 #include <assert.h>
 #include <dlfcn.h>
@@ -1788,6 +1789,16 @@ int micros_dl_exec_pie(
 #if defined(__riscv)
     __asm__ volatile("fence.i" ::: "memory");
 #endif
+    /* Irreversibly seal trusted /lib/ld.so bootstrap before any user constructor or main() runs. */
+    {
+        struct app_pm_result pm_seal_res;
+        struct app_vfs_result vfs_seal_res;
+
+        (void)app_pm_sandbox(
+            PM_SANDBOX_OP_SEAL_LDSO, 0U, 0U, 0U, NULL, NULL, NULL, &pm_seal_res
+        );
+        (void)app_vfs_unveil(NULL, NULL, 0U, SANDBOX_UNVEIL_FLAG_SEAL_LDSO, &vfs_seal_res);
+    }
     entry_addr = dl_objects[root_slot].load_bias + (uintptr_t)dl_objects[root_slot].plan.entry_vaddr;
     _dl_debug_state(dl_objects[root_slot].load_bias, entry_addr);
     plibc_dlfcn_exit_hook = dl_exit_fini_all;

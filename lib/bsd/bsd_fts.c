@@ -340,7 +340,25 @@ static bool fts_build_children(FTS *ftsp, struct fts_node *parent)
         }
         child->ent = ent;
         child->parent = parent;
+#if defined(DT_UNKNOWN) && defined(DT_DIR)
+        if (
+            (ftsp->options & FTS_NOSTAT) != 0
+            && !follow
+            && !is_dot
+            && dp->d_type != DT_UNKNOWN
+            && dp->d_type != DT_DIR
+        ) {
+            /* Honor d_type under FTS_NOSTAT to avoid O(N) lstat() IPCs in ls/rm -rf. */
+            ent->fts_info = FTS_NSOK;
+            ent->fts_ino = dp->d_ino;
+            ent->fts_errno = 0;
+            ent->fts_cycle = NULL;
+        } else {
+            fts_stat_node(ftsp, child, follow);
+        }
+#else
         fts_stat_node(ftsp, child, follow);
+#endif
         *tail = child;
         tail = &child->next;
     }

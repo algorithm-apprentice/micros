@@ -164,7 +164,7 @@ enum pm_protocol_status pm_decode_request(
         if (
             pad != 0U
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
-            || flags > PM_SANDBOX_OP_KILL_SELF
+            || flags > PM_SANDBOX_OP_SEAL_LDSO
         ) {
             return PM_PROTOCOL_MALFORMED;
         }

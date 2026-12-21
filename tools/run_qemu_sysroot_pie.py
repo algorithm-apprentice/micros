@@ -13,7 +13,7 @@ import tempfile
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools import generate_ext2_root_image as ext2_gen
+from tools import build_netbsd_os_image
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
 from tools.run_qemu_ext2_root import PASS, verify_host_ext2
@@ -745,12 +745,14 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
-    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--sysroot", required=True, type=Path)
+    parser.add_argument("--ports-work-dir", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
 
+    repo_root = Path(__file__).resolve().parent.parent
     cc = args.sysroot / "bin" / "micros-rv64-cc"
     if not cc.is_file():
         raise RuntimeError(f"missing cross-compiler wrapper: {cc}")
@@ -816,23 +818,30 @@ def main(argv=None) -> int:
             check=True,
         )
 
-        # Build native ext2 root image seeded with upstream Clang/LLD RV64 binaries.
+        # Build standalone NetBSD 10 native ext2 root image seeded with upstream Clang/LLD RV64 binaries.
         disk = root_tmp / "ext2-root.img"
         extra_disk = root_tmp / "extra.img"
         extra_disk.write_bytes(b"\x00" * (1024 * 1024))
         share_dir = root_tmp / "share"
         share_dir.mkdir()
-        staging = root_tmp / "stage"
-        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
-        (staging / "lib").mkdir(exist_ok=True)
-        (staging / "bin").mkdir(exist_ok=True)
-        (staging / "lib" / "libcalc.so").write_bytes(lib_so.read_bytes())
-        os.chmod(staging / "lib" / "libcalc.so", 0o755)
-        (staging / "bin" / "sysroot_probe").write_bytes(app_bin.read_bytes())
-        os.chmod(staging / "bin" / "sysroot_probe", 0o755)
+        work_dir = args.ports_work_dir.resolve()
+        cache_override = os.environ.get("MICROS_UPSTREAM_CACHE")
+        cache_dir = Path(cache_override).resolve() if cache_override else (work_dir / "cache")
 
-        ext2_gen.build_ext2_image_from_dir(
-            staging, disk, disk_blocks=8192, block_size=4096, inode_count=4096, label="micros-ext2"
+        build_netbsd_os_image.build_netbsd_os_image(
+            repo_root=repo_root,
+            sysroot=args.sysroot.resolve(),
+            app_dir=args.build_dir.resolve() / "applications",
+            work_dir=work_dir,
+            cache_dir=cache_dir,
+            output=disk,
+            size_mb=64,
+            inode_count=8192,
+            jobs=max(1, min(4, os.cpu_count() or 2)),
+            extra_files=(
+                ("/lib/libcalc.so", lib_so, 0o755),
+                ("/bin/sysroot_probe", app_bin, 0o755),
+            ),
         )
 
         argv_run = build_smoke_argv(args, disk, PASS)
@@ -845,7 +854,6 @@ def main(argv=None) -> int:
             "--virtio-9p", f"hostshare:{share_dir}",
             "--report-transcript",
             "--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1",
-            "--exact-transcript-line", "micros posix shell 0.1.0",
         ))
         commands = (
             (
@@ -863,12 +871,12 @@ def main(argv=None) -> int:
             if len(command.encode("ascii")) > 254:
                 raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
             argv_run.extend((
-                "--serial-input-step-trigger", "micros$ ",
+                "--serial-input-step-trigger", "# ",
                 "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
-                "--exact-transcript-line", "micros$ " + command,
+                "--exact-transcript-line", "# " + command,
             ))
             for line in lines:
-                argv_run.extend(("--exact-transcript-line", line))
+                argv_run.append(f"--exact-transcript-line={line}")
 
         rc = qemu_smoke_cli.main(argv_run)
         if rc != 0:

@@ -6,15 +6,14 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools import build_netbsd_os_image
 from tools import build_upstream_pkgs
-from tools import generate_ext2_root_image as ext2_gen
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
 from tools.run_qemu_ext2_root import PASS, verify_host_ext2
@@ -88,18 +87,17 @@ def _run_boot(
         "--virtio-9p", f"hostshare:{share_dir}",
         "--report-transcript",
         "--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1",
-        "--exact-transcript-line", "micros posix shell 0.1.0",
     ))
     for command, lines in commands:
         if len(command.encode("ascii")) > 254:
             raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
         argv_run.extend((
-            "--serial-input-step-trigger", "micros$ ",
+            "--serial-input-step-trigger", "# ",
             "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
-            "--exact-transcript-line", "micros$ " + command,
+            "--exact-transcript-line", "# " + command,
         ))
         for line in lines:
-            argv_run.extend(("--exact-transcript-line", line))
+            argv_run.append(f"--exact-transcript-line={line}")
     return qemu_smoke_cli.main(argv_run)
 
 
@@ -107,15 +105,17 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
-    parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--sysroot", required=True, type=Path)
     parser.add_argument("--ports-work-dir", required=True, type=Path)
+    parser.add_argument("--netbsd-work-dir", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
 
     repo_root = Path(__file__).resolve().parent.parent
     work_dir = args.ports_work_dir.resolve()
+    netbsd_work_dir = args.netbsd_work_dir.resolve()
     cache_override = os.environ.get("MICROS_UPSTREAM_CACHE")
     cache_dir = Path(cache_override).resolve() if cache_override else (work_dir / "cache")
 
@@ -134,30 +134,36 @@ def main(argv=None) -> int:
         extra_disk.write_bytes(b"\x00" * (1024 * 1024))
         share_dir = root_tmp / "share"
         share_dir.mkdir()
-        staging = root_tmp / "stage"
 
-        ext2_gen.extract_mfs_image_to_dir(args.mfs_seed_image, staging, rewrite_fstab=True)
-        for sub in ("bin", "lib", "usr", "usr/share"):
-            (staging / sub).mkdir(parents=True, exist_ok=True)
-        for rel in (
-            "lib/libz.so.1",
-            "lib/ltest.so",
-            "lib/libsqlite3.so",
-            "bin/zlib_example",
-            "bin/lua",
-            "bin/sqlite3",
-        ):
-            dst = staging / rel
-            shutil.copy2(rootfs / rel, dst)
-            os.chmod(dst, 0o755)
+        lua_b1 = root_tmp / "test_lua_b1.lua"
+        sql_b1 = root_tmp / "test_sql_b1.sql"
+        sql_b2 = root_tmp / "test_sql_b2.sql"
+        lua_b1.write_text(LUA_BOOT1_SCRIPT.lstrip(), encoding="ascii")
+        sql_b1.write_text(SQL_BOOT1_SCRIPT.lstrip(), encoding="ascii")
+        sql_b2.write_text(SQL_BOOT2_SCRIPT.lstrip(), encoding="ascii")
 
-        (staging / "usr/share/test_lua_b1.lua").write_text(LUA_BOOT1_SCRIPT.lstrip(), encoding="ascii")
-        (staging / "usr/share/test_sql_b1.sql").write_text(SQL_BOOT1_SCRIPT.lstrip(), encoding="ascii")
-        (staging / "usr/share/test_sql_b2.sql").write_text(SQL_BOOT2_SCRIPT.lstrip(), encoding="ascii")
-
-        # 48 MiB native ext2 root image (12288 * 4096 B, 4096 inodes).
-        ext2_gen.build_ext2_image_from_dir(
-            staging, disk, disk_blocks=12288, block_size=4096, inode_count=4096, label="micros-ext2"
+        extra_files = (
+            ("/lib/libz.so.1", rootfs / "lib/libz.so.1", 0o755),
+            ("/lib/ltest.so", rootfs / "lib/ltest.so", 0o755),
+            ("/lib/libsqlite3.so", rootfs / "lib/libsqlite3.so", 0o755),
+            ("/bin/zlib_example", rootfs / "bin/zlib_example", 0o755),
+            ("/bin/lua", rootfs / "bin/lua", 0o755),
+            ("/bin/sqlite3", rootfs / "bin/sqlite3", 0o755),
+            ("/usr/share/test_lua_b1.lua", lua_b1, 0o644),
+            ("/usr/share/test_sql_b1.sql", sql_b1, 0o644),
+            ("/usr/share/test_sql_b2.sql", sql_b2, 0o644),
+        )
+        build_netbsd_os_image.build_netbsd_os_image(
+            repo_root=repo_root,
+            sysroot=args.sysroot.resolve(),
+            app_dir=args.build_dir.resolve() / "applications",
+            work_dir=netbsd_work_dir,
+            cache_dir=cache_dir,
+            output=disk,
+            size_mb=64,
+            inode_count=8192,
+            jobs=max(1, min(4, os.cpu_count() or 2)),
+            extra_files=extra_files,
         )
 
         boot1_cmds = (
