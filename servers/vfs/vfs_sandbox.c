@@ -474,6 +474,9 @@ bool vfs_sandbox_check_request(
         }
         break;
     case VFS_MESSAGE_UNVEIL:
+        if (request->command == SANDBOX_UNVEIL_FLAG_SEAL_LDSO) {
+            return true;
+        }
         need = SANDBOX_PLEDGE_STDIO;
         break;
     default:
@@ -1101,7 +1104,7 @@ enum vfs_core_error vfs_sandbox_handle_sync(
                                          | SANDBOX_FLAG_NO_NEW_PRIVS
                                          | SANDBOX_FLAG_LDSO_BOOTSTRAP);
 
-            sb->flags = keep | pm_flags;
+            sb->flags = keep | (pm_flags & ~SANDBOX_FLAG_LDSO_BOOTSTRAP);
             sb->promises = pm_promises;
             sb->exec_promises = pm_exec_promises;
         }

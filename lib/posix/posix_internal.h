@@ -182,7 +182,7 @@ ssize_t plibc_write_chunk(
     int fd,
     const void *buf,
     size_t count,
-    bool raise_sigxfsz
+    bool raise_signals
 );
 
 struct rusage;

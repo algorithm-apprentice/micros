@@ -250,10 +250,22 @@ def _compile_standalone_mount(
     fingerprint = ""
     if cache_dir is not None:
         h = hashlib.sha256()
-        for dep in (src, cc, sysroot / "lib" / "libc.a", sysroot / "lib" / "crt0.o"):
-            if dep.is_file():
-                h.update(dep.name.encode("ascii"))
-                h.update(dep.read_bytes())
+        libc_so = sysroot / "usr" / "lib" / "libc.so"
+        crt0_o = sysroot / "usr" / "lib" / "crt0.o"
+        inc_dir = sysroot / "usr" / "include"
+        for dep in (src, cc, libc_so, crt0_o):
+            if not dep.is_file():
+                raise FileNotFoundError(f"missing mount build input: {dep}")
+            h.update(dep.name.encode("ascii"))
+            h.update(b"\0")
+            h.update(dep.read_bytes())
+        if not inc_dir.is_dir():
+            raise FileNotFoundError(f"missing sysroot include directory: {inc_dir}")
+        for hdr in sorted(inc_dir.rglob("*.h")):
+            if hdr.is_file():
+                h.update(hdr.relative_to(inc_dir).as_posix().encode("ascii"))
+                h.update(b"\0")
+                h.update(hdr.read_bytes())
         fingerprint = h.hexdigest()
         cached_bin = cache_dir / "bin-mount"
         cached_stamp = cache_dir / "bin-mount.stamp"

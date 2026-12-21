@@ -79,7 +79,7 @@ def main(argv=None) -> int:
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--sysroot", required=True, type=Path)
     parser.add_argument("--ports-work-dir", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--timeout", type=int, default=450)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
 

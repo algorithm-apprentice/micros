@@ -91,6 +91,18 @@ static enum syscall_abi_result vm_mock_ok_unmap(void *c, endpoint_t e, uint64_t 
 {
     (void)c; (void)e; (void)v; (void)p; (void)fl; return SYSCALL_ABI_OK;
 }
+static enum syscall_abi_result vm_mock_fork_tbl(
+    void *c, uint64_t tok, uint64_t gen, uint32_t key, uint64_t pa
+)
+{
+    (void)c; (void)tok; (void)gen; (void)key; (void)pa; return SYSCALL_ABI_OK;
+}
+static enum syscall_abi_result vm_mock_fork_share(
+    void *c, endpoint_t pep, uint64_t tok, uint64_t gen, uint64_t va, uint64_t pa, uint32_t fl
+)
+{
+    (void)c; (void)pep; (void)tok; (void)gen; (void)va; (void)pa; (void)fl; return SYSCALL_ABI_OK;
+}
 
 static bool test_vm_prot_exec_pledge(void)
 {
@@ -104,6 +116,8 @@ static bool test_vm_prot_exec_pledge(void)
         .map_page = vm_mock_ok_map,
         .protect_page = vm_mock_ok_prot,
         .unmap_page = vm_mock_ok_unmap,
+        .fork_install_table = vm_mock_fork_tbl,
+        .fork_share_page = vm_mock_fork_share,
     };
     endpoint_t ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 5U);
     struct ipc_message req, rep;
@@ -157,7 +171,8 @@ static bool test_vm_prot_exec_pledge(void)
     CHECK(reply.result == VM_USER_RESULT_ACCESS);
 
     /* With SANDBOX_PLEDGE_PROT_EXEC, mprotect(RX) succeeds */
-    /* Trusted /lib/ld.so bootstrap allows PROT_EXEC mprotect/mmap until sealed. */
+    /* Trusted /lib/ld.so bootstrap allows PROT_EXEC mprotect/mmap until sealed,
+     * and VM fork_clone must never leak LDSO_BOOTSTRAP to a forked child. */
     CHECK(vm_dynamic_set_sandbox(
         &store, 5U,
         SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_LDSO_BOOTSTRAP,
@@ -166,6 +181,28 @@ static bool test_vm_prot_exec_pledge(void)
     vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
     CHECK(vm_user_decode_reply(&rep, &reply));
     CHECK(reply.result == VM_USER_RESULT_OK);
+
+    {
+        /* Non-empty-region fork path must clear LDSO_BOOTSTRAP on child. */
+        enum vm_control_result fres = VM_CONTROL_RESULT_STATE;
+
+        CHECK(vm_dynamic_clone_fork(&store, &be, NULL, 5U, 6U, ep, 1U, 1U, &fres));
+        CHECK(fres == VM_CONTROL_RESULT_OK);
+        CHECK((store.processes[6U].sandbox_flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U);
+        CHECK((store.processes[6U].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U);
+
+        /* Empty-region fork fast path must also clear LDSO_BOOTSTRAP on child. */
+        CHECK(vm_dynamic_set_sandbox(
+            &store, 7U,
+            SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_LDSO_BOOTSTRAP,
+            SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR
+        ));
+        fres = VM_CONTROL_RESULT_STATE;
+        CHECK(vm_dynamic_clone_fork(&store, &be, NULL, 7U, 8U, ep, 2U, 1U, &fres));
+        CHECK(fres == VM_CONTROL_RESULT_OK);
+        CHECK((store.processes[8U].sandbox_flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U);
+        CHECK((store.processes[8U].sandbox_flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U);
+    }
 
     CHECK(vm_dynamic_set_sandbox(
         &store, 5U, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_PROT_EXEC
@@ -534,17 +571,26 @@ static bool test_vfs_unveil_and_pledge(void)
         CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ok.txt",
                             VFS_OPEN_READ | VFS_OPEN_WRITE, 0U, &act)
               && act.result == VFS_RESULT_PERM);
-        /* Combined flags with SEAL_LDSO must be rejected as malformed. */
+        /* SEAL_LDSO must succeed even when promises == 0 (no STDIO promise), and a
+         * subsequent PM sync carrying LDSO_BOOTSTRAP must never re-enable VFS's bit. */
         {
             struct vfs_request ureq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_UNVEIL);
             ureq.source = ep;
             ureq.command = SANDBOX_UNVEIL_FLAG_SEAL_LDSO | SANDBOX_UNVEIL_FLAG_LOCK;
             CHECK(vfs_handle_request(&h.vfs.state, &ureq, &h.io, &act) == VFS_CORE_OK
                   && act.result == VFS_RESULT_MALFORMED);
+            CHECK(sync_vfs_sandbox(
+                &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE, SANDBOX_PLEDGE_ERROR, 0U
+            ));
             ureq.command = SANDBOX_UNVEIL_FLAG_SEAL_LDSO;
             CHECK(vfs_handle_request(&h.vfs.state, &ureq, &h.io, &act) == VFS_CORE_OK
                   && act.result == VFS_RESULT_OK);
         }
+        CHECK((h.vfs.state.sandbox[pslot].flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U);
+        CHECK(sync_vfs_sandbox(
+            &h, ep, SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_LDSO_BOOTSTRAP,
+            SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_ERROR, 0U
+        ));
         CHECK((h.vfs.state.sandbox[pslot].flags & SANDBOX_FLAG_LDSO_BOOTSTRAP) == 0U);
         CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/etc/secret", VFS_OPEN_READ, 0U, &act)
               && act.result == VFS_RESULT_PERM);

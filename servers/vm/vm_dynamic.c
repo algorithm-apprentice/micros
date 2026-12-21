@@ -3023,7 +3023,8 @@ bool vm_dynamic_clone_fork(
         store->processes[child_slot].aslr_initialized = parent->aslr_initialized;
         store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
         store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
-        store->processes[child_slot].sandbox_flags = parent->sandbox_flags;
+        store->processes[child_slot].sandbox_flags =
+            parent->sandbox_flags & ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
         store->processes[child_slot].sandbox_promises = parent->sandbox_promises;
         store->processes[child_slot].cgroup_id = parent->cgroup_id;
         *result_out = VM_CONTROL_RESULT_OK;
@@ -3261,7 +3262,8 @@ bool vm_dynamic_clone_fork(
     store->processes[child_slot].mcl_flags = 0;
     store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
     store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
-    store->processes[child_slot].sandbox_flags = parent->sandbox_flags;
+    store->processes[child_slot].sandbox_flags =
+        parent->sandbox_flags & ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
     store->processes[child_slot].sandbox_promises = parent->sandbox_promises;
     *result_out = VM_CONTROL_RESULT_OK;
     return true;

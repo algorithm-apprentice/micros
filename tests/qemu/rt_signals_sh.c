@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +90,14 @@ static int run_c_command(const char *cmd)
             *semi = '\0';
         }
         rc = run_single_c_command(cur);
+        {
+            const char *trimmed = skip_ws(cur);
+
+            if (strncmp(trimmed, "exit", 4) == 0
+                && (trimmed[4] == '\0' || trimmed[4] == ' ' || trimmed[4] == '\t')) {
+                break;
+            }
+        }
         if (semi == NULL) {
             break;
         }
@@ -153,7 +162,7 @@ int main(int argc, char **argv)
                 _exit(127);
             }
             if (pid > 0) {
-                while (waitpid(pid, &st, 0) < 0) {
+                while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
                 }
             }
         }

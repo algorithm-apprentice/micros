@@ -172,7 +172,7 @@ ssize_t plibc_write_chunk(
     int fd,
     const void *buf,
     size_t count,
-    bool raise_sigxfsz
+    bool raise_signals
 )
 {
     struct app_vfs_result res = {0};
@@ -215,12 +215,12 @@ ssize_t plibc_write_chunk(
         break;
     }
     if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
-        if (err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
+        if (raise_signals && err == APP_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE) {
             struct app_pm_result pm_res = {0};
 
             (void)app_kill((uint64_t)getpid(), SIGPIPE, &pm_res);
         } else if (
-            raise_sigxfsz
+            raise_signals
             && err == APP_CLIENT_OK
             && res.result == VFS_RESULT_FILE_TOO_LARGE
         ) {
@@ -248,7 +248,7 @@ ssize_t write(int fd, const void *buf, size_t count)
     while (written < count) {
         size_t rem = count - written;
         size_t req = rem > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : rem;
-        ssize_t got = plibc_write_chunk(fd, src + written, req, true);
+        ssize_t got = plibc_write_chunk(fd, src + written, req, written == 0);
 
         if (got < 0) {
             if (written > 0) {
@@ -376,15 +376,15 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
             plibc_release_client(slot);
         }
         if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+            if (done > 0) {
+                errno = saved_errno;
+                return (ssize_t)done;
+            }
             if (err == APP_CLIENT_OK
                 && res.result == VFS_RESULT_FILE_TOO_LARGE) {
                 struct app_pm_result pm_res = {0};
 
                 (void)app_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
-            }
-            if (done > 0) {
-                errno = saved_errno;
-                return (ssize_t)done;
             }
             return fail_transfer(err, err == APP_CLIENT_OK ? res.result : VFS_RESULT_IO);
         }

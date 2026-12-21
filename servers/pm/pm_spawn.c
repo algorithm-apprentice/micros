@@ -135,7 +135,7 @@ static enum pm_model_error allocate_record(
         table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
         table->ext[slot].rlim_cpu_warn_count = 0;
         table->sandbox[slot] = table->sandbox[parent.slot];
-    table->sandbox[slot].flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
+        table->sandbox[slot].flags &= ~SANDBOX_FLAG_LDSO_BOOTSTRAP;
         if ((table->sandbox[slot].flags & SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
             table->sandbox[slot].flags |= SANDBOX_FLAG_PLEDGE_ACTIVE;
             table->sandbox[slot].promises = table->sandbox[slot].exec_promises;

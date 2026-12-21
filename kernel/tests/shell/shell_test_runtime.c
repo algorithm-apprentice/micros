@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/platform/plic.h"
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
@@ -13,6 +14,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
+#include "micros/user_execution.h"
 
 bool init_shell_test_read_process(
     struct process_handle process,
@@ -290,6 +292,11 @@ bool init_shell_test_runtime_state_valid(void)
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || bootstrap->entry_count
             != INIT_SHELL_SERVICE_COUNT
+        || bootstrap_control_validate(
+            bootstrap,
+            endpoints,
+            objects
+        ) != BOOTSTRAP_OK
         || kernel_object_runtime_validate()
             != KERNEL_OBJECT_OK
         || ipc_runtime_validate() != ENDPOINT_OK
@@ -335,12 +342,36 @@ bool init_shell_test_runtime_state_valid(void)
 
 bool init_shell_test_live_roots_valid(void)
 {
+    const struct bootstrap_control_state *bootstrap =
+        bootstrap_runtime_state();
     const struct kernel_objects *objects =
         kernel_object_runtime_registry();
 
-    return objects != NULL
-        && bootstrap_runtime_validate() == BOOTSTRAP_OK
-        && init_shell_live_roots_valid(objects);
+    if (bootstrap == NULL || objects == NULL) {
+        return false;
+    }
+    /* Validate per-service roots and contexts under OBJECTS while MM is free
+     * to be acquired by user_address_space_validate(); grant/IPC/endpoint
+     * invariants were already validated inside init_shell_test_runtime_state_valid()
+     * under all 5 lock domains. */
+    for (size_t index = 0U; index < bootstrap->entry_count; ++index) {
+        struct user_context context;
+
+        if (
+            user_address_space_validate(
+                bootstrap->bindings[index].process
+            ) != USER_ADDRESS_SPACE_OK
+            || user_execution_inspect(
+                bootstrap->bindings[index].thread, &context
+            ) != USER_EXECUTION_OK
+            || user_execution_validate_context(
+                bootstrap->bindings[index].thread, &context
+            ) != USER_EXECUTION_OK
+        ) {
+            return false;
+        }
+    }
+    return init_shell_live_roots_valid(objects);
 }
 
 bool init_shell_test_runtime_valid(void)

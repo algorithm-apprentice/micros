@@ -809,6 +809,87 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         free(big_buf);
     }
 
+    /*
+     * 5. Sandboxed caller security:
+     *    - Custom non-/lib/ld.so PT_INTERP MUST be rejected with ACCESS (cannot arm LDSO_BOOTSTRAP).
+     *    - Trusted /lib/ld.so under sandbox MUST force --exec-secure and strip LD_LIBRARY_PATH.
+     */
+    {
+        size_t caller_slot = 0U;
+        uint8_t evil_interp_elf[256];
+        uint8_t evil_pie_elf[512];
+        size_t evil_interp_sz = build_pie_elf(
+            evil_interp_elf, sizeof(evil_interp_elf), 2U, 0x40000000U, NULL, false
+        );
+        size_t evil_pie_sz = build_pie_elf(
+            evil_pie_elf, sizeof(evil_pie_elf), 3U, 0x1d8U, "/evil_interp", false
+        );
+        const char *sargv[] = {"pie_sb"};
+        const char *senvp[] = {"HOME=/", "LD_LIBRARY_PATH=/tmp/evil"};
+
+        CHECK(vfs_find_process(&h.vfs.state, ep, &caller_slot));
+        CHECK(evil_interp_sz > 0U && evil_pie_sz > 0U);
+        CHECK(vfs_test_fixture_add_root_file_with_mode(
+            &h.vfs.fixture, "evil_interp", RAMFS_MODE_REGULAR | UINT32_C(0755),
+            evil_interp_elf, evil_interp_sz
+        ));
+        CHECK(vfs_test_fixture_add_root_file_with_mode(
+            &h.vfs.fixture, "evil_pie", RAMFS_MODE_REGULAR | UINT32_C(0755),
+            evil_pie_elf, evil_pie_sz
+        ));
+
+        /* Arm pledge on caller (non-setuid normal PIE). */
+        h.vfs.state.sandbox[caller_slot].flags =
+            SANDBOX_FLAG_PLEDGE_ACTIVE | SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE;
+        h.vfs.state.sandbox[caller_slot].promises =
+            SANDBOX_PLEDGE_STDIO | SANDBOX_PLEDGE_EXEC | SANDBOX_PLEDGE_RPATH;
+        h.vfs.state.sandbox[caller_slot].exec_promises = SANDBOX_PLEDGE_STDIO;
+
+        /* Custom PT_INTERP -> ACCESS */
+        CHECK(spawn_request_build(
+            spawn_req, sizeof(spawn_req), "/evil_pie", sargv, 1U, senvp, 2U, NULL, 0U, &spawn_sz
+        ) == SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
+        creq.reply_token = 108U;
+        creq.lifecycle_token = 6U;
+        creq.extra = 0U;
+        creq.request_grant = req_grant;
+        creq.request_size = (uint32_t)spawn_sz;
+        CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
+        CHECK(cact.result == VFS_CONTROL_RESULT_ACCESS);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
+
+        /* Non-setuid PIE with trusted /lib/ld.so under sandbox -> --exec-secure & LD_LIBRARY_PATH stripped */
+        CHECK(spawn_request_build(
+            spawn_req, sizeof(spawn_req), "/big_pie", sargv, 1U, senvp, 2U, NULL, 0U, &spawn_sz
+        ) == SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
+        creq.reply_token = 109U;
+        creq.lifecycle_token = 7U;
+        creq.extra = 0U;
+        creq.request_grant = req_grant;
+        creq.request_size = (uint32_t)spawn_sz;
+        CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
+        CHECK(spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
+              == SPAWN_REQUEST_OK);
+        CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[1].offset],
+                     "--exec-secure") == 0);
+        CHECK(rewritten.environment_count == 1U);
+        CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.environment[0].offset],
+                     "HOME=/") == 0);
+
+        abreq.reply_token = 110U;
+        abreq.lifecycle_token = 7U;
+        abreq.image_token = cact.image_token;
+        CHECK(vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
+        h.vfs.state.sandbox[caller_slot].flags = 0U;
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
+    }
+
     return true;
 }
 

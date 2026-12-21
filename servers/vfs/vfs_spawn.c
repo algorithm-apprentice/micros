@@ -677,12 +677,40 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         return VFS_CORE_OK;
     }
 
+    bool caller_sandboxed = false;
+    bool is_default_ldso = false;
+
+    if (caller_proc != NULL) {
+        size_t caller_slot = 0U;
+
+        if (vfs_find_process(state, caller_proc->endpoint, &caller_slot)) {
+            uint32_t cf = state->sandbox[caller_slot].flags;
+
+            caller_sandboxed = (cf & (SANDBOX_FLAG_PLEDGE_ACTIVE
+                                      | SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE
+                                      | SANDBOX_FLAG_UNVEIL_ACTIVE)) != 0U;
+        }
+    }
+    is_default_ldso =
+        interp_path_len == 10U
+        && interp_path[0] == '/' && interp_path[1] == 'l' && interp_path[2] == 'i'
+        && interp_path[3] == 'b' && interp_path[4] == '/' && interp_path[5] == 'l'
+        && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
+        && interp_path[9] == 'o';
+    if (caller_sandboxed && !is_default_ldso) {
+        *result = VFS_CONTROL_RESULT_ACCESS;
+        return VFS_CORE_OK;
+    }
+
     if (!vfs_mount_is_nosuid(state, exec_mount_id)
         && (target_lookup->mode & (VFS_MODE_ISUID | VFS_MODE_ISGID)) != 0U) {
         secure_mode = true;
     }
     if (caller_proc != NULL
         && (caller_proc->ruid != caller_proc->euid || caller_proc->rgid != caller_proc->egid)) {
+        secure_mode = true;
+    }
+    if (caller_sandboxed) {
         secure_mode = true;
     }
 
@@ -714,12 +742,6 @@ static enum vfs_core_error maybe_resolve_elf_interp(
     {
         uint8_t saved_req = state->active_unveil_req;
         uint8_t saved_sb = state->active_sandbox_flags;
-        bool is_default_ldso =
-            interp_path_len == 10U
-            && interp_path[0] == '/' && interp_path[1] == 'l' && interp_path[2] == 'i'
-            && interp_path[3] == 'b' && interp_path[4] == '/' && interp_path[5] == 'l'
-            && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
-            && interp_path[9] == 'o';
 
         state->active_unveil_req = SANDBOX_UNVEIL_EXEC;
         if (is_default_ldso) {
@@ -741,6 +763,9 @@ static enum vfs_core_error maybe_resolve_elf_interp(
         (interp_lookup.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || vfs_mount_is_noexec(state, interp_mount_id)
         || (interp_lookup.mode & UINT32_C(0111)) == 0U
+        || (caller_sandboxed
+            && ((uint32_t)interp_lookup.position != 0U
+                || (interp_lookup.mode & UINT32_C(0022)) != 0U))
         || (caller_proc != NULL
             && !vfs_cred_check_permission(
                 caller_proc, interp_lookup.mode,

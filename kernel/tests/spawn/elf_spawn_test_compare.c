@@ -16,7 +16,11 @@ void elf_spawn_resource_copy(void *destination, const void *source, size_t size)
             --size;
         }
         while (size >= 8U) {
-            __builtin_memcpy_inline(to, from, 8U);
+            __builtin_memcpy_inline(
+                __builtin_assume_aligned(to, 8U),
+                __builtin_assume_aligned(from, 8U),
+                8U
+            );
             to += 8U;
             from += 8U;
             size -= 8U;
@@ -46,8 +50,8 @@ bool elf_spawn_resource_bytes_equal(
             uint64_t wa;
             uint64_t wb;
 
-            __builtin_memcpy_inline(&wa, a, sizeof(wa));
-            __builtin_memcpy_inline(&wb, b, sizeof(wb));
+            __builtin_memcpy_inline(&wa, __builtin_assume_aligned(a, 8U), sizeof(wa));
+            __builtin_memcpy_inline(&wb, __builtin_assume_aligned(b, 8U), sizeof(wb));
             if (wa != wb) {
                 return false;
             }
