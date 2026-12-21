@@ -167,18 +167,38 @@ static bool test_mib_queries_writes_and_lu(void)
     mib_handle_request(&st, &ops, &req, true, &resp);
     CHECK(resp.status == MIB_OK && hctx.last_written_debug == 7);
 
-    /* Control-char string write rejected */
+    /* Control-char and embedded-NUL string writes rejected */
     strcpy(req.name, "kern.hostname");
     req.val_type = MIB_TYPE_STRING;
     req.val_len = 4U;
     memcpy(req.val, "a\nb", 4U);
     mib_handle_request(&st, &ops, &req, true, &resp);
     CHECK(resp.status == MIB_ERR_INVAL);
-
-    /* Valid hostname string write */
-    memcpy(req.val, "box", 4U);
+    req.val_len = 6U;
+    memcpy(req.val, "ok\0xyz", 6U);
     mib_handle_request(&st, &ops, &req, true, &resp);
-    CHECK(resp.status == MIB_OK && strcmp((const char *)resp.val, "box") == 0);
+    CHECK(resp.status == MIB_ERR_INVAL);
+
+    /* Non-NUL-terminated 48-byte wire name rejected (no silent truncation) */
+    memset(&req, 0, sizeof(req));
+    req.magic = MIB_PROTO_MAGIC;
+    req.version = MIB_PROTO_VERSION;
+    req.op = MIB_OP_GET_NAME;
+    memset(req.name, 'a', sizeof(req.name));
+    mib_handle_request(&st, &ops, &req, false, &resp);
+    CHECK(resp.status == MIB_ERR_INVAL);
+
+    /* BSD C-caller non-NUL string write ("box", len=3) normalized to NUL-terminated (len=4) */
+    memset(&req, 0, sizeof(req));
+    req.magic = MIB_PROTO_MAGIC;
+    req.version = MIB_PROTO_VERSION;
+    req.op = MIB_OP_SET_NAME;
+    strcpy(req.name, "kern.hostname");
+    req.val_type = MIB_TYPE_STRING;
+    req.val_len = 3U;
+    memcpy(req.val, "box", 3U);
+    mib_handle_request(&st, &ops, &req, true, &resp);
+    CHECK(resp.status == MIB_OK && resp.val_len == 4U && strcmp((const char *)resp.val, "box") == 0);
 
     /* Prefix LIST_AT ("kern" matches exactly 2 nodes) */
     memset(&req, 0, sizeof(req));
@@ -213,6 +233,16 @@ static bool test_mib_queries_writes_and_lu(void)
     CHECK(iv == 7);
 
     lu.magic = 0U;
+    CHECK(!mib_restore_lu_state(&st2, &lu));
+
+    /* Out-of-range tunable in LU state must be rejected */
+    mib_save_lu_state(&st, &lu);
+    for (uint32_t k = 0U; k < lu.tunable_count; ++k) {
+        if (lu.tunables[k].val_type == MIB_TYPE_INT) {
+            int32_t bad_v = 999;
+            memcpy(lu.tunables[k].val, &bad_v, sizeof(bad_v));
+        }
+    }
     CHECK(!mib_restore_lu_state(&st2, &lu));
     return true;
 }

@@ -107,9 +107,18 @@ static bool test_pci_bus_enumeration_claims_and_lu(void)
     mock.devs[2].cfg[0x3c / 4U] = (UINT32_C(1) << 8); /* INTA */
     mock.devs[2].bar0_mask = UINT32_C(0xfffe0000); /* 128 KiB */
 
+    /* 00:03.0: NVMe (1b36:0010, class 01:08, 16 KiB 64-bit MMIO BAR0, INTB) */
+    mock.devs[3].present = true;
+    mock.devs[3].cfg[0] = (UINT32_C(0x0010) << 16) | UINT32_C(0x1b36);
+    mock.devs[3].cfg[2] = (UINT32_C(0x01) << 24) | (UINT32_C(0x08) << 16) | (UINT32_C(0x02) << 8);
+    mock.devs[3].cfg[3] = 0U;
+    mock.devs[3].cfg[0x3c / 4U] = (UINT32_C(2) << 8); /* INTB */
+    mock.devs[3].bar0_mask = UINT32_C(0xffffc004); /* 16 KiB 64-bit */
+    mock.devs[3].bar0_val = UINT32_C(0x00000004);
+
     pci_bus_init(&st, &binfo);
-    CHECK(pci_bus_rescan(&st, &ops) == 2U);
-    CHECK(pci_bus_export_list(&st, list, 8U) == 2U);
+    CHECK(pci_bus_rescan(&st, &ops) == 3U);
+    CHECK(pci_bus_export_list(&st, list, 8U) == 3U);
     CHECK(list[0].vendor_id == 0x1b36U && list[0].device_id == 0x0008U && list[0].rev_id == 1U);
     CHECK(list[1].vendor_id == 0x8086U && list[1].device_id == 0x100eU);
     CHECK(list[1].irq_source == 34U); /* swizzle(dev=2, INTA=1) -> idx=(2+0)%4=2 -> irq 34 */
@@ -134,20 +143,26 @@ static bool test_pci_bus_enumeration_claims_and_lu(void)
     CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 2U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
     CHECK(bar0_base == UINT64_C(0x40000000) && bar0_size == UINT64_C(0x20000));
     CHECK(st.mmio32_cursor == UINT64_C(0x40020000));
+    CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 3U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
+    CHECK(bar0_base == UINT64_C(0x40020000) && bar0_size == UINT64_C(0x4000));
+    /* Verify 64-bit BAR0 attribute survives rescan and SEF Live Update */
+    CHECK(pci_bus_rescan(&st, &ops) == 3U);
+    CHECK(pci_bus_export_list(&st, list, 8U) == 3U && list[2].bar0_is_64bit == 1U);
 
     /* SEF Live Update state save & restore across a fresh pci_bus_state instance. */
     st.req_count = 17U;
     pci_bus_save_lu_state(&st, &lu);
     pci_bus_init(&st2, &binfo);
-    CHECK(pci_bus_rescan(&st2, &ops) == 2U);
+    CHECK(pci_bus_rescan(&st2, &ops) == 3U);
     CHECK(pci_bus_restore_lu_state(&st2, &lu));
     pci_bus_export_stats(&st2, &stats);
-    CHECK(stats.device_count == 2U && stats.claimed_count == 1U);
+    CHECK(stats.device_count == 3U && stats.claimed_count == 1U);
     CHECK(stats.req_count == 17U && stats.lu_transfers == 1U);
-    CHECK(stats.mmio32_cursor == UINT64_C(0x40020000));
-    CHECK(pci_bus_export_list(&st2, list, 8U) == 2U);
+    CHECK(stats.mmio32_cursor == UINT64_C(0x40024000));
+    CHECK(pci_bus_export_list(&st2, list, 8U) == 3U);
     CHECK(list[1].claimed == 1U && strcmp(list[1].driver_name, "e1000d") == 0);
     CHECK(list[1].bar0_base == UINT64_C(0x40000000) && list[1].bar0_size == UINT64_C(0x20000));
+    CHECK(list[2].bar0_is_64bit == 1U && list[2].bar0_base == UINT64_C(0x40020000));
 
     /* Release & verify unclaimed */
     CHECK(pci_bus_release(&st2, 0U, 2U, 0U, false) == PCI_BUS_ERR_PERM);

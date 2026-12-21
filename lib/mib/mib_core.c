@@ -247,6 +247,71 @@ static void mib_fill_node_resp(
     }
 }
 
+static int32_t mib_validate_value(
+    const struct mib_node *node,
+    const uint8_t *raw_val,
+    uint32_t raw_len,
+    uint8_t norm_val[MIB_VAL_MAX],
+    uint32_t *norm_len_out
+)
+{
+    if (raw_len == 0U || raw_len > MIB_VAL_MAX) {
+        return MIB_ERR_INVAL;
+    }
+    if (node->val_type == MIB_TYPE_INT) {
+        int32_t v = 0;
+
+        if (raw_len != sizeof(int32_t)) {
+            return MIB_ERR_INVAL;
+        }
+        memcpy(&v, raw_val, sizeof(v));
+        if (node->has_range && ((int64_t)v < node->min_val || (int64_t)v > node->max_val)) {
+            return MIB_ERR_RANGE;
+        }
+        memcpy(norm_val, &v, sizeof(v));
+        *norm_len_out = (uint32_t)sizeof(v);
+        return MIB_OK;
+    }
+    if (node->val_type == MIB_TYPE_QUAD) {
+        uint64_t v = 0U;
+
+        if (raw_len != sizeof(uint64_t)) {
+            return MIB_ERR_INVAL;
+        }
+        memcpy(&v, raw_val, sizeof(v));
+        if (node->has_range && (v > (uint64_t)node->max_val || (int64_t)v < node->min_val)) {
+            return MIB_ERR_RANGE;
+        }
+        memcpy(norm_val, &v, sizeof(v));
+        *norm_len_out = (uint32_t)sizeof(v);
+        return MIB_OK;
+    }
+    if (node->val_type == MIB_TYPE_STRING) {
+        uint32_t slen = raw_len;
+
+        /* Accept either exact NUL-terminated string or BSD sysctl(3) non-NUL string (< MIB_VAL_MAX). */
+        if (raw_val[raw_len - 1U] == 0U) {
+            slen = raw_len - 1U;
+        } else if (raw_len >= MIB_VAL_MAX) {
+            return MIB_ERR_INVAL;
+        }
+        if (slen == 0U) {
+            return MIB_ERR_INVAL;
+        }
+        for (uint32_t i = 0U; i < slen; ++i) {
+            /* Reject embedded NULs (trailing garbage) and non-printable control characters. */
+            if (raw_val[i] < 0x20U || raw_val[i] >= 0x7fU) {
+                return MIB_ERR_INVAL;
+            }
+        }
+        memcpy(norm_val, raw_val, slen);
+        norm_val[slen] = 0U;
+        *norm_len_out = slen + 1U;
+        return MIB_OK;
+    }
+    return MIB_ERR_INVAL;
+}
+
 static int32_t mib_apply_write(
     struct mib_state *st,
     const struct mib_ops *ops,
@@ -255,68 +320,35 @@ static int32_t mib_apply_write(
     bool caller_is_root
 )
 {
+    uint8_t norm_val[MIB_VAL_MAX];
+    uint32_t norm_len = 0U;
+    int32_t rc;
+
     if (!caller_is_root) {
         return MIB_ERR_PERM;
     }
     if ((node->flags & MIB_FLAG_WRITABLE) == 0U) {
         return MIB_ERR_PERM;
     }
-    if (req->val_len == 0U || req->val_len > MIB_VAL_MAX) {
-        return MIB_ERR_INVAL;
-    }
     if (req->val_type != MIB_TYPE_NONE && req->val_type != node->val_type) {
         return MIB_ERR_INVAL;
     }
-
-    if (node->val_type == MIB_TYPE_INT) {
-        int32_t v = 0;
-
-        if (req->val_len != sizeof(int32_t)) {
-            return MIB_ERR_INVAL;
-        }
-        memcpy(&v, req->val, sizeof(v));
-        if (node->has_range && ((int64_t)v < node->min_val || (int64_t)v > node->max_val)) {
-            return MIB_ERR_RANGE;
-        }
-    } else if (node->val_type == MIB_TYPE_QUAD) {
-        uint64_t v = 0U;
-
-        if (req->val_len != sizeof(uint64_t)) {
-            return MIB_ERR_INVAL;
-        }
-        memcpy(&v, req->val, sizeof(v));
-        if (node->has_range && (v > (uint64_t)node->max_val || (int64_t)v < node->min_val)) {
-            return MIB_ERR_RANGE;
-        }
-    } else if (node->val_type == MIB_TYPE_STRING) {
-        bool has_nul = false;
-
-        for (uint32_t i = 0U; i < req->val_len; ++i) {
-            if (req->val[i] == 0U) {
-                has_nul = true;
-                break;
-            }
-            if (req->val[i] < 0x20U || req->val[i] >= 0x7fU) {
-                return MIB_ERR_INVAL;
-            }
-        }
-        if (!has_nul || req->val[0] == 0U) {
-            return MIB_ERR_INVAL;
-        }
-    } else {
-        return MIB_ERR_INVAL;
+    memset(norm_val, 0, sizeof(norm_val));
+    rc = mib_validate_value(node, req->val, req->val_len, norm_val, &norm_len);
+    if (rc != MIB_OK) {
+        return rc;
     }
 
     if (ops != NULL && ops->on_write != NULL) {
-        int32_t hook_rc = ops->on_write(ops->context, node, req->val, req->val_len);
+        int32_t hook_rc = ops->on_write(ops->context, node, norm_val, norm_len);
 
         if (hook_rc != MIB_OK) {
             return hook_rc;
         }
     }
     memset(node->val, 0, sizeof(node->val));
-    memcpy(node->val, req->val, req->val_len);
-    node->val_len = req->val_len;
+    memcpy(node->val, norm_val, norm_len);
+    node->val_len = norm_len;
     ++st->write_count;
     return MIB_OK;
 }
@@ -331,6 +363,7 @@ void mib_handle_request(
 {
     char safe_name[MIB_NAME_MAX];
     struct mib_node *node = NULL;
+    bool needs_name;
 
     if (resp == NULL) {
         return;
@@ -343,6 +376,12 @@ void mib_handle_request(
         return;
     }
     resp->op = req->op;
+    needs_name = (req->op == MIB_OP_GET_NAME || req->op == MIB_OP_SET_NAME
+        || req->op == MIB_OP_NAME2OID || req->op == MIB_OP_LIST_AT);
+    if (needs_name && memchr(req->name, '\0', sizeof(req->name)) == NULL) {
+        resp->status = MIB_ERR_INVAL;
+        return;
+    }
     memcpy(safe_name, req->name, sizeof(safe_name));
     safe_name[sizeof(safe_name) - 1U] = '\0';
 
@@ -478,14 +517,22 @@ bool mib_restore_lu_state(struct mib_state *st, const struct mib_lu_state *in)
     for (uint32_t i = 0U; i < in->tunable_count; ++i) {
         const struct mib_lu_tunable *t = &in->tunables[i];
         struct mib_node *n = mib_find_by_oid(st, t->oid, t->oid_len);
+        uint8_t norm_val[MIB_VAL_MAX];
+        uint32_t norm_len = 0U;
 
-        if (n == NULL || !n->persist_lu || n->val_type != t->val_type
-            || t->val_len == 0U || t->val_len > MIB_VAL_MAX) {
+        if (n == NULL) {
             continue;
         }
+        if (!n->persist_lu || n->val_type != t->val_type) {
+            return false;
+        }
+        memset(norm_val, 0, sizeof(norm_val));
+        if (mib_validate_value(n, t->val, t->val_len, norm_val, &norm_len) != MIB_OK) {
+            return false;
+        }
         memset(n->val, 0, sizeof(n->val));
-        memcpy(n->val, t->val, t->val_len);
-        n->val_len = t->val_len;
+        memcpy(n->val, norm_val, norm_len);
+        n->val_len = norm_len;
     }
     return true;
 }

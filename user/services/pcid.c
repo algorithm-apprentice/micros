@@ -1,10 +1,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -15,6 +17,7 @@
 #include "micros/device_control.h"
 #include "micros/pci_bus.h"
 #include "micros/runtime.h"
+#include "micros/sandbox.h"
 #include "micros/sef.h"
 #include "micros/syscall_abi.h"
 
@@ -226,14 +229,95 @@ static bool try_write_statefile(const char *path, const struct pci_bus_state *st
     return try_write_atomic_text(path, buf, (size_t)n);
 }
 
+static char g_peer_buf[512];
+
+static bool read_proc_small(const char *path, char *buf, size_t cap)
+{
+    int fd;
+    ssize_t n;
+
+    if (cap < 2U) {
+        return false;
+    }
+    fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return false;
+    }
+    n = read(fd, buf, cap - 1U);
+    (void)close(fd);
+    if (n <= 0) {
+        return false;
+    }
+    buf[n] = '\0';
+    return true;
+}
+
+static bool peer_is_host_root_admin(const struct ucred *cred)
+{
+    char path[64];
+    const char *sb;
+    const char *pl;
+    char *end = NULL;
+    unsigned long flags;
+    unsigned long pledge;
+    int pn;
+
+    if (cred == NULL || cred->uid != 0 || cred->pid <= 0) {
+        return false;
+    }
+    pn = snprintf(path, sizeof(path), "/proc/%ld/ns", (long)cred->pid);
+    if (pn <= 0 || (size_t)pn >= sizeof(path)
+        || !read_proc_small(path, g_peer_buf, sizeof(g_peer_buf))) {
+        return false;
+    }
+    if (strcmp(g_peer_buf, "uts:[0]\npid:[0]\nmnt:[0]\nnet:[0]\n") != 0) {
+        return false;
+    }
+    pn = snprintf(path, sizeof(path), "/proc/%ld/status", (long)cred->pid);
+    if (pn <= 0 || (size_t)pn >= sizeof(path)
+        || !read_proc_small(path, g_peer_buf, sizeof(g_peer_buf))) {
+        return false;
+    }
+    sb = strstr(g_peer_buf, "\nSandbox:\tflags=0x");
+    if (sb == NULL) {
+        return false;
+    }
+    flags = strtoul(sb + 18, &end, 16);
+    if (end == sb + 18 || strncmp(end, " pledge=0x", 10U) != 0) {
+        return false;
+    }
+    pl = end + 10;
+    pledge = strtoul(pl, &end, 16);
+    if (end == pl) {
+        return false;
+    }
+    if ((flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U && (pledge & SANDBOX_PLEDGE_ADMIN) == 0U) {
+        return false;
+    }
+    return true;
+}
+
 static bool read_full(int fd, void *buf, size_t len)
 {
     uint8_t *p = (uint8_t *)buf;
     size_t got = 0U;
 
     while (got < len) {
-        ssize_t n = read(fd, p + got, len - got);
+        struct pollfd pfd;
+        int pr;
+        ssize_t n;
 
+        if (sef_lu_requested()) {
+            return false;
+        }
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        pr = poll(&pfd, 1, 250);
+        if (pr <= 0 || (pfd.revents & (POLLERR | POLLNVAL)) != 0) {
+            return false;
+        }
+        n = recv(fd, p + got, len - got, 0);
         if (n < 0) {
             if (errno == EINTR && !sef_lu_requested()) {
                 continue;
@@ -254,8 +338,21 @@ static bool write_full(int fd, const void *buf, size_t len)
     size_t sent = 0U;
 
     while (sent < len) {
-        ssize_t n = write(fd, p + sent, len - sent);
+        struct pollfd pfd;
+        int pr;
+        ssize_t n;
 
+        if (sef_lu_requested()) {
+            return false;
+        }
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+        pr = poll(&pfd, 1, 250);
+        if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            return false;
+        }
+        n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
         if (n < 0) {
             if (errno == EINTR && !sef_lu_requested()) {
                 continue;
@@ -382,7 +479,7 @@ static void pcid_handle_client(
     memset(&cred, 0, sizeof(cred));
     if (getsockopt(cfd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) == 0
         && cred_len == (socklen_t)sizeof(cred)) {
-        is_root = (cred.uid == 0);
+        is_root = peer_is_host_root_admin(&cred);
         peer_pid = (uint64_t)cred.pid;
     }
     if (!read_full(cfd, &req, sizeof(req))) {
@@ -410,11 +507,13 @@ static void pcid_handle_client(
         return;
     }
     if (req.op == PCI_BUS_OP_CLAIM) {
-        char dname[PCI_BUS_DRIVER_NAME_MAX];
-
-        memcpy(dname, req.driver_name, sizeof(dname));
-        dname[sizeof(dname) - 1U] = '\0';
-        hdr.status = pci_bus_claim(st, req.bus, req.dev, req.func, dname, peer_pid, is_root);
+        if (memchr(req.driver_name, '\0', sizeof(req.driver_name)) == NULL) {
+            hdr.status = PCI_BUS_ERR_INVAL;
+        } else {
+            hdr.status = pci_bus_claim(
+                st, req.bus, req.dev, req.func, req.driver_name, peer_pid, is_root
+            );
+        }
         (void)write_full(cfd, &hdr, sizeof(hdr));
         return;
     }
@@ -500,6 +599,7 @@ int main(int argc, char **argv)
         }
     }
 
+    (void)signal(SIGPIPE, SIG_IGN);
     (void)sef_lu_init();
 
     if (sef_lu_is_candidate()) {

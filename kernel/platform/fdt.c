@@ -1671,6 +1671,14 @@ static void finalize_platform_info(struct fdt_parser *parser)
     ) {
         zero_bytes(&platform->gem, sizeof(platform->gem));
     }
+    if (
+        platform->rtc.present
+        && bus_range_overlaps_memory_map(
+            parser->memory_map, platform->rtc.base, platform->rtc.size
+        )
+    ) {
+        zero_bytes(&platform->rtc, sizeof(platform->rtc));
+    }
 
     /* 1. Select console UART using /chosen/stdout-path (with /aliases resolution). */
     if (parser->uart_candidate_count > 0) {

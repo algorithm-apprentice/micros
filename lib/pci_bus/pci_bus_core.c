@@ -97,6 +97,7 @@ size_t pci_bus_rescan(struct pci_bus_state *st, const struct pcie_ops *ops)
             c->dev = st->devices[i].hw.dev;
             c->func = st->devices[i].hw.func;
             c->bar0_assigned = st->devices[i].bar0_assigned ? 1U : 0U;
+            c->bar0_is_64bit = st->devices[i].hw.bar0_is_64bit ? 1U : 0U;
             c->owner_pid = st->devices[i].owner_pid;
             c->bar0_base = st->devices[i].hw.bar0_base;
             c->bar0_size = st->devices[i].hw.bar0_size;
@@ -146,6 +147,7 @@ size_t pci_bus_rescan(struct pci_bus_state *st, const struct pcie_ops *ops)
                     }
                     if (saved[k].bar0_assigned != 0U) {
                         slot->bar0_assigned = true;
+                        slot->hw.bar0_is_64bit = saved[k].bar0_is_64bit != 0U;
                         slot->hw.bar0_base = saved[k].bar0_base;
                         slot->hw.bar0_size = saved[k].bar0_size;
                     }
@@ -399,6 +401,7 @@ void pci_bus_save_lu_state(
             c->dev = s->hw.dev;
             c->func = s->hw.func;
             c->bar0_assigned = s->bar0_assigned ? 1U : 0U;
+            c->bar0_is_64bit = s->hw.bar0_is_64bit ? 1U : 0U;
             c->owner_pid = s->owner_pid;
             c->bar0_base = s->hw.bar0_base;
             c->bar0_size = s->hw.bar0_size;
@@ -453,6 +456,7 @@ bool pci_bus_restore_lu_state(
         }
         if (c->bar0_assigned != 0U) {
             slot->bar0_assigned = true;
+            slot->hw.bar0_is_64bit = c->bar0_is_64bit != 0U;
             slot->hw.bar0_base = c->bar0_base;
             slot->hw.bar0_size = c->bar0_size;
         }

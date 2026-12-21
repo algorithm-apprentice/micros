@@ -302,7 +302,9 @@ static bool bsd_mib_io(int fd, void *buf, size_t len, bool do_write)
     size_t done = 0U;
 
     while (done < len) {
-        ssize_t n = do_write ? write(fd, p + done, len - done) : read(fd, p + done, len - done);
+        ssize_t n = do_write
+            ? send(fd, p + done, len - done, MSG_NOSIGNAL)
+            : recv(fd, p + done, len - done, 0);
 
         if (n < 0) {
             if (errno == EINTR) {
@@ -323,13 +325,15 @@ static int bsd_mib_rpc(const struct mib_req *req, struct mib_resp *resp)
     int fd = bsd_mib_connect();
 
     if (fd < 0) {
-        return 1; /* mibd offline -> caller may use built-in fallback */
+        return 1;
     }
     if (
         !bsd_mib_io(fd, (void *)(uintptr_t)req, sizeof(*req), true)
         || !bsd_mib_io(fd, resp, sizeof(*resp), false)
         || resp->magic != MIB_PROTO_MAGIC
         || resp->version != MIB_PROTO_VERSION
+        || resp->val_len > MIB_VAL_MAX
+        || resp->oid_len > MIB_MAX_OID_LEN
     ) {
         (void)close(fd);
         errno = EIO;
@@ -341,6 +345,34 @@ static int bsd_mib_rpc(const struct mib_req *req, struct mib_resp *resp)
         return -1;
     }
     return 0;
+}
+
+static int bsd_mib_do_query(
+    struct mib_req *req,
+    void *oldp,
+    size_t *oldlenp,
+    const void *newp,
+    size_t newlen
+)
+{
+    struct mib_resp resp;
+    int r;
+
+    if (newlen > MIB_VAL_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    req->magic = MIB_PROTO_MAGIC;
+    req->version = MIB_PROTO_VERSION;
+    if (newp != NULL) {
+        memcpy(req->val, newp, newlen);
+        req->val_len = (uint32_t)newlen;
+    }
+    r = bsd_mib_rpc(req, &resp);
+    if (r != 0) {
+        return r;
+    }
+    return oldlenp != NULL ? bsd_sysctl_bytes(resp.val, resp.val_len, oldp, oldlenp) : 0;
 }
 #endif
 
@@ -383,6 +415,21 @@ static int bsd_sysctl_fallback_oid(
     return -1;
 }
 
+static bool bsd_sysctl_args_valid(
+    const void *oldp,
+    const size_t *oldlenp,
+    const void *newp,
+    size_t newlen
+)
+{
+    if ((oldp != NULL && oldlenp == NULL) || (newp == NULL && newlen != 0U)
+        || (newp != NULL && newlen == 0U)) {
+        errno = EINVAL;
+        return false;
+    }
+    return true;
+}
+
 int sysctl(
     const int *name,
     unsigned int namelen,
@@ -392,37 +439,25 @@ int sysctl(
     size_t newlen
 )
 {
-    if (name == NULL || namelen == 0U) {
+    if (name == NULL || namelen == 0U || namelen > 4U
+        || !bsd_sysctl_args_valid(oldp, oldlenp, newp, newlen)) {
         errno = EINVAL;
         return -1;
     }
 #ifndef MICROS_BSD_HOST_TEST
-    if (namelen <= MIB_MAX_OID_LEN && newlen <= MIB_VAL_MAX) {
+    {
         struct mib_req req;
-        struct mib_resp resp;
         int r;
 
         memset(&req, 0, sizeof(req));
-        req.magic = MIB_PROTO_MAGIC;
-        req.version = MIB_PROTO_VERSION;
-        req.op = (newp != NULL && newlen > 0U) ? MIB_OP_SET_OID : MIB_OP_GET_OID;
+        req.op = newp != NULL ? MIB_OP_SET_OID : MIB_OP_GET_OID;
         req.oid_len = namelen;
         for (unsigned int i = 0U; i < namelen; ++i) {
             req.oid[i] = (int32_t)name[i];
         }
-        if (newp != NULL && newlen > 0U) {
-            memcpy(req.val, newp, newlen);
-            req.val_len = (uint32_t)newlen;
-        }
-        r = bsd_mib_rpc(&req, &resp);
-        if (r < 0) {
-            return -1;
-        }
-        if (r == 0) {
-            if (oldlenp != NULL) {
-                return bsd_sysctl_bytes(resp.val, resp.val_len, oldp, oldlenp);
-            }
-            return 0;
+        r = bsd_mib_do_query(&req, oldp, oldlenp, newp, newlen);
+        if (r <= 0) {
+            return r;
         }
     }
 #endif
@@ -431,8 +466,23 @@ int sysctl(
 
 int sysctlnametomib(const char *sname, int *name, size_t *namelenp)
 {
+    static const struct { const char *s; int a; int b; } k_map[] = {
+        {"user.cs_path", CTL_USER, USER_CS_PATH},
+        {"hw.machine_arch", CTL_HW, HW_MACHINE_ARCH},
+        {"hw.machine", CTL_HW, HW_MACHINE},
+        {"hw.pagesize", CTL_HW, HW_PAGESIZE},
+        {"kern.ostype", CTL_KERN, KERN_OSTYPE},
+        {"kern.osrelease", CTL_KERN, KERN_OSRELEASE},
+    };
+    size_t slen;
+
     if (sname == NULL || name == NULL || namelenp == NULL) {
         errno = EINVAL;
+        return -1;
+    }
+    slen = strlen(sname);
+    if (slen == 0U || slen >= 48U) {
+        errno = ENOENT;
         return -1;
     }
 #ifndef MICROS_BSD_HOST_TEST
@@ -445,12 +495,12 @@ int sysctlnametomib(const char *sname, int *name, size_t *namelenp)
         req.magic = MIB_PROTO_MAGIC;
         req.version = MIB_PROTO_VERSION;
         req.op = MIB_OP_NAME2OID;
-        strncpy(req.name, sname, sizeof(req.name) - 1U);
+        memcpy(req.name, sname, slen + 1U);
         r = bsd_mib_rpc(&req, &resp);
-        if (r < 0) {
-            return -1;
-        }
-        if (r == 0) {
+        if (r <= 0) {
+            if (r < 0) {
+                return -1;
+            }
             if (*namelenp < (size_t)resp.oid_len) {
                 *namelenp = (size_t)resp.oid_len;
                 errno = ENOMEM;
@@ -464,34 +514,21 @@ int sysctlnametomib(const char *sname, int *name, size_t *namelenp)
         }
     }
 #endif
-    if (*namelenp < 2U) {
-        errno = ENOMEM;
-        return -1;
+    for (size_t i = 0U; i < sizeof(k_map) / sizeof(k_map[0]); ++i) {
+        if (strcmp(sname, k_map[i].s) == 0) {
+            if (*namelenp < 2U) {
+                *namelenp = 2U;
+                errno = ENOMEM;
+                return -1;
+            }
+            name[0] = k_map[i].a;
+            name[1] = k_map[i].b;
+            *namelenp = 2U;
+            return 0;
+        }
     }
-    if (strcmp(sname, "user.cs_path") == 0) {
-        name[0] = CTL_USER;
-        name[1] = USER_CS_PATH;
-    } else if (strcmp(sname, "hw.machine_arch") == 0) {
-        name[0] = CTL_HW;
-        name[1] = HW_MACHINE_ARCH;
-    } else if (strcmp(sname, "hw.machine") == 0) {
-        name[0] = CTL_HW;
-        name[1] = HW_MACHINE;
-    } else if (strcmp(sname, "hw.pagesize") == 0) {
-        name[0] = CTL_HW;
-        name[1] = HW_PAGESIZE;
-    } else if (strcmp(sname, "kern.ostype") == 0) {
-        name[0] = CTL_KERN;
-        name[1] = KERN_OSTYPE;
-    } else if (strcmp(sname, "kern.osrelease") == 0) {
-        name[0] = CTL_KERN;
-        name[1] = KERN_OSRELEASE;
-    } else {
-        errno = ENOENT;
-        return -1;
-    }
-    *namelenp = 2U;
-    return 0;
+    errno = ENOENT;
+    return -1;
 }
 
 int sysctlbyname(
@@ -504,35 +541,28 @@ int sysctlbyname(
 {
     int oid[4];
     size_t oid_len = 4U;
+    size_t slen;
 
-    if (sname == NULL || sname[0] == '\0') {
+    if (sname == NULL || !bsd_sysctl_args_valid(oldp, oldlenp, newp, newlen)) {
         errno = EINVAL;
         return -1;
     }
+    slen = strlen(sname);
+    if (slen == 0U || slen >= 48U) {
+        errno = ENOENT;
+        return -1;
+    }
 #ifndef MICROS_BSD_HOST_TEST
-    if (newlen <= MIB_VAL_MAX) {
+    {
         struct mib_req req;
-        struct mib_resp resp;
         int r;
 
         memset(&req, 0, sizeof(req));
-        req.magic = MIB_PROTO_MAGIC;
-        req.version = MIB_PROTO_VERSION;
-        req.op = (newp != NULL && newlen > 0U) ? MIB_OP_SET_NAME : MIB_OP_GET_NAME;
-        strncpy(req.name, sname, sizeof(req.name) - 1U);
-        if (newp != NULL && newlen > 0U) {
-            memcpy(req.val, newp, newlen);
-            req.val_len = (uint32_t)newlen;
-        }
-        r = bsd_mib_rpc(&req, &resp);
-        if (r < 0) {
-            return -1;
-        }
-        if (r == 0) {
-            if (oldlenp != NULL) {
-                return bsd_sysctl_bytes(resp.val, resp.val_len, oldp, oldlenp);
-            }
-            return 0;
+        req.op = newp != NULL ? MIB_OP_SET_NAME : MIB_OP_GET_NAME;
+        memcpy(req.name, sname, slen + 1U);
+        r = bsd_mib_do_query(&req, oldp, oldlenp, newp, newlen);
+        if (r <= 0) {
+            return r;
         }
     }
 #endif

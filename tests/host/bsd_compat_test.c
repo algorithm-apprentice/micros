@@ -719,6 +719,18 @@ static bool test_setmode_signals_and_util(void)
     CHECK(sysctlbyname("hw.pagesize", &pgsz, &pgsz_len, NULL, 0U) == 0 && pgsz == 4096);
     CHECK(sysctlbyname("kern.ostype", osbuf, &oslen, NULL, 0U) == 0 && strcmp(osbuf, "micros") == 0);
     CHECK(sysctlnametomib("no.such.node", nmib, &nlen) == -1 && errno == ENOENT);
+    /* Fallback order: ENOENT before ENOMEM, and ENOMEM updates *namelenp */
+    nlen = 1U;
+    CHECK(sysctlnametomib("no.such.node", nmib, &nlen) == -1 && errno == ENOENT);
+    nlen = 1U;
+    CHECK(sysctlnametomib("hw.pagesize", nmib, &nlen) == -1 && errno == ENOMEM && nlen == 2U);
+    /* Malformed write / oldp arguments must fail EINVAL */
+    CHECK(sysctl(hwmib, 2U, archbuf, NULL, NULL, 0U) == -1 && errno == EINVAL);
+    CHECK(sysctl(hwmib, 2U, NULL, &archlen, NULL, 4U) == -1 && errno == EINVAL);
+    CHECK(sysctl(hwmib, 2U, NULL, &archlen, archbuf, 0U) == -1 && errno == EINVAL);
+    CHECK(sysctlbyname("kern.ostype", osbuf, NULL, NULL, 0U) == -1 && errno == EINVAL);
+    CHECK(sysctlbyname("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                       osbuf, &oslen, NULL, 0U) == -1 && errno == ENOENT);
 
     char *dup = estrdup("netbsd");
     CHECK(strcmp(dup, "netbsd") == 0);

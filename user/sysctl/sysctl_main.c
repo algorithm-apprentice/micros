@@ -113,7 +113,7 @@ static void print_entry(const struct mib_resp *resp, bool values_only)
         size_t n = resp->val_len < sizeof(s) ? resp->val_len : sizeof(s) - 1U;
 
         memcpy(s, resp->val, n);
-        s[sizeof(s) - 1U] = '\0';
+        s[n] = '\0';
         (void)printf("%s\n", s);
     } else {
         (void)printf("<unknown>\n");
@@ -202,24 +202,40 @@ static int do_write(int fd, const char *spec, bool values_only)
     g_req.val_type = g_resp.val_type;
     if (g_resp.val_type == MIB_TYPE_INT) {
         char *end = NULL;
-        long v = strtol(val_str, &end, 10);
-        int32_t iv = (int32_t)v;
+        long v;
+        int32_t iv;
 
-        if (end == val_str || *end != '\0') {
-            (void)fprintf(stderr, "sysctl: %s: invalid integer '%s'\n", name, val_str);
+        errno = 0;
+        v = strtol(val_str, &end, 10);
+        if (
+            errno != 0
+            || end == val_str
+            || *end != '\0'
+            || v < (long)INT32_MIN
+            || v > (long)INT32_MAX
+        ) {
+            (void)fprintf(stderr, "sysctl: %s: invalid 32-bit integer '%s'\n", name, val_str);
             return 2;
         }
+        iv = (int32_t)v;
         memcpy(g_req.val, &iv, sizeof(iv));
         g_req.val_len = (uint32_t)sizeof(iv);
     } else if (g_resp.val_type == MIB_TYPE_QUAD) {
         char *end = NULL;
-        unsigned long long v = strtoull(val_str, &end, 10);
-        uint64_t qv = (uint64_t)v;
+        unsigned long long v;
+        uint64_t qv;
 
-        if (end == val_str || *end != '\0') {
+        if (val_str[0] < '0' || val_str[0] > '9') {
             (void)fprintf(stderr, "sysctl: %s: invalid unsigned integer '%s'\n", name, val_str);
             return 2;
         }
+        errno = 0;
+        v = strtoull(val_str, &end, 10);
+        if (errno != 0 || end == val_str || *end != '\0') {
+            (void)fprintf(stderr, "sysctl: %s: invalid unsigned integer '%s'\n", name, val_str);
+            return 2;
+        }
+        qv = (uint64_t)v;
         memcpy(g_req.val, &qv, sizeof(qv));
         g_req.val_len = (uint32_t)sizeof(qv);
     } else if (g_resp.val_type == MIB_TYPE_STRING) {

@@ -141,8 +141,13 @@ int main(int argc, char **argv)
             (void)fprintf(stderr, "usage: lspci --claim BB:DD.F <driver>\n");
             return 2;
         }
+        if (argv[3][0] == '\0' || strlen(argv[3]) >= sizeof(req.driver_name)) {
+            (void)fprintf(stderr, "lspci: invalid driver name (1..%zu chars)\n",
+                          sizeof(req.driver_name) - 1U);
+            return 2;
+        }
         req.op = PCI_BUS_OP_CLAIM;
-        strncpy(req.driver_name, argv[3], sizeof(req.driver_name) - 1U);
+        memcpy(req.driver_name, argv[3], strlen(argv[3]) + 1U);
         if (pci_call(&req, &hdr, NULL, 0U) != 0) {
             return 1;
         }
@@ -249,7 +254,12 @@ int main(int argc, char **argv)
             (void)close(fd);
             return 1;
         }
-        if (hdr.status != PCI_BUS_OK || hdr.count > PCI_BUS_MAX_DEVICES) {
+        if (
+            hdr.magic != PCI_BUS_PROTO_MAGIC
+            || hdr.version != PCI_BUS_PROTO_VERSION
+            || hdr.status != PCI_BUS_OK
+            || hdr.count > PCI_BUS_MAX_DEVICES
+        ) {
             (void)close(fd);
             return 1;
         }

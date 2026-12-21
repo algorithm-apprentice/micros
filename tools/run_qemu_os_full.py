@@ -109,8 +109,8 @@ BOOT1_DOMAIN_SLICES = (
     (169, 202, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
     (202, 249, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
     (249, 253, "toolchain"),# Stage N18 Clang/LLD DWARF v4 + mdb source debugging
-    (253, 287, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery + M23.1 RS Live Update + M23.2 RTC/PCI/MIB services
-    (287, 289, "common"),   # ps + exit
+    (253, 289, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery + M23.1 RS Live Update + M23.2 RTC/PCI/MIB services
+    (289, 291, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
@@ -1260,7 +1260,15 @@ def _all_boot_steps(boot_number):
                 ("N23_MIB_LU",),
             ),
             (
-                'while [ ! -f /tmp/m.p ]; do :; done; [ "$(/sbin/sysctl -n minix.debug_level)" = 7 ] && [ "$(/sbin/sysctl -n minix.mib.lu_transfers)" = 1 ] && /sbin/service down mib >/dev/null && rm -f /tmp/m.p /tmp/m.s /var/run/mib.sock && echo N23_MIB_DN',
+                'while [ ! -f /tmp/m.p ]; do :; done; /sbin/sysctl -w kern.hostname=box23 >/dev/null && [ "$(hostname)" = box23 ] && /sbin/sysctl -w kern.hostname=micros >/dev/null && [ "$(hostname)" = micros ] && echo N23_MIB_HN',
+                ("N23_MIB_HN",),
+            ),
+            (
+                '! unshare -u --hostname c1 /sbin/sysctl -w minix.debug_level=9 2>/dev/null && ! /sbin/sysctl -w minix.debug_level=4294967303 2>/dev/null && ! /sbin/sysctl -w vm.reclaim_limit=-1 2>/dev/null && echo N23_MIB_SEC',
+                ("N23_MIB_SEC",),
+            ),
+            (
+                '[ "$(/sbin/sysctl -n minix.debug_level)" = 7 ] && [ "$(/sbin/sysctl -n minix.mib.lu_transfers)" = 1 ] && /sbin/service down mib >/dev/null && rm -f /tmp/m.p /tmp/m.s /var/run/mib.sock && echo N23_MIB_DN',
                 ("N23_MIB_DN",),
             ),
             PS_CHECK_STEP,

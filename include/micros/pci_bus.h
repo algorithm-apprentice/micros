@@ -105,7 +105,8 @@ struct pci_bus_lu_claim {
     uint8_t dev;
     uint8_t func;
     uint8_t bar0_assigned;
-    uint32_t reserved;
+    uint8_t bar0_is_64bit;
+    uint8_t reserved[3];
     uint64_t owner_pid;
     uint64_t bar0_base;
     uint64_t bar0_size;
