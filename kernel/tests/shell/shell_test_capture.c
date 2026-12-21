@@ -126,10 +126,28 @@ bool init_shell_test_capture_kernel(
         allocator,
         sizeof(*allocator)
     );
+    if (ownership->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
+        return false;
+    }
     elf_spawn_resource_copy(
         &snapshot->ownership,
         ownership,
-        sizeof(*ownership)
+        offsetof(struct frame_ownership, owners)
+    );
+    elf_spawn_resource_copy(
+        snapshot->ownership.owners,
+        ownership->owners,
+        (size_t)ownership->managed_frame_count * sizeof(ownership->owners[0])
+    );
+    elf_spawn_resource_copy(
+        snapshot->ownership.handoff_targets,
+        ownership->handoff_targets,
+        (size_t)ownership->managed_frame_count * sizeof(ownership->handoff_targets[0])
+    );
+    elf_spawn_resource_copy(
+        snapshot->ownership.process_frames,
+        ownership->process_frames,
+        sizeof(ownership->process_frames)
     );
     elf_spawn_resource_copy(
         &snapshot->vm,

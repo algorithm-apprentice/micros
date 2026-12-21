@@ -9,10 +9,22 @@ void elf_spawn_resource_copy(void *destination, const void *source, size_t size)
 {
     uint8_t *to = destination;
     const uint8_t *from = source;
-    size_t index;
 
-    for (index = 0; index < size; ++index) {
-        to[index] = from[index];
+    if ((((uintptr_t)to ^ (uintptr_t)from) & 7U) == 0U) {
+        while (size != 0U && ((uintptr_t)to & 7U) != 0U) {
+            *to++ = *from++;
+            --size;
+        }
+        while (size >= 8U) {
+            __builtin_memcpy_inline(to, from, 8U);
+            to += 8U;
+            from += 8U;
+            size -= 8U;
+        }
+    }
+    while (size != 0U) {
+        *to++ = *from++;
+        --size;
     }
 }
 
@@ -22,12 +34,33 @@ bool elf_spawn_resource_bytes_equal(
 {
     const unsigned char *a = left;
     const unsigned char *b = right;
-    size_t index;
 
-    for (index = 0; index < size; ++index) {
-        if (a[index] != b[index]) {
+    if ((((uintptr_t)a ^ (uintptr_t)b) & 7U) == 0U) {
+        while (size != 0U && ((uintptr_t)a & 7U) != 0U) {
+            if (*a++ != *b++) {
+                return false;
+            }
+            --size;
+        }
+        while (size >= 8U) {
+            uint64_t wa;
+            uint64_t wb;
+
+            __builtin_memcpy_inline(&wa, a, sizeof(wa));
+            __builtin_memcpy_inline(&wb, b, sizeof(wb));
+            if (wa != wb) {
+                return false;
+            }
+            a += 8U;
+            b += 8U;
+            size -= 8U;
+        }
+    }
+    while (size != 0U) {
+        if (*a++ != *b++) {
             return false;
         }
+        --size;
     }
     return true;
 }

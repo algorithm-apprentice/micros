@@ -238,12 +238,50 @@ static _Noreturn void init_shell_report_failure(
 }
 
 static bool init_shell_capture(
-    struct elf_spawn_resources *resources
+    struct elf_spawn_resources *resources,
+    const struct hart *self,
+    bool require_idle,
+    bool *other_harts_idle_out
 )
 {
-    return init_shell_test_runtime_valid()
+    uint64_t rq_mask = smp_online_slot_mask();
+    bool other_idle;
+    bool ok;
+
+    /* Acquire kernel domain locks in strict ascending rank order:
+     * OBJECTS(1) -> MM(2) -> GRANT(3) -> IPC(4) -> RQ(5) so periodic timer work
+     * on peer harts (e.g. sched balance DS publish or net TIME_WAIT alarm) cannot
+     * tear the snapshot between the idle check and the copy. */
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
+    other_idle = init_shell_other_harts_are_idle(self);
+    if (other_harts_idle_out != NULL) {
+        *other_harts_idle_out = other_idle;
+    }
+    if (require_idle && !other_idle) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return false;
+    }
+    ok = init_shell_test_runtime_state_valid()
         && init_shell_test_capture_kernel(&resources->kernel)
         && init_shell_test_capture_services(&resources->services);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    if (ok) {
+        /* user_address_space_validate acquires LOCK_DOMAIN_MM (rank 2 > OBJECTS rank 1). */
+        ok = init_shell_test_live_roots_valid();
+    }
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+    return ok;
 }
 
 static uint32_t init_shell_expected_table_count(void)
@@ -310,13 +348,14 @@ static bool init_shell_uart_empty(void)
 
 static bool init_shell_baseline(
     struct init_shell_test_context *context,
+    const struct hart *hart,
     struct process_handle process,
     endpoint_t endpoint
 )
 {
     if (
         context->phase != INIT_SHELL_TEST_BASELINE
-        || !init_shell_capture(&context->baseline)
+        || !init_shell_capture(&context->baseline, hart, true, NULL)
         || !init_shell_runtime_idle(&context->baseline)
         || context->baseline.services.pm.last_pid != 1
         || !init_shell_test_services_idle(
@@ -334,13 +373,14 @@ static bool init_shell_baseline(
 
 static bool init_shell_final(
     struct init_shell_test_context *context,
+    const struct hart *hart,
     struct process_handle process
 )
 {
     return context->phase == INIT_SHELL_TEST_FINAL
         && process.slot == context->init_process.slot
         && process.generation == context->init_process.generation
-        && init_shell_capture(&context->current)
+        && init_shell_capture(&context->current, hart, true, NULL)
         && init_shell_runtime_idle(&context->current)
 #ifdef MICROS_BUILD_FULL_OS
         && context->current.services.pm.last_pid > context->baseline.services.pm.last_pid
@@ -439,10 +479,7 @@ bool init_shell_test_process_report(
     }
     if (frame->a0 == INIT_SHELL_REPORT_BASELINE) {
         init_shell_wait_other_harts_idle(hart);
-        if (
-            init_shell_baseline(context, process, endpoint)
-            && init_shell_other_harts_are_idle(hart)
-        ) {
+        if (init_shell_baseline(context, hart, process, endpoint)) {
             context->report_attempts = 0U;
             context->retry_deadline_ticks = 0U;
             frame->sepc += 4;
@@ -461,8 +498,7 @@ bool init_shell_test_process_report(
     if (frame->a0 == INIT_SHELL_REPORT_FINAL) {
         init_shell_wait_other_harts_idle(hart);
         if (
-            init_shell_final(context, process)
-            && init_shell_other_harts_are_idle(hart)
+            init_shell_final(context, hart, process)
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
             && context->file_leaves_checked
 #endif
@@ -474,8 +510,9 @@ bool init_shell_test_process_report(
         }
         {
             uint64_t fail_mask = 0U;
+            bool other_harts_idle = false;
 
-            if (!init_shell_capture(&context->current)) {
+            if (!init_shell_capture(&context->current, hart, false, &other_harts_idle)) {
                 fail_mask |= UINT64_C(1) << 0;
             } else {
                 uint32_t kdiff = elf_spawn_kernel_resource_diff_mask(
@@ -502,7 +539,7 @@ bool init_shell_test_process_report(
             if (!init_shell_uart_empty()) {
                 fail_mask |= UINT64_C(1) << 5;
             }
-            if (!init_shell_other_harts_are_idle(hart)) {
+            if (!other_harts_idle) {
                 fail_mask |= UINT64_C(1) << 6;
             }
             frame->a1 = fail_mask;
