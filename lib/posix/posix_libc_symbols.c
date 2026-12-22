@@ -360,6 +360,11 @@ int strncasecmp(const char *a, const char *b, size_t n)
     return 0;
 }
 
+char *strcasestr(const char *haystack, const char *needle)
+{
+    return plibc_strcasestr(haystack, needle);
+}
+
 int ffs(int value)
 {
     unsigned int u = (unsigned int)value;

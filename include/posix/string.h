@@ -51,5 +51,6 @@ char *strsep(char **stringp, const char *delim);
 int timingsafe_bcmp(const void *b1, const void *b2, size_t len);
 int strcasecmp(const char *s1, const char *s2);
 int strncasecmp(const char *s1, const char *s2, size_t n);
+char *strcasestr(const char *haystack, const char *needle);
 
 #endif

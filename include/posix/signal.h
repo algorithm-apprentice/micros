@@ -44,6 +44,7 @@ typedef void (*sig_t)(int);
 
 #define SIG_DFL ((void (*)(int))0)
 #define SIG_IGN ((void (*)(int))1)
+#define SIG_HOLD ((void (*)(int))3)
 #define SIG_ERR ((void (*)(int))(-1))
 
 #define SA_NOCLDSTOP 0x00000001

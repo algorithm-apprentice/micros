@@ -191,6 +191,7 @@ void *plibc_bsearch(
     size_t size,
     int (*compar)(const void *, const void *)
 );
+char *plibc_strcasestr(const char *haystack, const char *needle);
 
 struct plibc_getopt_state {
     char *optarg;

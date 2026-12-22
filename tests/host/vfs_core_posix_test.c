@@ -5018,6 +5018,50 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         CHECK(exit_process(context, p2));
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, fd2, VFS_RESULT_OK));
         CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+
+        /* 1b. BSD flock(2) semantics (VFS_FLOCK_BSD_SETLK / VFS_FLOCK_BSD_SETLKW):
+         * allows LOCK_EX on O_RDONLY regular files and directories, OFD-scoped. */
+        uint32_t ro1;
+        uint32_t ro2;
+        uint32_t dir1;
+        uint32_t dir2;
+
+        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/ofdlk", VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
+        ro1 = act.descriptor;
+        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/ofdlk", VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
+        ro2 = act.descriptor;
+        /* POSIX F_OFD_SETLK still rejects WR on O_RDONLY; BSD flock allows it! */
+        req = flock_request(p1, 6012, ro1, VFS_FLOCK_OFD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_DESCRIPTOR);
+        req = flock_request(p1, 6013, ro1, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        req = flock_request(p1, 6014, ro2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_AGAIN);
+        CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, ro1, VFS_RESULT_OK));
+        req = flock_request(p1, 6015, ro2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, ro2, VFS_RESULT_OK));
+
+        /* BSD flock on a directory also works and enforces OFD conflict + release on close. */
+        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
+        dir1 = act.descriptor;
+        req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
+        dir2 = act.descriptor;
+        req = flock_request(p1, 6016, dir1, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        req = flock_request(p1, 6017, dir2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_RD, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_AGAIN);
+        CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dir1, VFS_RESULT_OK));
+        req = flock_request(p1, 6018, dir2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_RD, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dir2, VFS_RESULT_OK));
+        CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
     }
 
     /* 2. AF_UNIX SCM_RIGHTS MSG_CMSG_CLOFORK (+ MSG_CMSG_CLOEXEC independence) */

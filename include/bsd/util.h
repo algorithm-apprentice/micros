@@ -23,4 +23,14 @@ void logwtmp(const char *line, const char *name, const char *host);
 char *strpct(char *buf, size_t bufsiz, uintmax_t numerator, uintmax_t denominator, size_t digits);
 char *strspct(char *buf, size_t bufsiz, intmax_t numerator, intmax_t denominator, size_t digits);
 
+struct termios;
+struct winsize;
+int openpty(
+    int *amaster,
+    int *aslave,
+    char *name,
+    const struct termios *termp,
+    const struct winsize *winp
+);
+
 #endif

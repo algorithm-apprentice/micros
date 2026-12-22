@@ -12,6 +12,11 @@ static bool flock_mode_is_regular(uint32_t mode)
     return (mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR;
 }
 
+static bool flock_mode_is_dir(uint32_t mode)
+{
+    return (mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_DIRECTORY;
+}
+
 static bool flock_type_is_lock(uint32_t lock_type)
 {
     return lock_type == VFS_LOCK_RD || lock_type == VFS_LOCK_WR;
@@ -446,20 +451,24 @@ enum vfs_core_error vfs_flock_handle(
     uint64_t start = 0;
     uint64_t end = 0;
     enum vfs_result res;
+    bool is_bsd;
     bool is_ofd;
     uint32_t base_cmd;
 
     if (request->target_descriptor != 0 || request->grant != 0 || request->grant_offset != 0
         || request->path_length != 0 || request->count != 0 || request->open_flags != 0
         || request->mode != 0 || request->flags != 0
-        || request->command < VFS_FLOCK_GETLK || request->command > VFS_FLOCK_OFD_SETLKW
+        || request->command < VFS_FLOCK_GETLK || request->command > VFS_FLOCK_BSD_SETLKW
         || whence > VFS_SEEK_END
         || lock_type < VFS_LOCK_RD || lock_type > VFS_LOCK_UN) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
+    is_bsd = request->command >= VFS_FLOCK_BSD_SETLK;
     is_ofd = request->command >= VFS_FLOCK_OFD_GETLK;
-    base_cmd = is_ofd ? (request->command - 3U) : request->command;
+    base_cmd = is_bsd
+        ? (request->command - 5U)
+        : (is_ofd ? (request->command - 3U) : request->command);
     if (base_cmd == VFS_FLOCK_GETLK && lock_type == VFS_LOCK_UN) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
@@ -470,11 +479,12 @@ enum vfs_core_error vfs_flock_handle(
         return VFS_CORE_OK;
     }
     if (file->kind != VFS_OBJECT_RAMFS
-        || !flock_mode_is_regular(state->vnodes[file->vnode - 1].mode)) {
+        || (!flock_mode_is_regular(state->vnodes[file->vnode - 1].mode)
+            && !(is_bsd && flock_mode_is_dir(state->vnodes[file->vnode - 1].mode)))) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (base_cmd != VFS_FLOCK_GETLK) {
+    if (base_cmd != VFS_FLOCK_GETLK && !is_bsd) {
         if ((lock_type == VFS_LOCK_RD && (file->access & VFS_ACCESS_READ) == 0)
             || (lock_type == VFS_LOCK_WR && (file->access & VFS_ACCESS_WRITE) == 0)) {
             vfs_prepare_result(request, VFS_RESULT_DESCRIPTOR, action);
@@ -627,7 +637,8 @@ bool vfs_flock_state_is_valid(const struct vfs_state *state)
             || e->end > FLOCK_EOF
             || e->start > e->end
             || state->vnodes[e->vnode - 1].state != VFS_VNODE_ACTIVE
-            || !flock_mode_is_regular(state->vnodes[e->vnode - 1].mode)) {
+            || (!flock_mode_is_regular(state->vnodes[e->vnode - 1].mode)
+                && !(e->is_ofd != 0 && flock_mode_is_dir(state->vnodes[e->vnode - 1].mode)))) {
             return false;
         }
         if (e->is_ofd == 0) {
@@ -674,7 +685,8 @@ bool vfs_flock_state_is_valid(const struct vfs_state *state)
         if (vnode->lock_waiter_first == 0 && vnode->lock_waiter_last == 0) {
             continue;
         }
-        if (vnode->state != VFS_VNODE_ACTIVE || !flock_mode_is_regular(vnode->mode)
+        if (vnode->state != VFS_VNODE_ACTIVE
+            || (!flock_mode_is_regular(vnode->mode) && !flock_mode_is_dir(vnode->mode))
             || vnode->lock_waiter_first == 0 || vnode->lock_waiter_last == 0) {
             return false;
         }
