@@ -122,15 +122,17 @@ static inline bool ufs_query_backing_size(int fd, uint64_t *size_out)
     return false;
 }
 
-static inline int ufs_open_and_register(
+static inline int ufs_open_and_register_ex(
     const char *fs_type,
     const char *tag,
     uint64_t root_node_id,
     bool readonly,
+    uint32_t max_inflight,
+    bool nonblock,
     struct userfs_resp *scratch_resp
 )
 {
-    int fd = open(USERFS_DRIVER_PROC_PATH, O_RDWR);
+    int fd = open(USERFS_DRIVER_PROC_PATH, O_RDWR | (nonblock ? O_NONBLOCK : 0));
 
     if (fd < 0) {
         return -1;
@@ -141,6 +143,7 @@ static inline int ufs_open_and_register(
     scratch_resp->op = USERFS_DRV_OP_REGISTER;
     scratch_resp->flags = readonly ? USERFS_FLAG_READONLY : 0U;
     scratch_resp->node_id = root_node_id;
+    scratch_resp->max_inflight = max_inflight;
     strncpy(scratch_resp->fs_type, fs_type, sizeof(scratch_resp->fs_type) - 1U);
     strncpy(scratch_resp->tag, tag, sizeof(scratch_resp->tag) - 1U);
     if (!ufs_write_full(fd, scratch_resp, sizeof(*scratch_resp))) {
@@ -148,6 +151,17 @@ static inline int ufs_open_and_register(
         return -1;
     }
     return fd;
+}
+
+static inline int ufs_open_and_register(
+    const char *fs_type,
+    const char *tag,
+    uint64_t root_node_id,
+    bool readonly,
+    struct userfs_resp *scratch_resp
+)
+{
+    return ufs_open_and_register_ex(fs_type, tag, root_node_id, readonly, 1U, false, scratch_resp);
 }
 
 static inline void ufs_detach_lu(int *drv_fd, struct userfs_resp *scratch_resp)
@@ -216,11 +230,12 @@ static inline bool ufs_write_statefile(
     }
     (void)snprintf(
         buf, sizeof(buf),
-        "fs_type=%s tag=%s fs_ops=%u lu_transfers=%u lu_rollbacks=%u pid=%ld\n",
+        "fs_type=%s tag=%s fs_ops=%u lu_transfers=%u lu_rollbacks=%u batch_max=%u pid=%ld\n",
         fs_type, tag,
         (unsigned)st->fs_ops,
         (unsigned)st->lu_transfers,
         (unsigned)st->lu_rollbacks,
+        (unsigned)st->batch_max,
         (long)getpid()
     );
     return ufs_write_atomic_text(statefile, buf);

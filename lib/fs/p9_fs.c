@@ -2126,6 +2126,7 @@ void p9_fs_handle_request(
                 resp, req->node_id != 0U ? req->node_id : p9f_qid_to_nid(ga.qid.path), &ga, mode
             );
         } else if (req->op == USERFS_OP_TRUNCATE) {
+            resp->node_id = req->node_id != 0U ? req->node_id : p9f_qid_to_nid(ga.qid.path);
             resp->size = req->offset;
         }
         if (temp_fid) {

@@ -1151,19 +1151,51 @@ enum {
     VFS_USERFS_CWD_CAP = 12,
 };
 
+enum vfs_userfs_txn_state {
+    VFS_UFS_TXN_FREE = 0U,
+    VFS_UFS_TXN_QUEUED = 1U,
+    VFS_UFS_TXN_DISPATCHED = 2U,
+};
+
+enum vfs_userfs_barrier {
+    UFS_BARRIER_SHARED_PATH = 0U,
+    UFS_BARRIER_SHARED_NODE = 1U,
+    UFS_BARRIER_OPEN_FILE = 2U,
+    UFS_BARRIER_NODE = 3U,
+    UFS_BARRIER_MOUNT = 4U,
+};
+
+struct vfs_userfs_txn_meta {
+    uint8_t state;
+    uint8_t slot_id;
+    uint8_t barrier_kind;
+    uint8_t canceled;
+    uint16_t waiter_slot;
+    uint16_t open_file_ref;
+    uint16_t next_idx;
+    uint16_t reserved;
+    uint32_t req_id;
+    uint64_t node_id;
+};
+
 struct vfs_userfs_slot {
     uint8_t in_use;
     uint8_t connected;
     uint8_t readonly;
     uint8_t mount_id;
-    uint8_t req_active;
-    uint8_t req_dispatched;
+    uint8_t max_inflight;
+    uint8_t queued_count;
+    uint8_t dispatched_count;
+    uint8_t reserved0;
     uint16_t driver_open_file_ref;
-    uint16_t req_waiter_slot;
-    uint16_t reserved;
+    uint16_t queue_head;
+    uint16_t queue_tail;
+    uint16_t reserved1;
     endpoint_t driver_ep;
-    uint32_t req_id;
+    uint32_t total_dispatched;
     uint64_t root_node_id;
+    uint32_t max_observed_inflight;
+    uint32_t reserved2;
     char fs_type[USERFS_TYPE_MAX];
     char tag[USERFS_TAG_MAX];
 };
@@ -1292,6 +1324,7 @@ struct vfs_state {
     uint8_t userfs_mount_mask;
     uint8_t userfs_pad[3];
     struct vfs_userfs_slot userfs_slots[USERFS_SLOT_MAX];
+    struct vfs_userfs_txn_meta userfs_txns[USERFS_TXN_POOL_CAP];
     struct vfs_userfs_handle userfs_handles[VFS_USERFS_HANDLE_CAP];
     struct vfs_userfs_cwd userfs_cwds[VFS_USERFS_CWD_CAP];
     _Alignas(4096) uint8_t client_page[VFS_TRANSFER_MAX];

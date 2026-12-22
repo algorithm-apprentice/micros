@@ -189,6 +189,7 @@ void vfs_mount_init_root(struct vfs_state *state, uint64_t root_node)
 #endif
     state->userfs_mount_mask = 0U;
     vfs_zero_bytes(state->userfs_slots, sizeof(state->userfs_slots));
+    vfs_zero_bytes(state->userfs_txns, sizeof(state->userfs_txns));
     vfs_zero_bytes(state->userfs_handles, sizeof(state->userfs_handles));
     vfs_zero_bytes(state->userfs_cwds, sizeof(state->userfs_cwds));
     vfs_zero_bytes(state->container, sizeof(state->container));

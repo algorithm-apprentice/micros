@@ -2217,6 +2217,7 @@ void ext2_fs_handle_request(
         }
         resp->status = e2_truncate(fs, io, ino, req->offset);
         if (resp->status == USERFS_OK) {
+            resp->node_id = (uint64_t)ino;
             resp->size = req->offset;
         }
         return;

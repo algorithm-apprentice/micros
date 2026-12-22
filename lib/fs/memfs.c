@@ -1122,6 +1122,7 @@ void memfs_handle_request(
         }
         resp->status = mf_truncate_node(fs, nid, req->offset);
         if (resp->status == USERFS_OK) {
+            resp->node_id = (uint64_t)nid;
             resp->size = (uint64_t)fs->nodes[nid - 1U].size;
         }
         return;

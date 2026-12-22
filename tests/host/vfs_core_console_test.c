@@ -1868,7 +1868,7 @@ static bool userfs_bridge_and_mount_lifecycle_are_exact(
         req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE;
         req.mode = 0444U; req.reply_token = 0xA01U;
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
-                    && !action.active && context->state.userfs_slots[0].req_active == 1U);
+                    && !action.active && context->state.userfs_slots[0].queued_count == 1U);
 
         g2 = vfs_test_fixture_add_application_grant(
             &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(ureq)
@@ -2341,6 +2341,772 @@ static bool userfs_bridge_and_mount_lifecycle_are_exact(
     return true;
 }
 
+static bool userfs_multi_inflight_async_engine_is_exact(
+    struct vfs_core_test_context *context
+)
+{
+    static const uint8_t p_fsdrv[] = "/proc/fs_driver";
+    static const uint8_t p_mnt[] = "/mnt";
+    static const uint8_t p_f1[] = "/mnt/a.txt";
+    static const uint8_t p_f2[] = "/mnt/b.txt";
+    const endpoint_t drv_ep = UINT32_C(0x00001020);
+    const endpoint_t c_ep[4] = {
+        UINT32_C(0x00001021),
+        UINT32_C(0x00001022),
+        UINT32_C(0x00001023),
+        UINT32_C(0x00001024),
+    };
+    enum vfs_trusted_result attached;
+    struct vfs_request req;
+    struct vfs_result_action action;
+    uint32_t fd_drv = 0U;
+    uint32_t c_fd1[3] = {0U, 0U, 0U};
+    uint32_t c_fd2 = 0U;
+    grant_t g1;
+    grant_t g2;
+
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    EXPECT_TRUE(vfs_attach_console(&context->state, drv_ep, 0, &attached) == VFS_CORE_OK
+                && attached == VFS_TRUSTED_OK);
+    for (size_t i = 0U; i < 4U; ++i) {
+        EXPECT_TRUE(vfs_attach_console(&context->state, c_ep[i], 0, &attached) == VFS_CORE_OK
+                    && attached == VFS_TRUSTED_OK);
+    }
+
+    /* Open /proc/fs_driver with O_NONBLOCK for pipelined drain tests. */
+    g1 = vfs_test_fixture_add_application_grant(
+        &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_fsdrv, sizeof(p_fsdrv)
+    );
+    req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+    req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_fsdrv);
+    req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_NONBLOCK;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                && action.result == VFS_RESULT_OK);
+    fd_drv = action.descriptor;
+
+    /* 1. Reject max_inflight > USERFS_SLOT_INFLIGHT_MAX; accept max_inflight = 4. */
+    {
+        struct userfs_resp reg;
+        memset(&reg, 0, sizeof(reg));
+        reg.magic = USERFS_PROTO_MAGIC; reg.version = USERFS_PROTO_VERSION;
+        reg.op = USERFS_DRV_OP_REGISTER; reg.node_id = 1U;
+        reg.max_inflight = USERFS_SLOT_INFLIGHT_MAX + 1U;
+        strcpy(reg.fs_type, "memfs"); strcpy(reg.tag, "mem_async");
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_MALFORMED);
+
+        reg.max_inflight = USERFS_SLOT_INFLIGHT_MAX;
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK
+                    && context->state.userfs_slots[0].max_inflight == USERFS_SLOT_INFLIGHT_MAX);
+    }
+
+    /* mkdir /mnt && mount -t memfs mem_async /mnt */
+    g1 = vfs_test_fixture_add_application_grant(
+        &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_mnt, sizeof(p_mnt)
+    );
+    req = vfs_core_test_request(context, VFS_MESSAGE_MKDIR);
+    req.grant = g1; req.path_length = sizeof(p_mnt); req.mode = 0755U;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                && action.result == VFS_RESULT_OK);
+    {
+        struct vfs_mount_wire wire;
+        memset(&wire, 0, sizeof(wire));
+        strcpy(wire.source, "mem_async"); wire.source_len = 9U;
+        strcpy(wire.target, "/mnt"); wire.target_len = 4U;
+        strcpy(wire.fstype, "memfs"); wire.fstype_len = 5U;
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ,
+            (const uint8_t *)&wire, sizeof(wire)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_MOUNT);
+        req.grant = g1; req.path_length = sizeof(wire);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+    }
+
+    /* 2. 4 concurrent STAT requests dispatch simultaneously & complete OUT OF ORDER! */
+    {
+        struct userfs_req ureqs[4];
+        const size_t reply_order[4] = {3U, 1U, 0U, 2U};
+
+        context->fixture.async_reply_count = 0U;
+        for (size_t i = 0U; i < 4U; ++i) {
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, c_ep[i], GRANT_PERMISSION_READ, p_f1, sizeof(p_f1)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
+            req.source = c_ep[i]; req.grant = g1; req.path_length = sizeof(p_f1);
+            req.reply_token = 0xB10U + i;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && !action.active);
+        }
+        EXPECT_TRUE(context->state.userfs_slots[0].queued_count == 4U
+                    && context->state.userfs_slots[0].dispatched_count == 0U);
+
+        for (size_t i = 0U; i < 4U; ++i) {
+            g2 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(ureqs[i])
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureqs[i]);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK && action.transferred_count == sizeof(ureqs[i]));
+            memcpy(&ureqs[i], vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(ureqs[i]));
+        }
+        EXPECT_TRUE(context->state.userfs_slots[0].queued_count == 0U
+                    && context->state.userfs_slots[0].dispatched_count == 4U
+                    && context->state.userfs_slots[0].max_observed_inflight == 4U);
+
+        /* 5th non-blocking read returns VFS_RESULT_AGAIN */
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(ureqs[0])
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureqs[0]);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_AGAIN);
+
+        /* Complete out of order: 3, 1, 0, 2 */
+        for (size_t k = 0U; k < 4U; ++k) {
+            size_t idx = reply_order[k];
+            struct userfs_resp uresp;
+
+            memset(&uresp, 0, sizeof(uresp));
+            uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+            uresp.req_id = ureqs[idx].req_id; uresp.op = USERFS_OP_STAT;
+            uresp.status = USERFS_OK; uresp.node_id = 10U;
+            uresp.mode = RAMFS_MODE_REGULAR | 0644U; uresp.size = 100U + idx;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            EXPECT_TRUE(context->fixture.async_reply_count == k + 1U
+                        && context->fixture.async_replies[k].reply_token == 0xB10U + idx
+                        && context->fixture.async_replies[k].transferred_count == 100U + idx);
+        }
+        EXPECT_TRUE(context->state.userfs_slots[0].dispatched_count == 0U);
+    }
+
+    /* Open /mnt/a.txt (node=10, size=50, O_APPEND) on c_ep[0..2] and /mnt/b.txt (node=20) on c_ep[3]. */
+    for (size_t i = 0U; i < 4U; ++i) {
+        const uint8_t *pp = (i < 3U) ? p_f1 : p_f2;
+        size_t plen = (i < 3U) ? sizeof(p_f1) : sizeof(p_f2);
+        struct userfs_req ureq;
+        struct userfs_resp uresp;
+
+        context->fixture.async_reply_count = 0U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[i], GRANT_PERMISSION_READ, pp, plen);
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = c_ep[i]; req.grant = g1; req.path_length = (uint32_t)plen;
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_APPEND;
+        req.reply_token = 0xB20U + i;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(ureq));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureq);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        memcpy(&ureq, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(ureq));
+
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = ureq.req_id; uresp.op = USERFS_OP_OPEN;
+        uresp.status = USERFS_OK; uresp.node_id = (i < 3U) ? 10U : 20U;
+        uresp.mode = RAMFS_MODE_REGULAR | 0644U; uresp.size = 50U; uresp.nlink = 1U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->fixture.async_reply_count == 1U
+                    && context->fixture.async_replies[0].result == VFS_RESULT_OK);
+        if (i < 3U) {
+            c_fd1[i] = context->fixture.async_replies[0].descriptor;
+        } else {
+            c_fd2 = context->fixture.async_replies[0].descriptor;
+        }
+    }
+
+    /* 3. Per-node write/read barrier + anti-starvation + cross-node parallelism + O_APPEND refresh! */
+    {
+        static const uint8_t w1[] = "AAAAA";
+        static const uint8_t w2[] = "BBBBBBB";
+        struct userfs_req r_c0, r_c3, r_c1, r_c2;
+        struct userfs_resp uresp;
+
+        context->fixture.async_reply_count = 0U;
+        /* c0: PREAD(node=10) */
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_WRITE, NULL, 8U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_MAP_IO);
+        req.source = c_ep[0]; req.command = VFS_MAP_IO_PREAD; req.argument = VFS_MAP_IO_USER_FD;
+        req.descriptor = c_fd1[0]; req.seek_offset = 0; req.grant = g2; req.count = 8U; req.reply_token = 0xB30U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* c1: O_APPEND WRITE(node=10, 5B) -> blocked by c0 */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[1], GRANT_PERMISSION_READ, w1, 5U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[1]; req.descriptor = c_fd1[1]; req.grant = g1; req.count = 5U; req.reply_token = 0xB31U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* c2: O_APPEND WRITE(node=10, 7B) -> blocked by c0 & c1 */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[2], GRANT_PERMISSION_READ, w2, 7U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[2]; req.descriptor = c_fd1[2]; req.grant = g1; req.count = 7U; req.reply_token = 0xB32U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* c3: WRITE(node=20, 5B) -> DIFFERENT node -> dispatches concurrently with c0! */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[3], GRANT_PERMISSION_READ, w1, 5U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[3]; req.descriptor = c_fd2; req.grant = g1; req.count = 5U; req.reply_token = 0xB33U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* Driver pulls c0 (node=10 PREAD) and c3 (node=20 WRITE); 3rd pull must return AGAIN! */
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r_c0));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r_c0);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r_c0, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r_c0));
+        EXPECT_TRUE(r_c0.op == USERFS_OP_READ && r_c0.node_id == 10U);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r_c3));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r_c3);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r_c3, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r_c3));
+        EXPECT_TRUE(r_c3.op == USERFS_OP_WRITE && r_c3.node_id == 20U);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r_c1));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r_c1);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_AGAIN
+                    && context->state.userfs_slots[0].dispatched_count == 2U
+                    && context->state.userfs_slots[0].queued_count == 2U);
+
+        /* Complete c0 -> now c1 (O_APPEND at offset=50) becomes dispatchable! */
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r_c0.req_id; uresp.op = USERFS_OP_READ; uresp.status = USERFS_OK; uresp.length = 4U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r_c1));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r_c1);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r_c1, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r_c1));
+        EXPECT_TRUE(r_c1.op == USERFS_OP_WRITE && r_c1.node_id == 10U && r_c1.offset == 50U && r_c1.length == 5U);
+
+        /* Complete c1 with size=55 -> c2's O_APPEND offset refreshes from 50 to 55 at dispatch! */
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r_c1.req_id; uresp.op = USERFS_OP_WRITE; uresp.status = USERFS_OK; uresp.length = 5U; uresp.size = 55U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r_c2));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r_c2);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r_c2, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r_c2));
+        EXPECT_TRUE(r_c2.op == USERFS_OP_WRITE && r_c2.node_id == 10U && r_c2.offset == 55U && r_c2.length == 7U);
+
+        /* Complete c2 and c3 */
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r_c2.req_id; uresp.op = USERFS_OP_WRITE; uresp.status = USERFS_OK; uresp.length = 7U; uresp.size = 62U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        uresp.req_id = r_c3.req_id; uresp.length = 5U; uresp.size = 55U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+        EXPECT_TRUE(context->state.userfs_slots[0].dispatched_count == 0U
+                    && context->state.userfs_slots[0].queued_count == 0U);
+    }
+
+    /* 4. Canceled DISPATCHED WRITE still syncs h->size for queued O_APPEND + path TRUNCATE sync +
+     *    dispatch-time RLIMIT_FSIZE re-check + shared-open_file sequential READ serialization! */
+    {
+        static const uint8_t w5[] = "12345";
+        static const uint8_t w6[] = "ABCDEF";
+        struct userfs_req r0, r1;
+        struct userfs_resp uresp;
+        struct vfs_control_request creq;
+        struct vfs_control_result_action cact;
+
+        /* 4a. Canceled DISPATCHED WRITE late reply updates h->size for queued O_APPEND writer! */
+        context->fixture.async_reply_count = 0U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_READ, w5, 5U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[0]; req.descriptor = c_fd1[0]; req.grant = g1; req.count = 5U; req.reply_token = 0xB35U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r0));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r0);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r0, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r0));
+        EXPECT_TRUE(r0.op == USERFS_OP_WRITE && r0.offset == 62U);
+
+        /* Queue c1 O_APPEND WRITE behind dispatched c0 */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[1], GRANT_PERMISSION_READ, w5, 5U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[1]; req.descriptor = c_fd1[1]; req.grant = g1; req.count = 5U; req.reply_token = 0xB36U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* Cancel dispatched c0 */
+        memset(&creq, 0, sizeof(creq));
+        creq.command = VFS_CONTROL_INTERRUPT_PROCESS;
+        creq.version = VFS_PROTOCOL_VERSION;
+        creq.source = context->state.pm_endpoint;
+        creq.reply_token = 0xC00U;
+        creq.lifecycle_token = VFS_INTERRUPT_ALL;
+        creq.child_endpoint = c_ep[0];
+        EXPECT_TRUE(vfs_handle_control(&context->state, &creq, &context->fixture.io, &cact) == VFS_CORE_OK
+                    && cact.result == VFS_CONTROL_RESULT_OK);
+
+        /* Daemon replies OK with size=67 for canceled c0 -> c1 MUST dispatch at refreshed offset=67! */
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r0.req_id; uresp.op = USERFS_OP_WRITE; uresp.status = USERFS_OK; uresp.length = 5U; uresp.size = 67U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r1));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r1);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r1, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r1));
+        EXPECT_TRUE(r1.op == USERFS_OP_WRITE && r1.offset == 67U);
+
+        uresp.req_id = r1.req_id; uresp.size = 72U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        /* 4b. Path-based VFS_MESSAGE_TRUNCATE syncs h->size across existing open handles via resp.node_id */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[2], GRANT_PERMISSION_READ, p_f1, sizeof(p_f1));
+        req = vfs_core_test_request(context, VFS_MESSAGE_TRUNCATE);
+        req.source = c_ep[2]; req.grant = g1; req.path_length = sizeof(p_f1); req.seek_offset = 12; req.reply_token = 0xB37U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r0));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r0);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r0, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r0));
+
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r0.req_id; uresp.op = USERFS_OP_TRUNCATE; uresp.status = USERFS_OK; uresp.node_id = 10U; uresp.size = 12U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_LSEEK);
+        req.source = c_ep[0]; req.descriptor = c_fd1[0]; req.command = VFS_SEEK_END; req.seek_offset = 0;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && action.position == 12U);
+
+        /* 4c. Dispatch-time RLIMIT_FSIZE re-check fails queued O_APPEND inline when earlier write grows past limit */
+        for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+            if (context->state.processes[i].state == VFS_PROCESS_ACTIVE
+                && context->state.processes[i].endpoint == c_ep[1]) {
+                context->state.process_rlimits[i][PM_RLIMIT_FSIZE].cur = 20U;
+            }
+        }
+        context->fixture.async_reply_count = 0U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_READ, w6, 6U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[0]; req.descriptor = c_fd1[0]; req.grant = g1; req.count = 6U; req.reply_token = 0xB38U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* c1 submits 5B when size=12 (12+5=17 <= 20 passes submit check), queued behind c0 */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[1], GRANT_PERMISSION_READ, w5, 5U);
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = c_ep[1]; req.descriptor = c_fd1[1]; req.grant = g1; req.count = 5U; req.reply_token = 0xB39U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r0));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r0);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&r0, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r0));
+
+        /* Complete c0 with size=18 -> ufs_wake_driver_reader -> ufs_pick_ready_txn fails c1 inline (18+5=23 > 20)! */
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = r0.req_id; uresp.op = USERFS_OP_WRITE; uresp.status = USERFS_OK; uresp.length = 6U; uresp.size = 18U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->fixture.async_reply_count == 2U
+                    && context->fixture.async_replies[0].reply_token == 0xB38U
+                    && context->fixture.async_replies[0].result == VFS_RESULT_OK
+                    && context->fixture.async_replies[1].reply_token == 0xB39U
+                    && context->fixture.async_replies[1].result == VFS_RESULT_FILE_TOO_LARGE
+                    && context->state.userfs_slots[0].queued_count == 0U);
+
+        /* 4d. Shared open_file sequential READ serialization (UFS_BARRIER_OPEN_FILE) & offset refresh */
+        {
+            uint16_t shared_of_ref = 0U;
+            uint32_t dup_fd = 10U;
+
+            for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+                if (context->state.processes[i].state == VFS_PROCESS_ACTIVE
+                    && context->state.processes[i].endpoint == c_ep[0]) {
+                    shared_of_ref = context->state.processes[i].descriptors[c_fd1[0]];
+                }
+            }
+            EXPECT_TRUE(shared_of_ref >= 1U);
+            context->state.open_files[shared_of_ref - 1U].position = 0U;
+            ++context->state.open_files[shared_of_ref - 1U].reference_count;
+            for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+                if (context->state.processes[i].state == VFS_PROCESS_ACTIVE
+                    && context->state.processes[i].endpoint == c_ep[1]) {
+                    context->state.processes[i].descriptors[dup_fd] = shared_of_ref;
+                }
+            }
+
+            g2 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_WRITE, NULL, 4U);
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = c_ep[0]; req.descriptor = c_fd1[0]; req.grant = g2; req.count = 4U; req.reply_token = 0xB3AU;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+            g2 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[1], GRANT_PERMISSION_WRITE, NULL, 4U);
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = c_ep[1]; req.descriptor = dup_fd; req.grant = g2; req.count = 4U; req.reply_token = 0xB3BU;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+            /* Only first READ dispatches (offset=0); second stays queued on same open_file_ref! */
+            g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r0));
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r0);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+            memcpy(&r0, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r0));
+            EXPECT_TRUE(r0.op == USERFS_OP_READ && r0.offset == 0U);
+
+            g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r1));
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r1);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_AGAIN);
+
+            /* Complete first READ (4B) -> second READ dispatches at refreshed offset=4! */
+            memset(&uresp, 0, sizeof(uresp));
+            uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+            uresp.req_id = r0.req_id; uresp.op = USERFS_OP_READ; uresp.status = USERFS_OK; uresp.length = 4U;
+            g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+            req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+            g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(r1));
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(r1);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+            memcpy(&r1, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(r1));
+            EXPECT_TRUE(r1.op == USERFS_OP_READ && r1.offset == 4U);
+
+            uresp.req_id = r1.req_id;
+            g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+            req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+            req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+
+            req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+            req.source = c_ep[1]; req.descriptor = dup_fd;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+        }
+    }
+
+    EXPECT_TRUE(vfs_state_validate(&context->state) == VFS_CORE_OK);
+    return true;
+}
+
+static bool userfs_multi_inflight_barriers_and_limits_are_exact(
+    struct vfs_core_test_context *context
+)
+{
+    static const uint8_t p_fsdrv[] = "/proc/fs_driver";
+    static const uint8_t p_mnt[] = "/mnt";
+    static const uint8_t p_mnt2[] = "/mnt2";
+    static const uint8_t p_f1[] = "/mnt/a.txt";
+    static const uint8_t p_f2[] = "/mnt/b.txt";
+    static const uint8_t p_dir[] = "/mnt/newdir";
+    static const uint8_t p_sib[] = "/mnt2/x.txt";
+    const endpoint_t drv_ep = UINT32_C(0x00001018);
+    const endpoint_t drv2_ep = UINT32_C(0x00001019);
+    const endpoint_t c_ep[4] = {
+        UINT32_C(0x0000101a),
+        UINT32_C(0x0000101b),
+        UINT32_C(0x0000101c),
+        UINT32_C(0x0000101d),
+    };
+    enum vfs_trusted_result attached;
+    struct vfs_request req;
+    struct vfs_result_action action;
+    uint32_t fd_drv = 0U;
+    uint32_t fd_drv2 = 0U;
+    grant_t g1;
+    grant_t g2;
+
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    EXPECT_TRUE(vfs_attach_console(&context->state, drv_ep, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+    EXPECT_TRUE(vfs_attach_console(&context->state, drv2_ep, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+    for (size_t i = 0U; i < 4U; ++i) {
+        EXPECT_TRUE(vfs_attach_console(&context->state, c_ep[i], 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+    }
+
+    /* Register two userfs mounts: mem_a (/mnt, max_inflight=4) and mem_b (/mnt2, max_inflight=1) */
+    g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, p_fsdrv, sizeof(p_fsdrv));
+    req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+    req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_fsdrv);
+    req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_NONBLOCK;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+    fd_drv = action.descriptor;
+
+    g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv2_ep, GRANT_PERMISSION_READ, p_fsdrv, sizeof(p_fsdrv));
+    req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+    req.source = drv2_ep; req.grant = g1; req.path_length = sizeof(p_fsdrv);
+    req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_NONBLOCK;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+    fd_drv2 = action.descriptor;
+
+    {
+        struct userfs_resp reg;
+        memset(&reg, 0, sizeof(reg));
+        reg.magic = USERFS_PROTO_MAGIC; reg.version = USERFS_PROTO_VERSION;
+        reg.op = USERFS_DRV_OP_REGISTER; reg.node_id = 1U; reg.max_inflight = USERFS_SLOT_INFLIGHT_MAX;
+        strcpy(reg.fs_type, "memfs"); strcpy(reg.tag, "mem_a");
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+
+        reg.max_inflight = 1U;
+        strcpy(reg.tag, "mem_b");
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv2_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv2_ep; req.descriptor = fd_drv2; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+    }
+
+    g1 = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_mnt, sizeof(p_mnt));
+    req = vfs_core_test_request(context, VFS_MESSAGE_MKDIR);
+    req.grant = g1; req.path_length = sizeof(p_mnt); req.mode = 0755U;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+
+    g1 = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_mnt2, sizeof(p_mnt2));
+    req = vfs_core_test_request(context, VFS_MESSAGE_MKDIR);
+    req.grant = g1; req.path_length = sizeof(p_mnt2); req.mode = 0755U;
+    EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+
+    {
+        struct vfs_mount_wire wire;
+        memset(&wire, 0, sizeof(wire));
+        strcpy(wire.source, "mem_a"); wire.source_len = 5U;
+        strcpy(wire.target, "/mnt"); wire.target_len = 4U;
+        strcpy(wire.fstype, "memfs"); wire.fstype_len = 5U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire));
+        req = vfs_core_test_request(context, VFS_MESSAGE_MOUNT);
+        req.grant = g1; req.path_length = sizeof(wire);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+
+        memset(&wire, 0, sizeof(wire));
+        strcpy(wire.source, "mem_b"); wire.source_len = 5U;
+        strcpy(wire.target, "/mnt2"); wire.target_len = 5U;
+        strcpy(wire.fstype, "memfs"); wire.fstype_len = 5U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire));
+        req = vfs_core_test_request(context, VFS_MESSAGE_MOUNT);
+        req.grant = g1; req.path_length = sizeof(wire);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+    }
+
+    /* 1. Namespace barrier + remount,ro busy check + immediate unblock on QUEUED cancel + umount busy check */
+    {
+        struct userfs_req ureq;
+        struct userfs_req ureq3;
+        struct userfs_resp uresp;
+        struct vfs_control_request creq;
+        struct vfs_control_result_action cact;
+
+        context->fixture.async_reply_count = 0U;
+        /* c0: STAT(/mnt/a.txt) -> dispatched */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_READ, p_f1, sizeof(p_f1));
+        req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
+        req.source = c_ep[0]; req.grant = g1; req.path_length = sizeof(p_f1); req.reply_token = 0xE00U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        g2 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(ureq));
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureq);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && action.result == VFS_RESULT_OK);
+        memcpy(&ureq, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(ureq));
+
+        /* c1: MKDIR(/mnt/newdir) (MOUNT barrier, QUEUED behind c0); c3: STAT(/mnt/b.txt) (QUEUED behind MKDIR!) */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[1], GRANT_PERMISSION_READ, p_dir, sizeof(p_dir));
+        req = vfs_core_test_request(context, VFS_MESSAGE_MKDIR);
+        req.source = c_ep[1]; req.grant = g1; req.path_length = sizeof(p_dir); req.mode = 0755U; req.reply_token = 0xE01U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[3], GRANT_PERMISSION_READ, p_f2, sizeof(p_f2));
+        req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
+        req.source = c_ep[3]; req.grant = g1; req.path_length = sizeof(p_f2); req.reply_token = 0xE02U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK && !action.active);
+
+        /* Driver read returns AGAIN because c1 (MKDIR barrier) blocks c3! */
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureq3);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_AGAIN);
+
+        /* Zero open writable fds, yet queued MKDIR MUST cause mount -o remount,ro to return BUSY! */
+        {
+            struct vfs_mount_wire wire;
+            memset(&wire, 0, sizeof(wire));
+            strcpy(wire.target, "/mnt"); wire.target_len = 4U;
+            wire.flags = VFS_MOUNT_REMOUNT | VFS_MOUNT_RDONLY;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ,
+                (const uint8_t *)&wire, sizeof(wire)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_MOUNT);
+            req.grant = g1; req.path_length = sizeof(wire);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_BUSY);
+        }
+
+        /* Cancel QUEUED c1 (MKDIR barrier) -> IMMEDIATELY unblocks c3 while c0 is STILL dispatched! */
+        memset(&creq, 0, sizeof(creq));
+        creq.command = VFS_CONTROL_INTERRUPT_PROCESS;
+        creq.version = VFS_PROTOCOL_VERSION;
+        creq.source = context->state.pm_endpoint;
+        creq.reply_token = 0xE10U;
+        creq.lifecycle_token = VFS_INTERRUPT_ALL;
+        creq.child_endpoint = c_ep[1];
+        EXPECT_TRUE(vfs_handle_control(&context->state, &creq, &context->fixture.io, &cact) == VFS_CORE_OK
+                    && cact.result == VFS_CONTROL_RESULT_OK
+                    && context->state.userfs_slots[0].queued_count == 1U);
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g2; req.count = sizeof(ureq3);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK
+                    && context->state.userfs_slots[0].dispatched_count == 2U);
+        memcpy(&ureq3, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(ureq3));
+        EXPECT_TRUE(ureq3.op == USERFS_OP_STAT && strcmp(ureq3.path, "/b.txt") == 0);
+
+        /* Cancel DISPATCHED c0; complete c3; umount MUST still fail BUSY while canceled c0 is in flight! */
+        creq.reply_token = 0xE11U;
+        creq.child_endpoint = c_ep[0];
+        EXPECT_TRUE(vfs_handle_control(&context->state, &creq, &context->fixture.io, &cact) == VFS_CORE_OK
+                    && cact.result == VFS_CONTROL_RESULT_OK
+                    && context->state.userfs_slots[0].dispatched_count == 2U);
+
+        memset(&uresp, 0, sizeof(uresp));
+        uresp.magic = USERFS_PROTO_MAGIC; uresp.version = USERFS_PROTO_VERSION;
+        uresp.req_id = ureq3.req_id; uresp.op = USERFS_OP_STAT; uresp.status = USERFS_OK;
+        uresp.node_id = 20U; uresp.mode = RAMFS_MODE_REGULAR | 0644U;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->state.userfs_slots[0].dispatched_count == 1U
+                    && context->state.userfs_slots[0].queued_count == 0U);
+
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_mnt, sizeof(p_mnt));
+        req = vfs_core_test_request(context, VFS_MESSAGE_UMOUNT);
+        req.grant = g1; req.path_length = sizeof(p_mnt);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_BUSY);
+
+        /* Late reply for canceled c0 frees its slot cleanly */
+        uresp.req_id = ureq.req_id;
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&uresp, sizeof(uresp));
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(uresp);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->state.userfs_slots[0].dispatched_count == 0U);
+    }
+
+    /* 2. Queue cap (USERFS_SLOT_QUEUE_MAX=8) overflow -> BUSY + sibling mount still succeeds + crash drain! */
+    {
+        endpoint_t q_ep[9];
+        for (size_t i = 0U; i < 9U; ++i) {
+            q_ep[i] = UINT32_C(0x00001020) + (endpoint_t)i;
+            EXPECT_TRUE(vfs_attach_console(&context->state, q_ep[i], 0, &attached) == VFS_CORE_OK
+                        && attached == VFS_TRUSTED_OK);
+            g1 = vfs_test_fixture_add_application_grant(&context->fixture, q_ep[i], GRANT_PERMISSION_READ, p_f1, sizeof(p_f1));
+            req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
+            req.source = q_ep[i]; req.grant = g1; req.path_length = sizeof(p_f1); req.reply_token = 0xF00U + i;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK);
+            if (i < USERFS_SLOT_QUEUE_MAX) {
+                EXPECT_TRUE(!action.active);
+            } else {
+                EXPECT_TRUE(action.active && action.result == VFS_RESULT_BUSY);
+            }
+        }
+        EXPECT_TRUE(context->state.userfs_slots[0].queued_count == USERFS_SLOT_QUEUE_MAX);
+
+        /* Sibling mount /mnt2 still accepts requests even while /mnt is at full queue cap! */
+        g1 = vfs_test_fixture_add_application_grant(&context->fixture, c_ep[0], GRANT_PERMISSION_READ, p_sib, sizeof(p_sib));
+        req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
+        req.source = c_ep[0]; req.grant = g1; req.path_length = sizeof(p_sib); req.reply_token = 0xF20U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active && context->state.userfs_slots[1].queued_count == 1U);
+
+        /* Driver 1 crash fails all 8 queued waiters on /mnt with VFS_RESULT_IO while leaving /mnt2 intact! */
+        context->fixture.async_reply_count = 0U;
+        req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+        req.source = drv_ep; req.descriptor = fd_drv;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->fixture.async_reply_count == USERFS_SLOT_QUEUE_MAX
+                    && context->state.userfs_slots[0].queued_count == 0U
+                    && context->state.userfs_slots[1].queued_count == 1U);
+
+        /* Driver 2 crash fails remaining /mnt2 waiter cleanly */
+        context->fixture.async_reply_count = 0U;
+        req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+        req.source = drv2_ep; req.descriptor = fd_drv2;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && context->fixture.async_reply_count == 1U
+                    && context->fixture.async_replies[0].reply_token == 0xF20U
+                    && context->fixture.async_replies[0].result == VFS_RESULT_IO);
+    }
+
+    EXPECT_TRUE(vfs_state_validate(&context->state) == VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_console_async_cleanup_run(
     struct vfs_core_test_context *context
 )
@@ -2367,6 +3133,8 @@ bool vfs_core_console_async_cleanup_run(
         && multi_pending_tty_and_cross_process_io_is_exact(context)
         && fb_input_multivt_devices_are_exact(context)
         && userfs_bridge_and_mount_lifecycle_are_exact(context)
+        && userfs_multi_inflight_async_engine_is_exact(context)
+        && userfs_multi_inflight_barriers_and_limits_are_exact(context)
     );
 }
 
