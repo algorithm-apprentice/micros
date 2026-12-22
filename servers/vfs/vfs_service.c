@@ -2533,6 +2533,7 @@ static bool read_hw_entropy(
     return vfs_periph_read_hw_entropy(buf, len);
 }
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 static bool p9_info(
     void *context,
     uint32_t device_index,
@@ -2556,6 +2557,7 @@ static bool p9_transact(
     (void)context;
     return vfs_periph_p9_transact(device_index, tx, tx_len, rx, rx_cap, rx_len_out);
 }
+#endif
 
 static bool platform_blk_info(
     void *context,
@@ -2780,8 +2782,10 @@ void micros_service_main(void)
         .vm_swap_ctl = vm_swap_ctl,
         .query_platform_info = query_platform_info,
         .read_hw_entropy = read_hw_entropy,
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
         .p9_info = p9_info,
         .p9_transact = p9_transact,
+#endif
         .blk_info = platform_blk_info,
         .blk_transfer = platform_blk_transfer,
         .blk_flush = platform_blk_flush,

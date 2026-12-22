@@ -10,7 +10,8 @@
  */
 
 /* Static per-slot in-flight request buffer (keeps struct vfs_state compact and
- * allows all USERFS_SLOT_MAX=4 dynamic FS daemons to serve requests concurrently). */
+ * allows all USERFS_SLOT_MAX=6 dynamic FS daemons to serve requests concurrently). */
+_Static_assert(USERFS_SLOT_MAX <= 8U, "USERFS_SLOT_MAX must fit in uint8_t userfs_mount_mask");
 static struct userfs_req vfs_userfs_pending_reqs[USERFS_SLOT_MAX];
 static struct userfs_req vfs_userfs_build_req;
 static char vfs_userfs_path_tmp0[USERFS_PATH_MAX];

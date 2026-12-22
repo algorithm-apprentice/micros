@@ -2381,6 +2381,7 @@ enum vfs_core_error vfs_blk_quiesce_all(
             (void)vfs_mfs_blk_unmount(state, io, i);
         }
     }
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
     for (uint8_t i = 0U; i < VFS_VFAT_CAPACITY; ++i) {
         if (state->vfat_vols[i].in_use != 0U) {
             (void)vfs_vfat_unmount(state, io, i);
@@ -2391,6 +2392,7 @@ enum vfs_core_error vfs_blk_quiesce_all(
             (void)vfs_ext2_unmount(state, io, i);
         }
     }
+#endif
     for (uint8_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
         if (state->vdisks[i].in_use != 0U) {
             (void)vfs_blk_sync_dev_ex(state, io, VFS_BLK_DEV_VDISK, i);
@@ -2610,6 +2612,7 @@ bool vfs_blk_state_is_valid(const struct vfs_state *state)
         }
         ACCOUNT_BLK_MOUNT(v->dev_kind, v->dev_slot);
     }
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
     for (size_t i = 0U; i < VFS_VFAT_CAPACITY; ++i) {
         const struct vfs_vfat_vol *v = &state->vfat_vols[i];
 
@@ -2642,6 +2645,7 @@ bool vfs_blk_state_is_valid(const struct vfs_state *state)
         }
         ACCOUNT_BLK_MOUNT(v->dev_kind, v->dev_slot);
     }
+#endif
     #undef ACCOUNT_BLK_MOUNT
 
     for (size_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {

@@ -249,18 +249,33 @@ if(
         OR MICROS_BUILD_ELF_SPAWN_TEST
         OR MICROS_BUILD_INIT_SHELL
     )
+        if(MICROS_BUILD_FULL_OS)
+            set(MICROS_VFS_SERVICE_FS_SOURCES ${MICROS_VFS_PORTABLE_CORE_SOURCES})
+        else()
+            set(
+                MICROS_VFS_SERVICE_FS_SOURCES
+                ${MICROS_VFS_PORTABLE_SOURCES}
+                lib/virtio/virtio_9p.c
+            )
+        endif()
         micros_add_bootstrap_user(
             micros_vfs_service
             micros-vfs-service
             ${MICROS_SPAWN_REQUEST_SOURCES}
-            ${MICROS_VFS_PORTABLE_SOURCES}
+            ${MICROS_VFS_SERVICE_FS_SOURCES}
             lib/virtio/virtio_blk.c
             lib/virtio/virtio_rng.c
-            lib/virtio/virtio_9p.c
             servers/vfs/vfs_virtio_periph.c
             servers/vfs/vfs_service_core.c
             servers/vfs/vfs_service.c
         )
+        if(MICROS_BUILD_FULL_OS)
+            target_compile_definitions(
+                micros_vfs_service
+                PRIVATE
+                    MICROS_VFS_BUILTIN_SECONDARY_FS=0
+            )
+        endif()
         target_compile_options(micros_vfs_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         add_custom_command(
             TARGET micros_vfs_service

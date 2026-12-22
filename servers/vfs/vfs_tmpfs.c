@@ -65,6 +65,7 @@ bool vfs_tmpfs_node_is_valid(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK) {
                 return vfs_mfs_blk_node_is_valid(state, node);
             }
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 return vfs_9p_node_is_valid(state, node);
             }
@@ -74,6 +75,7 @@ bool vfs_tmpfs_node_is_valid(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
                 return vfs_ext2_node_is_valid(state, node);
             }
+#endif
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
                 return node == state->mounts[mid].root_node;
             }

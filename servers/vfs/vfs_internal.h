@@ -4,12 +4,14 @@
 #include "servers/vfs/vfs_core.h"
 #include "servers/vfs/vfs_sandbox.h"
 #include "micros/mfs.h"
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 #include "micros/p9_wire.h"
+#endif
 
 /*
  * Shared single-threaded scratch arena for mutually-exclusive secondary FS backends
- * (ext2, 9p, mfs_blk, vfat; ADR-0273). VFS is single-threaded and vfs_blk forbids
- * loop/crypt backing on secondary FS mounts, so these four arenas never overlap.
+ * (ext2, 9p, mfs_blk, vfat; ADR-0273 / ADR-0277). In FULL_OS builds where
+ * ext2/vfat/9p run as decoupled user-space RS daemons, only mfsb remains.
  */
 union vfs_mfsb_blk_scratch {
     uint8_t bytes[MFS_BLOCK_SIZE];
@@ -20,6 +22,17 @@ union vfs_mfsb_blk_scratch {
 };
 
 union vfs_fs_scratch {
+    struct {
+        union vfs_mfsb_blk_scratch blk0;
+        union vfs_mfsb_blk_scratch blk1;
+        union vfs_mfsb_blk_scratch blk2;
+        struct mfs_disk_inode ino_main;
+        struct mfs_disk_inode ino_aux0;
+        struct mfs_disk_inode ino_aux1;
+        struct mfs_disk_inode ino_aux2;
+        struct mfs_disk_inode ino_helper;
+    } mfsb;
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
     struct {
         uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
         uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
@@ -38,16 +51,6 @@ union vfs_fs_scratch {
         uint8_t rx_buf[P9_MAX_MESSAGE_SIZE];
     } p9;
     struct {
-        union vfs_mfsb_blk_scratch blk0;
-        union vfs_mfsb_blk_scratch blk1;
-        union vfs_mfsb_blk_scratch blk2;
-        struct mfs_disk_inode ino_main;
-        struct mfs_disk_inode ino_aux0;
-        struct mfs_disk_inode ino_aux1;
-        struct mfs_disk_inode ino_aux2;
-        struct mfs_disk_inode ino_helper;
-    } mfsb;
-    struct {
         uint8_t sec0[FAT32_SECTOR_SIZE];
         uint8_t sec1[FAT32_SECTOR_SIZE];
         uint8_t fat_sec[FAT32_SECTOR_SIZE];
@@ -55,6 +58,7 @@ union vfs_fs_scratch {
         char scan_name[VFS_NAME_MAX + 1U];
         char lfn_accum[264];
     } vfat;
+#endif
 };
 
 extern union vfs_fs_scratch vfs_fs_scratch_arena;
@@ -1815,6 +1819,7 @@ enum vfs_backend_status vfs_mfs_blk_call(
     struct vfs_ramfs_response *resp
 );
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node);
 bool vfs_9p_node_is_valid(const struct vfs_state *state, uint64_t node);
 enum vfs_result vfs_9p_mount(
@@ -1922,5 +1927,19 @@ enum vfs_backend_status vfs_ext2_call(
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 );
+#else
+static inline bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node)
+{
+    (void)state;
+    (void)node;
+    return false;
+}
+static inline bool vfs_node_is_vfat(const struct vfs_state *state, uint64_t node)
+{
+    (void)state;
+    (void)node;
+    return false;
+}
+#endif
 
 #endif

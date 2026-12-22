@@ -16,11 +16,13 @@
 #define ISO9660_SOCKET_PATH "/var/run/iso9660.sock"
 #define MEMFS_SOCKET_PATH   "/var/run/memfs.sock"
 #define EXT2FS_SOCKET_PATH  "/var/run/ext2fs.sock"
+#define VFAT_SOCKET_PATH    "/var/run/vfat.sock"
+#define P9FS_SOCKET_PATH    "/var/run/p9fs.sock"
 
 enum {
     USERFS_PROTO_MAGIC = 0x55465331U, /* 'UFS1' */
     USERFS_PROTO_VERSION = 1U,
-    USERFS_SLOT_MAX = 4U,
+    USERFS_SLOT_MAX = 6U,
     USERFS_TYPE_MAX = 16U,
     USERFS_TAG_MAX = 32U,
     USERFS_PATH_MAX = 256U,

@@ -236,7 +236,7 @@ add_custom_target(
 )
 
 set(
-    MICROS_VFS_PORTABLE_SOURCES
+    MICROS_VFS_PORTABLE_CORE_SOURCES
     servers/vfs/vfs_core.c
     servers/vfs/vfs_state.c
     servers/vfs/vfs_ownership.c
@@ -244,14 +244,8 @@ set(
     servers/vfs/vfs_mount.c
     lib/blk/blk_crypt.c
     lib/blk/blk_part.c
-    lib/fs/fat32.c
-    lib/fs/ext2.c
     servers/vfs/vfs_blk.c
     servers/vfs/vfs_mfs_blk.c
-    servers/vfs/vfs_vfat.c
-    servers/vfs/vfs_ext2.c
-    lib/p9/p9_wire.c
-    servers/vfs/vfs_9p.c
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_namespace_walk.c
     servers/vfs/vfs_namespace_mutate.c
@@ -280,6 +274,22 @@ set(
     servers/vfs/vfs_elf_interp.c
     servers/vfs/vfs_sandbox.c
     servers/vfs/vfs_spawn.c
+)
+
+set(
+    MICROS_VFS_BUILTIN_SECONDARY_FS_SOURCES
+    lib/fs/fat32.c
+    lib/fs/ext2.c
+    servers/vfs/vfs_vfat.c
+    servers/vfs/vfs_ext2.c
+    lib/p9/p9_wire.c
+    servers/vfs/vfs_9p.c
+)
+
+set(
+    MICROS_VFS_PORTABLE_SOURCES
+    ${MICROS_VFS_PORTABLE_CORE_SOURCES}
+    ${MICROS_VFS_BUILTIN_SECONDARY_FS_SOURCES}
 )
 set_source_files_properties(
     servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_poll.c

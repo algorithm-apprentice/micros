@@ -581,6 +581,7 @@ static enum vfs_result fsync_file(
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             }
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 return vfs_9p_fsync(
                     (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
@@ -596,6 +597,7 @@ static enum vfs_result fsync_file(
                     (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
                 );
             }
+#endif
         }
         return VFS_RESULT_OK;
     }

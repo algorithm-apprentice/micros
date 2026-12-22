@@ -36,6 +36,7 @@ if __package__ in (None, ""):
 
 from tools import generate_ext2_root_image as ext2_gen
 from tools.run_qemu_ext2_root import PASS, verify_host_ext2
+from tools.run_qemu_storage import build_seeded_fat32_partition, verify_fat32_slice
 
 
 def _iso_both16(v: int) -> bytes:
@@ -288,14 +289,26 @@ def run_gate(args: argparse.Namespace) -> int:
         iso_host = tmp / "userfs_test.iso"
         ext2_host = tmp / "userfs_ext2.img"
         ext2_extracted = tmp / "userfs_ext2_after.img"
+        vfat_host = tmp / "userfs_vfat.img"
+        vfat_extracted = tmp / "userfs_vfat_after.img"
+        p9_share = tmp / "share9p"
+        p9_share.mkdir(parents=True, exist_ok=True)
+        os.chmod(p9_share, 0o755)
+        (p9_share / "host_seed.txt").write_text("p9fsd-host-seed\n", encoding="utf-8")
+        os.chmod(p9_share / "host_seed.txt", 0o644)
+        nonroot_uid = 65000 if os.getuid() != 65000 else 65001
 
         shutil.copy2(args.os_image, disk)
         _, big_sha = build_test_iso(iso_host)
         build_test_ext2(ext2_host, tmp / "ext2_seed")
+        vfat_host.write_bytes(
+            build_seeded_fat32_partition(1024, "Host_Seed_VFAT.txt", b"vfat-seed-v1\n")
+        )
 
-        # Stage test ISO and ext2 backing images onto the temporary root disk copy.
+        # Stage test ISO, ext2, and FAT32 backing images onto the temporary root disk copy.
         _debugfs_cmd(disk, f"write {iso_host} /var/tmp/userfs_test.iso", writable=True)
         _debugfs_cmd(disk, f"write {ext2_host} /var/tmp/userfs_ext2.img", writable=True)
+        _debugfs_cmd(disk, f"write {vfat_host} /var/tmp/userfs_vfat.img", writable=True)
 
         cmd = [
             args.qemu,
@@ -313,6 +326,8 @@ def run_gate(args: argparse.Namespace) -> int:
             "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},if=none,format=raw,id=hd0",
             "-device", "virtio-blk-device,drive=hd0",
+            "-fsdev", f"local,id=fs0,path={p9_share},security_model=none",
+            "-device", "virtio-9p-device,fsdev=fs0,mount_tag=hostshare",
         ]
 
         deadline = time.monotonic() + args.timeout
@@ -328,7 +343,7 @@ def run_gate(args: argparse.Namespace) -> int:
             sess.wait_substrings(boot_needles, 0)
             sess.send_cmd("PS1='micros''# '", ())
 
-            # 1. Start all 3 RS-supervised user-space FS servers concurrently.
+            # 1. Start all 5 RS-supervised user-space FS servers concurrently (ADR-0273 + ADR-0277).
             sess.send_cmd(
                 '/sbin/service up -r 2 iso /sbin/iso9660d -f /var/tmp/userfs_test.iso '
                 '-t iso0 -P /tmp/iso.p -S /tmp/iso.s >/dev/null && echo ISO_UP',
@@ -345,24 +360,48 @@ def run_gate(args: argparse.Namespace) -> int:
                 ("E2_UP",),
             )
             sess.send_cmd(
-                'while [ ! -f /tmp/iso.p ] || [ ! -f /tmp/mem.p ] || [ ! -f /tmp/e2.p ]; do :; done && '
-                'echo ALL_DAEMONS_READY',
+                '/sbin/service up -r 2 vfd /sbin/vfatd -f /var/tmp/userfs_vfat.img '
+                '-t vfat0 -P /tmp/vf.p -S /tmp/vf.s >/dev/null && echo VF_UP',
+                ("VF_UP",),
+            )
+            sess.send_cmd(
+                'grep -q "tag=hostshare" /proc/platform && '
+                'P9B=$(awk \'/\\(9p\\)/{for(i=1;i<=NF;i++)if($i~/^base=/){sub(/base=/,"",$i);print $i}}\' '
+                '/proc/platform) && [ -n "$P9B" ] && echo P9_PLAT_OK',
+                ("P9_PLAT_OK",),
+            )
+            sess.send_cmd(
+                '/sbin/service up -r 2 -M "$P9B:0x1000:0x70:0" -D 7 p9d /sbin/p9fsd '
+                '-P /tmp/p9.p -S /tmp/p9.s >/dev/null && echo P9_UP',
+                ("P9_UP",),
+            )
+            sess.send_cmd(
+                'while [ ! -f /tmp/iso.p ] || [ ! -f /tmp/mem.p ] || [ ! -f /tmp/e2.p ] || '
+                '[ ! -f /tmp/vf.p ] || [ ! -f /tmp/p9.p ]; do :; done && echo ALL_DAEMONS_READY',
                 ("ALL_DAEMONS_READY",),
             )
 
-            # 2. Mount all 3 simultaneously via standard POSIX /bin/mount and verify /proc/mounts.
+            # 2. Mount all 5 simultaneously via standard POSIX /bin/mount and verify /proc/mounts.
             sess.send_cmd(
-                'mkdir -p /mnt/iso /mnt/mem /mnt/ext2 && '
-                'mount -t iso9660 iso0 /mnt/iso && '
-                'mount -t memfs mem0 /mnt/mem && '
-                'mount -t ext2 ext2u0 /mnt/ext2 && echo MOUNTS_OK',
-                ("MOUNTS_OK",),
+                'mkdir -p /mnt/iso /mnt/mem /mnt/ext2 /mnt/vfat /mnt/9p && '
+                'mount -t iso9660 iso0 /mnt/iso && mount -t memfs mem0 /mnt/mem && '
+                'mount -t ext2 ext2u0 /mnt/ext2 && echo MOUNTS_1_OK',
+                ("MOUNTS_1_OK",),
+            )
+            sess.send_cmd(
+                'mount -t vfat vfat0 /mnt/vfat && mount -t 9p hostshare /mnt/9p && echo MOUNTS_2_OK',
+                ("MOUNTS_2_OK",),
             )
             sess.send_cmd(
                 'grep -q "^iso0 /mnt/iso iso9660 ro " /proc/mounts && '
                 'grep -q "^mem0 /mnt/mem memfs rw " /proc/mounts && '
-                'grep -q "^ext2u0 /mnt/ext2 ext2 rw " /proc/mounts && echo PROCMOUNTS_OK',
-                ("PROCMOUNTS_OK",),
+                'grep -q "^ext2u0 /mnt/ext2 ext2 rw " /proc/mounts && echo PM1_OK',
+                ("PM1_OK",),
+            )
+            sess.send_cmd(
+                'grep -q "^vfat0 /mnt/vfat vfat rw " /proc/mounts && '
+                'grep -q "^hostshare /mnt/9p 9p rw " /proc/mounts && echo PM2_OK',
+                ("PM2_OK",),
             )
 
             # 3. Verify /sbin/iso9660d (Rock Ridge NM/PX/SL, multi-sector >2048B read, cd+pwd, EROFS).
@@ -502,10 +541,77 @@ def run_gate(args: argparse.Namespace) -> int:
                 ("E2_POST_CRASH_OK",),
             )
 
-            # 10. Non-root EPERM/EACCES enforcement on /proc/fs_driver and root-owned USERFS files.
+            # 9b. Verify /sbin/vfatd (LFN CRUD, open-fd SEF Live Update, kill -9 RS reincarnation).
             sess.send_cmd(
-                'useradd -m u1 && { su u1 -c "cat /proc/fs_driver" 2>/dev/null && exit 1 || true; } && '
-                'echo PERM_FSDRV_OK',
+                'grep -q "^vfat-seed-v1$" /mnt/vfat/Host_Seed_VFAT.txt && '
+                'mkdir -p /mnt/vfat/LongDir && '
+                'printf "vf-before\\nvf-after\\n" > /mnt/vfat/LongDir/Keep_Long.txt && echo VF_W_OK',
+                ("VF_W_OK",),
+            )
+            sess.send_cmd(
+                'exec 6</mnt/vfat/LongDir/Keep_Long.txt && read VL1 <&6 && '
+                '[ "$VL1" = "vf-before" ] && echo VF_FD_PRE_OK',
+                ("VF_FD_PRE_OK",),
+            )
+            sess.send_cmd(
+                'rm -f /tmp/vf.p && /sbin/service update vfd /sbin/vfatd '
+                '-f /var/tmp/userfs_vfat.img -t vfat0 -P /tmp/vf.p -S /tmp/vf.s | grep -q updates=1 && echo VF_LU_OK',
+                ("VF_LU_OK",),
+            )
+            sess.send_cmd(
+                'while [ ! -f /tmp/vf.p ]; do :; done && grep -q "lu_transfers=1" /tmp/vf.s && '
+                'read VL2 <&6 && exec 6<&- && [ "$VL2" = "vf-after" ] && echo VF_FD_LU_OK',
+                ("VF_FD_LU_OK",),
+            )
+            sess.send_cmd(
+                'VFPID=$(cat /tmp/vf.p) && rm -f /tmp/vf.p && kill -9 "$VFPID" && '
+                'while [ ! -f /tmp/vf.p ]; do :; done && [ "$(cat /tmp/vf.p)" != "$VFPID" ] && '
+                'printf "vf-post-crash\\n" > /mnt/vfat/Post_Crash_VFAT.txt && echo VF_CRASH_OK',
+                ("VF_CRASH_OK",),
+            )
+
+            # 9c. Verify /sbin/p9fsd (host 9P2000.L CRUD, open-fd SEF Live Update, kill -9 RS reincarnation).
+            sess.send_cmd(
+                'grep -q "^p9fsd-host-seed$" /mnt/9p/host_seed.txt && '
+                'mkdir -p /mnt/9p/p9sub && printf "p9-nested\\n" > /mnt/9p/p9sub/nested.txt && echo P9_W1_OK',
+                ("P9_W1_OK",),
+            )
+            sess.send_cmd(
+                'printf "p9-l1\\np9-l2\\n" > /mnt/9p/guest_p9.txt && '
+                'chmod 0600 /mnt/9p/guest_p9.txt && echo P9_W2_OK',
+                ("P9_W2_OK",),
+            )
+            sess.send_cmd(
+                'ln -s host_seed.txt /mnt/9p/p9_link && [ "$(readlink /mnt/9p/p9_link)" = "host_seed.txt" ] && '
+                'grep -q "^p9fsd-host-seed$" /mnt/9p/p9_link && '
+                'printf "tmp" > /mnt/9p/delme.txt && rm /mnt/9p/delme.txt && echo P9_SYM_OK',
+                ("P9_SYM_OK",),
+            )
+            sess.send_cmd(
+                'exec 7</mnt/9p/guest_p9.txt && read PL1 <&7 && [ "$PL1" = "p9-l1" ] && echo P9_FD_PRE_OK',
+                ("P9_FD_PRE_OK",),
+            )
+            sess.send_cmd(
+                'rm -f /tmp/p9.p && /sbin/service update p9d /sbin/p9fsd '
+                '-P /tmp/p9.p -S /tmp/p9.s | grep -q updates=1 && echo P9_LU_OK',
+                ("P9_LU_OK",),
+            )
+            sess.send_cmd(
+                'while [ ! -f /tmp/p9.p ]; do :; done && grep -q "lu_transfers=1" /tmp/p9.s && '
+                'read PL2 <&7 && exec 7<&- && [ "$PL2" = "p9-l2" ] && echo P9_FD_LU_OK',
+                ("P9_FD_LU_OK",),
+            )
+            sess.send_cmd(
+                'P9PID=$(cat /tmp/p9.p) && rm -f /tmp/p9.p && kill -9 "$P9PID" && '
+                'while [ ! -f /tmp/p9.p ]; do :; done && [ "$(cat /tmp/p9.p)" != "$P9PID" ] && '
+                'printf "p9-post-crash\\n" > /mnt/9p/post_crash_p9.txt && echo P9_CRASH_OK',
+                ("P9_CRASH_OK",),
+            )
+
+            # 10. Non-root EPERM/EACCES enforcement on /proc/fs_driver and all RW USERFS mounts.
+            sess.send_cmd(
+                f'useradd -u {nonroot_uid} -m u1 && '
+                '{ su u1 -c "cat /proc/fs_driver" 2>/dev/null && exit 1 || true; } && echo PERM_FSDRV_OK',
                 ("PERM_FSDRV_OK",),
             )
             sess.send_cmd(
@@ -513,6 +619,18 @@ def run_gate(args: argparse.Namespace) -> int:
                 '{ su u1 -c "chmod 777 /mnt/ext2/seed.txt" 2>/dev/null && exit 1 || true; } && '
                 'grep -q "^ext2-seed-v1$" /mnt/ext2/seed.txt && echo DAC_E2_OK',
                 ("DAC_E2_OK",),
+            )
+            sess.send_cmd(
+                'F=/mnt/vfat/Host_Seed_VFAT.txt; { su u1 -c "echo x > $F" 2>/dev/null && exit 1 || true; } && '
+                '{ su u1 -c "rm -f $F" 2>/dev/null && exit 1 || true; } && '
+                'grep -q "^vfat-seed-v1$" $F && echo DAC_VF_OK',
+                ("DAC_VF_OK",),
+            )
+            sess.send_cmd(
+                'F=/mnt/9p/host_seed.txt; { su u1 -c "echo x > $F" 2>/dev/null && exit 1 || true; } && '
+                '{ su u1 -c "cat /mnt/9p/guest_p9.txt" 2>/dev/null && exit 1 || true; } && '
+                'grep -q "^p9fsd-host-seed$" $F && echo DAC_P9_OK',
+                ("DAC_P9_OK",),
             )
             sess.send_cmd(
                 '{ su u1 -c "rm -f /mnt/mem/keep.txt" 2>/dev/null && exit 1 || true; } && '
@@ -523,17 +641,23 @@ def run_gate(args: argparse.Namespace) -> int:
             # 11. Clean unmount, service teardown, cleanup, exit -> resources=baseline!
             sess.send_cmd(
                 'umount /mnt/iso && umount /mnt/mem && umount /mnt/ext2 && '
-                'rmdir /mnt/iso /mnt/mem /mnt/ext2 && echo UMOUNTS_OK',
+                'umount /mnt/vfat && umount /mnt/9p && '
+                'rmdir /mnt/iso /mnt/mem /mnt/ext2 /mnt/vfat /mnt/9p && echo UMOUNTS_OK',
                 ("UMOUNTS_OK",),
             )
             sess.send_cmd(
                 '/sbin/service down iso >/dev/null && /sbin/service down mem >/dev/null && '
-                '/sbin/service down e2d >/dev/null && echo SVC_DOWN_OK',
+                '/sbin/service down e2d >/dev/null && /sbin/service down vfd >/dev/null && '
+                '/sbin/service down p9d >/dev/null && echo SVC_DOWN_OK',
                 ("SVC_DOWN_OK",),
             )
             sess.send_cmd(
                 'rm -f /tmp/iso.p /tmp/iso.s /tmp/mem.p /tmp/mem.s /tmp/e2.p /tmp/e2.s '
-                '/var/run/iso9660.sock /var/run/memfs.sock /var/run/ext2fs.sock '
+                '/tmp/vf.p /tmp/vf.s /tmp/p9.p /tmp/p9.s /var/run/iso9660.sock /var/run/memfs.sock && echo CL1_OK',
+                ("CL1_OK",),
+            )
+            sess.send_cmd(
+                'rm -f /var/run/ext2fs.sock /var/run/vfat.sock /var/run/p9fs.sock '
                 '/var/tmp/userfs_test.iso && umount /run && echo CLEAN_OK',
                 ("CLEAN_OK",),
             )
@@ -553,7 +677,7 @@ def run_gate(args: argparse.Namespace) -> int:
                 proc.kill()
                 proc.wait()
 
-        # 12. Host e2fsck -fn (0 errors) on root disk AND on extracted ext2fsd-mutated image!
+        # 12. Host verification: root + ext2fsd e2fsck=0, vfatd FAT32+LFN, and real host 9P share!
         verify_host_ext2(disk, {})
         _debugfs_cmd(disk, f"dump /var/tmp/userfs_ext2.img {ext2_extracted}", writable=False)
         verify_host_ext2(
@@ -566,10 +690,33 @@ def run_gate(args: argparse.Namespace) -> int:
                 "/post_crash.txt": b"after-rs-reincarnation\n",
             },
         )
+        _debugfs_cmd(disk, f"dump /var/tmp/userfs_vfat.img {vfat_extracted}", writable=False)
+        verify_fat32_slice(
+            vfat_extracted.read_bytes(),
+            {
+                "Host_Seed_VFAT.txt": b"vfat-seed-v1\n",
+                "LongDir/Keep_Long.txt": b"vf-before\nvf-after\n",
+                "Post_Crash_VFAT.txt": b"vf-post-crash\n",
+            },
+        )
+        gp9 = p9_share / "guest_p9.txt"
+        if not gp9.is_file() or gp9.read_text(encoding="utf-8") != "p9-l1\np9-l2\n":
+            raise AssertionError("host 9P share missing expected guest_p9.txt")
+        if (gp9.stat().st_mode & 0o777) != 0o600:
+            raise AssertionError(f"host 9P guest_p9.txt mode={oct(gp9.stat().st_mode & 0o777)}")
+        if (p9_share / "p9sub" / "nested.txt").read_text(encoding="utf-8") != "p9-nested\n":
+            raise AssertionError("host 9P share missing expected p9sub/nested.txt")
+        if os.readlink(p9_share / "p9_link") != "host_seed.txt":
+            raise AssertionError("host 9P share missing expected p9_link symlink")
+        if (p9_share / "delme.txt").exists():
+            raise AssertionError("host 9P share still has unlinked delme.txt")
+        if (p9_share / "post_crash_p9.txt").read_text(encoding="utf-8") != "p9-post-crash\n":
+            raise AssertionError("host 9P share missing expected post_crash_p9.txt")
 
     print(
-        "ok 1 - qemu-userfs (iso9660d+RockRidge, memfsd+SEF-tree-LU, ext2fsd+open-fd-LU+"
-        "RS-kill9-reincarnation, unveil, EPERM, root+ext2fsd e2fsck=0, resources=baseline)"
+        "ok 1 - qemu-userfs (5 simultaneous RS FS daemons: iso9660d, memfsd, ext2fsd, "
+        "vfatd+LFN+open-fd-LU+RS-crash, p9fsd+VirtIO9p-MMIO/DMA+open-fd-LU+RS-crash, "
+        "e2fsck=0, FAT32+host-9P verified, resources=baseline)"
     )
     return 0
 

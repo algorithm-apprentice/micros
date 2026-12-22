@@ -817,6 +817,25 @@ if(
                 user/fs/ext2fsd.c
             )
             target_compile_options(micros_ext2fsd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline;-Wframe-larger-than=2048>)
+            micros_add_posix_application(
+                micros_vfatd
+                vfatd
+                lib/application/sef_lu.c
+                lib/fs/fat32.c
+                lib/fs/vfat_fs.c
+                user/fs/vfatd.c
+            )
+            target_compile_options(micros_vfatd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline;-Wframe-larger-than=2048>)
+            micros_add_posix_application(
+                micros_p9fsd
+                p9fsd
+                lib/application/sef_lu.c
+                lib/virtio/virtio_9p.c
+                lib/p9/p9_wire.c
+                lib/fs/p9_fs.c
+                user/fs/p9fsd.c
+            )
+            target_compile_options(micros_p9fsd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline;-Wframe-larger-than=2048>)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(
                     micros_lu_fail_probe
@@ -1108,6 +1127,8 @@ if(
                     micros_iso9660d
                     micros_memfsd
                     micros_ext2fsd
+                    micros_vfatd
+                    micros_p9fsd
                     micros_ldso
                     micros_sysroot
                 )
