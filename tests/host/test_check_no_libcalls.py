@@ -63,18 +63,21 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "spi").mkdir(parents=True)
             (root / "lib" / "net_hw").mkdir(parents=True)
             (root / "lib" / "xhci").mkdir(parents=True)
+            (root / "lib" / "fb").mkdir(parents=True)
             (root / "user" / "drivers").mkdir(parents=True)
             (root / "kernel" / "trap" / "trap.c").write_text("", encoding="ascii")
             (root / "servers" / "vfs" / "vfs_core.c").write_text("", encoding="ascii")
             (root / "servers" / "vm" / "vm_core.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_blk.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_rng.c").write_text("", encoding="ascii")
+            (root / "lib" / "virtio" / "virtio_input.c").write_text("", encoding="ascii")
             (root / "lib" / "pcie" / "pcie.c").write_text("", encoding="ascii")
             (root / "lib" / "nvme" / "nvme.c").write_text("", encoding="ascii")
             (root / "lib" / "ahci" / "ahci.c").write_text("", encoding="ascii")
             (root / "lib" / "spi" / "sd_spi.c").write_text("", encoding="ascii")
             (root / "lib" / "net_hw" / "cadence_gem.c").write_text("", encoding="ascii")
             (root / "lib" / "xhci" / "xhci.c").write_text("", encoding="ascii")
+            (root / "lib" / "fb" / "bochs_fb.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "virtio_rngd.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "xhcid.c").write_text("", encoding="ascii")
 
@@ -91,6 +94,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
             rng_hosted_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "user" / "drivers" / "virtio_rngd.c.obj"
             xhci_lib_obj = build / "CMakeFiles" / "micros_xhcid.dir" / "lib" / "xhci" / "xhci.c.obj"
             xhci_hosted_obj = build / "CMakeFiles" / "micros_xhcid.dir" / "user" / "drivers" / "xhcid.c.obj"
+            fb_lib_obj = build / "CMakeFiles" / "micros_fbd.dir" / "lib" / "fb" / "bochs_fb.c.obj"
+            in_lib_obj = build / "CMakeFiles" / "micros_inputd.dir" / "lib" / "virtio" / "virtio_input.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
             app_obj = build / "CMakeFiles" / "micros_posix_net_utils.dir" / "user" / "posix_net_utils" / "u.c.obj"
             for path in (
@@ -107,6 +112,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
                 rng_hosted_obj,
                 xhci_lib_obj,
                 xhci_hosted_obj,
+                fb_lib_obj,
+                in_lib_obj,
                 stale_obj,
                 app_obj,
             ):
@@ -128,6 +135,8 @@ class CollectTargetObjectsTest(unittest.TestCase):
                     vm_obj,
                     rng_lib_obj,
                     xhci_lib_obj,
+                    fb_lib_obj,
+                    in_lib_obj,
                 ],
             )
 

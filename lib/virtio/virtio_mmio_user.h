@@ -28,6 +28,27 @@ static inline uint8_t virtio_user_mmio_read8(
     return *(const volatile uint8_t *)(base + (uintptr_t)offset);
 }
 
+static inline uint16_t virtio_user_mmio_read16(
+    void *context,
+    uintptr_t base,
+    uint32_t offset
+)
+{
+    (void)context;
+    return *(const volatile uint16_t *)(base + (uintptr_t)offset);
+}
+
+static inline void virtio_user_mmio_write16(
+    void *context,
+    uintptr_t base,
+    uint32_t offset,
+    uint16_t value
+)
+{
+    (void)context;
+    *(volatile uint16_t *)(base + (uintptr_t)offset) = value;
+}
+
 static inline uint32_t virtio_user_mmio_read32(
     void *context,
     uintptr_t base,
