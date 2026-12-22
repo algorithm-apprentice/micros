@@ -469,7 +469,9 @@ enum vfs_core_error vfs_flock_handle(
     base_cmd = is_bsd
         ? (request->command - 5U)
         : (is_ofd ? (request->command - 3U) : request->command);
-    if (base_cmd == VFS_FLOCK_GETLK && lock_type == VFS_LOCK_UN) {
+    if ((base_cmd == VFS_FLOCK_GETLK && lock_type == VFS_LOCK_UN)
+        || (is_bsd && (whence != VFS_SEEK_SET || request->seek_offset != 0
+                       || request->lock_length != 0))) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
@@ -556,19 +558,21 @@ enum vfs_core_error vfs_flock_handle(
         uint16_t prev = vnode->lock_waiter_last;
         uint16_t proc_ref = (uint16_t)(process_slot + 1U);
 
-        state->waiters[process_slot].flock = (struct vfs_lock_waiter){
-            .reply_token = request->reply_token,
-            .start = start,
-            .end = end,
-            .endpoint = request->source,
-            .vnode = file->vnode,
-            .descriptor = (uint16_t)request->descriptor,
-            .previous = prev,
-            .next = 0,
-            .open_file = is_ofd ? (uint16_t)(file_slot + 1U) : 0U,
-            .lock_type = (uint8_t)lock_type,
-            .is_ofd = owner_is_ofd,
-        };
+        struct vfs_lock_waiter *w = &state->waiters[process_slot].flock;
+
+        vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+        w->reply_token = request->reply_token;
+        w->start = start;
+        w->end = end;
+        w->endpoint = request->source;
+        w->vnode = file->vnode;
+        w->descriptor = (uint16_t)request->descriptor;
+        w->previous = prev;
+        w->next = 0;
+        w->open_file = is_ofd ? (uint16_t)(file_slot + 1U) : 0U;
+        w->lock_type = (uint8_t)lock_type;
+        w->is_ofd = owner_is_ofd;
+        w->is_bsd = is_bsd ? 1U : 0U;
         if (prev != 0) {
             state->waiters[prev - 1].flock.next = proc_ref;
         } else {
@@ -703,6 +707,9 @@ bool vfs_flock_state_is_valid(const struct vfs_state *state)
             if (proc->state != VFS_PROCESS_ACTIVE
                 || proc->waiter_kind != VFS_WAITER_FLOCK
                 || w->is_ofd > 1U
+                || w->is_bsd > 1U
+                || (w->is_bsd != 0 && w->is_ofd == 0)
+                || (flock_mode_is_dir(vnode->mode) && w->is_bsd == 0)
                 || !vfs_bytes_are_zero(w->reserved, sizeof(w->reserved))
                 || !vfs_bytes_are_zero(
                     (const uint8_t *)&state->waiters[cur - 1] + sizeof(*w),
@@ -727,8 +734,10 @@ bool vfs_flock_state_is_valid(const struct vfs_state *state)
 
             if (file->state != VFS_OPEN_FILE_ACTIVE
                 || file->kind != VFS_OBJECT_RAMFS || file->vnode != w->vnode
-                || (w->lock_type == VFS_LOCK_RD && (file->access & VFS_ACCESS_READ) == 0)
-                || (w->lock_type == VFS_LOCK_WR && (file->access & VFS_ACCESS_WRITE) == 0)) {
+                || (w->is_bsd == 0 && w->lock_type == VFS_LOCK_RD
+                    && (file->access & VFS_ACCESS_READ) == 0)
+                || (w->is_bsd == 0 && w->lock_type == VFS_LOCK_WR
+                    && (file->access & VFS_ACCESS_WRITE) == 0)) {
                 return false;
             }
             seen_waiters[cur - 1] = true;

@@ -758,7 +758,8 @@ struct vfs_lock_waiter {
     uint16_t open_file; /* One-based open_file slot when is_ofd != 0; 0 otherwise. */
     uint8_t lock_type;
     uint8_t is_ofd;
-    uint8_t reserved[8];
+    uint8_t is_bsd;
+    uint8_t reserved[7];
 };
 
 struct vfs_poll_waiter {

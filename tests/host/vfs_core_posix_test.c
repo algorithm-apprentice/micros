@@ -5032,20 +5032,33 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/ofdlk", VFS_OPEN_READ, 0);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         ro2 = act.descriptor;
-        /* POSIX F_OFD_SETLK still rejects WR on O_RDONLY; BSD flock allows it! */
+        /* POSIX F_OFD_SETLK still rejects WR on O_RDONLY; BSD flock allows whole-file WR only! */
         req = flock_request(p1, 6012, ro1, VFS_FLOCK_OFD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_DESCRIPTOR);
+        req = flock_request(p1, 60121, ro1, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_MALFORMED);
         req = flock_request(p1, 6013, ro1, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         req = flock_request(p1, 6014, ro2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_AGAIN);
         CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        /* Blocking VFS_FLOCK_BSD_SETLKW on O_RDONLY regular file must pass state validation and wake on close. */
+        CHECK(fork_test_process(context, p1, p2, 21, 60141));
+        CHECK(fd_call(context, p2, VFS_MESSAGE_CLOSE, ro1, VFS_RESULT_OK));
+        req = flock_request(p2, 60142, ro2, VFS_FLOCK_BSD_SETLKW, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        context->fixture.async_reply_count = 0;
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, ro1, VFS_RESULT_OK));
+        CHECK(context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 60142
+              && context->fixture.async_replies[0].result == VFS_RESULT_OK);
+        CHECK(exit_process(context, p2));
         req = flock_request(p1, 6015, ro2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, ro2, VFS_RESULT_OK));
 
-        /* BSD flock on a directory also works and enforces OFD conflict + release on close. */
+        /* BSD flock on a directory also works and validates blocking waiters + wakeup on close. */
         req = vfs_core_test_path_request(context, VFS_MESSAGE_OPEN, "/", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         dir1 = act.descriptor;
@@ -5057,7 +5070,17 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         req = flock_request(p1, 6017, dir2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_RD, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_AGAIN);
         CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        CHECK(fork_test_process(context, p1, p2, 22, 60171));
+        CHECK(fd_call(context, p2, VFS_MESSAGE_CLOSE, dir1, VFS_RESULT_OK));
+        req = flock_request(p2, 60172, dir2, VFS_FLOCK_BSD_SETLKW, VFS_LOCK_WR, VFS_SEEK_SET, 0, 0);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
+        context->fixture.async_reply_count = 0;
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dir1, VFS_RESULT_OK));
+        CHECK(context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 60172
+              && context->fixture.async_replies[0].result == VFS_RESULT_OK);
+        CHECK(exit_process(context, p2));
         req = flock_request(p1, 6018, dir2, VFS_FLOCK_BSD_SETLK, VFS_LOCK_RD, VFS_SEEK_SET, 0, 0);
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, dir2, VFS_RESULT_OK));

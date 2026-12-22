@@ -162,15 +162,24 @@ static int test_libcurses_pty(void)
     (void)set_nonblock(mfd);
     out[0] = '\0';
     (void)drain_until(mfd, out, sizeof(out), &out_len, NULL, 20000);
-    if (waitpid(pid, &st, WNOHANG) == 0) {
+    pid_t w = waitpid(pid, &st, WNOHANG);
+    if (w == 0) {
         (void)drain_until(mfd, out, sizeof(out), &out_len, NULL, 10000);
+        w = waitpid(pid, &st, WNOHANG);
     }
     (void)close(mfd);
-    if (waitpid(pid, &st, 0) != pid) {
-        /* Already reaped above when WNOHANG returned pid; st is populated. */
+    if (w == 0) {
+        (void)kill(pid, SIGKILL);
     }
-    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-        fprintf(stderr, "curses child failed st=0x%x out_len=%zu\n", st, out_len);
+    while (w != pid) {
+        w = waitpid(pid, &st, 0);
+        if (w < 0 && errno == EINTR) {
+            continue;
+        }
+        break;
+    }
+    if (w != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        fprintf(stderr, "curses child failed w=%ld st=0x%x out_len=%zu\n", (long)w, st, out_len);
         return 3;
     }
     if (memmem(out, out_len, "\033[", 2U) == NULL

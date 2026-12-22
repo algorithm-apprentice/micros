@@ -113,7 +113,7 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             self.assertTrue((staging / "usr" / "bin" / "vi").is_file())
             self.assertTrue((staging / "usr" / "bin" / "ex").is_symlink())
             self.assertTrue((staging / "usr" / "share" / "misc" / "terminfo.cdb").is_file())
-            self.assertEqual(stat.S_IMODE((staging / "var" / "tmp" / "vi.recover").stat().st_mode), 0o1777)
+            self.assertTrue((staging / "var" / "tmp" / "vi.recover").is_dir())
             self.assertTrue((staging / "sbin" / "init").is_file())
             self.assertTrue((staging / "bin" / "ps").is_file())
             self.assertTrue((staging / "bin" / "ifconfig").is_file())
@@ -136,6 +136,7 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             if os.name == "posix":
                 self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
                 self.assertEqual(stat.S_IMODE((staging / "tmp").stat().st_mode), 0o1777)
+                self.assertEqual(stat.S_IMODE((staging / "var" / "tmp" / "vi.recover").stat().st_mode), 0o1777)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "shadow").stat().st_mode), 0o600)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "sudoers").stat().st_mode), 0o440)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "wireguard").stat().st_mode), 0o700)

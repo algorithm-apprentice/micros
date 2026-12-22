@@ -615,8 +615,7 @@ NETBSD_USRBIN_SMALL: tuple[tuple[str, tuple[str, ...], tuple[str, ...], tuple[st
 )
 
 NETBSD_USRBIN_REQUIRED: tuple[str, ...] = (
-    "vi", "tic", "infocmp", "tput", "clear", "tabs", "bzip2",
-    "yacc", "flex", "bc", "m4", "mandoc", "tsort",
+    "vi", "tic", "clear", "yacc", "flex", "bc", "m4", "mandoc", "tsort",
     *(name for name, _, _, _ in NETBSD_USRBIN_SMALL),
 )
 
@@ -972,6 +971,7 @@ def _prepare_build_compat(nb_src: Path, obj_root: Path) -> tuple[Path, Path, Pat
     (host_inc / "sys" / "stdint.h").write_text("#include <stdint.h>\n", encoding="ascii")
     (host_inc / "util.h").write_text(HOST_UTIL_H, encoding="ascii")
     shutil.copy2(nb_src / "sys" / "sys" / "bitops.h", host_inc / "sys" / "bitops.h")
+    shutil.copy2(nb_src / "include" / "cdbw.h", host_inc / "cdbw.h")
     host_compat_h = obj_root / "host_compat.h"
     host_compat_h.write_text(HOST_COMPAT_H, encoding="ascii")
 
@@ -1138,7 +1138,6 @@ def _build_libterminfo(
         str(host_compat_h),
         f"-I{obj_dir}",
         f"-I{ti_src}",
-        f"-I{rv_inc}",
         str(nb_src / "usr.bin" / "tic" / "tic.c"),
         str(ti_src / "compile.c"),
         str(obj_dir / "hash.c"),
@@ -1553,7 +1552,7 @@ def _build_netbsd_usrbin(
         [],
     )
 
-    # 6. Target mandoc (/usr/bin/mandoc, symlinks man/apropos/whatis/makewhatis).
+    # 6. Target mandoc (/usr/bin/mandoc, symlink man).
     md_dist = nb_src / "external" / "bsd" / "mdocml" / "dist"
     md_inc = nb_src / "external" / "bsd" / "mdocml" / "include"
     add_prog(

@@ -55,6 +55,7 @@ struct fake_userland {
     uint32_t rc_uid;
     uint32_t lstat_calls;
     char spawn_history_arg1[4][256];
+    char spawn_history_env0[4][64];
     struct app_process_snapshot snapshot;
     struct app_system_process_snapshot sys_snapshot;
 };
@@ -174,6 +175,12 @@ enum app_client_error app_spawn(
         (void)copy_string(
             fake.spawn_history_arg1[fake.spawn_calls],
             argument_count > 1U ? arguments[1] : ""
+        );
+        (void)snprintf(
+            fake.spawn_history_env0[fake.spawn_calls],
+            sizeof(fake.spawn_history_env0[fake.spawn_calls]),
+            "%s",
+            environment[0]
         );
     }
     ++fake.spawn_calls;
@@ -527,6 +534,7 @@ static bool test_init_policy(void)
         && fake.reaped_checkpoints == 1
         && fake.spawn_calls == 1
         && strcmp(fake.spawn_path, "/bin/sh") == 0
+        && strcmp(fake.spawn_history_env0[0], "PATH=/bin") == 0
         && fake.wait_calls == 1
         && fake.waited_pid == 2
     );
@@ -563,13 +571,16 @@ static bool test_init_policy(void)
         && fake.lstat_calls == 1
         && fake.spawn_calls == 2
         && strcmp(fake.spawn_history_arg1[0], "/etc/rc") == 0
+        && strcmp(fake.spawn_history_env0[0], "PATH=/bin:/sbin:/usr/bin") == 0
         && strcmp(fake.spawn_history_arg1[1], "") == 0
+        && strcmp(fake.spawn_history_env0[1], "PATH=/bin:/sbin:/usr/bin") == 0
         && fake.wait_calls == 2
         && fake.reaped_checkpoints == 1
         && micros_init_run_session(&client)
         && fake.lstat_calls == 1
         && fake.spawn_calls == 3
         && strcmp(fake.spawn_history_arg1[2], "") == 0
+        && strcmp(fake.spawn_history_env0[2], "PATH=/bin:/sbin:/usr/bin") == 0
     );
     /* ADR-0237: non-root, group/world-writable, symlink, or dir /etc/rc is refused without execution. */
     fake_reset(FAKE_INIT);
