@@ -131,6 +131,7 @@ bool e1000_init(
     struct e1000_dma *dma,
     const struct e1000_ops *ops,
     uintptr_t bar_base,
+    uint32_t bar_size,
     uint32_t irq_source
 )
 {
@@ -139,25 +140,37 @@ bool e1000_init(
     uint32_t rah;
     uint64_t rx_pa;
     uint64_t tx_pa;
+    bool reset_done = false;
 
-    if (dev == NULL || dma == NULL || !e1000_ops_valid(ops) || bar_base == 0U) {
+    if (
+        dev == NULL
+        || dma == NULL
+        || !e1000_ops_valid(ops)
+        || bar_base == 0U
+        || bar_size < E1000_MIN_BAR_SIZE
+    ) {
         return false;
     }
     e1000_zero(dev, sizeof(*dev));
     e1000_zero(dma, sizeof(*dma));
     dev->bar_base = bar_base;
+    dev->bar_size = bar_size;
     dev->irq_source = irq_source;
     dev->dma = dma;
 
-    /* Mask all interrupts and issue software reset. */
+    /* Mask all interrupts and issue software reset; fail closed if RST never clears. */
     e1000_wr32(dev, ops, E1000_REG_IMC, UINT32_C(0xffffffff));
     (void)e1000_rd32(dev, ops, E1000_REG_ICR);
     ctrl = e1000_rd32(dev, ops, E1000_REG_CTRL);
     e1000_wr32(dev, ops, E1000_REG_CTRL, ctrl | E1000_CTRL_RST);
     for (uint32_t i = 0U; i < E1000_POLL_LIMIT; ++i) {
         if ((e1000_rd32(dev, ops, E1000_REG_CTRL) & E1000_CTRL_RST) == 0U) {
+            reset_done = true;
             break;
         }
+    }
+    if (!reset_done) {
+        return false;
     }
     e1000_wr32(dev, ops, E1000_REG_IMC, UINT32_C(0xffffffff));
     (void)e1000_rd32(dev, ops, E1000_REG_ICR);
@@ -202,7 +215,7 @@ bool e1000_init(
     e1000_wr32(dev, ops, E1000_REG_RADV, 0U);
     e1000_wr32(
         dev, ops, E1000_REG_RCTL,
-        E1000_RCTL_EN | E1000_RCTL_SBP | E1000_RCTL_UPE | E1000_RCTL_MPE
+        E1000_RCTL_EN | E1000_RCTL_UPE | E1000_RCTL_MPE
             | E1000_RCTL_BAM | E1000_RCTL_BSIZE_2048 | E1000_RCTL_SECRC
     );
 
@@ -276,6 +289,10 @@ bool e1000_transmit(
             return true;
         }
     }
+    /* Fail closed on TX timeout so subsequent calls never overwrite live DMA bounce memory. */
+    e1000_wr32(dev, ops, E1000_REG_IMC, UINT32_C(0xffffffff));
+    e1000_wr32(dev, ops, E1000_REG_CTRL, E1000_CTRL_RST);
+    dev->initialized = false;
     return false;
 }
 
@@ -310,11 +327,20 @@ enum e1000_rx_status e1000_receive(
     if ((status & E1000_RXD_STAT_DD) == 0U) {
         return E1000_RX_EMPTY;
     }
+    ops->fence(ops->context);
     errors = desc->errors;
     flen = desc->length;
 
-    if ((status & E1000_RXD_STAT_EOP) == 0U || errors != 0U || flen == 0U || flen > E1000_BUF_SIZE) {
-        result = E1000_RX_ERROR;
+    if (dev->rx_drop_until_eop) {
+        if ((status & E1000_RXD_STAT_EOP) != 0U) {
+            dev->rx_drop_until_eop = false;
+        }
+        result = E1000_RX_DROPPED;
+    } else if ((status & E1000_RXD_STAT_EOP) == 0U) {
+        dev->rx_drop_until_eop = true;
+        result = E1000_RX_DROPPED;
+    } else if (errors != 0U || flen < NET_ETH_FRAME_MIN || flen > E1000_BUF_SIZE) {
+        result = E1000_RX_DROPPED;
     } else if ((size_t)flen > cap) {
         result = E1000_RX_TOO_LARGE;
     } else {

@@ -264,7 +264,8 @@ int32_t pci_bus_enable_bar0(
     }
     if (!slot->bar0_assigned) {
         uint64_t slot_cursor = pcie_bdf_mmio32_slot(&st->bus_info, &slot->hw);
-        uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000))
+        uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000)
+                                && slot_cursor != 0U)
             ? &slot_cursor
             : &st->mmio32_cursor;
 

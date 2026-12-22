@@ -271,27 +271,28 @@ static bool write_full(int fd, const void *buf, size_t len)
     return true;
 }
 
-static void xhcid_pcid_claim(const char *bdf_str, bool release)
+static bool xhcid_pcid_claim(const char *bdf_str, bool release)
 {
     struct sockaddr_un sun;
     struct pci_bus_req req;
     struct pci_bus_resp_hdr hdr;
     uint8_t b, d, f;
     int fd;
+    bool ok = false;
 
     if (bdf_str == NULL || !pci_bus_parse_bdf(bdf_str, &b, &d, &f)) {
-        return;
+        return false;
     }
     fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) {
-        return;
+        return false;
     }
     memset(&sun, 0, sizeof(sun));
     sun.sun_family = AF_UNIX;
     strncpy(sun.sun_path, PCI_BUS_SOCKET_PATH, sizeof(sun.sun_path) - 1U);
     if (connect(fd, (const struct sockaddr *)&sun, (socklen_t)sizeof(sun)) != 0) {
         (void)close(fd);
-        return;
+        return false;
     }
     memset(&req, 0, sizeof(req));
     req.magic = PCI_BUS_PROTO_MAGIC;
@@ -303,10 +304,13 @@ static void xhcid_pcid_claim(const char *bdf_str, bool release)
     if (!release) {
         memcpy(req.driver_name, "xhcid", 6U);
     }
-    if (write_full(fd, &req, sizeof(req))) {
-        (void)read_full(fd, &hdr, sizeof(hdr));
+    if (write_full(fd, &req, sizeof(req)) && read_full(fd, &hdr, sizeof(hdr))) {
+        ok = (hdr.magic == PCI_BUS_PROTO_MAGIC
+              && hdr.version == PCI_BUS_PROTO_VERSION
+              && hdr.status == PCI_BUS_OK);
     }
     (void)close(fd);
+    return ok;
 }
 
 static int xhcid_hw_attach(
@@ -325,6 +329,7 @@ static int xhcid_hw_attach(
         if (
             micros_runtime_device_query_policy(&policy) == SYSCALL_ABI_OK
             && policy.window_count != 0U
+            && policy.windows[0].length >= 0x1000U
             && policy.max_dma_pages >= XHCI_DMA_PAGE_COUNT
         ) {
             got_policy = true;
@@ -366,6 +371,7 @@ static int xhcid_hw_attach(
             g_dma_reg.va_base, g_dma_reg.page_count, g_dma_reg.pas
         ) != SYSCALL_ABI_OK
     ) {
+        g_dma_reg.page_count = 0U;
         (void)micros_runtime_device_mmio_unmap(mapped_va);
         return 12;
     }
@@ -382,6 +388,18 @@ static int xhcid_hw_attach(
         (void)micros_runtime_device_dma_unpin(g_dma_reg.va_base, g_dma_reg.page_count);
         g_dma_reg.page_count = 0U;
         return 13;
+    }
+    /* Verify RS crash-quiesce rule targets USBCMD (= CAPLENGTH + 0) with value 0 (halt). */
+    if (
+        policy.windows[0].quiesce_offset != DEVICE_QUIESCE_NONE
+        && (policy.windows[0].quiesce_offset != g_hc.cap_length + XHCI_OP_USBCMD
+            || policy.windows[0].quiesce_value != 0U)
+    ) {
+        xhci_quiesce(&g_hc, ops_out);
+        (void)micros_runtime_device_mmio_unmap(mapped_va);
+        (void)micros_runtime_device_dma_unpin(g_dma_reg.va_base, g_dma_reg.page_count);
+        g_dma_reg.page_count = 0U;
+        return 15;
     }
     *mapped_va_out = mapped_va;
     return 0;
@@ -452,7 +470,7 @@ static void xhcid_handle_client(
     hdr.op = req.op;
     hdr.hci_version = g_hc.hci_version;
     hdr.max_ports = g_hc.max_ports;
-    if (req.magic != USB_BUS_PROTO_MAGIC || req.version != USB_BUS_PROTO_VERSION) {
+    if (req.magic != USB_BUS_PROTO_MAGIC || req.version != USB_BUS_PROTO_VERSION || req.flags != 0U) {
         hdr.status = USB_BUS_ERR_INVAL;
         (void)write_full(cfd, &hdr, sizeof(hdr));
         return;
@@ -513,6 +531,7 @@ int main(int argc, char **argv)
     int listen_fd = -1;
     bool pidfile_written = false;
     bool statefile_written = false;
+    bool pcid_claimed = false;
     int rc;
 
     for (int i = 1; i < argc; ++i) {
@@ -566,8 +585,8 @@ int main(int argc, char **argv)
             return 23;
         }
         if (!sef_lu_commit(true, 0U)) {
+            /* Do not unlink sock_path: S_old may already have rolled back and rebound it. */
             (void)close(listen_fd);
-            (void)unlink(sock_path);
             xhcid_hw_detach(&mapped_va, &ops);
             return 24;
         }
@@ -585,7 +604,7 @@ int main(int argc, char **argv)
         }
     }
 
-    xhcid_pcid_claim(bdf_str, false);
+    pcid_claimed = xhcid_pcid_claim(bdf_str, false);
     statefile_written = try_write_statefile(statefile, &st);
     pidfile_written = try_write_pidfile(pidfile);
 
@@ -598,7 +617,10 @@ int main(int argc, char **argv)
             bool handoff_ok;
 
             sef_lu_clear_request();
-            xhcid_pcid_claim(bdf_str, true);
+            if (pcid_claimed) {
+                (void)xhcid_pcid_claim(bdf_str, true);
+                pcid_claimed = false;
+            }
             if (listen_fd >= 0) {
                 (void)close(listen_fd);
                 listen_fd = -1;
@@ -617,12 +639,13 @@ int main(int argc, char **argv)
                 return rc;
             }
             (void)xhci_enumerate_ports(&g_hc, &ops);
+            ++st.scan_count;
             listen_fd = xhcid_bind_socket(sock_path);
             if (listen_fd < 0) {
                 xhcid_hw_detach(&mapped_va, &ops);
                 return 14;
             }
-            xhcid_pcid_claim(bdf_str, false);
+            pcid_claimed = xhcid_pcid_claim(bdf_str, false);
             statefile_written = try_write_statefile(statefile, &st);
             pidfile_written = try_write_pidfile(pidfile);
             continue;

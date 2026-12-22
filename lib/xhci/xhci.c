@@ -136,6 +136,7 @@ static void xhci_cmd_push(
 
         ring[XHCI_RING_TRBS - 1U].param = ring_pa;
         ring[XHCI_RING_TRBS - 1U].status = 0U;
+        ops->fence(ops->context);
         ring[XHCI_RING_TRBS - 1U].control =
             (XHCI_TRB_LINK << 10) | (1U << 1) | hc->cmd_cycle;
         hc->cmd_enq = 0U;
@@ -143,6 +144,7 @@ static void xhci_cmd_push(
     }
     ring[hc->cmd_enq].param = param;
     ring[hc->cmd_enq].status = status;
+    ops->fence(ops->context);
     ring[hc->cmd_enq].control = (trb_type << 10) | extra_flags | hc->cmd_cycle;
     ++hc->cmd_enq;
 }
@@ -154,7 +156,7 @@ static void xhci_ep0_reset(struct xhci_controller *hc)
     hc->ep0_cycle = 1U;
 }
 
-static void xhci_ep0_push(
+static uint64_t xhci_ep0_push(
     struct xhci_controller *hc,
     const struct xhci_mmio_ops *ops,
     uint64_t param,
@@ -163,21 +165,26 @@ static void xhci_ep0_push(
 )
 {
     struct xhci_trb *ring = hc->dma->ep0_ring;
+    uint32_t idx;
 
     if (hc->ep0_enq >= XHCI_RING_TRBS - 1U) {
         uint64_t ring_pa = ops->virt_to_phys(ops->context, ring);
 
         ring[XHCI_RING_TRBS - 1U].param = ring_pa;
         ring[XHCI_RING_TRBS - 1U].status = 0U;
+        ops->fence(ops->context);
         ring[XHCI_RING_TRBS - 1U].control =
             (XHCI_TRB_LINK << 10) | (1U << 1) | hc->ep0_cycle;
         hc->ep0_enq = 0U;
         hc->ep0_cycle ^= 1U;
     }
-    ring[hc->ep0_enq].param = param;
-    ring[hc->ep0_enq].status = status;
-    ring[hc->ep0_enq].control = control_no_cycle | hc->ep0_cycle;
+    idx = hc->ep0_enq;
+    ring[idx].param = param;
+    ring[idx].status = status;
+    ops->fence(ops->context);
+    ring[idx].control = control_no_cycle | hc->ep0_cycle;
     ++hc->ep0_enq;
+    return ops->virt_to_phys(ops->context, &ring[idx]);
 }
 
 static bool xhci_wait_event(
@@ -199,6 +206,8 @@ static bool xhci_wait_event(
             uint64_t deq_pa;
             uint32_t trb_type = (ctrl >> 10) & 0x3fU;
 
+            /* Acquire barrier after observing cycle bit before reading param/status. */
+            ops->fence(ops->context);
             ev.param = ring[hc->ev_deq].param;
             ev.status = ring[hc->ev_deq].status;
             ev.control = ctrl;
@@ -229,6 +238,23 @@ static bool xhci_wait_event(
     return false;
 }
 
+static void xhci_disable_slot(
+    struct xhci_controller *hc,
+    const struct xhci_mmio_ops *ops,
+    uint8_t slot_id
+)
+{
+    struct xhci_trb ev;
+
+    if (slot_id == 0U) {
+        return;
+    }
+    xhci_cmd_push(hc, ops, 0U, 0U, XHCI_TRB_CMD_DISABLE_SLOT, ((uint32_t)slot_id << 24));
+    xhci_ring_db(hc, ops, 0U, 0U);
+    (void)xhci_wait_event(hc, ops, XHCI_TRB_EV_CMD_COMPLETE, &ev);
+    hc->dma->dcbaa[slot_id] = 0U;
+}
+
 static bool xhci_ctrl_in(
     struct xhci_controller *hc,
     const struct xhci_mmio_ops *ops,
@@ -243,9 +269,10 @@ static bool xhci_ctrl_in(
 {
     uint64_t setup_pkt;
     uint64_t data_pa;
-    struct xhci_trb ev;
-    uint32_t cc;
-    uint32_t residue;
+    uint64_t setup_trb_pa;
+    uint64_t data_trb_pa;
+    uint64_t status_trb_pa;
+    uint32_t actual = (uint32_t)w_length;
 
     if (w_length == 0U || w_length > sizeof(hc->dma->ctrl_buf)) {
         return false;
@@ -263,35 +290,71 @@ static bool xhci_ctrl_in(
         | ((uint64_t)w_length << 48);
 
     /* Setup Stage: IDT=1 (bit 6), TRT=3 (IN Data Stage, bits 17:16) */
-    xhci_ep0_push(
+    setup_trb_pa = xhci_ep0_push(
         hc, ops, setup_pkt, 8U,
         (XHCI_TRB_SETUP_STAGE << 10) | (1U << 6) | (3U << 16)
     );
-    /* Data Stage: DIR=IN (bit 16 = 1) */
-    xhci_ep0_push(
+    /* Data Stage: DIR=IN (bit 16 = 1), ISP=1 (bit 2) to report exact short-packet residue */
+    data_trb_pa = xhci_ep0_push(
         hc, ops, data_pa, (uint32_t)w_length,
-        (XHCI_TRB_DATA_STAGE << 10) | (1U << 16)
+        (XHCI_TRB_DATA_STAGE << 10) | (1U << 16) | (1U << 2)
     );
     /* Status Stage: DIR=OUT (bit 16 = 0), IOC=1 (bit 5) */
-    xhci_ep0_push(
+    status_trb_pa = xhci_ep0_push(
         hc, ops, 0U, 0U,
         (XHCI_TRB_STATUS_STAGE << 10) | (1U << 5)
     );
+    if (setup_trb_pa == 0U || data_trb_pa == 0U || status_trb_pa == 0U) {
+        return false;
+    }
 
     xhci_ring_db(hc, ops, slot_id, 1U); /* DCI 1 = Control EP0 */
-    if (!xhci_wait_event(hc, ops, XHCI_TRB_EV_TRANSFER, &ev)) {
-        return false;
+    /*
+     * Per xHCI 1.1 Sections 4.10.1.1 & 4.11.2.2: on a short packet, hardware emits
+     * a Data Stage SHORT_PACKET event (with actual residue) followed by the Status
+     * Stage IOC SUCCESS event. Drain both and match slot_id + TRB PA cleanly.
+     */
+    for (uint32_t ev_i = 0U; ev_i < 4U; ++ev_i) {
+        struct xhci_trb ev;
+        uint8_t ev_slot;
+        uint32_t cc;
+        uint32_t residue;
+
+        if (!xhci_wait_event(hc, ops, XHCI_TRB_EV_TRANSFER, &ev)) {
+            return false;
+        }
+        ev_slot = (uint8_t)((ev.control >> 24) & 0xffU);
+        if (ev_slot != slot_id) {
+            continue;
+        }
+        cc = (ev.status >> 24) & 0xffU;
+        residue = ev.status & 0xffffffU;
+        if (ev.param == data_trb_pa) {
+            if (cc == XHCI_CC_SHORT_PACKET) {
+                actual = residue <= (uint32_t)w_length ? ((uint32_t)w_length - residue) : 0U;
+                continue;
+            }
+            if (cc == XHCI_CC_SUCCESS) {
+                actual = (uint32_t)w_length;
+                continue;
+            }
+            return false;
+        }
+        if (ev.param == status_trb_pa) {
+            if (cc != XHCI_CC_SUCCESS) {
+                return false;
+            }
+            ops->fence(ops->context);
+            if (got_len_out != NULL) {
+                *got_len_out = actual;
+            }
+            return true;
+        }
+        if (cc != XHCI_CC_SUCCESS && cc != XHCI_CC_SHORT_PACKET) {
+            return false;
+        }
     }
-    cc = (ev.status >> 24) & 0xffU;
-    residue = ev.status & 0xffffffU;
-    if (cc != XHCI_CC_SUCCESS && cc != XHCI_CC_SHORT_PACKET) {
-        return false;
-    }
-    ops->fence(ops->context);
-    if (got_len_out != NULL) {
-        *got_len_out = residue <= (uint32_t)w_length ? ((uint32_t)w_length - residue) : 0U;
-    }
-    return true;
+    return false;
 }
 
 static void xhci_read_usb_string(
@@ -375,20 +438,49 @@ bool xhci_init(
 
     if (
         hc->cap_length < 0x20U
-        || hc->cap_length + 0x400U > bar_size
-        || hc->dboff >= bar_size
-        || hc->rtsoff + 0x40U > bar_size
+        || (uint64_t)hc->cap_length + 0x400U > (uint64_t)bar_size
+        || (uint64_t)hc->dboff + 8U > (uint64_t)bar_size
+        || (uint64_t)hc->rtsoff + 0x40U > (uint64_t)bar_size
         || hc->max_slots == 0U
         || hc->max_ports == 0U
     ) {
         return false;
     }
 
-    /* 1. Halt controller and wait for HCH == 1. */
+    /* 0. Wait for Controller Not Ready (CNR == 0) before accessing operational registers. */
+    {
+        bool cnr_clear = false;
+
+        for (uint32_t i = 0U; i < XHCI_POLL_LIMIT; ++i) {
+            if ((xhci_op_rd(hc, ops, XHCI_OP_USBSTS) & XHCI_USBSTS_CNR) == 0U) {
+                cnr_clear = true;
+                break;
+            }
+            if ((i & 0x3ffU) == 0x3ffU && ops->delay_ms != NULL) {
+                ops->delay_ms(ops->context, 1U);
+            }
+        }
+        if (!cnr_clear) {
+            return false;
+        }
+    }
+
+    /* 1. Halt controller and require HCH == 1 before asserting HCRST (xHCI 1.1 Section 5.4.1). */
     xhci_op_wr(hc, ops, XHCI_OP_USBCMD, 0U);
-    for (uint32_t i = 0U; i < XHCI_POLL_LIMIT; ++i) {
-        if ((xhci_op_rd(hc, ops, XHCI_OP_USBSTS) & XHCI_USBSTS_HCH) != 0U) {
-            break;
+    {
+        bool halted = false;
+
+        for (uint32_t i = 0U; i < XHCI_POLL_LIMIT; ++i) {
+            if ((xhci_op_rd(hc, ops, XHCI_OP_USBSTS) & XHCI_USBSTS_HCH) != 0U) {
+                halted = true;
+                break;
+            }
+            if ((i & 0x3ffU) == 0x3ffU && ops->delay_ms != NULL) {
+                ops->delay_ms(ops->context, 1U);
+            }
+        }
+        if (!halted) {
+            return false;
         }
     }
 
@@ -414,8 +506,19 @@ bool xhci_init(
         }
     }
 
-    /* 3. Program MaxSlotsEn and optional scratchpad buffers in DCBAA[0]. */
-    slots_en = hc->max_slots > 32U ? 32U : hc->max_slots;
+    /* 3. Program MaxSlotsEn (bounded by doorbell aperture) and optional scratchpad buffers. */
+    {
+        uint32_t max_db_slots = (bar_size - hc->dboff) / 4U - 1U;
+
+        slots_en = hc->max_slots > 32U ? 32U : hc->max_slots;
+        if (slots_en > max_db_slots) {
+            slots_en = max_db_slots;
+        }
+        if (slots_en == 0U) {
+            return false;
+        }
+        hc->max_slots = (uint8_t)slots_en;
+    }
     xhci_op_wr(hc, ops, XHCI_OP_CONFIG, slots_en);
     xhci_op_wr(hc, ops, XHCI_OP_DNCTRL, 0U);
 
@@ -471,6 +574,7 @@ bool xhci_init(
             ops->delay_ms(ops->context, 1U);
         }
     }
+    xhci_op_wr(hc, ops, XHCI_OP_USBCMD, 0U);
     return false;
 }
 
@@ -490,22 +594,15 @@ size_t xhci_enumerate_ports(
     const struct xhci_mmio_ops *ops
 )
 {
+    bool is_rescan;
+
     if (hc == NULL || !hc->initialized || !xhci_ops_valid(ops)) {
         return 0U;
     }
+    is_rescan = (hc->device_count > 0U);
     /* Release previously allocated slots before rescanning to prevent slot leaks. */
     for (size_t i = 0U; i < hc->device_count; ++i) {
-        uint8_t old_slot = hc->devices[i].slot_id;
-        struct xhci_trb ev;
-
-        if (old_slot != 0U) {
-            xhci_cmd_push(
-                hc, ops, 0U, 0U, XHCI_TRB_CMD_DISABLE_SLOT, ((uint32_t)old_slot << 24)
-            );
-            xhci_ring_db(hc, ops, 0U, 0U);
-            (void)xhci_wait_event(hc, ops, XHCI_TRB_EV_CMD_COMPLETE, &ev);
-            hc->dma->dcbaa[old_slot] = 0U;
-        }
+        xhci_disable_slot(hc, ops, hc->devices[i].slot_id);
     }
     hc->device_count = 0U;
     xhci_zero(hc->devices, sizeof(hc->devices));
@@ -526,15 +623,15 @@ size_t xhci_enumerate_ports(
         uint32_t got = 0U;
         struct xhci_usb_device *udev;
 
-        if (hc->cap_length + port_off + 4U > hc->bar_size) {
+        if ((uint64_t)hc->cap_length + (uint64_t)port_off + 4U > (uint64_t)hc->bar_size) {
             break;
         }
         portsc = xhci_op_rd(hc, ops, port_off);
         if ((portsc & XHCI_PORTSC_CCS) == 0U) {
             continue;
         }
-        /* Reset USB2 port if not yet enabled (preserve PP, never write 1 to PED). */
-        if ((portsc & XHCI_PORTSC_PED) == 0U) {
+        /* Reset connected port if not yet enabled or on rescan (returns device to Default state). */
+        if ((portsc & XHCI_PORTSC_PED) == 0U || is_rescan) {
             xhci_op_wr(hc, ops, port_off, XHCI_PORTSC_PP | XHCI_PORTSC_PR | XHCI_PORTSC_W1C_MASK);
             for (uint32_t i = 0U; i < XHCI_POLL_LIMIT; ++i) {
                 portsc = xhci_op_rd(hc, ops, port_off);
@@ -565,7 +662,14 @@ size_t xhci_enumerate_ports(
             continue;
         }
         slot_id = (uint8_t)((ev.control >> 24) & 0xffU);
-        if (slot_id == 0U) {
+        if (
+            slot_id == 0U
+            || slot_id > hc->max_slots
+            || (uint64_t)hc->dboff + (uint64_t)slot_id * 4U + 4U > (uint64_t)hc->bar_size
+        ) {
+            if (slot_id != 0U) {
+                xhci_disable_slot(hc, ops, slot_id);
+            }
             continue;
         }
 
@@ -579,6 +683,7 @@ size_t xhci_enumerate_ports(
         ictx_pa = ops->virt_to_phys(ops->context, ictx);
         ep0_pa = ops->virt_to_phys(ops->context, hc->dma->ep0_ring);
         if (octx_pa == 0U || ictx_pa == 0U || ep0_pa == 0U) {
+            xhci_disable_slot(hc, ops, slot_id);
             continue;
         }
         hc->dma->dcbaa[slot_id] = octx_pa;
@@ -599,14 +704,17 @@ size_t xhci_enumerate_ports(
         xhci_cmd_push(hc, ops, ictx_pa, 0U, XHCI_TRB_CMD_ADDRESS_DEV, ((uint32_t)slot_id << 24));
         xhci_ring_db(hc, ops, 0U, 0U);
         if (!xhci_wait_event(hc, ops, XHCI_TRB_EV_CMD_COMPLETE, &ev)) {
+            xhci_disable_slot(hc, ops, slot_id);
             continue;
         }
         if (((ev.status >> 24) & 0xffU) != XHCI_CC_SUCCESS) {
+            xhci_disable_slot(hc, ops, slot_id);
             continue;
         }
 
         /* 3. GET_DESCRIPTOR (DEVICE, 18 bytes) */
         if (!xhci_ctrl_in(hc, ops, slot_id, 0x80U, 0x06U, 0x0100U, 0U, 18U, &got) || got < 18U) {
+            xhci_disable_slot(hc, ops, slot_id);
             continue;
         }
         udev = &hc->devices[hc->device_count];

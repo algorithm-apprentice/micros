@@ -85,7 +85,7 @@ int main(int argc, char **argv)
     req.magic = USB_BUS_PROTO_MAGIC;
     req.version = USB_BUS_PROTO_VERSION;
 
-    if (argc >= 2 && strcmp(argv[1], "--rescan") == 0) {
+    if (argc == 2 && strcmp(argv[1], "--rescan") == 0) {
         req.op = USB_BUS_OP_RESCAN;
         fd = usb_connect();
         if (fd < 0) {
@@ -99,14 +99,14 @@ int main(int argc, char **argv)
         }
         (void)close(fd);
         if (hdr.magic != USB_BUS_PROTO_MAGIC || hdr.version != USB_BUS_PROTO_VERSION
-            || hdr.status != USB_BUS_OK) {
+            || hdr.op != req.op || hdr.status != USB_BUS_OK) {
             (void)fprintf(stderr, "lsusb: rescan failed (%d)\n", (int)hdr.status);
             return 1;
         }
         (void)printf("usb rescan: %u device(s)\n", (unsigned)hdr.count);
         return 0;
     }
-    if (argc >= 2 && strcmp(argv[1], "--stats") == 0) {
+    if (argc == 2 && strcmp(argv[1], "--stats") == 0) {
         struct usb_bus_stats_wire sw;
 
         req.op = USB_BUS_OP_STATS;
@@ -118,7 +118,8 @@ int main(int argc, char **argv)
         }
         if (!io_write_full(fd, &req, sizeof(req)) || !io_read_full(fd, &hdr, sizeof(hdr))
             || hdr.magic != USB_BUS_PROTO_MAGIC || hdr.version != USB_BUS_PROTO_VERSION
-            || hdr.status != USB_BUS_OK || !io_read_full(fd, &sw, sizeof(sw))) {
+            || hdr.op != req.op || hdr.status != USB_BUS_OK || hdr.count != 1U
+            || !io_read_full(fd, &sw, sizeof(sw))) {
             (void)close(fd);
             return 1;
         }
@@ -149,7 +150,7 @@ int main(int argc, char **argv)
     req.op = USB_BUS_OP_LIST;
     if (!io_write_full(fd, &req, sizeof(req)) || !io_read_full(fd, &hdr, sizeof(hdr))
         || hdr.magic != USB_BUS_PROTO_MAGIC || hdr.version != USB_BUS_PROTO_VERSION
-        || hdr.status != USB_BUS_OK || hdr.count > XHCI_MAX_DEVICES) {
+        || hdr.op != req.op || hdr.status != USB_BUS_OK || hdr.count > XHCI_MAX_DEVICES) {
         (void)close(fd);
         return 1;
     }

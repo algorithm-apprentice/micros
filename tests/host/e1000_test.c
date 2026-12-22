@@ -28,6 +28,8 @@ struct mock_e1000 {
     uint32_t tdh;
     uint32_t tdt;
     uint16_t eeprom[3];
+    bool stick_rst;
+    bool hang_tx;
     struct e1000_dma *dma;
     uint8_t last_tx[256];
     size_t last_tx_len;
@@ -77,7 +79,7 @@ static void mock_wr32(void *ctx, uintptr_t base, uint32_t off, uint32_t val)
     struct mock_e1000 *m = (struct mock_e1000 *)ctx;
     (void)base;
     if (off == E1000_REG_CTRL) {
-        m->ctrl = val & ~E1000_CTRL_RST;
+        m->ctrl = m->stick_rst ? val : (val & ~E1000_CTRL_RST);
     } else if (off == E1000_REG_EERD) {
         uint8_t idx = (uint8_t)((val >> 8) & 0xffU);
         uint16_t word = idx < 3U ? m->eeprom[idx] : 0U;
@@ -97,24 +99,26 @@ static void mock_wr32(void *ctx, uintptr_t base, uint32_t off, uint32_t val)
     } else if (off == E1000_REG_RDT) {
         m->rdt = val;
     } else if (off == E1000_REG_TDT) {
-        while (m->tdh != val) {
-            struct e1000_tx_desc *d = &m->dma->tx_ring[m->tdh];
-            uint64_t off_pa = d->addr - UINT64_C(0x89000000);
-            const uint8_t *src = (const uint8_t *)m->dma + (size_t)off_pa;
+        if (!m->hang_tx) {
+            while (m->tdh != val) {
+                struct e1000_tx_desc *d = &m->dma->tx_ring[m->tdh];
+                uint64_t off_pa = d->addr - UINT64_C(0x89000000);
+                const uint8_t *src = (const uint8_t *)m->dma + (size_t)off_pa;
 
-            if (d->length <= sizeof(m->last_tx)) {
-                memcpy(m->last_tx, src, d->length);
-                m->last_tx_len = d->length;
+                if (d->length <= sizeof(m->last_tx)) {
+                    memcpy(m->last_tx, src, d->length);
+                    m->last_tx_len = d->length;
+                }
+                d->status |= E1000_TXD_STAT_DD;
+                ++m->tx_count;
+                m->tdh = (m->tdh + 1U) % E1000_TX_RING_SIZE;
             }
-            d->status |= E1000_TXD_STAT_DD;
-            ++m->tx_count;
-            m->tdh = (m->tdh + 1U) % E1000_TX_RING_SIZE;
         }
         m->tdt = val;
     }
 }
 
-static bool test_e1000_init_tx_rx_irq(void)
+static bool test_e1000_init_tx_rx_wrap_and_fail_closed(void)
 {
     static struct e1000_dma dma;
     static struct mock_e1000 mock;
@@ -141,17 +145,26 @@ static bool test_e1000_init_tx_rx_irq(void)
     mock.eeprom[1] = 0xaa00U;
     mock.eeprom[2] = 0xccbbU;
 
-    CHECK(e1000_init(&dev, &dma, &ops, 0x40800000U, 33U));
+    /* Reject undersized BAR0 and stuck CTRL.RST */
+    CHECK(!e1000_init(&dev, &dma, &ops, 0x42000000U, 0x1000U, 34U));
+    mock.stick_rst = true;
+    CHECK(!e1000_init(&dev, &dma, &ops, 0x42000000U, 0x20000U, 34U));
+    mock.stick_rst = false;
+
+    CHECK(e1000_init(&dev, &dma, &ops, 0x42000000U, 0x20000U, 34U));
     CHECK(dev.info.mac[0] == 0x52U && dev.info.mac[3] == 0xaaU && dev.info.mac[5] == 0xccU);
     CHECK(dev.info.version == NET_DEVICE_INFO_VERSION);
-    CHECK(dev.info.irq_source == 33U && (dev.info.flags & NET_INFO_FLAG_LINK_UP) != 0U);
+    CHECK(dev.info.irq_source == 34U && (dev.info.flags & NET_INFO_FLAG_LINK_UP) != 0U);
     CHECK((mock.rctl & (E1000_RCTL_EN | E1000_RCTL_MPE | E1000_RCTL_BAM)) != 0U);
+    CHECK((mock.rctl & E1000_RCTL_SBP) == 0U); /* Bad packets must NOT be stored */
     CHECK((mock.tctl & E1000_TCTL_EN) != 0U);
     CHECK((mock.ims & E1000_IMS_RXT0) != 0U);
 
-    /* TX path */
-    CHECK(e1000_transmit(&dev, &ops, frame, sizeof(frame)));
-    CHECK(mock.tx_count == 1U && mock.last_tx_len == sizeof(frame));
+    /* TX wraparound across > E1000_TX_RING_SIZE frames */
+    for (uint32_t i = 0U; i < E1000_TX_RING_SIZE + 3U; ++i) {
+        CHECK(e1000_transmit(&dev, &ops, frame, sizeof(frame)));
+    }
+    CHECK(mock.tx_count == E1000_TX_RING_SIZE + 3U && mock.last_tx_len == sizeof(frame));
     CHECK(memcmp(mock.last_tx, frame, sizeof(frame)) == 0);
     CHECK(!e1000_transmit(&dev, &ops, frame, 0U));
     CHECK(!e1000_transmit(&dev, &ops, frame, E1000_BUF_SIZE + 1U));
@@ -159,30 +172,59 @@ static bool test_e1000_init_tx_rx_irq(void)
     /* RX empty */
     CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_EMPTY);
 
-    /* Inject RX frame in slot 0 */
-    memcpy(dma.rx_bufs[0], frame, sizeof(frame));
-    dma.rx_ring[0].length = (uint16_t)sizeof(frame);
+    /* Bad frame (CRC error), runt (< 14 B), and multi-descriptor (!EOP + EOP) all return DROPPED without stalling! */
+    dma.rx_ring[0].length = 60U;
+    dma.rx_ring[0].errors = 0x01U;
     dma.rx_ring[0].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+    dma.rx_ring[1].length = 10U; /* runt < NET_ETH_FRAME_MIN */
+    dma.rx_ring[1].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+    dma.rx_ring[2].length = 60U; /* fragment 0 (!EOP) */
+    dma.rx_ring[2].status = E1000_RXD_STAT_DD;
+    dma.rx_ring[3].length = 60U; /* fragment 1 (EOP) - must ALSO be dropped! */
+    dma.rx_ring[3].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+    memcpy(dma.rx_bufs[4], frame, sizeof(frame));
+    dma.rx_ring[4].length = (uint16_t)sizeof(frame);
+    dma.rx_ring[4].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+
+    CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_DROPPED);
+    CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_DROPPED);
+    CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_DROPPED);
+    CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_DROPPED);
     CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_OK);
     CHECK(rx_len == sizeof(frame) && memcmp(rx_buf, frame, sizeof(frame)) == 0);
-    CHECK(mock.rdt == 0U && dev.rx_cur == 1U && dma.rx_ring[0].status == 0U);
+    CHECK(mock.rdt == 4U && dev.rx_cur == 5U);
+
+    /* Full RX ring wraparound (advance 16 more slots past index 15 -> index 5) */
+    for (uint32_t k = 0U; k < E1000_RX_RING_SIZE; ++k) {
+        uint32_t slot = (5U + k) % E1000_RX_RING_SIZE;
+        memcpy(dma.rx_bufs[slot], frame, sizeof(frame));
+        dma.rx_ring[slot].length = (uint16_t)sizeof(frame);
+        dma.rx_ring[slot].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+        CHECK(e1000_receive(&dev, &ops, rx_buf, sizeof(rx_buf), &rx_len) == E1000_RX_OK);
+    }
+    CHECK(dev.rx_cur == 5U);
 
     /* Oversized RX frame returns TOO_LARGE and recycles descriptor */
-    dma.rx_ring[1].length = 200U;
-    dma.rx_ring[1].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
+    dma.rx_ring[5].length = 200U;
+    dma.rx_ring[5].status = E1000_RXD_STAT_DD | E1000_RXD_STAT_EOP;
     CHECK(e1000_receive(&dev, &ops, rx_buf, 64U, &rx_len) == E1000_RX_TOO_LARGE);
-    CHECK(dev.rx_cur == 2U && dma.rx_ring[1].status == 0U);
+    CHECK(dev.rx_cur == 6U && dma.rx_ring[5].status == 0U);
 
     /* IRQ ack clears ICR */
     mock.icr = E1000_IMS_RXT0;
     e1000_ack_irq(&dev, &ops);
     CHECK(mock.icr == 0U);
+
+    /* TX timeout fails closed and masks interrupts */
+    mock.hang_tx = true;
+    CHECK(!e1000_transmit(&dev, &ops, frame, sizeof(frame)));
+    CHECK(!dev.initialized && mock.ims == 0U);
     return true;
 }
 
 int main(void)
 {
-    if (!test_e1000_init_tx_rx_irq()) {
+    if (!test_e1000_init_tx_rx_wrap_and_fail_closed()) {
         return 1;
     }
     printf("e1000_test: PASS\n");

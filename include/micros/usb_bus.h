@@ -67,6 +67,7 @@ struct usb_bus_lu_state {
 _Static_assert(sizeof(struct usb_bus_req) == 16U, "usb_bus_req wire ABI");
 _Static_assert(sizeof(struct usb_bus_resp_hdr) == 24U, "usb_bus_resp_hdr wire ABI");
 _Static_assert(sizeof(struct usb_bus_stats_wire) == 24U, "usb_bus_stats_wire wire ABI");
+_Static_assert(sizeof(struct xhci_usb_device) == 112U, "xhci_usb_device wire ABI");
 _Static_assert(sizeof(struct usb_bus_lu_state) <= 4096U, "usb_bus_lu_state fits SEF grant");
 
 #endif

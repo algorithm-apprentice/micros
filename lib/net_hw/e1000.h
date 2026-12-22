@@ -18,6 +18,7 @@ enum {
     E1000_BUF_SIZE = 2048,
     E1000_DMA_PAGE_COUNT = 9, /* 1 desc + TX bounce page + 8 RX buffer pages */
 
+    E1000_MIN_BAR_SIZE = 0x6000U,
     E1000_VENDOR_INTEL = 0x8086U,
 
     /* Register offsets (BAR0 MMIO, 128 KiB) */
@@ -134,13 +135,16 @@ enum e1000_rx_status {
     E1000_RX_OK = 1,
     E1000_RX_TOO_LARGE = 2,
     E1000_RX_ERROR = 3,
+    E1000_RX_DROPPED = 4,
 };
 
 struct e1000_device {
     uintptr_t bar_base;
+    uint32_t bar_size;
     uint32_t irq_source;
     uint32_t rx_cur;
     uint32_t tx_tail;
+    bool rx_drop_until_eop;
     bool initialized;
     struct e1000_dma *dma;
     struct net_device_info info;
@@ -151,6 +155,7 @@ bool e1000_init(
     struct e1000_dma *dma,
     const struct e1000_ops *ops,
     uintptr_t bar_base,
+    uint32_t bar_size,
     uint32_t irq_source
 );
 

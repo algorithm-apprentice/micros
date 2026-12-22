@@ -1,6 +1,7 @@
 #include "lib/ahci/ahci.h"
 
 #define AHCI_POLL_LIMIT 500000U
+#define AHCI_CLOCK_POLL_GUARD UINT32_C(0x40000000)
 #define AHCI_TIMEOUT_MS UINT64_C(5000)
 
 static void ahci_zero(void *dst, size_t len)
@@ -68,16 +69,32 @@ static void ahci_pwr32(
     ahci_wr32(dev, ops, ahci_port_reg_offset(port, reg), val);
 }
 
+static bool ahci_pa_valid(uint32_t cap, uint64_t pa, uint64_t align)
+{
+    if (pa == 0U || (pa & (align - 1U)) != 0U) {
+        return false;
+    }
+    if ((pa >> 32) != 0U && (cap & AHCI_CAP_S64A) == 0U) {
+        return false;
+    }
+    return true;
+}
+
 static bool ahci_timed_out(
     const struct ahci_mmio_ops *ops,
     uint64_t start_ms,
     uint32_t iter
 )
 {
-    if (ops->now_ms != NULL && (iter & 0xffU) == 0xffU) {
-        if (ops->now_ms(ops->context) - start_ms >= AHCI_TIMEOUT_MS) {
-            return true;
+    if (ops->now_ms != NULL) {
+        if ((iter & 0xffU) == 0xffU) {
+            uint64_t now = ops->now_ms(ops->context);
+
+            if (now >= start_ms && now - start_ms >= AHCI_TIMEOUT_MS) {
+                return true;
+            }
         }
+        return iter >= AHCI_CLOCK_POLL_GUARD;
     }
     return iter >= AHCI_POLL_LIMIT;
 }
@@ -91,18 +108,34 @@ static bool ahci_port_stop(
     uint32_t cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
     uint64_t t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
 
-    cmd &= ~(AHCI_PXCMD_ST | AHCI_PXCMD_FRE);
-    ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
-    for (uint32_t i = 0U; ; ++i) {
-        uint32_t cur = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
-
-        if ((cur & (AHCI_PXCMD_CR | AHCI_PXCMD_FR)) == 0U) {
-            return true;
-        }
-        if (ahci_timed_out(ops, t0, i)) {
-            return false;
+    /* AHCI 1.3.1 Section 10.3.2: clear ST first and wait for CR == 0 before clearing FRE. */
+    if ((cmd & (AHCI_PXCMD_ST | AHCI_PXCMD_CR)) != 0U) {
+        cmd &= ~AHCI_PXCMD_ST;
+        ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
+        for (uint32_t i = 0U; ; ++i) {
+            if ((ahci_prd32(dev, ops, port, AHCI_PORT_CMD) & AHCI_PXCMD_CR) == 0U) {
+                break;
+            }
+            if (ahci_timed_out(ops, t0, i)) {
+                return false;
+            }
         }
     }
+    cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
+    if ((cmd & (AHCI_PXCMD_FRE | AHCI_PXCMD_FR)) != 0U) {
+        cmd &= ~AHCI_PXCMD_FRE;
+        ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
+        t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
+        for (uint32_t i = 0U; ; ++i) {
+            if ((ahci_prd32(dev, ops, port, AHCI_PORT_CMD) & AHCI_PXCMD_FR) == 0U) {
+                break;
+            }
+            if (ahci_timed_out(ops, t0, i)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 static bool ahci_port_start(
@@ -114,6 +147,7 @@ static bool ahci_port_start(
     uint64_t t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
     uint32_t cmd;
 
+    /* AHCI 1.3.1 Section 10.3.1: require CR == 0, enable FRE and wait FR == 1, check !BSY && !DRQ, then ST = 1. */
     for (uint32_t i = 0U; ; ++i) {
         if ((ahci_prd32(dev, ops, port, AHCI_PORT_CMD) & AHCI_PXCMD_CR) == 0U) {
             break;
@@ -125,9 +159,61 @@ static bool ahci_port_start(
     cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
     cmd |= AHCI_PXCMD_FRE | AHCI_PXCMD_SUD | AHCI_PXCMD_POD;
     ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
+    t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
+    for (uint32_t i = 0U; ; ++i) {
+        if ((ahci_prd32(dev, ops, port, AHCI_PORT_CMD) & AHCI_PXCMD_FR) != 0U) {
+            break;
+        }
+        if (ahci_timed_out(ops, t0, i)) {
+            return false;
+        }
+    }
+    t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
+    for (uint32_t i = 0U; ; ++i) {
+        if ((ahci_prd32(dev, ops, port, AHCI_PORT_TFD) & (AHCI_PXTFD_BSY | AHCI_PXTFD_DRQ)) == 0U) {
+            break;
+        }
+        if (ahci_timed_out(ops, t0, i)) {
+            return false;
+        }
+    }
+    cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
     cmd |= AHCI_PXCMD_ST;
     ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
     return true;
+}
+
+static void ahci_port_error_recover(
+    struct ahci_device *dev,
+    const struct ahci_mmio_ops *ops,
+    uint32_t port
+)
+{
+    uint32_t cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
+    uint64_t t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
+
+    /* AHCI 1.3.1 Section 6.2.2.1: clear ST, wait CR == 0, clear PxSERR/PxIS, restart ST if idle. */
+    cmd &= ~AHCI_PXCMD_ST;
+    ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
+    for (uint32_t i = 0U; ; ++i) {
+        if ((ahci_prd32(dev, ops, port, AHCI_PORT_CMD) & AHCI_PXCMD_CR) == 0U) {
+            break;
+        }
+        if (ahci_timed_out(ops, t0, i)) {
+            dev->initialized = false;
+            return;
+        }
+    }
+    ahci_pwr32(dev, ops, port, AHCI_PORT_SERR, UINT32_C(0xffffffff));
+    ahci_pwr32(dev, ops, port, AHCI_PORT_IS, UINT32_C(0xffffffff));
+    if ((ahci_prd32(dev, ops, port, AHCI_PORT_TFD) & (AHCI_PXTFD_BSY | AHCI_PXTFD_DRQ)) != 0U) {
+        (void)ahci_port_stop(dev, ops, port);
+        dev->initialized = false;
+        return;
+    }
+    cmd = ahci_prd32(dev, ops, port, AHCI_PORT_CMD);
+    cmd |= AHCI_PXCMD_ST;
+    ahci_pwr32(dev, ops, port, AHCI_PORT_CMD, cmd);
 }
 
 static bool ahci_issue_cmd(
@@ -161,6 +247,8 @@ static bool ahci_issue_cmd(
             break;
         }
         if (ahci_timed_out(ops, t0, i)) {
+            (void)ahci_port_stop(dev, ops, port);
+            dev->initialized = false;
             return false;
         }
     }
@@ -178,7 +266,7 @@ static bool ahci_issue_cmd(
             uint32_t chunk = remaining > AHCI_PAGE_SIZE ? AHCI_PAGE_SIZE : remaining;
             uint64_t pa = ops->virt_to_phys(ops->context, (const void *)va);
 
-            if (pa == 0U || prdt_cnt >= AHCI_PRDT_ENTRIES) {
+            if (!ahci_pa_valid(dev->cap, pa, 2U) || prdt_cnt >= AHCI_PRDT_ENTRIES) {
                 return false;
             }
             tbl->prdt[prdt_cnt].dba = (uint32_t)(pa & UINT32_C(0xffffffff));
@@ -206,7 +294,7 @@ static bool ahci_issue_cmd(
     tbl->cfis[13] = (uint8_t)((sector_count >> 8) & 0xffU);
 
     ct_pa = ops->virt_to_phys(ops->context, tbl);
-    if (ct_pa == 0U) {
+    if (!ahci_pa_valid(dev->cap, ct_pa, 128U)) {
         return false;
     }
     hdr->flags = (uint16_t)(5U | (is_write ? (1U << 6) : 0U)); /* CFL=5 dwords, W bit */
@@ -223,7 +311,8 @@ static bool ahci_issue_cmd(
         uint32_t is = ahci_prd32(dev, ops, port, AHCI_PORT_IS);
         uint32_t ci = ahci_prd32(dev, ops, port, AHCI_PORT_CI);
 
-        if ((is & AHCI_PXIS_TFES) != 0U) {
+        if ((is & AHCI_PXIS_FATAL_MASK) != 0U) {
+            ahci_port_error_recover(dev, ops, port);
             return false;
         }
         if ((ci & 1U) == 0U) {
@@ -233,6 +322,8 @@ static bool ahci_issue_cmd(
             return (tfd & (AHCI_PXTFD_ERR | AHCI_PXTFD_BSY)) == 0U;
         }
         if (ahci_timed_out(ops, t0, i)) {
+            (void)ahci_port_stop(dev, ops, port);
+            dev->initialized = false;
             return false;
         }
     }
@@ -276,8 +367,23 @@ bool ahci_init(
     dev->irq_source = irq_source;
     dev->dma = dma;
 
+    /* AHCI 1.3.1 Section 10.4.3: wait for any in-progress HBA reset (GHC.HR) to clear. */
+    {
+        uint64_t t0 = ops->now_ms != NULL ? ops->now_ms(ops->context) : 0U;
+
+        for (uint32_t i = 0U; ; ++i) {
+            if ((ahci_rd32(dev, ops, AHCI_REG_GHC) & AHCI_GHC_HR) == 0U) {
+                break;
+            }
+            if (ahci_timed_out(ops, t0, i)) {
+                return false;
+            }
+        }
+    }
+
     /* Enable AHCI mode (GHC.AE = 1), disable global interrupts (polling I/O). */
     ahci_wr32(dev, ops, AHCI_REG_GHC, AHCI_GHC_AE);
+    dev->cap = ahci_rd32(dev, ops, AHCI_REG_CAP);
     dev->version = ahci_rd32(dev, ops, AHCI_REG_VS);
     pi = ahci_rd32(dev, ops, AHCI_REG_PI);
 
@@ -313,7 +419,7 @@ bool ahci_init(
 
     clb_pa = ops->virt_to_phys(ops->context, dma->cmd_list);
     fb_pa = ops->virt_to_phys(ops->context, dma->received_fis);
-    if (clb_pa == 0U || fb_pa == 0U) {
+    if (!ahci_pa_valid(dev->cap, clb_pa, 1024U) || !ahci_pa_valid(dev->cap, fb_pa, 256U)) {
         return false;
     }
     ahci_pwr32(dev, ops, chosen_port, AHCI_PORT_CLB, (uint32_t)(clb_pa & UINT32_C(0xffffffff)));
@@ -328,21 +434,21 @@ bool ahci_init(
         return false;
     }
 
-    /* Issue ATA IDENTIFY DEVICE (512 bytes) to read real 48-bit LBA capacity. */
+    /* Issue ATA IDENTIFY DEVICE (512 bytes); require LBA48 since I/O uses *_EXT commands. */
     if (!ahci_issue_cmd(dev, ops, ATA_CMD_IDENTIFY, 0U, 0U, BLK_SECTOR_SIZE, false)) {
+        (void)ahci_port_stop(dev, ops, chosen_port);
         return false;
     }
-    if ((ahci_id_word(dma->bounce, 83U) & (1U << 10)) != 0U) {
-        capacity = (uint64_t)ahci_id_word(dma->bounce, 100U)
-            | ((uint64_t)ahci_id_word(dma->bounce, 101U) << 16)
-            | ((uint64_t)ahci_id_word(dma->bounce, 102U) << 32)
-            | ((uint64_t)ahci_id_word(dma->bounce, 103U) << 48);
+    if ((ahci_id_word(dma->bounce, 83U) & (1U << 10)) == 0U) {
+        (void)ahci_port_stop(dev, ops, chosen_port);
+        return false;
     }
-    if (capacity == 0U) {
-        capacity = (uint64_t)ahci_id_word(dma->bounce, 60U)
-            | ((uint64_t)ahci_id_word(dma->bounce, 61U) << 16);
-    }
-    if (capacity == 0U) {
+    capacity = (uint64_t)ahci_id_word(dma->bounce, 100U)
+        | ((uint64_t)ahci_id_word(dma->bounce, 101U) << 16)
+        | ((uint64_t)ahci_id_word(dma->bounce, 102U) << 32)
+        | ((uint64_t)ahci_id_word(dma->bounce, 103U) << 48);
+    if (capacity == 0U || capacity > (UINT64_C(1) << 48)) {
+        (void)ahci_port_stop(dev, ops, chosen_port);
         return false;
     }
 

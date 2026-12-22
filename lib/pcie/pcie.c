@@ -167,18 +167,42 @@ uint64_t pcie_bdf_mmio32_slot(
 )
 {
     uint64_t slot_index;
+    uint64_t bus_rel;
 
-    if (bus_info == NULL || dev == NULL) {
+    if (bus_info == NULL || dev == NULL || dev->bus < bus_info->bus_start) {
         return 0U;
     }
+    bus_rel = (uint64_t)(dev->bus - bus_info->bus_start);
     slot_index = ((uint64_t)(dev->dev & 0x1fU) << 3) | (uint64_t)(dev->func & 0x7U);
     if (bus_info->mmio32_size >= UINT64_C(0x40000000)) {
-        /* 1 GiB+ aperture: 4 MiB per (dev, func) -> 32 MiB naturally aligned per dev. */
-        return bus_info->mmio32_base + (slot_index << 22);
+        /*
+         * 1 GiB+ aperture:
+         *  - Bus 0: first 512 MiB -> 2 MiB/(dev,func) (16 MiB naturally aligned per dev).
+         *  - Buses 1..3: next 384 MiB (128 MiB/bus) -> 512 KiB/(dev,func) (4 MiB/dev).
+         */
+        if (bus_rel == 0U) {
+            return bus_info->mmio32_base + (slot_index << 21);
+        }
+        if (bus_rel < 4U) {
+            return bus_info->mmio32_base + UINT64_C(0x20000000)
+                + ((bus_rel - 1U) << 27) + (slot_index << 19);
+        }
+        return 0U;
     }
     if (bus_info->mmio32_size >= UINT64_C(0x10000000)) {
-        /* 256 MiB+ aperture: 1 MiB per (dev, func) -> 8 MiB per dev. */
-        return bus_info->mmio32_base + (slot_index << 20);
+        /*
+         * 256 MiB..1 GiB aperture:
+         *  - Bus 0: first 128 MiB -> 512 KiB/(dev,func) (4 MiB/dev).
+         *  - Buses 1..3: next 96 MiB (32 MiB/bus) -> 128 KiB/(dev,func) (1 MiB/dev).
+         */
+        if (bus_rel == 0U) {
+            return bus_info->mmio32_base + (slot_index << 19);
+        }
+        if (bus_rel < 4U) {
+            return bus_info->mmio32_base + UINT64_C(0x08000000)
+                + ((bus_rel - 1U) << 25) + (slot_index << 17);
+        }
+        return 0U;
     }
     return bus_info->mmio32_base;
 }

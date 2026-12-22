@@ -44,15 +44,17 @@ drivers for the three standard PCIe peripheral classes:
    - Generalize `lib/pcie/pcie.c` with `pcie_assign_bar_and_enable(..., bar_index, ...)`
      (supporting BAR0..BAR5, 32-bit and 64-bit, preserving valid warm-restart
      BAR addresses) and `pcie_bdf_mmio32_slot()` assigning each PCIe function
-     `(dev, func)` a deterministic disjoint slice inside FDT `mmio32` (4 MiB per
-     `(dev, func)` / 32 MiB naturally aligned per `dev` when `mmio32_size >=
-     1 GiB`; 1 MiB per `(dev, func)` when `mmio32_size >= 256 MiB`), preventing
-     physical BAR overlap when `BLK`, `NET`, and `/sbin/pcid`/`/sbin/xhcid`
-     manage distinct PCIe devices simultaneously.
+     `(bus, dev, func)` a deterministic disjoint slice inside FDT `mmio32`
+     (on 1 GiB+ apertures: bus 0 gets 2 MiB per `(dev, func)` / 16 MiB naturally
+     aligned per `dev` in the first 512 MiB, and secondary buses 1..3 get
+     512 KiB per `(dev, func)` in the next 384 MiB; on 256 MiB..1 GiB apertures:
+     512 KiB on bus 0 and 128 KiB on buses 1..3), preventing physical BAR overlap
+     when `BLK`, `NET`, and `/sbin/pcid`/`/sbin/xhcid` manage distinct PCIe
+     devices simultaneously across root and secondary buses.
 3. **Crash DMA quiesce and freestanding invariants**:
    - Every BAR MMIO mapping registers a kernel crash-quiesce rule (`AHCI`:
-     `GHC = AE | HR`; `e1000`: `RCTL = 0`; `xHCI`: `USBCMD = 0`) so hardware
-     DMA halts immediately if a driver crashes.
+     `GHC = AE | HR`; `e1000`: `CTRL = CTRL_RST`; `xHCI`: `USBCMD = 0`) so
+     hardware DMA halts immediately if a driver crashes.
    - All freestanding driver libraries (`lib/pcie/`, `lib/ahci/`, `lib/net_hw/`,
      `lib/xhci/`) emit zero implicit RV64 memory libcalls
      (`tools/check_no_libcalls.py`).

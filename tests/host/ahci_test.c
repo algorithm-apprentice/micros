@@ -18,7 +18,9 @@
 #define MOCK_DISK_SECTORS 128U
 
 struct mock_ahci {
+    uint32_t cap;
     uint32_t ghc;
+    uint32_t hr_countdown;
     uint32_t pi;
     uint32_t vs;
     uint32_t port_clb;
@@ -32,7 +34,11 @@ struct mock_ahci {
     uint32_t port_ssts;
     uint32_t port_ci;
     uint32_t flush_calls;
+    uint64_t dma_pa_base;
+    uint64_t now_ms;
     bool fail_next_io;
+    bool hang_next_io;
+    bool saw_bad_stop_order;
     struct ahci_dma *dma;
     uint8_t disk[MOCK_DISK_SECTORS * BLK_SECTOR_SIZE];
 };
@@ -46,15 +52,15 @@ static uint64_t mock_v2p(void *ctx, const void *va_ptr)
     if (va < base || va >= base + sizeof(*m->dma)) {
         return 0U;
     }
-    return UINT64_C(0x88000000) + (uint64_t)(va - base);
+    return m->dma_pa_base + (uint64_t)(va - base);
 }
 
 static void *mock_p2v(struct mock_ahci *m, uint64_t pa)
 {
-    if (pa < UINT64_C(0x88000000) || pa >= UINT64_C(0x88000000) + sizeof(*m->dma)) {
+    if (pa < m->dma_pa_base || pa >= m->dma_pa_base + sizeof(*m->dma)) {
         return NULL;
     }
-    return (uint8_t *)m->dma + (size_t)(pa - UINT64_C(0x88000000));
+    return (uint8_t *)m->dma + (size_t)(pa - m->dma_pa_base);
 }
 
 static void mock_fence(void *ctx)
@@ -64,8 +70,12 @@ static void mock_fence(void *ctx)
 
 static uint64_t mock_now_ms(void *ctx)
 {
-    (void)ctx;
-    return 100U;
+    struct mock_ahci *m = (struct mock_ahci *)ctx;
+
+    if (m->hang_next_io) {
+        m->now_ms += 1000U;
+    }
+    return m->now_ms;
 }
 
 static void mock_exec_port0(struct mock_ahci *m)
@@ -77,17 +87,20 @@ static void mock_exec_port0(struct mock_ahci *m)
     uint64_t lba;
     uint32_t count;
 
+    if (m->hang_next_io) {
+        /* Leave CI bit 0 set to simulate DMA timeout */
+        return;
+    }
     if (hdr == NULL || m->fail_next_io) {
         m->fail_next_io = false;
         m->port_is |= AHCI_PXIS_TFES;
+        /* Keep CI=1 on TFES like real AHCI hardware until Section 6.2.2.1 ST=0 recovery! */
         m->port_tfd = AHCI_PXTFD_ERR;
-        m->port_ci = 0U;
         return;
     }
     tbl = (const struct ahci_cmd_table *)mock_p2v(m, ((uint64_t)hdr->ctbau << 32) | hdr->ctba);
     if (tbl == NULL || tbl->cfis[0] != AHCI_FIS_TYPE_REG_H2D || tbl->cfis[1] != 0x80U) {
         m->port_is |= AHCI_PXIS_TFES;
-        m->port_ci = 0U;
         return;
     }
     cmd = tbl->cfis[2];
@@ -136,7 +149,16 @@ static uint32_t mock_rd32(void *ctx, uintptr_t base, uint32_t off)
 {
     struct mock_ahci *m = (struct mock_ahci *)ctx;
     (void)base;
-    if (off == AHCI_REG_GHC) return m->ghc;
+    if (off == AHCI_REG_CAP) return m->cap;
+    if (off == AHCI_REG_GHC) {
+        if (m->hr_countdown > 0U) {
+            --m->hr_countdown;
+            if (m->hr_countdown == 0U) {
+                m->ghc &= ~AHCI_GHC_HR;
+            }
+        }
+        return m->ghc;
+    }
     if (off == AHCI_REG_PI) return m->pi;
     if (off == AHCI_REG_VS) return m->vs;
     if (off == ahci_port_reg_offset(0U, AHCI_PORT_CLB)) return m->port_clb;
@@ -163,13 +185,56 @@ static void mock_wr32(void *ctx, uintptr_t base, uint32_t off, uint32_t val)
     else if (off == ahci_port_reg_offset(0U, AHCI_PORT_FBU)) m->port_fbu = val;
     else if (off == ahci_port_reg_offset(0U, AHCI_PORT_IS)) m->port_is &= ~val;
     else if (off == ahci_port_reg_offset(0U, AHCI_PORT_CMD)) {
+        /* AHCI 1.3.1 Section 10.3.2: software must not clear FRE while CR == 1. */
+        if ((m->port_cmd & AHCI_PXCMD_CR) != 0U && (val & AHCI_PXCMD_FRE) == 0U) {
+            m->saw_bad_stop_order = true;
+        }
         m->port_cmd = val & ~(AHCI_PXCMD_CR | AHCI_PXCMD_FR);
-        if ((val & AHCI_PXCMD_ST) != 0U) m->port_cmd |= AHCI_PXCMD_CR;
+        if ((val & AHCI_PXCMD_ST) != 0U) {
+            m->port_cmd |= AHCI_PXCMD_CR;
+        } else {
+            /* Clearing ST aborts active command list per AHCI Section 6.2.2.1 */
+            m->port_ci = 0U;
+            m->port_tfd = 0U;
+        }
         if ((val & AHCI_PXCMD_FRE) != 0U) m->port_cmd |= AHCI_PXCMD_FR;
     } else if (off == ahci_port_reg_offset(0U, AHCI_PORT_CI)) {
         m->port_ci = val;
         if ((val & 1U) != 0U) {
             mock_exec_port0(m);
+        }
+    }
+}
+
+/* Mock PCIe BAR5 (0x24) config space for pcie_assign_bar_and_enable(..., 5, ...) */
+struct mock_bar5_pci {
+    uint32_t cmd;
+    uint32_t bar5_val;
+    uint32_t bar5_mask;
+    bool probing;
+};
+
+static uint32_t bar5_cfg_rd(void *ctx, uint8_t b, uint8_t d, uint8_t f, uint16_t reg)
+{
+    struct mock_bar5_pci *p = (struct mock_bar5_pci *)ctx;
+    (void)b; (void)d; (void)f;
+    if (reg == PCIE_REG_COMMAND_STATUS) return p->cmd;
+    if (reg == PCIE_REG_BAR5) return p->probing ? p->bar5_mask : p->bar5_val;
+    return 0U;
+}
+
+static void bar5_cfg_wr(void *ctx, uint8_t b, uint8_t d, uint8_t f, uint16_t reg, uint32_t val)
+{
+    struct mock_bar5_pci *p = (struct mock_bar5_pci *)ctx;
+    (void)b; (void)d; (void)f;
+    if (reg == PCIE_REG_COMMAND_STATUS) {
+        p->cmd = val;
+    } else if (reg == PCIE_REG_BAR5) {
+        if (val == UINT32_C(0xffffffff)) {
+            p->probing = true;
+        } else {
+            p->probing = false;
+            p->bar5_val = val & p->bar5_mask;
         }
     }
 }
@@ -192,53 +257,108 @@ static bool test_ahci_init_rw_flush_and_bar5(void)
 
     memset(&mock, 0, sizeof(mock));
     mock.dma = &dma;
+    mock.dma_pa_base = UINT64_C(0x88000000);
+    mock.cap = AHCI_CAP_S64A;
+    /* Simulate warm restart after kernel quiesce wrote GHC = AE | HR */
+    mock.ghc = AHCI_GHC_AE | AHCI_GHC_HR;
+    mock.hr_countdown = 3U;
     mock.pi = 1U;
-    mock.vs = UINT32_C(0x00010300);
-    mock.port_ssts = 0x113U; /* IPM=1 (active), DET=3 (present) */
+    mock.vs = 0x00010301U;
+    mock.port_cmd = AHCI_PXCMD_ST | AHCI_PXCMD_CR | AHCI_PXCMD_FRE | AHCI_PXCMD_FR;
+    mock.port_ssts = 0x103U; /* IPM=1, DET=3 */
     mock.port_sig = AHCI_SIG_ATA;
+    mock.now_ms = 100U;
 
     CHECK(ahci_init(&dev, &dma, &ops, 0x1000U, 0x1000U, 33U));
+    CHECK(!mock.saw_bad_stop_order);
+    CHECK(mock.hr_countdown == 0U);
     CHECK(dev.info.version == BLK_DEVICE_INFO_VERSION);
     CHECK(dev.info.capacity_sectors == MOCK_DISK_SECTORS);
     CHECK(dev.info.sector_size == BLK_SECTOR_SIZE);
     CHECK(dev.info.max_transfer_sectors == BLK_MAX_TRANSFER_SECTORS);
-    CHECK((dev.info.flags & BLK_INFO_FLAG_FLUSH) != 0U);
+    CHECK(dev.port_index == 0U);
 
-    /* Multi-page PRDT DMA write + read (10 sectors = 5120 B spanning 2 DMA pages) */
+    /* Multi-page PRDT write (10 sectors = 5120 B across 2 pages) and readback */
     for (size_t i = 0U; i < sizeof(tx); ++i) {
         tx[i] = (uint8_t)((i * 37U + 11U) & 0xffU);
     }
-    CHECK(ahci_write(&dev, &ops, 12U, 10U, tx));
+    CHECK(ahci_write(&dev, &ops, 4U, 10U, tx));
     memset(rx, 0, sizeof(rx));
-    CHECK(ahci_read(&dev, &ops, 12U, 10U, rx));
+    CHECK(ahci_read(&dev, &ops, 4U, 10U, rx));
     CHECK(memcmp(tx, rx, sizeof(tx)) == 0);
 
-    /* Flush */
-    CHECK(ahci_flush(&dev, &ops) && mock.flush_calls == 1U);
+    CHECK(ahci_flush(&dev, &ops));
+    CHECK(mock.flush_calls == 1U);
 
-    /* Error & bounds checks */
+    /* TFES triggers AHCI Section 6.2.2.1 recovery so subsequent reads still succeed! */
     mock.fail_next_io = true;
     CHECK(!ahci_read(&dev, &ops, 0U, 1U, rx));
+    CHECK(dev.initialized);
+    CHECK(ahci_read(&dev, &ops, 4U, 1U, rx));
+    CHECK(memcmp(tx, rx, BLK_SECTOR_SIZE) == 0);
+
+    /* Bounds rejections */
     CHECK(!ahci_read(&dev, &ops, MOCK_DISK_SECTORS, 1U, rx));
     CHECK(!ahci_write(&dev, &ops, 0U, AHCI_MAX_TRANSFER_SECTORS + 1U, tx));
 
-    /* Verify pcie_bdf_mmio32_slot produces disjoint slices across BDFs */
+    /* Timeout fails closed so DMA bounce memory cannot be overwritten while active */
+    mock.hang_next_io = true;
+    CHECK(!ahci_read(&dev, &ops, 0U, 1U, rx));
+    CHECK(!dev.initialized);
+    CHECK((mock.port_cmd & (AHCI_PXCMD_ST | AHCI_PXCMD_FRE)) == 0U);
+    mock.hang_next_io = false;
+
+    /* CAP.S64A == 0 must reject > 4 GiB DMA physical addresses */
+    mock.cap = 0U;
+    mock.dma_pa_base = UINT64_C(0x188000000);
+    CHECK(!ahci_init(&dev, &dma, &ops, 0x1000U, 0x1000U, 33U));
+    mock.cap = AHCI_CAP_S64A;
+    CHECK(ahci_init(&dev, &dma, &ops, 0x1000U, 0x1000U, 33U));
+
+    /* Real BAR5 (0x24) assignment via pcie_assign_bar_and_enable(..., 5, ...) */
+    {
+        struct mock_bar5_pci mp = { .bar5_mask = UINT32_C(0xfffff000) }; /* 4 KiB 32-bit BAR5 */
+        struct pcie_ops pops = { .context = &mp, .cfg_read32 = bar5_cfg_rd, .cfg_write32 = bar5_cfg_wr };
+        struct pcie_bus_info bi = {
+            .mmio32_base = UINT64_C(0x40000000),
+            .mmio32_size = UINT64_C(0x40000000),
+            .bus_start = 0U,
+        };
+        struct pcie_device_info d1 = {.bus = 0U, .dev = 1U, .func = 0U, .header_type = 0U};
+        uint64_t cur = pcie_bdf_mmio32_slot(&bi, &d1);
+
+        CHECK(pcie_assign_bar_and_enable(&pops, &bi, &cur, &d1, 5U, true));
+        CHECK(d1.bar0_base == UINT64_C(0x41000000) && d1.bar0_size == UINT64_C(0x1000));
+        CHECK((mp.cmd & (PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER)) != 0U);
+
+        /* 64-bit BAR5 is illegal in PCIe Type 0 header and must be rejected */
+        mp.bar5_val = 0x04U;
+        mp.bar5_mask = UINT32_C(0xfffff004);
+        CHECK(!pcie_assign_bar_and_enable(&pops, &bi, &cur, &d1, 5U, true));
+    }
+
+    /* Verify pcie_bdf_mmio32_slot produces disjoint slices across bus 0 and secondary bus 1 */
     {
         struct pcie_bus_info bi_1g = {
             .mmio32_base = UINT64_C(0x40000000),
             .mmio32_size = UINT64_C(0x40000000),
+            .bus_start = 0U,
         };
         struct pcie_bus_info bi_256m = {
             .mmio32_base = UINT64_C(0x40000000),
             .mmio32_size = UINT64_C(0x10000000),
+            .bus_start = 0U,
         };
-        struct pcie_device_info d1 = {.dev = 1U, .func = 0U};
-        struct pcie_device_info d2 = {.dev = 2U, .func = 0U};
+        struct pcie_device_info b0d1 = {.bus = 0U, .dev = 1U, .func = 0U};
+        struct pcie_device_info b0d2 = {.bus = 0U, .dev = 2U, .func = 0U};
+        struct pcie_device_info b1d2 = {.bus = 1U, .dev = 2U, .func = 0U};
 
-        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &d1) == UINT64_C(0x42000000));
-        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &d2) == UINT64_C(0x44000000));
-        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &d1) == UINT64_C(0x40800000));
-        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &d2) == UINT64_C(0x41000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &b0d1) == UINT64_C(0x41000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &b0d2) == UINT64_C(0x42000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &b1d2) == UINT64_C(0x60800000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &b0d1) == UINT64_C(0x40400000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &b0d2) == UINT64_C(0x40800000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &b1d2) == UINT64_C(0x48200000));
     }
     return true;
 }

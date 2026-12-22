@@ -62,7 +62,11 @@ enum {
     AHCI_PXTFD_BSY = 1U << 7,
 
     /* PxIS error bits */
+    AHCI_PXIS_IFS = 1U << 27,
+    AHCI_PXIS_HBDS = 1U << 28,
+    AHCI_PXIS_HBFS = 1U << 29,
     AHCI_PXIS_TFES = 1U << 30,
+    AHCI_PXIS_FATAL_MASK = AHCI_PXIS_IFS | AHCI_PXIS_HBDS | AHCI_PXIS_HBFS | AHCI_PXIS_TFES,
 
     /* Device signatures */
     AHCI_SIG_ATA = 0x00000101U,
@@ -75,6 +79,7 @@ enum {
     ATA_CMD_IDENTIFY = 0xecU,
 };
 
+#define AHCI_CAP_S64A UINT32_C(0x80000000)
 #define AHCI_GHC_AE UINT32_C(0x80000000)
 
 struct ahci_cmd_header {
@@ -132,6 +137,7 @@ struct ahci_device {
     uint32_t bar_size;
     uint32_t irq_source;
     uint32_t port_index;
+    uint32_t cap;
     uint32_t version;
     bool initialized;
     struct ahci_dma *dma;

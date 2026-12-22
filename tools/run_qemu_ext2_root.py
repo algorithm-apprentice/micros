@@ -145,7 +145,11 @@ def _boot_commands(
                     ("XHCI_UP_OK",),
                 ),
                 (
-                    '/sbin/lsusb -v | grep -q "46f4:0001" && /sbin/lsusb -v | grep -q "0627:0001" && ! su alice -c "/sbin/lsusb --rescan" 2>/dev/null && /sbin/lsusb --rescan | grep -q "2 device" && echo XHCI_ENUM_OK',
+                    'useradd -m u1 && /sbin/lsusb -v | grep -q "46f4:0001" && su u1 -c "/sbin/lsusb" | grep -q "0627:0001" && su u1 -c "/sbin/lsusb --rescan" 2>&1 | grep -q "rescan failed (-1)" && echo XHCI_PERM_OK',
+                    ("XHCI_PERM_OK",),
+                ),
+                (
+                    '/sbin/lsusb --rescan | grep -q "2 device" && userdel -r u1 && echo XHCI_ENUM_OK',
                     ("XHCI_ENUM_OK",),
                 ),
                 (

@@ -262,7 +262,13 @@ static uint32_t net_pcie_cfg_read32(
     if (!net_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
         return UINT32_C(0xffffffff);
     }
-    return virtio_user_mmio_read32(NULL, (uintptr_t)ctx->mapped_va, reg);
+    virtio_user_fence(NULL);
+    {
+        uint32_t v = virtio_user_mmio_read32(NULL, (uintptr_t)ctx->mapped_va, reg);
+
+        virtio_user_fence(NULL);
+        return v;
+    }
 }
 
 static void net_pcie_cfg_write32(
@@ -282,7 +288,9 @@ static void net_pcie_cfg_write32(
     if (!net_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
         return;
     }
+    virtio_user_fence(NULL);
     virtio_user_mmio_write32(NULL, (uintptr_t)ctx->mapped_va, reg, value);
+    virtio_user_fence(NULL);
 }
 
 static enum net_hw_probe_status net_hw_probe_e1000(
@@ -351,12 +359,16 @@ static enum net_hw_probe_status net_hw_probe_e1000(
     }
     net_pcie_ecam_close(&ecam_ctx);
 
+    if (nic_pci.bar0_size < E1000_MIN_BAR_SIZE) {
+        return NET_HW_PROBE_ERROR;
+    }
     net_zero(&req, sizeof(req));
     req.version = DEVICE_CONTROL_VERSION;
     req.physical_base = nic_pci.bar0_base;
     req.length = nic_pci.bar0_size;
-    req.quiesce_offset = E1000_REG_RCTL;
-    req.quiesce_value = 0U;
+    /* CTRL.RST performs full 82540EM reset halting both RX & TX DMA and masking IMS. */
+    req.quiesce_offset = E1000_REG_CTRL;
+    req.quiesce_value = E1000_CTRL_RST;
     if (micros_runtime_device_mmio_map(&req, &bar_va) != SYSCALL_ABI_OK || bar_va == 0U) {
         return NET_HW_PROBE_ERROR;
     }
@@ -381,7 +393,16 @@ static enum net_hw_probe_status net_hw_probe_e1000(
         .fence = virtio_user_fence,
         .virt_to_phys = virtio_user_virt_to_phys,
     };
-    if (e1000_init(&net_e1000_dev, net_e1000_dma, &net_e1000_ops, (uintptr_t)bar_va, nic_pci.irq_source)) {
+    if (
+        e1000_init(
+            &net_e1000_dev,
+            net_e1000_dma,
+            &net_e1000_ops,
+            (uintptr_t)bar_va,
+            (uint32_t)nic_pci.bar0_size,
+            nic_pci.irq_source
+        )
+    ) {
         net_hw_kind = NET_HW_E1000;
         *info_out = net_e1000_dev.info;
         return NET_HW_PROBE_FOUND;
@@ -658,7 +679,7 @@ static bool net_svc_drain_rx(void)
             if (st == E1000_RX_EMPTY) {
                 return false;
             }
-            if (st == E1000_RX_TOO_LARGE) {
+            if (st == E1000_RX_TOO_LARGE || st == E1000_RX_DROPPED) {
                 continue;
             }
             if (st != E1000_RX_OK) {
@@ -1013,7 +1034,7 @@ void micros_service_main(void)
     if (dev_info.irq_source != 0U) {
         (void)micros_runtime_irq_register(
             dev_info.irq_source,
-            IRQ_FLAG_EXCLUSIVE,
+            net_hw_kind == NET_HW_E1000 ? IRQ_FLAG_SHARED : IRQ_FLAG_EXCLUSIVE,
             UINT64_C(1) << KERNEL_EVENT_IRQ_SHIFT,
             &irq_hook
         );
