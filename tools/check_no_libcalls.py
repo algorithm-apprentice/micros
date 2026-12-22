@@ -19,6 +19,9 @@ TARGET_SUBTREES = (
     ("micros_xhcid.dir", ("lib/xhci",)),
     ("micros_fbd.dir", ("lib/fb",)),
     ("micros_inputd.dir", ("lib/virtio",)),
+    ("micros_iso9660d.dir", ("lib/fs",)),
+    ("micros_memfsd.dir", ("lib/fs",)),
+    ("micros_ext2fsd.dir", ("lib/fs",)),
 )
 
 
