@@ -48,6 +48,8 @@ enum {
     FDT_NODE_HAS_PHANDLE = 1U << 25,
     FDT_NODE_IS_SPI_CONTROLLER = 1U << 26,
     FDT_NODE_HAS_MMC_SLOT = 1U << 27,
+    FDT_NODE_CPU_HAS_SV48 = 1U << 28,
+    FDT_NODE_CPU_HAS_ZICBOM = 1U << 29,
 };
 
 struct fdt_view {
@@ -597,6 +599,53 @@ static enum fdt_error parse_strict_cell_property(
     return FDT_OK;
 }
 
+static bool isa_string_has_token(const uint8_t *isa, size_t len, const char *tok)
+{
+    size_t tlen = 0U;
+    size_t i = 0U;
+
+    while (tok[tlen] != '\0') {
+        ++tlen;
+    }
+    if (tlen == 0U || len < tlen) {
+        return false;
+    }
+    while (i < len) {
+        size_t s = i;
+        while (i < len && isa[i] != '_' && isa[i] != 0) {
+            ++i;
+        }
+        size_t clen = i - s;
+        if (clen == tlen) {
+            bool eq = true;
+            for (size_t k = 0U; k < tlen; ++k) {
+                uint8_t c = isa[s + k];
+                if (c >= 'A' && c <= 'Z') {
+                    c = (uint8_t)(c - 'A' + 'a');
+                }
+                if (c != (uint8_t)tok[k]) {
+                    eq = false;
+                    break;
+                }
+            }
+            if (eq) {
+                return true;
+            }
+        }
+        if (i < len && isa[i] == '_') {
+            ++i;
+        } else {
+            break;
+        }
+    }
+    return false;
+}
+
+static bool cbom_block_size_is_valid(uint32_t sz)
+{
+    return sz >= 16U && sz <= 4096U && (sz & (sz - 1U)) == 0U;
+}
+
 static enum fdt_error handle_property(
     struct fdt_parser *parser,
     const char *name,
@@ -711,12 +760,40 @@ static enum fdt_error handle_property(
             && length > 0
             && value[length - 1] == 0
         ) {
-            if (
-                bytes_equal(value, length - 1, "riscv,sv39")
-                || bytes_equal(value, length - 1, "riscv,sv48")
+            if (bytes_equal(value, length - 1, "riscv,sv39")) {
+                node->flags |= FDT_NODE_CPU_HAS_SV39;
+            } else if (
+                bytes_equal(value, length - 1, "riscv,sv48")
                 || bytes_equal(value, length - 1, "riscv,sv57")
             ) {
-                node->flags |= FDT_NODE_CPU_HAS_SV39;
+                node->flags |= FDT_NODE_CPU_HAS_SV39 | FDT_NODE_CPU_HAS_SV48;
+            }
+        } else if (
+            parser->platform != NULL
+            && property_name_equal(name, "riscv,isa")
+            && length > 1
+            && value[length - 1] == 0
+        ) {
+            if (isa_string_has_token(value, length - 1, "zicbom")) {
+                node->flags |= FDT_NODE_CPU_HAS_ZICBOM;
+            }
+        } else if (
+            parser->platform != NULL
+            && property_name_equal(name, "riscv,isa-extensions")
+            && length > 1
+            && value[length - 1] == 0
+        ) {
+            if (stringlist_contains(value, length, "zicbom")) {
+                node->flags |= FDT_NODE_CPU_HAS_ZICBOM;
+            }
+        } else if (
+            parser->platform != NULL
+            && property_name_equal(name, "riscv,cbom-block-size")
+            && length == sizeof(uint32_t)
+        ) {
+            uint32_t cbs = read_be32(value);
+            if (cbom_block_size_is_valid(cbs)) {
+                node->aux1 = cbs;
             }
         }
         return FDT_OK;
@@ -1530,9 +1607,16 @@ static enum fdt_error finish_node(struct fdt_parser *parser)
 
                 parser->memory_map->cpu_hart_ids[idx] = hart_id;
                 if (parser->platform != NULL) {
+                    bool cpu_zicbom = (node->flags & FDT_NODE_CPU_HAS_ZICBOM) != 0U
+                        && cbom_block_size_is_valid(node->aux1);
+
                     parser->platform->cpu_hart_ids[idx] = hart_id;
                     parser->platform->cpu_has_sv39[idx] =
                         (node->flags & FDT_NODE_CPU_HAS_SV39) != 0U;
+                    parser->platform->cpu_has_sv48[idx] =
+                        (node->flags & FDT_NODE_CPU_HAS_SV48) != 0U;
+                    parser->platform->cpu_has_zicbom[idx] = cpu_zicbom;
+                    parser->platform->cpu_cbom_block_size[idx] = cpu_zicbom ? node->aux1 : 0U;
                     parser->platform->cpu_intc_phandles[idx] = node->aux0;
                     parser->platform->cpu_count = parser->memory_map->cpu_count;
                 }
@@ -1641,6 +1725,29 @@ static void finalize_platform_info(struct fdt_parser *parser)
 
     if (platform == NULL) {
         return;
+    }
+
+    /* 0. Aggregate uniform-CPU Zicbom support across discovered CPUs. */
+    platform->has_zicbom = false;
+    platform->cbom_block_size = 0U;
+    if (platform->cpu_count > 0U) {
+        bool all_zicbom = true;
+        uint32_t block_size = platform->cpu_cbom_block_size[0];
+
+        for (size_t c = 0U; c < platform->cpu_count; ++c) {
+            if (
+                !platform->cpu_has_zicbom[c]
+                || platform->cpu_cbom_block_size[c] == 0U
+                || platform->cpu_cbom_block_size[c] != block_size
+            ) {
+                all_zicbom = false;
+                break;
+            }
+        }
+        if (all_zicbom) {
+            platform->has_zicbom = true;
+            platform->cbom_block_size = block_size;
+        }
     }
 
     /* Drop any optional physical-board bus overlapping FDT RAM or reserved firmware ranges. */

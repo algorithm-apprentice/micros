@@ -61,6 +61,7 @@ add_executable(
     ${MICROS_PM_CONTROL_CORE_SOURCES}
     ${MICROS_PM_CONTROL_TARGET_SOURCES}
     kernel/memory/sv39.c
+    kernel/memory/mmu_runtime.c
     kernel/platform/timer.c
     ${MICROS_TRAP_SOURCES}
     kernel/trap/trap_route_core.c

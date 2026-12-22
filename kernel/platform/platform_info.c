@@ -172,9 +172,20 @@ void platform_info_reset_defaults(void)
         .sv39_cpu_count = 1U,
         .sv39_hart_ids = {0U},
         .rtc = {false, 0U, 0U, 0U},
+        .mmu_mode = 8U,
+        .cbom_block_size = 0U,
+        .has_sv48 = false,
+        .has_zicbom = false,
     };
 
     copy_bytes(&active_platform, &defaults, sizeof(active_platform));
+}
+
+void platform_info_set_mmu_mode(uint32_t mmu_mode)
+{
+    if (mmu_mode == 8U || mmu_mode == 9U) {
+        active_platform.mmu_mode = mmu_mode;
+    }
 }
 
 void platform_info_set_memory_summary(
@@ -651,14 +662,32 @@ bool platform_info_apply_fdt(
         }
     }
     candidate.sv39_cpu_count = 0U;
+    bool all_usable_sv48 = true;
+    bool all_usable_zicbom = true;
+    uint32_t uniform_cbom_size = 0U;
     for (size_t i = 0; i < fdt->cpu_count && candidate.sv39_cpu_count < FDT_MAX_CPUS; ++i) {
         bool usable = (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id)
             || (any_explicit_sv39 ? fdt->cpu_has_sv39[i] : (fdt->plic.hart_s_contexts[i] >= 0));
 
         if (usable) {
             candidate.sv39_hart_ids[candidate.sv39_cpu_count++] = fdt->cpu_hart_ids[i];
+            if (!fdt->cpu_has_sv48[i]) {
+                all_usable_sv48 = false;
+            }
+            if (!fdt->cpu_has_zicbom[i] || fdt->cpu_cbom_block_size[i] == 0U) {
+                all_usable_zicbom = false;
+            } else if (uniform_cbom_size == 0U) {
+                uniform_cbom_size = fdt->cpu_cbom_block_size[i];
+            } else if (uniform_cbom_size != fdt->cpu_cbom_block_size[i]) {
+                all_usable_zicbom = false;
+            }
         }
     }
+    candidate.has_sv48 = (candidate.sv39_cpu_count > 0U) && all_usable_sv48;
+    candidate.has_zicbom = (candidate.sv39_cpu_count > 0U)
+        && all_usable_zicbom && uniform_cbom_size != 0U;
+    candidate.cbom_block_size = candidate.has_zicbom ? uniform_cbom_size : 0U;
+    candidate.mmu_mode = active_platform.mmu_mode != 0U ? active_platform.mmu_mode : 8U;
     if (candidate.sv39_cpu_count == 0U) {
         candidate.sv39_hart_ids[candidate.sv39_cpu_count++] = (uint64_t)boot_hart_id;
     }

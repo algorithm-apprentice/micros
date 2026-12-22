@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/device/device_core.h"
@@ -424,6 +425,48 @@ static enum syscall_abi_result device_control_dispatch_locked(
         );
         if (err == SYSCALL_ABI_OK) {
             copy_to_spans(out_spans, out_count, &ms);
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
+    }
+
+    case DEVICE_CONTROL_DMA_SYNC: {
+        struct device_dma_sync_span sync_spans[DEVICE_DMA_SYNC_MAX_SPANS];
+        size_t sync_count = 0U;
+        uint32_t cbom_size;
+        enum syscall_abi_result err;
+
+        if (
+            arguments->a2 > DEVICE_DMA_SYNC_MAX_BYTES
+            || arguments->a3 > UINT32_MAX
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            return SYSCALL_ABI_ARGUMENT;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        cbom_size = state->cbom_block_size;
+        err = device_core_resolve_dma_sync(
+            state,
+            profile,
+            context->process,
+            caller_ep,
+            arguments->a1,
+            (size_t)arguments->a2,
+            (uint32_t)arguments->a3,
+            sync_spans,
+            &sync_count
+        );
+        if (err == SYSCALL_ABI_OK) {
+            for (size_t i = 0U; i < sync_count; ++i) {
+                riscv_dma_sync_phys_range(
+                    sync_spans[i].physical_address,
+                    sync_spans[i].length,
+                    (uint32_t)arguments->a3,
+                    cbom_size
+                );
+            }
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return err;

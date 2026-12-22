@@ -8,6 +8,7 @@ enum {
     SV39_PAGE_SIZE = 4096,
     SV39_TABLE_ENTRY_COUNT = 512,
     SV39_LEVEL_COUNT = 3,
+    SV48_LEVEL_COUNT = 4,
 };
 
 enum sv39_permission {
@@ -45,6 +46,14 @@ struct sv39_decoded_pte {
 bool sv39_virtual_address_is_canonical(uint64_t virtual_address);
 
 enum sv39_error sv39_vpn_index(
+    uint64_t virtual_address,
+    unsigned int level,
+    uint16_t *index
+);
+
+bool sv48_virtual_address_is_canonical(uint64_t virtual_address);
+
+enum sv39_error sv48_vpn_index(
     uint64_t virtual_address,
     unsigned int level,
     uint16_t *index

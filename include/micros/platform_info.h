@@ -67,11 +67,17 @@ struct platform_info {
     uint64_t fdt_ram_bytes;
     uint64_t managed_ram_bytes;
     uint64_t clamped_ram_bytes;
+    uint32_t mmu_mode;        /* 8 = Sv39, 9 = Sv48 */
+    uint32_t cbom_block_size; /* 0 = coherent/no Zicbom, else power-of-two bytes (e.g. 64) */
+    bool has_sv48;
+    bool has_zicbom;
 };
 
 const struct platform_info *platform_info(void);
 
 void platform_info_reset_defaults(void);
+
+void platform_info_set_mmu_mode(uint32_t mmu_mode);
 
 void platform_info_set_memory_summary(
     uint64_t fdt_ram_bytes,

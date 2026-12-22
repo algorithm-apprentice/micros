@@ -626,9 +626,13 @@ kernel_address_space_initialize(void)
         return KERNEL_ADDRESS_SPACE_ERROR_INTERRUPTS_ENABLED;
     }
 
-    expected_satp = RISCV_SATP_MODE_SV39
-        | (kernel_address_space.root_physical_address >> 12);
-    observed_satp = riscv_activate_sv39(
+    riscv_mmu_register_kernel_root(
+        kernel_address_space.root_physical_address
+    );
+    expected_satp = riscv_mmu_expected_satp(
+        kernel_address_space.root_physical_address
+    );
+    observed_satp = riscv_activate_mmu(
         kernel_address_space.root_physical_address
     );
     if (observed_satp != expected_satp) {

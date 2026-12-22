@@ -483,6 +483,14 @@ static size_t format_proc_platform(
     );
     pos = vfs_virt_append_str(buf, cap, pos, "\ntimebase_hz\t: ");
     pos = vfs_virt_append_u64(buf, cap, pos, p->timebase_hz);
+    pos = vfs_virt_append_str(buf, cap, pos, "\nmmu_mode\t: ");
+    pos = vfs_virt_append_str(
+        buf, cap, pos,
+        (p->mmu_mode == 9U || (p->flags & PLATFORM_SNAPSHOT_FLAG_SV48_ACTIVE) != 0U)
+            ? "sv48" : "sv39"
+    );
+    pos = vfs_virt_append_str(buf, cap, pos, "\ncbom_block_size\t: ");
+    pos = vfs_virt_append_u64(buf, cap, pos, p->cbom_block_size);
     pos = vfs_virt_append_str(buf, cap, pos, "\nboot_hart\t: ");
     pos = vfs_virt_append_u64(buf, cap, pos, p->boot_hart_id);
     pos = vfs_virt_append_str(buf, cap, pos, "\nonline_harts\t: ");

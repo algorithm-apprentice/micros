@@ -174,6 +174,11 @@ static void copy_shared_kernel_entries(
 {
     size_t index;
 
+    if (riscv_mmu_is_sv48()) {
+        /* Under Sv48, L3[511] maps kernel_l2; keep proc_l2[256..511] == 0 so
+         * the kernel higher half is never aliased into lower-half VA [256 GiB, 512 GiB). */
+        return;
+    }
     for (
         index = SV39_USER_ROOT_SLOT_COUNT;
         index < SV39_TABLE_ENTRY_COUNT;
@@ -398,6 +403,7 @@ user_address_space_destroy(struct process_handle process)
         goto done_with_scratch;
     }
     clear_released_frames_or_panic(ledger, &scratch);
+    riscv_mmu_clear_process_l3(process.slot);
     mutable_process->address_space_root = 0;
     error = USER_ADDRESS_SPACE_OK;
 

@@ -63,7 +63,7 @@ MMU_TEST_MARKER = "MICROS_MMU_TEST"
 
 MMU_READY_PATTERN = re.compile(
     r"^MICROS_MMU_READY "
-    r"mode=sv39 "
+    r"mode=(?:sv39|sv48) "
     r"root=0x([0-9a-f]{16}) "
     r"tables=0x([0-9a-f]{16})$"
 )

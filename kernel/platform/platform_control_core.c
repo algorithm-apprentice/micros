@@ -86,6 +86,14 @@ enum syscall_abi_result platform_control_fill_snapshot(
     if (platform->pcie.present) {
         out->flags |= PLATFORM_SNAPSHOT_FLAG_PCIE_PRESENT;
     }
+    if (platform->mmu_mode == 9U) {
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_SV48_ACTIVE;
+    }
+    if (platform->has_zicbom && platform->cbom_block_size != 0U) {
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_ZICBOM_PRESENT;
+    }
+    out->mmu_mode = platform->mmu_mode != 0U ? platform->mmu_mode : 8U;
+    out->cbom_block_size = platform->cbom_block_size;
     out->online_harts = online_harts;
     out->boot_hart_id = boot_hart_id;
     out->timebase_hz = platform->timebase_hz;

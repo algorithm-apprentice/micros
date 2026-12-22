@@ -94,7 +94,12 @@ struct fdt_platform_info {
     size_t cpu_count;
     uint64_t cpu_hart_ids[FDT_MAX_CPUS];
     bool cpu_has_sv39[FDT_MAX_CPUS];
+    bool cpu_has_sv48[FDT_MAX_CPUS];
+    bool cpu_has_zicbom[FDT_MAX_CPUS];
+    uint32_t cpu_cbom_block_size[FDT_MAX_CPUS];
     uint32_t cpu_intc_phandles[FDT_MAX_CPUS];
+    bool has_zicbom;
+    uint32_t cbom_block_size;
     bool has_uart;
     struct fdt_uart_info uart;
     bool has_plic;

@@ -662,7 +662,7 @@ static bool mapping_resources_equal(const struct mapping_test_resources *origina
 static void mapping_activate(uint64_t root)
 {
     if (riscv_irq_is_enabled()
-        || riscv_activate_sv39(root) != (RISCV_SATP_MODE_SV39 | (root >> 12))) {
+        || riscv_activate_mmu(root) != riscv_mmu_expected_satp(root)) {
         KERNEL_PANIC(0, "mmu-large-root-activation");
     }
 }

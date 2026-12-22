@@ -290,3 +290,4 @@ to make the project appear more consistent than it was.
 | [0272](0272-userspace-fb-input-and-multivt-console.md) | Pure user-space framebuffer (`FB`), input (`INPUT`), and multi-VT console | Accepted |
 | [0273](0273-independent-userspace-filesystem-services.md) | Independent `RS`-supervised user-space filesystem services decoupled from monolithic `VFS` (`/proc/fs_driver`, `iso9660d`, `memfsd`, `ext2fsd`) | Accepted |
 | [0274](0274-binary-package-management-and-pkgin.md) | NetBSD/MINIX 3-compatible binary package management (`pkg_create`, `pkg_add`, `pkg_info`, `pkg_delete`, `pkg_admin`, `pkgin`) over `.tgz` archives and live HTTP/HTTPS repositories | Accepted |
+| [0275](0275-runtime-adaptive-sv48-and-zicbom-dma.md) | Runtime-adaptive `Sv48` four-level paging and `Zicbom` hardware DMA cache maintenance (`DEVICE_CONTROL_DMA_SYNC`) | Accepted |

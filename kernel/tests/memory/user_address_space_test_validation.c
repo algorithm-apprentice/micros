@@ -30,7 +30,11 @@ bool user_address_space_test_root_matches_kernel(
     );
     root = user_address_space_test_table_at(root_address);
     for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
-        if (root->entries[index] != kernel_root->entries[index]) {
+        uint64_t expected = riscv_mmu_is_sv48()
+            ? UINT64_C(0)
+            : kernel_root->entries[index];
+
+        if (root->entries[index] != expected) {
             return false;
         }
     }
@@ -104,8 +108,8 @@ static bool poisoned_table_is_rejected(
     bool state_unchanged;
     bool outputs_unchanged;
 
-    if (before_satp != (RISCV_SATP_MODE_SV39
-            | (context->kernel_report->root_physical_address >> 12))
+    if (before_satp != riscv_mmu_expected_satp(
+            context->kernel_report->root_physical_address)
         || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
         || !user_address_space_test_snapshot_runtime(
             context, context->process_one, USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
@@ -158,14 +162,14 @@ static bool corrupted_tree_is_rejected(
     uint64_t before_satp = user_address_space_test_read_satp();
     uint64_t after_satp;
     uint64_t restored_satp;
-    uint64_t process_satp = RISCV_SATP_MODE_SV39 | (context->process_one_root >> 12);
+    uint64_t process_satp = riscv_mmu_expected_satp(context->process_one_root);
     enum user_address_space_error diagnostic;
     enum user_address_space_error activation;
     enum user_address_space_error destroy;
     bool state_unchanged;
 
-    if (before_satp != (RISCV_SATP_MODE_SV39
-            | (context->kernel_report->root_physical_address >> 12))
+    if (before_satp != riscv_mmu_expected_satp(
+            context->kernel_report->root_physical_address)
         || !user_address_space_test_snapshot_runtime(
             context, context->process_one, virtual_address
         )) {

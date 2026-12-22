@@ -1,5 +1,6 @@
 #include "kernel/boot/boot_internal.h"
 
+#include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/device/device_runtime.h"
 #include "kernel/irq/irq_runtime.h"
@@ -295,7 +296,9 @@ void boot_initialize_memory(struct boot_context *boot)
     if (boot->address_space == NULL) {
         KERNEL_PANIC(boot->hart_id, "mmu-state");
     }
-    uart_write("MICROS_MMU_READY mode=sv39 root=");
+    uart_write("MICROS_MMU_READY mode=");
+    uart_write(riscv_mmu_mode_name());
+    uart_write(" root=");
     uart_write_hex64(boot->address_space->root_physical_address);
     uart_write(" tables=");
     uart_write_hex64(boot->address_space->table_count);

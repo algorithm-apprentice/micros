@@ -1022,3 +1022,168 @@ bool test_platform_bus_hardening_and_edge_cases(void)
     platform_info_reset_defaults();
     return true;
 }
+
+bool test_platform_parses_sv48_and_zicbom(void)
+{
+    static struct dtb_builder b;
+    static uint8_t blob[TEST_BLOB_CAPACITY];
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
+    static const uint32_t plic_irq_ext[8] = {10, 11, 10, 9, 20, 11, 20, 9};
+    size_t sz;
+
+    /* 1. Uniform 2-hart Sv48 + Zicbom (cbom_block_size = 64 via riscv,isa and isa-extensions). */
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_begin(&b, "memory@80000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x10000000));
+    b_end(&b);
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "timebase-frequency", 10000000U);
+
+    b_begin(&b, "cpu@0");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 0);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    b_prop_str(&b, "riscv,isa", "rv64imafdch_zicbom_zicsr");
+    b_prop_u32(&b, "riscv,cbom-block-size", 64U);
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 10);
+    b_end(&b);
+    b_end(&b);
+
+    b_begin(&b, "cpu@1");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 1);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    {
+        static const uint8_t exts[] = "i\0m\0a\0c\0zicbom\0";
+        b_prop_raw(&b, "riscv,isa-extensions", exts, sizeof(exts) - 1U);
+    }
+    b_prop_u32(&b, "riscv,cbom-block-size", 64U);
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 20);
+    b_end(&b);
+    b_end(&b);
+    b_end(&b); /* cpus */
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+    b_begin(&b, "serial@10000000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x100));
+    b_prop_u32(&b, "interrupts", 10);
+    b_end(&b);
+    b_begin(&b, "plic@c000000");
+    b_prop_str(&b, "compatible", "sifive,plic-1.0.0");
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x00600000));
+    b_prop_u32(&b, "riscv,ndev", 95);
+    b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 8);
+    b_end(&b);
+    b_end(&b);
+    b_end(&b);
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(plat.cpu_has_sv48[0] && plat.cpu_has_sv48[1]);
+    EXPECT_TRUE(plat.cpu_has_zicbom[0] && plat.cpu_has_zicbom[1]);
+    EXPECT_TRUE(plat.cbom_block_size == 64U);
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(platform_info()->has_sv48);
+    EXPECT_TRUE(platform_info()->has_zicbom);
+    EXPECT_TRUE(platform_info()->cbom_block_size == 64U);
+
+    /* 2. Heterogeneous CBOM (cpu 1 missing zicbom or mismatched block size) fails closed to 0. */
+    plat.cpu_cbom_block_size[1] = 128U;
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(!platform_info()->has_zicbom);
+    EXPECT_TRUE(platform_info()->cbom_block_size == 0U);
+
+    plat.cpu_has_zicbom[1] = false;
+    plat.cpu_cbom_block_size[1] = 0U;
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(!platform_info()->has_zicbom);
+    EXPECT_TRUE(platform_info()->cbom_block_size == 0U);
+
+    /* 3. DTB with malformed riscv,cbom-block-size (non-power-of-two 48, out-of-range 8)
+     * and heterogeneous Zicbom must fail closed in both fdt_platform_info and platform_info. */
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_begin(&b, "memory@80000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x10000000));
+    b_end(&b);
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "timebase-frequency", 10000000U);
+
+    b_begin(&b, "cpu@0");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 0);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    b_prop_str(&b, "riscv,isa", "rv64imac_zicbom");
+    b_prop_u32(&b, "riscv,cbom-block-size", 64U);
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 10);
+    b_end(&b);
+    b_end(&b);
+
+    b_begin(&b, "cpu@1");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 1);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    b_prop_str(&b, "riscv,isa", "rv64imac_zicbom");
+    b_prop_u32(&b, "riscv,cbom-block-size", 48U); /* invalid non-power-of-two */
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 20);
+    b_end(&b);
+    b_end(&b);
+    b_end(&b); /* cpus */
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+    b_begin(&b, "serial@10000000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x100));
+    b_prop_u32(&b, "interrupts", 10);
+    b_end(&b);
+    b_begin(&b, "plic@c000000");
+    b_prop_str(&b, "compatible", "sifive,plic-1.0.0");
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x00600000));
+    b_prop_u32(&b, "riscv,ndev", 95);
+    b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 8);
+    b_end(&b);
+    b_end(&b);
+    b_end(&b);
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(plat.cpu_has_zicbom[0] && plat.cpu_cbom_block_size[0] == 64U);
+    EXPECT_TRUE(!plat.cpu_has_zicbom[1] && plat.cpu_cbom_block_size[1] == 0U);
+    EXPECT_TRUE(!plat.has_zicbom && plat.cbom_block_size == 0U);
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(!platform_info()->has_zicbom && platform_info()->cbom_block_size == 0U);
+
+    platform_info_reset_defaults();
+    return true;
+}

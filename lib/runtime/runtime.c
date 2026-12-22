@@ -1062,6 +1062,24 @@ micros_runtime_result_t micros_runtime_device_dma_unpin(
     );
 }
 
+micros_runtime_result_t micros_runtime_device_dma_sync(
+    uintptr_t virtual_address,
+    size_t length,
+    uint32_t direction
+)
+{
+    return runtime_syscall(
+        DEVICE_CONTROL_DMA_SYNC,
+        (uint64_t)virtual_address,
+        (uint64_t)length,
+        (uint64_t)direction,
+        0,
+        0,
+        0,
+        SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
 micros_runtime_result_t micros_runtime_device_clock_ms(
     uint64_t *ms_out
 )

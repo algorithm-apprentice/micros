@@ -309,6 +309,12 @@ micros_runtime_result_t micros_runtime_device_dma_unpin(
     size_t page_count
 );
 
+micros_runtime_result_t micros_runtime_device_dma_sync(
+    uintptr_t virtual_address,
+    size_t length,
+    uint32_t direction
+);
+
 micros_runtime_result_t micros_runtime_device_clock_ms(
     uint64_t *ms_out
 );

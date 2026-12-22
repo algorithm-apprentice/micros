@@ -1044,6 +1044,18 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
+    add_custom_target(
+        test-qemu-sv48-zicbom
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_sv48_zicbom.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros build-netbsd-os-image
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
 elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
     add_custom_target(
         test-qemu-mfs-root

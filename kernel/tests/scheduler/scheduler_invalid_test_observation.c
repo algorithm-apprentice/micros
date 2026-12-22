@@ -166,10 +166,7 @@ bool scheduler_invalid_test_report(
             &process
         ) != KERNEL_OBJECT_OK
         || scheduler_invalid_test_read_satp()
-            != (
-                RISCV_SATP_MODE_SV39
-                | (process->address_space_root >> 12)
-            )
+            != riscv_mmu_expected_satp(process->address_space_root)
         || (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         || !scheduler_invalid_test_bytes_equal(
             &fixture->scheduler_snapshot_candidate,

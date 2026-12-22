@@ -39,6 +39,7 @@ int main(void)
         {"parses SiFive sifive_u platform topology", test_platform_parses_sifive_u_topology},
         {"parses DW-APB UART and console config pack", test_platform_parses_dw_apb_uart_and_console_config_pack},
         {"hardens PCIe/SPI/GEM FDT parsing against overlap and clobber", test_platform_bus_hardening_and_edge_cases},
+        {"parses Sv48 and Zicbom FDT CPU properties", test_platform_parses_sv48_and_zicbom},
     };
     size_t index;
     size_t failures = 0;

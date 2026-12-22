@@ -1,3 +1,4 @@
+#include "arch/riscv64/mmu.h"
 #include "kernel/memory/user_address_space_internal.h"
 #include "kernel/device/device_runtime.h"
 #include "kernel/memory/frame_ownership_internal.h"
@@ -578,7 +579,11 @@ validate_shared_kernel_entries(
         root_index < SV39_TABLE_ENTRY_COUNT;
         ++root_index
     ) {
-        if (root->entries[root_index] != kernel_root->entries[root_index]) {
+        uint64_t expected = riscv_mmu_is_sv48()
+            ? UINT64_C(0)
+            : kernel_root->entries[root_index];
+
+        if (root->entries[root_index] != expected) {
             return USER_ADDRESS_SPACE_ERROR_INVARIANT;
         }
     }
@@ -1055,7 +1060,11 @@ static enum user_address_space_error validate_selected_shared_entries(
 
     for (root_index = SV39_USER_ROOT_SLOT_COUNT;
          root_index < SV39_TABLE_ENTRY_COUNT; ++root_index) {
-        if (root->entries[root_index] != kernel_root->entries[root_index]) {
+        uint64_t expected = riscv_mmu_is_sv48()
+            ? UINT64_C(0)
+            : kernel_root->entries[root_index];
+
+        if (root->entries[root_index] != expected) {
             return USER_ADDRESS_SPACE_ERROR_INVARIANT;
         }
     }
@@ -1308,7 +1317,7 @@ static bool vm_table_plan_matches_memory(
     for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
         uint64_t expected_root = index == plan->root_index
             ? plan->root_pte
-            : kernel_root->entries[index];
+            : (riscv_mmu_is_sv48() ? UINT64_C(0) : kernel_root->entries[index]);
         uint64_t expected_middle = 0;
         uint64_t expected_image = 0;
         uint64_t expected_stack = index == stack_leaf.leaf_index ? stack_leaf.pte : 0;

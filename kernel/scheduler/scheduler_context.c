@@ -171,8 +171,8 @@ void scheduler_runtime_activate_prevalidated_root(
 )
 {
     if (
-        riscv_activate_sv39(root)
-            == (RISCV_SATP_MODE_SV39 | (root >> 12))
+        riscv_activate_mmu(root)
+            == riscv_mmu_expected_satp(root)
     ) {
         return;
     }

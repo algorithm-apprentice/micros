@@ -94,6 +94,40 @@ enum sv39_error sv39_vpn_index(
     return SV39_OK;
 }
 
+bool sv48_virtual_address_is_canonical(uint64_t virtual_address)
+{
+    uint64_t upper = virtual_address >> 48;
+    bool sign = ((virtual_address >> 47) & UINT64_C(1)) != 0;
+
+    if (!sign) {
+        return upper == 0;
+    }
+    return upper == ((UINT64_C(1) << 16) - 1);
+}
+
+enum sv39_error sv48_vpn_index(
+    uint64_t virtual_address,
+    unsigned int level,
+    uint16_t *index
+)
+{
+    if (index == NULL) {
+        return SV39_ERROR_ARGUMENT;
+    }
+    if (level >= SV48_LEVEL_COUNT) {
+        return SV39_ERROR_LEVEL;
+    }
+    if (!sv48_virtual_address_is_canonical(virtual_address)) {
+        return SV39_ERROR_NONCANONICAL;
+    }
+
+    *index = (uint16_t)(
+        (virtual_address >> (12U + (9U * level)))
+        & UINT64_C(0x1ff)
+    );
+    return SV39_OK;
+}
+
 enum sv39_error sv39_make_table_pte(
     uint64_t physical_address,
     uint64_t *pte
