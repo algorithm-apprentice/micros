@@ -526,10 +526,15 @@ static void pcid_handle_client(
         uint64_t bbase = 0U;
         uint64_t bsize = 0U;
 
-        hdr.status = pci_bus_enable_bar0(
-            st, ops, req.bus, req.dev, req.func, is_root, &bbase, &bsize
-        );
-        pcid_ecam_close(ecam);
+        if (req.reg_offset > 5U) {
+            hdr.status = PCI_BUS_ERR_INVAL;
+        } else {
+            hdr.status = pci_bus_enable_bar(
+                st, ops, req.bus, req.dev, req.func, (uint8_t)req.reg_offset,
+                is_root, &bbase, &bsize
+            );
+            pcid_ecam_close(ecam);
+        }
         hdr.aux64 = bbase;
         hdr.value = (uint32_t)bsize;
         (void)write_full(cfd, &hdr, sizeof(hdr));

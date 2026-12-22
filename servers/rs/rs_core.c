@@ -652,40 +652,67 @@ static bool rs_publish_and_sched_start(
     return true;
 }
 
+static bool rs_hw_window_is_valid(
+    uint64_t base,
+    uint64_t length,
+    uint32_t qoff,
+    uint32_t qval
+)
+{
+    if (base != 0U) {
+        if (
+            length == 0U
+            || (base & 4095U) != 0U
+            || (length & 4095U) != 0U
+            || base > UINT64_MAX - length
+        ) {
+            return false;
+        }
+        if (
+            qoff != DEVICE_QUIESCE_NONE
+            && ((qoff & 3U) != 0U || (uint64_t)qoff + 4U > length)
+        ) {
+            return false;
+        }
+        return true;
+    }
+    return length == 0U
+        && (qoff == 0U || qoff == DEVICE_QUIESCE_NONE)
+        && qval == 0U;
+}
+
 static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
 {
     if (hw == NULL || hw->reserved != 0U) {
         return false;
     }
-    if (hw->mmio_base == 0U && hw->max_dma_pages == 0U
+    if (hw->mmio_base == 0U && hw->mmio2_base == 0U && hw->max_dma_pages == 0U
         && hw->irq_mask == 0U && hw->irq_mask_hi == 0U) {
         return false;
     }
     if (hw->max_dma_pages > DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
         return false;
     }
-    if (hw->mmio_base != 0U) {
-        if (
-            hw->mmio_length == 0U
-            || (hw->mmio_base & 4095U) != 0U
-            || (hw->mmio_length & 4095U) != 0U
-            || hw->mmio_base > UINT64_MAX - hw->mmio_length
-        ) {
-            return false;
-        }
-        if (
-            hw->quiesce_offset != DEVICE_QUIESCE_NONE
-            && ((hw->quiesce_offset & 3U) != 0U
-                || (uint64_t)hw->quiesce_offset + 4U > hw->mmio_length)
-        ) {
-            return false;
-        }
-    } else if (
-        hw->mmio_length != 0U
-        || (hw->quiesce_offset != 0U && hw->quiesce_offset != DEVICE_QUIESCE_NONE)
-        || hw->quiesce_value != 0U
+    if (hw->mmio2_base != 0U && hw->mmio_base == 0U) {
+        return false;
+    }
+    if (
+        !rs_hw_window_is_valid(
+            hw->mmio_base, hw->mmio_length, hw->quiesce_offset, hw->quiesce_value
+        )
+        || !rs_hw_window_is_valid(
+            hw->mmio2_base, hw->mmio2_length, hw->quiesce2_offset, hw->quiesce2_value
+        )
     ) {
         return false;
+    }
+    if (hw->mmio_base != 0U && hw->mmio2_base != 0U) {
+        if (
+            hw->mmio_base < hw->mmio2_base + hw->mmio2_length
+            && hw->mmio2_base < hw->mmio_base + hw->mmio_length
+        ) {
+            return false;
+        }
     }
     return true;
 }

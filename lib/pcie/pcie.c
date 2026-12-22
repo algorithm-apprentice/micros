@@ -207,6 +207,39 @@ uint64_t pcie_bdf_mmio32_slot(
     return bus_info->mmio32_base;
 }
 
+uint64_t pcie_bdf_mmio32_bar_slot(
+    const struct pcie_bus_info *bus_info,
+    const struct pcie_device_info *dev,
+    uint8_t bar_index
+)
+{
+    uint64_t bus_rel;
+    uint64_t fn_idx;
+    uint64_t sec_idx;
+
+    if (bus_info == NULL || dev == NULL || bar_index > 5U || dev->bus < bus_info->bus_start) {
+        return 0U;
+    }
+    if (bar_index == 0U) {
+        return pcie_bdf_mmio32_slot(bus_info, dev);
+    }
+    bus_rel = (uint64_t)(dev->bus - bus_info->bus_start);
+    if (bus_rel >= 4U) {
+        return 0U;
+    }
+    fn_idx = (bus_rel << 8) | ((uint64_t)(dev->dev & 0x1fU) << 3) | (uint64_t)(dev->func & 0x7U);
+    sec_idx = fn_idx * 5U + (uint64_t)(bar_index - 1U);
+    if (bus_info->mmio32_size >= UINT64_C(0x40000000)) {
+        /* Top 128 MiB [0x38000000, 0x40000000): 5120 * 16 KiB = 80 MiB, disjoint from BAR0. */
+        return bus_info->mmio32_base + UINT64_C(0x38000000) + (sec_idx << 14);
+    }
+    if (bus_info->mmio32_size >= UINT64_C(0x10000000)) {
+        /* Top 32 MiB [0x0e000000, 0x10000000): 5120 * 4 KiB = 20 MiB, disjoint from BAR0. */
+        return bus_info->mmio32_base + UINT64_C(0x0e000000) + (sec_idx << 12);
+    }
+    return bus_info->mmio32_base;
+}
+
 static void pcie_restore_bar(
     const struct pcie_ops *ops,
     const struct pcie_device_info *dev,

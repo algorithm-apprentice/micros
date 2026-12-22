@@ -56,11 +56,15 @@ struct rs_hw_policy {
     uint32_t irq_mask;
     uint32_t irq_mask_hi;
     uint32_t reserved;
+    uint64_t mmio2_base;
+    uint64_t mmio2_length;
+    uint32_t quiesce2_offset;
+    uint32_t quiesce2_value;
 };
 
 _Static_assert(
-    sizeof(struct rs_hw_policy) == 40U,
-    "RS hardware policy descriptor ABI must remain 40 bytes"
+    sizeof(struct rs_hw_policy) == 64U,
+    "RS hardware policy descriptor ABI must remain 64 bytes"
 );
 
 enum rs_service_state {

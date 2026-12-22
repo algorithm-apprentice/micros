@@ -20,6 +20,9 @@ struct mock_pci_dev {
     uint32_t bar0_mask;
     uint32_t bar0_val;
     bool bar0_probing;
+    uint32_t bar2_mask;
+    uint32_t bar2_val;
+    bool bar2_probing;
 };
 
 struct mock_pci_bus {
@@ -35,6 +38,9 @@ static uint32_t mock_cfg_read32(void *ctx, uint8_t bus, uint8_t dev, uint8_t fun
     }
     if (reg == PCIE_REG_BAR0) {
         return m->devs[dev].bar0_probing ? m->devs[dev].bar0_mask : m->devs[dev].bar0_val;
+    }
+    if (reg == PCIE_REG_BAR0 + 8U) {
+        return m->devs[dev].bar2_probing ? m->devs[dev].bar2_mask : m->devs[dev].bar2_val;
     }
     if (reg < 256U && (reg & 3U) == 0U) {
         return m->devs[dev].cfg[reg / 4U];
@@ -57,6 +63,15 @@ static void mock_cfg_write32(
         } else {
             m->devs[dev].bar0_probing = false;
             m->devs[dev].bar0_val = value & m->devs[dev].bar0_mask;
+        }
+        return;
+    }
+    if (reg == PCIE_REG_BAR0 + 8U) {
+        if (value == UINT32_C(0xffffffff)) {
+            m->devs[dev].bar2_probing = true;
+        } else {
+            m->devs[dev].bar2_probing = false;
+            m->devs[dev].bar2_val = value & m->devs[dev].bar2_mask;
         }
         return;
     }
@@ -106,6 +121,7 @@ static bool test_pci_bus_enumeration_claims_and_lu(void)
     mock.devs[2].cfg[3] = 0U;
     mock.devs[2].cfg[0x3c / 4U] = (UINT32_C(1) << 8); /* INTA */
     mock.devs[2].bar0_mask = UINT32_C(0xfffe0000); /* 128 KiB */
+    mock.devs[2].bar2_mask = UINT32_C(0xfffff000); /* 4 KiB secondary BAR2 */
 
     /* 00:03.0: NVMe (1b36:0010, class 01:08, 16 KiB 64-bit MMIO BAR0, INTB) */
     mock.devs[3].present = true;
@@ -143,6 +159,16 @@ static bool test_pci_bus_enumeration_claims_and_lu(void)
     CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 2U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
     CHECK(bar0_base == UINT64_C(0x42000000) && bar0_size == UINT64_C(0x20000));
     CHECK(st.mmio32_cursor == UINT64_C(0x42020000));
+    /* Enable BAR2 on 00:02.0 -> disjoint top-subaperture slice, does NOT overwrite BAR0 */
+    {
+        uint64_t b2_base = 0U;
+        uint64_t b2_size = 0U;
+
+        CHECK(pci_bus_enable_bar(&st, &ops, 0U, 2U, 0U, 2U, true, &b2_base, &b2_size) == PCI_BUS_OK);
+        CHECK(b2_base >= UINT64_C(0x78000000) && b2_size == UINT64_C(0x1000));
+        CHECK(pci_bus_enable_bar(&st, &ops, 0U, 2U, 0U, 6U, true, &b2_base, &b2_size)
+              == PCI_BUS_ERR_INVAL);
+    }
     CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 3U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
     CHECK(bar0_base == UINT64_C(0x43000000) && bar0_size == UINT64_C(0x4000));
     /* Verify 64-bit BAR0 attribute survives rescan and SEF Live Update */

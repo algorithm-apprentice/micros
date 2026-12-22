@@ -143,10 +143,22 @@ static bool parse_mmio_spec(const char *spec, struct rs_hw_policy *hw)
             return false;
         }
     }
-    hw->mmio_base = base;
-    hw->mmio_length = len;
-    hw->quiesce_offset = (uint32_t)qoff;
-    hw->quiesce_value = (uint32_t)qval;
+    if (base == 0U || len == 0U) {
+        return false;
+    }
+    if (hw->mmio_base == 0U) {
+        hw->mmio_base = base;
+        hw->mmio_length = len;
+        hw->quiesce_offset = (uint32_t)qoff;
+        hw->quiesce_value = (uint32_t)qval;
+    } else if (hw->mmio2_base == 0U) {
+        hw->mmio2_base = base;
+        hw->mmio2_length = len;
+        hw->quiesce2_offset = (uint32_t)qoff;
+        hw->quiesce2_value = (uint32_t)qval;
+    } else {
+        return false;
+    }
     return true;
 }
 
@@ -160,6 +172,7 @@ static int cmd_up(int argc, char **argv)
 
     memset(&hw, 0, sizeof(hw));
     hw.quiesce_offset = DEVICE_QUIESCE_NONE;
+    hw.quiesce2_offset = DEVICE_QUIESCE_NONE;
 
     while (i < argc && argv[i][0] == '-') {
         if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) {
@@ -327,6 +340,7 @@ static int cmd_update(int argc, char **argv)
 
     memset(&hw, 0, sizeof(hw));
     hw.quiesce_offset = DEVICE_QUIESCE_NONE;
+    hw.quiesce2_offset = DEVICE_QUIESCE_NONE;
 
     while (i < argc && argv[i][0] == '-') {
         if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) {

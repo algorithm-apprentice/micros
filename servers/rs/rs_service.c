@@ -681,6 +681,13 @@ static bool rs_backend_hw_policy_apply(
             spec.windows[0].length = hw->mmio_length;
             spec.windows[0].quiesce_offset = hw->quiesce_offset;
             spec.windows[0].quiesce_value = hw->quiesce_value;
+            if (hw->mmio2_base != 0U) {
+                spec.window_count = 2U;
+                spec.windows[1].physical_base = hw->mmio2_base;
+                spec.windows[1].length = hw->mmio2_length;
+                spec.windows[1].quiesce_offset = hw->quiesce2_offset;
+                spec.windows[1].quiesce_value = hw->quiesce2_value;
+            }
         }
         if (micros_runtime_device_set_policy(target, &spec) != SYSCALL_ABI_OK) {
             return false;

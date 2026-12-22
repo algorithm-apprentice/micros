@@ -103,6 +103,12 @@ uint64_t pcie_bdf_mmio32_slot(
     const struct pcie_device_info *dev
 );
 
+uint64_t pcie_bdf_mmio32_bar_slot(
+    const struct pcie_bus_info *bus_info,
+    const struct pcie_device_info *dev,
+    uint8_t bar_index
+);
+
 bool pcie_assign_bar_and_enable(
     const struct pcie_ops *ops,
     const struct pcie_bus_info *bus_info,
