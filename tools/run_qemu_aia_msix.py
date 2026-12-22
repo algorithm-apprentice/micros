@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.15
+#!/usr/bin/env -S python3.15 -E -S -B
 """4-hart QEMU E2E gate for RISC-V AIA (APLIC + IMSIC) and PCIe MSI-X (ADR-0276)."""
 
 from __future__ import annotations
