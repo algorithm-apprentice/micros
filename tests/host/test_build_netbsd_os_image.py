@@ -61,10 +61,16 @@ def _make_fake_inputs(base: Path) -> tuple[Path, Path, Path]:
     os.symlink("pax", nb_root / "bin" / "tar")
     os.symlink("gzip", nb_root / "bin" / "zcat")
     os.symlink("/bin/bmake", nb_root / "usr" / "bin" / "make")
-    for lib in ("libedit.so.0", "libz.so.1"):
+    for lib in ("libedit.so.0", "libz.so.1", "libterminfo.so.2", "libcurses.so.9", "libbz2.so.1"):
         p = nb_root / "lib" / lib
         p.write_bytes(b"\x7fELF" + lib.encode("ascii"))
         os.chmod(p, 0o755)
+    (nb_root / "usr" / "share" / "misc").mkdir(parents=True)
+    (nb_root / "usr" / "share" / "misc" / "terminfo.cdb").write_bytes(b"CDB\x00")
+    vi_p = nb_root / "usr" / "bin" / "vi"
+    vi_p.write_bytes(b"\x7fELFnb-vi")
+    os.chmod(vi_p, 0o755)
+    os.symlink("vi", nb_root / "usr" / "bin" / "ex")
 
     fake_mount = base / "mount.elf"
     fake_mount.write_bytes(b"\x7fELFmount")
@@ -101,6 +107,13 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             self.assertTrue((staging / "lib" / "ld.so").is_file())
             self.assertTrue((staging / "lib" / "libedit.so.0").is_file())
             self.assertTrue((staging / "lib" / "libz.so.1").is_file())
+            self.assertTrue((staging / "lib" / "libterminfo.so.2").is_file())
+            self.assertTrue((staging / "lib" / "libcurses.so.9").is_file())
+            self.assertTrue((staging / "lib" / "libbz2.so.1").is_file())
+            self.assertTrue((staging / "usr" / "bin" / "vi").is_file())
+            self.assertTrue((staging / "usr" / "bin" / "ex").is_symlink())
+            self.assertTrue((staging / "usr" / "share" / "misc" / "terminfo.cdb").is_file())
+            self.assertTrue((staging / "var" / "tmp" / "vi.recover").is_dir())
             self.assertTrue((staging / "sbin" / "init").is_file())
             self.assertTrue((staging / "bin" / "ps").is_file())
             self.assertTrue((staging / "bin" / "ifconfig").is_file())
@@ -123,6 +136,7 @@ class BuildNetbsdOsImageTest(unittest.TestCase):
             if os.name == "posix":
                 self.assertEqual(stat.S_IMODE(staging.stat().st_mode), 0o755)
                 self.assertEqual(stat.S_IMODE((staging / "tmp").stat().st_mode), 0o1777)
+                self.assertEqual(stat.S_IMODE((staging / "var" / "tmp" / "vi.recover").stat().st_mode), 0o1777)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "shadow").stat().st_mode), 0o600)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "sudoers").stat().st_mode), 0o440)
                 self.assertEqual(stat.S_IMODE((staging / "etc" / "wireguard").stat().st_mode), 0o700)

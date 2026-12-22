@@ -67,9 +67,17 @@ struct flock {
     pid_t l_pid;
 };
 
+#ifndef LOCK_SH
+#define LOCK_SH 0x01
+#define LOCK_EX 0x02
+#define LOCK_NB 0x04
+#define LOCK_UN 0x08
+#endif
+
 int open(const char *path, int oflag, ...);
 int openat(int fd, const char *path, int oflag, ...);
 int creat(const char *path, mode_t mode);
 int fcntl(int fd, int cmd, ...);
+int flock(int fd, int operation);
 
 #endif

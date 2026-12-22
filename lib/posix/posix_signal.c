@@ -220,7 +220,7 @@ int sigaction(
             next.fn.sigaction_fn = act->sa_sigaction;
             next.mask = pm_mask;
             next.flags = act->sa_flags;
-        } else if (act->sa_handler == SIG_ERR) {
+        } else if (act->sa_handler == SIG_ERR || act->sa_handler == SIG_HOLD) {
             return plibc_set_errno(EINVAL);
         } else if (act->sa_handler == SIG_DFL) {
             disp = KSIG_DFL;

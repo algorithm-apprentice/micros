@@ -332,3 +332,34 @@ einval:
 vfs_fail:
     return plibc_fail_vfs(err, res.result);
 }
+
+int flock(int fd, int operation)
+{
+    int base = operation & ~LOCK_NB;
+    enum vfs_lock_type lock_type;
+    enum vfs_flock_command vcmd;
+    struct app_vfs_result res = {0};
+    enum app_client_error err;
+
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
+        return plibc_set_errno(EBADF);
+    }
+    if ((operation & ~(LOCK_SH | LOCK_EX | LOCK_NB | LOCK_UN)) != 0) {
+        return plibc_set_errno(EINVAL);
+    }
+    if (base == LOCK_SH) {
+        lock_type = VFS_LOCK_RD;
+    } else if (base == LOCK_EX) {
+        lock_type = VFS_LOCK_WR;
+    } else if (base == LOCK_UN) {
+        lock_type = VFS_LOCK_UN;
+    } else {
+        return plibc_set_errno(EINVAL);
+    }
+    vcmd = (operation & LOCK_NB) != 0 ? VFS_FLOCK_BSD_SETLK : VFS_FLOCK_BSD_SETLKW;
+    err = app_flock((uint32_t)fd, vcmd, lock_type, VFS_SEEK_SET, 0, 0, &res);
+    if (err != APP_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        return plibc_fail_vfs(err, res.result);
+    }
+    return 0;
+}

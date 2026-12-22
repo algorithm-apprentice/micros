@@ -7,10 +7,12 @@
 #include "user/common/text.h"
 
 static bool init_rc_attempted;
+static bool init_rc_ran;
 
 void micros_init_reset_boot_state(void)
 {
     init_rc_attempted = false;
+    init_rc_ran = false;
 }
 
 bool micros_init_startup_valid(
@@ -75,7 +77,7 @@ static bool init_run_boot_rc(
 )
 {
     static const char *const rc_arguments[] = {"sh", "/etc/rc"};
-    static const char *const rc_environment[] = {"PATH=/bin:/sbin"};
+    static const char *const rc_environment[] = {"PATH=/bin:/sbin:/usr/bin"};
     struct app_vfs_result rc_stat;
     struct app_pm_result spawn_result;
     struct app_pm_result wait_result;
@@ -96,6 +98,7 @@ static bool init_run_boot_rc(
     ) {
         return true;
     }
+    init_rc_ran = true;
     if (
         app_spawn(
             client,
@@ -144,6 +147,7 @@ bool micros_init_run_session(
 {
     static const char *const arguments[] = {"sh"};
     static const char *const environment[] = {"PATH=/bin"};
+    static const char *const full_environment[] = {"PATH=/bin:/sbin:/usr/bin"};
     static const struct spawn_descriptor_action actions[] = {
         {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
@@ -173,7 +177,7 @@ bool micros_init_run_session(
             "/bin/sh",
             arguments,
             1,
-            environment,
+            init_rc_ran ? full_environment : environment,
             1,
             actions,
             3,

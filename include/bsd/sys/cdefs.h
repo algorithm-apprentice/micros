@@ -71,5 +71,22 @@
 #define __SCCSID(s)
 #define __KERNEL_RCSID(n, s)
 #define __IDSTRING(name, string)
+#define __nothing ((void)0)
+#define __USE(a) ((void)(a))
+#define __warn_references(sym, msg)
+#ifndef __weak_alias
+#define __weak_alias(alias, sym)
+#endif
+#ifndef __strong_alias
+#define __strong_alias(alias, sym) __asm__(".globl " #alias "\n" #alias " = " #sym "\n");
+#endif
+#ifndef __GNUC_PREREQ__
+#if defined(__GNUC__)
+#define __GNUC_PREREQ__(x, y) \
+    ((__GNUC__ == (x) && __GNUC_MINOR__ >= (y)) || (__GNUC__ > (x)))
+#else
+#define __GNUC_PREREQ__(x, y) 0
+#endif
+#endif
 
 #endif

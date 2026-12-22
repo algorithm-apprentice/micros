@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -13,9 +14,326 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools import build_netbsd_os_image
+from tools import build_netbsd_userland
+from tools import build_upstream_pkgs
+from tools import fetch_upstream
 from tools import qemu_smoke_cli
 from tools.run_qemu_blk_reboot import build_smoke_argv
 from tools.run_qemu_ext2_root import PASS, verify_host_ext2
+
+
+CURSES_PTY_PROBE_C = r"""
+#include <curses.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+#include <util.h>
+
+static int set_nonblock(int fd)
+{
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl < 0) {
+        return -1;
+    }
+    return fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+}
+
+static int write_all(int fd, const char *buf, size_t len)
+{
+    size_t off = 0U;
+    while (off < len) {
+        ssize_t n = write(fd, buf + off, len - off);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN) {
+                struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+                (void)poll(&pfd, 1, 100);
+                continue;
+            }
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static int drain_until(int mfd, char *buf, size_t cap, size_t *len_io, const char *needle, int max_ms)
+{
+    int elapsed = 0;
+    while (elapsed < max_ms) {
+        if (needle != NULL && *len_io > 0U && memmem(buf, *len_io, needle, strlen(needle)) != NULL) {
+            return 1;
+        }
+        struct pollfd pfd = { .fd = mfd, .events = POLLIN };
+        int pr = poll(&pfd, 1, 50);
+        if (pr < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (pr == 0) {
+            elapsed += 50;
+            continue;
+        }
+        if ((pfd.revents & POLLIN) != 0) {
+            char tmp[256];
+            ssize_t n = read(mfd, tmp, sizeof(tmp));
+            if (n > 0) {
+                size_t avail = cap - 1U - *len_io;
+                size_t take = (size_t)n < avail ? (size_t)n : avail;
+                if (take > 0U) {
+                    memcpy(buf + *len_io, tmp, take);
+                    *len_io += take;
+                    buf[*len_io] = '\0';
+                }
+                continue;
+            }
+            if (n == 0) {
+                return 0;
+            }
+            if (errno != EAGAIN && errno != EINTR) {
+                return 0;
+            }
+        }
+        if ((pfd.revents & (POLLHUP | POLLERR)) != 0) {
+            return 0;
+        }
+    }
+    return (needle != NULL && *len_io > 0U && memmem(buf, *len_io, needle, strlen(needle)) != NULL) ? 1 : 0;
+}
+
+static int test_libcurses_pty(void)
+{
+    struct winsize ws = { .ws_row = 24, .ws_col = 80, .ws_xpixel = 0, .ws_ypixel = 0 };
+    int mfd = -1;
+    int sfd = -1;
+    pid_t pid;
+    char out[4096];
+    size_t out_len = 0U;
+    int st = 0;
+
+    if (openpty(&mfd, &sfd, NULL, NULL, &ws) != 0) {
+        fprintf(stderr, "openpty curses failed: %d\n", errno);
+        return 1;
+    }
+    pid = fork();
+    if (pid < 0) {
+        return 2;
+    }
+    if (pid == 0) {
+        WINDOW *w;
+        (void)close(mfd);
+        (void)setsid();
+        (void)ioctl(sfd, TIOCSCTTY, 0);
+        (void)dup2(sfd, 0);
+        (void)dup2(sfd, 1);
+        (void)dup2(sfd, 2);
+        if (sfd > 2) {
+            (void)close(sfd);
+        }
+        (void)setenv("TERM", "vt100", 1);
+        if (initscr() == NULL) {
+            _exit(10);
+        }
+        (void)cbreak();
+        (void)noecho();
+        w = newwin(5, 30, 2, 4);
+        if (w == NULL) {
+            (void)endwin();
+            _exit(11);
+        }
+        (void)box(w, 0, 0);
+        (void)mvwprintw(w, 2, 3, "MICROS_CURSES_OK");
+        (void)wrefresh(w);
+        (void)delwin(w);
+        (void)endwin();
+        _exit(0);
+    }
+    (void)close(sfd);
+    (void)set_nonblock(mfd);
+    out[0] = '\0';
+    (void)drain_until(mfd, out, sizeof(out), &out_len, NULL, 20000);
+    pid_t w = waitpid(pid, &st, WNOHANG);
+    if (w == 0) {
+        (void)drain_until(mfd, out, sizeof(out), &out_len, NULL, 10000);
+        w = waitpid(pid, &st, WNOHANG);
+    }
+    (void)close(mfd);
+    if (w == 0) {
+        (void)kill(pid, SIGKILL);
+    }
+    while (w != pid) {
+        w = waitpid(pid, &st, 0);
+        if (w < 0 && errno == EINTR) {
+            continue;
+        }
+        break;
+    }
+    if (w != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        fprintf(stderr, "curses child failed w=%ld st=0x%x out_len=%zu\n", (long)w, st, out_len);
+        return 3;
+    }
+    if (memmem(out, out_len, "\033[", 2U) == NULL
+        || memmem(out, out_len, "MICROS_CURSES_OK", 16U) == NULL) {
+        fprintf(stderr, "curses PTY output missing VT100/text (len=%zu)\n", out_len);
+        return 4;
+    }
+    return 0;
+}
+
+static int test_nvi_pty(const char *path)
+{
+    struct winsize ws = { .ws_row = 24, .ws_col = 80, .ws_xpixel = 0, .ws_ypixel = 0 };
+    int mfd = -1;
+    int sfd = -1;
+    pid_t pid;
+    char out[8192];
+    size_t out_len = 0U;
+    int st = 0;
+    FILE *fp;
+    char file_buf[128];
+    size_t nread;
+
+    (void)unlink(path);
+    if (openpty(&mfd, &sfd, NULL, NULL, &ws) != 0) {
+        fprintf(stderr, "openpty nvi failed: %d\n", errno);
+        return 11;
+    }
+    pid = fork();
+    if (pid < 0) {
+        return 12;
+    }
+    if (pid == 0) {
+        char *av[3];
+        (void)close(mfd);
+        (void)setsid();
+        (void)ioctl(sfd, TIOCSCTTY, 0);
+        (void)dup2(sfd, 0);
+        (void)dup2(sfd, 1);
+        (void)dup2(sfd, 2);
+        if (sfd > 2) {
+            (void)close(sfd);
+        }
+        (void)setenv("TERM", "vt100", 1);
+        (void)setenv("HOME", "/tmp", 1);
+        (void)unsetenv("EXINIT");
+        av[0] = (char *)"/usr/bin/vi";
+        av[1] = (char *)(uintptr_t)path;
+        av[2] = NULL;
+        (void)execv("/usr/bin/vi", av);
+        _exit(127);
+    }
+    (void)close(sfd);
+    (void)set_nonblock(mfd);
+    out[0] = '\0';
+
+    /* Wait for vi initial VT100 screen draw. */
+    if (drain_until(mfd, out, sizeof(out), &out_len, "\033[", 8000) <= 0) {
+        fprintf(stderr, "nvi initial screen timeout (len=%zu)\n", out_len);
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, &st, 0);
+        (void)close(mfd);
+        return 13;
+    }
+    /* Enter insert mode and type two lines. */
+    if (write_all(mfd, "iHELLO_NVI_PTY\rSECOND_LINE", 26U) != 0) {
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, &st, 0);
+        (void)close(mfd);
+        return 14;
+    }
+    if (drain_until(mfd, out, sizeof(out), &out_len, "SECOND_LINE", 8000) <= 0) {
+        fprintf(stderr, "nvi insert echo timeout (len=%zu)\n", out_len);
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, &st, 0);
+        (void)close(mfd);
+        return 15;
+    }
+    /* Leave insert mode and save + quit. */
+    if (write_all(mfd, "\033:wq\r", 5U) != 0) {
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, &st, 0);
+        (void)close(mfd);
+        return 16;
+    }
+    (void)drain_until(mfd, out, sizeof(out), &out_len, NULL, 8000);
+    (void)close(mfd);
+    if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        fprintf(stderr, "nvi exit failed st=0x%x\n", st);
+        return 17;
+    }
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        fprintf(stderr, "nvi did not create %s\n", path);
+        return 18;
+    }
+    nread = fread(file_buf, 1U, sizeof(file_buf) - 1U, fp);
+    (void)fclose(fp);
+    file_buf[nread] = '\0';
+    if (strcmp(file_buf, "HELLO_NVI_PTY\nSECOND_LINE\n") != 0) {
+        fprintf(stderr, "nvi unexpected file content: [%s]\n", file_buf);
+        return 19;
+    }
+    return 0;
+}
+
+int main(void)
+{
+    int rc = test_libcurses_pty();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = test_nvi_pty("/persist/vi_pty.txt");
+    if (rc != 0) {
+        return rc;
+    }
+    puts("CURSES_AND_NVI_PTY_OK");
+    return 0;
+}
+"""
+
+
+def _compile_curses_pty_probe(
+    repo_root: Path,
+    sysroot: Path,
+    nb_rootfs: Path,
+    nb_src: Path,
+    out_dir: Path,
+) -> Path:
+    cc = sysroot / "bin" / "micros-rv64-cc"
+    src = out_dir / "curses_pty_probe.c"
+    probe = out_dir / "curses_pty_probe"
+    src.write_text(CURSES_PTY_PROBE_C, encoding="ascii")
+    subprocess.run(
+        [
+            str(cc),
+            "-O2",
+            "-D__va_list=va_list",
+            "-include", "stdarg.h",
+            f"-I{nb_src / 'lib' / 'libcurses'}",
+            f"-I{nb_src / 'lib' / 'libterminfo'}",
+            str(src),
+            f"-L{nb_rootfs / 'lib'}",
+            "-lcurses",
+            "-lterminfo",
+            "-Wl,-rpath,/lib",
+            "-o",
+            str(probe),
+        ],
+        check=True,
+    )
+    build_upstream_pkgs._verify_rv64_softfloat_elf(probe, expect_pie=True)
+    os.chmod(probe, 0o755)
+    return probe
 
 
 DEMO_MAKEFILE = """\
@@ -98,6 +416,21 @@ def main(argv=None) -> int:
         demo_mk = root_tmp / "Makefile"
         demo_mk.write_text(DEMO_MAKEFILE, encoding="ascii")
 
+        jobs = max(1, min(4, os.cpu_count() or 2))
+        nb_rootfs = build_netbsd_userland.build_all(
+            repo_root=repo_root,
+            sysroot=args.sysroot.resolve(),
+            work_dir=work_dir,
+            cache_dir=cache_dir,
+            jobs=jobs,
+        )
+        nb_src = fetch_upstream.ensure_package(
+            repo_root, repo_root / "ports" / "upstream.json", "netbsd", cache_dir, work_dir / "src",
+        )
+        curses_probe = _compile_curses_pty_probe(
+            repo_root, args.sysroot.resolve(), nb_rootfs, nb_src, root_tmp,
+        )
+
         # Build standalone 64 MiB native ext2 root image directly from scratch (no mfs-root.seed.img).
         build_netbsd_os_image.build_netbsd_os_image(
             repo_root=repo_root,
@@ -108,8 +441,12 @@ def main(argv=None) -> int:
             cache_dir=cache_dir,
             size_mb=64,
             inode_count=8192,
-            jobs=max(1, min(4, os.cpu_count() or 2)),
-            extra_files=(("/usr/share/nbtest/Makefile", demo_mk, 0o644),),
+            jobs=jobs,
+            prebuilt_netbsd_rootfs=nb_rootfs,
+            extra_files=(
+                ("/usr/share/nbtest/Makefile", demo_mk, 0o644),
+                ("/usr/libexec/nbtest/curses_pty_probe", curses_probe, 0o755),
+            ),
         )
 
         boot1_cmds = (
@@ -290,6 +627,104 @@ def main(argv=None) -> int:
                 ),
             ),
             (
+                "readelf -d /lib/libcurses.so.9 | grep -q libterminfo.so.2 && readelf -d /usr/bin/vi | grep -q libcurses.so.9 && readelf -d /usr/bin/bzip2 | grep -q libbz2.so.1 && readelf -d /bin/less | grep -q libterminfo.so.2 && echo NB_M25_ELF_OK",
+                ("NB_M25_ELF_OK",),
+            ),
+            (
+                "tput -T vt100 cols && tput -T xterm-256color colors && infocmp -1 minix-3.0 | grep -q minix-3.0 && tabs -T vt100 -8 >/dev/null && [ \"$(TERM=vt100 clear | wc -c)\" -gt 0 ] && echo NB_M25_TI_OK",
+                (
+                    "80",
+                    "256",
+                    "NB_M25_TI_OK",
+                ),
+            ),
+            (
+                "printf 'myterm|custom,\\n\\tcolors#99,\\n' > /tmp/mt.ti && tic -o /tmp/mt.cdb /tmp/mt.ti && TERMINFO=/tmp/mt tput -T myterm colors && rm -f /tmp/mt.ti /tmp/mt.cdb && echo NB_M25_TIC_OK",
+                (
+                    "99",
+                    "NB_M25_TIC_OK",
+                ),
+            ),
+            (
+                "/usr/libexec/nbtest/curses_pty_probe && cat /persist/vi_pty.txt && echo NB_M25_PTY_OK",
+                (
+                    "CURSES_AND_NVI_PTY_OK",
+                    "HELLO_NVI_PTY",
+                    "SECOND_LINE",
+                    "NB_M25_PTY_OK",
+                ),
+            ),
+            (
+                "printf 'a\\nEX_OLD\\nEX_TWO\\n.\\n1s/OLD/NEW/\\nwq\\n' | TERM=vt100 ex -s /tmp/ex.txt >/dev/null 2>&1 && cat /tmp/ex.txt && rm -f /tmp/ex.txt && test -L /usr/bin/view && echo NB_M25_EX_OK",
+                (
+                    "EX_NEW",
+                    "EX_TWO",
+                    "NB_M25_EX_OK",
+                ),
+            ),
+            (
+                "printf 'BZIP2_PAYLOAD_123456\\n' > /tmp/bz.txt && bzip2 -k /tmp/bz.txt && bzcat /tmp/bz.txt.bz2 && rm /tmp/bz.txt && bunzip2 /tmp/bz.txt.bz2 && cat /tmp/bz.txt && rm -f /tmp/bz.txt && echo NB_M25_BZ2_OK",
+                (
+                    "BZIP2_PAYLOAD_123456",
+                    "BZIP2_PAYLOAD_123456",
+                    "NB_M25_BZ2_OK",
+                ),
+            ),
+            (
+                "echo '2^64' | bc && echo 'scale=4; 355/113' | bc && printf 'define(X,42)eval(X+8)\\n' | m4 && echo NB_M25_BCM4_OK",
+                (
+                    "18446744073709551616",
+                    "3.1415",
+                    "50",
+                    "NB_M25_BCM4_OK",
+                ),
+            ),
+            (
+                "printf '%%token A\\n%%%%\\ns: A;\\n' > /tmp/g.y && yacc -b /tmp/y /tmp/g.y && grep -q yyparse /tmp/y.tab.c && printf '%%%%\\n[a-z]+ ;\\n' | flex -o /tmp/l.c && grep -q yylex /tmp/l.c && rm -f /tmp/g.y /tmp/y.tab.c /tmp/l.c && echo NB_M25_YF_OK",
+                ("NB_M25_YF_OK",),
+            ),
+            (
+                "mandoc -T ascii /usr/share/man/man1/tput.1 | grep -q 'TPUT(1)' && man -c vi 2>/dev/null | grep -q 'VI(1)' && man -c bc 2>/dev/null | grep -q 'BC(1)' && echo NB_M25_MAN_OK",
+                ("NB_M25_MAN_OK",),
+            ),
+            (
+                "touch /tmp/flk.lck && flock /tmp /bin/true && (flock /tmp/flk.lck sh -c 'echo 1>/tmp/f.u; while [ ! -f /tmp/f.g ]; do :; done' & while [ ! -f /tmp/f.u ]; do :; done; ! flock -n /tmp/flk.lck /bin/true; r=$?; touch /tmp/f.g; wait; exit $r) && echo F1",
+                ("F1",),
+            ),
+            (
+                "flock -n /tmp/flk.lck /bin/true && rm -f /tmp/flk.lck /tmp/f.u /tmp/f.g && echo NB_M25_FLK_OK",
+                ("NB_M25_FLK_OK",),
+            ),
+            (
+                "printf 'a b\\nb c\\n' | tsort && jot 3 10 && printf 'alpha\\nbeta\\ngamma\\n' > /tmp/lk && look be /tmp/lk && printf 'a\\n' > /tmp/l1 && lam /tmp/l1 /tmp/l1 && printf 'x\\040y\\n' | unvis && rm -f /tmp/lk /tmp/l1 && echo NB_M25_UTL1_OK",
+                (
+                    "a",
+                    "b",
+                    "c",
+                    "10",
+                    "11",
+                    "12",
+                    "beta",
+                    "aa",
+                    "x y",
+                    "NB_M25_UTL1_OK",
+                ),
+            ),
+            (
+                "printf 'a 1\\nbb 22\\n' | column -t | wc -l | tr -d ' ' && printf 'int f(void){return 0;}\\n' > /tmp/t.c && ctags -f /tmp/tags /tmp/t.c && grep -q '^f' /tmp/tags && rm -f /tmp/t.c /tmp/tags && echo NB_M25_UTL2_OK",
+                (
+                    "2",
+                    "NB_M25_UTL2_OK",
+                ),
+            ),
+            (
+                "getopt ab: -a -b x && whereis vi | grep -q /usr/bin/vi && echo NB_M25_UTL3_OK",
+                (
+                    " -a -b x --",
+                    "NB_M25_UTL3_OK",
+                ),
+            ),
+            (
                 "sync && cd / && umount /run && echo RUN_UM_OK",
                 ("RUN_UM_OK",),
             ),
@@ -298,17 +733,25 @@ def main(argv=None) -> int:
         rc = _run_boot(args, disk, extra_disk, share_dir, boot1_cmds)
         if rc != 0:
             return rc
-        verify_host_ext2(disk, {"/persist/nb_build/report.txt": b"ZETA\nALPHA\nBETA\n"})
+        verify_host_ext2(
+            disk,
+            {
+                "/persist/nb_build/report.txt": b"ZETA\nALPHA\nBETA\n",
+                "/persist/vi_pty.txt": b"HELLO_NVI_PTY\nSECOND_LINE\n",
+            },
+        )
         print("# host ext2 verification (boot 1, NetBSD userland): PASS (e2fsck -fn 0 errors)")
 
         # Boot 2: verify persistence across cold reboot + bmake incremental up-to-date check.
         boot2_cmds = (
             (
-                "cmp /persist/nb_build/report.txt /persist/nb_build/copy.txt && cat /persist/nb_build/report.txt && echo NB_B2_PERSIST_OK",
+                "cmp /persist/nb_build/report.txt /persist/nb_build/copy.txt && cat /persist/nb_build/report.txt && cat /persist/vi_pty.txt && echo NB_B2_PERSIST_OK",
                 (
                     "ZETA",
                     "ALPHA",
                     "BETA",
+                    "HELLO_NVI_PTY",
+                    "SECOND_LINE",
                     "NB_B2_PERSIST_OK",
                 ),
             ),
@@ -331,7 +774,13 @@ def main(argv=None) -> int:
         rc = _run_boot(args, disk, extra_disk, share_dir, boot2_cmds)
         if rc != 0:
             return rc
-        verify_host_ext2(disk, {"/persist/nb_build/report.txt": b"ZETA\nALPHA\nBETA\n"})
+        verify_host_ext2(
+            disk,
+            {
+                "/persist/nb_build/report.txt": b"ZETA\nALPHA\nBETA\n",
+                "/persist/vi_pty.txt": b"HELLO_NVI_PTY\nSECOND_LINE\n",
+            },
+        )
         print("# host ext2 verification (boot 2, NetBSD userland): PASS (e2fsck -fn 0 errors)")
     return 0
 

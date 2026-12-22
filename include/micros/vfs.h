@@ -41,6 +41,8 @@ enum vfs_flock_command {
     VFS_FLOCK_OFD_GETLK = 4,
     VFS_FLOCK_OFD_SETLK = 5,
     VFS_FLOCK_OFD_SETLKW = 6,
+    VFS_FLOCK_BSD_SETLK = 7,
+    VFS_FLOCK_BSD_SETLKW = 8,
 };
 
 enum vfs_lock_type {

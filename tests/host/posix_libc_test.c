@@ -1407,6 +1407,15 @@ static bool test_shebang_parser(void)
         && !plibc_parse_shebang("#!/bin/sh\n", 10, false, interp, 4, arg, sizeof(arg), &has_arg)
         && !plibc_parse_shebang("#!/bin/sh -longarg\n", 19, false, interp, sizeof(interp), arg, 4, &has_arg)
     );
+    /* Case-insensitive substring search (strcasestr / plibc_strcasestr). */
+    const char *hay = "Hello NetBSD Mandoc World";
+    EXPECT_TRUE(plibc_strcasestr(hay, "") == hay);
+    EXPECT_TRUE(plibc_strcasestr(hay, "netbsd") == hay + 6);
+    EXPECT_TRUE(plibc_strcasestr(hay, "MANDOC") == hay + 13);
+    EXPECT_TRUE(plibc_strcasestr(hay, "world") == hay + 20);
+    EXPECT_TRUE(plibc_strcasestr(hay, "worlds") == NULL);
+    EXPECT_TRUE(plibc_strcasestr(hay, "xyz") == NULL);
+    EXPECT_TRUE(plibc_strcasestr(NULL, "a") == NULL && plibc_strcasestr("a", NULL) == NULL);
     return true;
 }
 

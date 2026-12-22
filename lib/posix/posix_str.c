@@ -281,6 +281,36 @@ void *plibc_bsearch(
     return NULL;
 }
 
+static int ps_ascii_tolower(unsigned char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (int)(c + ('a' - 'A')) : (int)c;
+}
+
+char *plibc_strcasestr(const char *haystack, const char *needle)
+{
+    if (haystack == NULL || needle == NULL) {
+        return NULL;
+    }
+    if (needle[0] == '\0') {
+        return (char *)(uintptr_t)haystack;
+    }
+    for (const char *h = haystack; *h != '\0'; ++h) {
+        size_t i = 0U;
+
+        while (
+            needle[i] != '\0'
+            && h[i] != '\0'
+            && ps_ascii_tolower((unsigned char)h[i]) == ps_ascii_tolower((unsigned char)needle[i])
+        ) {
+            ++i;
+        }
+        if (needle[i] == '\0') {
+            return (char *)(uintptr_t)h;
+        }
+    }
+    return NULL;
+}
+
 int plibc_getopt(
     int argc,
     char *const argv[],

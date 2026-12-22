@@ -431,3 +431,61 @@ int ioctl(int fd, unsigned long request, ...)
         return plibc_set_errno(ENOTTY);
     }
 }
+
+int openpty(
+    int *amaster,
+    int *aslave,
+    char *name,
+    const struct termios *termp,
+    const struct winsize *winp
+);
+
+int openpty(
+    int *amaster,
+    int *aslave,
+    char *name,
+    const struct termios *termp,
+    const struct winsize *winp
+)
+{
+    char slave_name[32];
+    int master;
+    int slave;
+    int rc;
+
+    if (amaster == NULL || aslave == NULL) {
+        return plibc_set_errno(EFAULT);
+    }
+    master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0) {
+        return -1;
+    }
+    if (grantpt(master) != 0 || unlockpt(master) != 0) {
+        int saved = errno;
+        (void)close(master);
+        return plibc_set_errno(saved);
+    }
+    rc = ptsname_r(master, slave_name, sizeof(slave_name));
+    if (rc != 0) {
+        (void)close(master);
+        return plibc_set_errno(rc);
+    }
+    slave = open(slave_name, O_RDWR | O_NOCTTY);
+    if (slave < 0) {
+        int saved = errno;
+        (void)close(master);
+        return plibc_set_errno(saved);
+    }
+    if (termp != NULL) {
+        (void)tcsetattr(slave, TCSANOW, termp);
+    }
+    if (winp != NULL) {
+        (void)tcsetwinsize(slave, winp);
+    }
+    if (name != NULL) {
+        strcpy(name, slave_name);
+    }
+    *amaster = master;
+    *aslave = slave;
+    return 0;
+}
