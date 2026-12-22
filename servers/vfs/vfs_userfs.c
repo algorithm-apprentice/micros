@@ -485,7 +485,7 @@ static bool ufs_build_abs_path(
         ufs_str_copy(joined, sizeof(joined), state->mounts[mid].target);
         pos = ufs_str_len(joined, sizeof(joined));
         if (rel[0] != '\0' && !(rel[0] == '/' && rel[1] == '\0')) {
-            size_t rlen = ufs_str_len(rel, 124U);
+            size_t rlen = ufs_str_len(rel, 96U);
 
             if (pos + rlen + 2U >= sizeof(joined)) {
                 return false;
@@ -867,33 +867,42 @@ static enum vfs_core_error ufs_complete_client_reply(
             }
             return ufs_reply_waiter_full(state, wslot, &act, io);
         }
+        uint32_t st_mode = resp->mode & (RAMFS_MODE_TYPE_MASK | RAMFS_MODE_PERMISSIONS);
+        uint64_t wire_size = resp->size;
+
+        if ((st_mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_DIRECTORY) {
+            wire_size = 0U;
+        } else if ((st_mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK) {
+            if (wire_size == 0U) {
+                wire_size = 1U;
+            } else if (wire_size > VFS_SYMLINK_MAX) {
+                wire_size = VFS_SYMLINK_MAX;
+            }
+        } else if (wire_size > MFS_FILE_SIZE_MAX) {
+            wire_size = MFS_FILE_SIZE_MAX;
+        }
         if (w.op == USERFS_OP_FSTAT && w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
             const struct vfs_open_file *of = &state->open_files[w.open_file_ref - 1U];
 
             if (of->state == VFS_OPEN_FILE_ACTIVE && of->virt_subkind == VFS_VIRT_SUB_USERFS
                 && of->special < VFS_USERFS_HANDLE_CAP) {
                 state->userfs_handles[of->special].size = resp->size;
-                state->userfs_handles[of->special].mode = resp->mode;
+                state->userfs_handles[of->special].mode = st_mode;
                 state->userfs_handles[of->special].uid = resp->uid;
                 state->userfs_handles[of->special].gid = resp->gid;
             }
         }
-        act.mode = resp->mode;
-        act.transferred_count = resp->size;
-        act.position = ino;
-        act.uid = resp->uid;
-        act.gid = resp->gid;
         if ((w.sub_flags & USERFS_SUB_STAT_INFO) != 0U && w.count == sizeof(struct vfs_stat_info)) {
             struct vfs_stat_info info;
 
             vfs_zero_bytes(&info, sizeof(info));
             info.ino = ino;
-            info.size = resp->size;
-            info.blocks = (resp->size + UINT64_C(511)) / UINT64_C(512);
+            info.size = wire_size;
+            info.blocks = (wire_size + UINT64_C(511)) / UINT64_C(512);
             info.atime_ns = (uint64_t)(resp->atime_sec > 0 ? resp->atime_sec : 0) * UINT64_C(1000000000);
             info.mtime_ns = (uint64_t)(resp->mtime_sec > 0 ? resp->mtime_sec : 0) * UINT64_C(1000000000);
             info.ctime_ns = (uint64_t)(resp->ctime_sec > 0 ? resp->ctime_sec : 0) * UINT64_C(1000000000);
-            info.mode = resp->mode;
+            info.mode = st_mode;
             info.nlink = resp->nlink != 0U ? resp->nlink : 1U;
             info.uid = resp->uid;
             info.gid = resp->gid;
@@ -901,8 +910,14 @@ static enum vfs_core_error ufs_complete_client_reply(
             info.dev = (uint32_t)w.mount_id;
             if (ufs_copy(io, w.endpoint, w.grant, w.grant_offset, &info, sizeof(info), true) != VFS_CLIENT_OK) {
                 act.result = VFS_RESULT_GRANT;
+                return ufs_reply_waiter_full(state, wslot, &act, io);
             }
         }
+        act.mode = st_mode;
+        act.transferred_count = wire_size;
+        act.position = ino;
+        act.uid = resp->uid;
+        act.gid = resp->gid;
         return ufs_reply_waiter_full(state, wslot, &act, io);
     }
 
@@ -1098,15 +1113,22 @@ static enum vfs_core_error ufs_complete_client_reply(
     case USERFS_OP_READLINK: {
         uint32_t n = resp->length;
 
-        if (n > USERFS_DATA_MAX) {
+        if (n == 0U || n > USERFS_DATA_MAX) {
             act.result = VFS_RESULT_IO;
             return ufs_reply_waiter_full(state, wslot, &act, io);
+        }
+        if (n > VFS_SYMLINK_MAX) {
+            n = VFS_SYMLINK_MAX;
         }
         if (n > w.count) {
             n = w.count;
         }
-        if (n > 0U && ufs_copy(io, w.endpoint, w.grant, w.grant_offset,
-                               (void *)(uintptr_t)resp->data, (size_t)n, true) != VFS_CLIENT_OK) {
+        if (n == 0U) {
+            act.result = VFS_RESULT_MALFORMED;
+            return ufs_reply_waiter_full(state, wslot, &act, io);
+        }
+        if (ufs_copy(io, w.endpoint, w.grant, w.grant_offset,
+                     (void *)(uintptr_t)resp->data, (size_t)n, true) != VFS_CLIENT_OK) {
             act.result = VFS_RESULT_GRANT;
             return ufs_reply_waiter_full(state, wslot, &act, io);
         }

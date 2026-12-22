@@ -1135,8 +1135,8 @@ struct vfs_fb_dev {
 };
 
 enum {
-    VFS_USERFS_HANDLE_CAP = 32,
-    VFS_USERFS_CWD_CAP = 16,
+    VFS_USERFS_HANDLE_CAP = 24,
+    VFS_USERFS_CWD_CAP = 8,
 };
 
 struct vfs_userfs_slot {
@@ -1167,14 +1167,14 @@ struct vfs_userfs_handle {
     uint64_t node_id;
     uint64_t size;
     uint64_t dir_cursor;
-    char rel_path[120];
+    char rel_path[96];
 };
 
 struct vfs_userfs_cwd {
     uint8_t in_use;
     uint8_t mount_id;
     uint16_t proc_slot;
-    char rel_path[124];
+    char rel_path[96];
 };
 
 struct vfs_state {

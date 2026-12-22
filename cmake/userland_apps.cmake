@@ -792,6 +792,31 @@ if(
                 user/chvt/chvt_main.c
             )
             target_compile_options(micros_chvt PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_iso9660d
+                iso9660d
+                lib/application/sef_lu.c
+                lib/fs/iso9660.c
+                user/fs/iso9660d.c
+            )
+            target_compile_options(micros_iso9660d PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_memfsd
+                memfsd
+                lib/application/sef_lu.c
+                lib/fs/memfs.c
+                user/fs/memfsd.c
+            )
+            target_compile_options(micros_memfsd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_ext2fsd
+                ext2fsd
+                lib/application/sef_lu.c
+                lib/fs/ext2.c
+                lib/fs/ext2_fs.c
+                user/fs/ext2fsd.c
+            )
+            target_compile_options(micros_ext2fsd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline;-Wframe-larger-than=2048>)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(
                     micros_lu_fail_probe
@@ -1080,6 +1105,9 @@ if(
                     micros_inputd
                     micros_fbctl
                     micros_chvt
+                    micros_iso9660d
+                    micros_memfsd
+                    micros_ext2fsd
                     micros_ldso
                     micros_sysroot
                 )
