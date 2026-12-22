@@ -354,7 +354,13 @@ static enum vfs_core_error wake_vt_waitactive(
             continue;
         }
         w = &state->waiters[p].dev;
-        if (w->req_type == VFS_MESSAGE_TTY_IOCTL && w->fb_op == active_vt) {
+        if (
+            w->req_type == VFS_MESSAGE_TTY_IOCTL
+            && w->special >= VFS_VIRT_DEV_TTY0
+            && w->special <= VFS_VIRT_DEV_TTY4
+            && w->fb_req_id == 0U
+            && w->fb_op == active_vt
+        ) {
             if (reply_waiter(state, p, VFS_RESULT_OK, 0U, io) != VFS_CORE_OK) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -447,13 +453,16 @@ static enum vfs_core_error fail_pending_fb_client(struct vfs_state *state, const
 {
     if (state->fb_dev.req_active && state->fb_dev.req_waiter_slot != 0U) {
         size_t slot = (size_t)(state->fb_dev.req_waiter_slot - 1U);
+        uint32_t req_id = state->fb_dev.req.req_id;
 
         state->fb_dev.req_active = false;
         state->fb_dev.req_dispatched = false;
         state->fb_dev.req_waiter_slot = 0U;
         if (slot < VFS_PROCESS_CAPACITY
             && state->processes[slot].state == VFS_PROCESS_ACTIVE
-            && state->processes[slot].waiter_kind == VFS_WAITER_DEV) {
+            && state->processes[slot].waiter_kind == VFS_WAITER_DEV
+            && state->waiters[slot].dev.special == VFS_VIRT_DEV_FB0
+            && state->waiters[slot].dev.fb_req_id == req_id) {
             return reply_waiter(state, slot, VFS_RESULT_IO, 0U, io);
         }
     }
@@ -767,7 +776,9 @@ enum vfs_core_error vfs_fb_input_transfer(
                 state->fb_dev.req_waiter_slot = 0U;
                 if (wslot < VFS_PROCESS_CAPACITY
                     && state->processes[wslot].state == VFS_PROCESS_ACTIVE
-                    && state->processes[wslot].waiter_kind == VFS_WAITER_DEV) {
+                    && state->processes[wslot].waiter_kind == VFS_WAITER_DEV
+                    && state->waiters[wslot].dev.special == VFS_VIRT_DEV_FB0
+                    && state->waiters[wslot].dev.fb_req_id == resp->req_id) {
                     struct vfs_dev_waiter *w = &state->waiters[wslot].dev;
 
                     if (cli_res == VFS_RESULT_OK) {
@@ -1276,6 +1287,10 @@ enum vfs_core_error vfs_fb_input_ioctl(
         if (cmd == VFS_TTY_IOCTL_TCFLSH) {
             uint64_t sel = request->grant_offset;
 
+            if (sel > 2U) {
+                vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+                return VFS_CORE_OK;
+            }
             if (sel == 0U || sel == 2U) {
                 tty_ldisc_flush_input(&vt->line);
             }

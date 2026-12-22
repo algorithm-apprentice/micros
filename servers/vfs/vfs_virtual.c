@@ -2517,7 +2517,7 @@ static bool get_virtual_dirent(
         {"pts", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000002)},
         {"mapper", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000003)},
         {"input", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000039)},
-        {"fb0", VFS_MODE_CHAR | UINT32_C(0660), (UINT64_C(1) << 32) | UINT64_C(0x7f00003a)},
+        {"fb0", VFS_MODE_CHAR | UINT32_C(0600), (UINT64_C(1) << 32) | UINT64_C(0x7f00003a)},
         {"tty0", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003c)},
         {"tty1", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003d)},
         {"tty2", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003e)},
@@ -2776,7 +2776,7 @@ static bool get_virtual_dirent(
         }
         if (index == 2) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f00003b);
-            *mode_out = VFS_MODE_CHAR | UINT32_C(0644);
+            *mode_out = VFS_MODE_CHAR | UINT32_C(0600);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "event0");
             return true;
         }

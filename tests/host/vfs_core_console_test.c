@@ -1599,6 +1599,69 @@ static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *con
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_NO_SPACE);
 
+        /* Regression: VT_ACTIVATE 4 must NOT wake a parked FBIOPUT_VSCREENINFO (FB_DRV_OP_SET_VAR==4) waiter! */
+        {
+            struct fb_var_screeninfo set_v = got_var;
+            uint32_t drv_tty0;
+            static const uint8_t p_tty0_r[] = "/dev/tty0";
+
+            set_v.xres = 320U;
+            set_v.yres = 240U;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ,
+                (const uint8_t *)&set_v, sizeof(set_v)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+            req.descriptor = fd_fb0; req.command = VFS_TTY_IOCTL_FB_PUT_VAR;
+            req.grant = g1; req.count = sizeof(set_v); req.reply_token = 0x779U;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && !action.active && context->state.fb_dev.req_active);
+
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_tty0_r, sizeof(p_tty0_r)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+            req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_tty0_r);
+            req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            drv_tty0 = action.descriptor;
+
+            req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+            req.source = drv_ep; req.descriptor = drv_tty0;
+            req.command = VFS_TTY_IOCTL_VT_ACTIVATE; req.grant_offset = 4U;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            /* Parked FBIOPUT_VSCREENINFO waiter must still be active and untouched! */
+            size_t aslot = context->state.fb_dev.req_waiter_slot - 1U;
+            EXPECT_TRUE(context->state.fb_dev.req_active
+                        && context->state.fb_dev.req_waiter_slot != 0U
+                        && context->state.processes[aslot].waiter_kind == VFS_WAITER_DEV
+                        && context->state.waiters[aslot].dev.special == VFS_VIRT_DEV_FB0);
+
+            /* Driver reads & completes the FBIOPUT_VSCREENINFO request cleanly */
+            g2 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(struct fb_driver_req)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g2; req.count = sizeof(struct fb_driver_req);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            memcpy(&dreq, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(dreq));
+            EXPECT_TRUE(dreq.op == FB_DRV_OP_SET_VAR);
+            reg.req_id = dreq.req_id;
+            reg.op = FB_DRV_OP_SET_VAR;
+            reg.status = 0;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+            req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g1; req.count = sizeof(reg);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK && !context->state.fb_dev.req_active
+                        && context->state.processes[aslot].waiter_kind == VFS_WAITER_NONE);
+        }
+
         /* Second write parked while driver closes /proc/fb_driver -> immediate EIO wake! */
         g1 = vfs_test_fixture_add_application_grant(
             &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, px, 4U
