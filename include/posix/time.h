@@ -11,6 +11,7 @@ struct sigevent;
 #define CLOCK_PROCESS_CPUTIME_ID 2
 #define CLOCK_THREAD_CPUTIME_ID 3
 
+#define TIMER_RELTIME 0
 #define TIMER_ABSTIME 1
 #define CLOCKS_PER_SEC ((clock_t)1000000L)
 #define TIME_UTC 1
