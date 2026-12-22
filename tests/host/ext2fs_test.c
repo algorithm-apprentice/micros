@@ -295,6 +295,35 @@ static bool test_ext2_fs_full_lifecycle(void)
     ext2_fs_handle_request(&fs2, &io, &req, &resp);
     CHECK(resp.status == USERFS_ERR_RANGE);
 
+    /* Symlink traversal enforces X_OK on 0700 dir, while root chown inside 0700 dir succeeds */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0700U; strcpy(req.path, "/priv");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_CREATE;
+    req.mode = 0644U; strcpy(req.path, "/priv/secret.txt");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_SYMLINK; strcpy(req.path, "/pub_link"); strcpy(req.path2, "/priv/secret.txt");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT; req.uid = 1000U; req.gid = 1000U; strcpy(req.path, "/pub_link");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.uid = 1000U; req.gid = 1000U;
+    req.open_flags = USERFS_OPEN_READ; strcpy(req.path, "/pub_link");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_SETATTR; req.flags = USERFS_SETATTR_UID | USERFS_SETATTR_GID;
+    req.uid = 1000U; req.gid = 1000U; strcpy(req.path, "/priv/secret.txt");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.uid == 1000U && resp.gid == 1000U);
+
     /* Read-only mount rejects writes with EROFS */
     CHECK(ext2_fs_mount(&fs2, &io, sizeof(disk.bytes), true));
     memset(&req, 0, sizeof(req));

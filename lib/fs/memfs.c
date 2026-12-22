@@ -447,6 +447,8 @@ static int32_t mf_follow_node(
     struct memfs_state *fs,
     uint32_t start_dir,
     uint32_t nid,
+    uint32_t uid,
+    uint32_t gid,
     uint32_t *node_out
 )
 {
@@ -483,6 +485,9 @@ static int32_t mf_follow_node(
             clen = i - start;
             if (!mf_is_dir(&fs->nodes[cur - 1U])) {
                 return USERFS_ERR_NOTDIR;
+            }
+            if (!mf_perm_ok(uid, gid, &fs->nodes[cur - 1U], 1U)) {
+                return USERFS_ERR_ACCESS;
             }
             cur_dir = cur;
             if (clen == 1U && tgt[start] == '.') {
@@ -538,7 +543,7 @@ static int32_t mf_resolve_path(
     }
     nid = d->child_id;
     if (follow_final && mf_is_symlink(&fs->nodes[nid - 1U])) {
-        rc = mf_follow_node(fs, parent, nid, &nid);
+        rc = mf_follow_node(fs, parent, nid, uid, gid, &nid);
         if (rc != USERFS_OK) {
             return rc;
         }
@@ -667,7 +672,7 @@ void memfs_handle_request(
                 resp->status = USERFS_ERR_LOOP;
                 return;
             }
-            rc = mf_follow_node(fs, pid, nid, &nid);
+            rc = mf_follow_node(fs, pid, nid, req->uid, req->gid, &nid);
             if (rc != USERFS_OK) {
                 resp->status = rc;
                 return;
@@ -1131,7 +1136,12 @@ void memfs_handle_request(
             }
             nid = (uint32_t)req->node_id;
         } else {
-            rc = mf_resolve_path(fs, req->path, req->uid, req->gid,
+            uint32_t call_uid = (req->flags & (USERFS_SETATTR_UID | USERFS_SETATTR_GID)) != 0U
+                ? 0U : req->uid;
+            uint32_t call_gid = (req->flags & (USERFS_SETATTR_UID | USERFS_SETATTR_GID)) != 0U
+                ? 0U : req->gid;
+
+            rc = mf_resolve_path(fs, req->path, call_uid, call_gid,
                                  (req->flags & USERFS_FLAG_NOFOLLOW) == 0U, &nid);
             if (rc != USERFS_OK) {
                 resp->status = rc;

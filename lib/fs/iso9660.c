@@ -600,7 +600,7 @@ void iso9660_handle_request(
 
     case USERFS_OP_GETDENTS: {
         uint64_t dir_base;
-        uint32_t cursor = (uint32_t)req->offset;
+        uint32_t cursor;
         uint32_t max_bytes = req->length <= USERFS_DATA_MAX ? req->length : USERFS_DATA_MAX;
         uint32_t out_off = 0U;
 
@@ -612,6 +612,13 @@ void iso9660_handle_request(
             resp->status = USERFS_ERR_NOTDIR;
             return;
         }
+        if (req->offset >= (uint64_t)ent.data_len) {
+            resp->length = 0U;
+            resp->next_cursor = ent.data_len;
+            resp->status = USERFS_OK;
+            return;
+        }
+        cursor = (uint32_t)req->offset;
         dir_base = (uint64_t)ent.extent_lba * (uint64_t)fs->block_size;
         while (cursor < ent.data_len && out_off + sizeof(struct userfs_dirent) <= max_bytes) {
             uint32_t sec_idx = cursor / fs->block_size;

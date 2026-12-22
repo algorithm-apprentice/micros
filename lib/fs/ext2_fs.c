@@ -1164,6 +1164,8 @@ static int32_t e2_follow_inode(
     const struct ext2_fs_io *io,
     uint32_t start_dir,
     uint32_t ino,
+    uint32_t uid,
+    uint32_t gid,
     uint32_t *ino_out
 )
 {
@@ -1220,6 +1222,9 @@ static int32_t e2_follow_inode(
             if (!e2_is_dir(&fs->ino1)) {
                 return USERFS_ERR_NOTDIR;
             }
+            if (!e2_perm_ok(uid, gid, &fs->ino1, 1U)) {
+                return USERFS_ERR_ACCESS;
+            }
             cur_dir = cur;
             rc = e2_dir_lookup(fs, io, &fs->ino1, tgt + start, clen, &next_ino);
             if (rc != USERFS_OK) {
@@ -1266,7 +1271,7 @@ static int32_t e2_resolve_path(
             return USERFS_ERR_IO;
         }
         if (e2_is_symlink(&fs->ino0)) {
-            rc = e2_follow_inode(fs, io, pino, ino, &ino);
+            rc = e2_follow_inode(fs, io, pino, ino, uid, gid, &ino);
             if (rc != USERFS_OK) {
                 return rc;
             }
@@ -1442,7 +1447,7 @@ void ext2_fs_handle_request(
                 resp->status = USERFS_ERR_LOOP;
                 return;
             }
-            rc = e2_follow_inode(fs, io, pino, ino, &ino);
+            rc = e2_follow_inode(fs, io, pino, ino, req->uid, req->gid, &ino);
             if (rc != USERFS_OK) {
                 resp->status = rc;
                 return;
@@ -2228,7 +2233,12 @@ void ext2_fs_handle_request(
             }
             ino = (uint32_t)req->node_id;
         } else {
-            rc = e2_resolve_path(fs, io, req->path, req->uid, req->gid,
+            uint32_t call_uid = (req->flags & (USERFS_SETATTR_UID | USERFS_SETATTR_GID)) != 0U
+                ? 0U : req->uid;
+            uint32_t call_gid = (req->flags & (USERFS_SETATTR_UID | USERFS_SETATTR_GID)) != 0U
+                ? 0U : req->gid;
+
+            rc = e2_resolve_path(fs, io, req->path, call_uid, call_gid,
                                  (req->flags & USERFS_FLAG_NOFOLLOW) == 0U, &ino);
             if (rc != USERFS_OK) {
                 resp->status = rc;

@@ -200,6 +200,37 @@ static bool test_memfs_crud_and_sef_serialization(void)
     memfs_handle_request(&fs, &req, &resp);
     CHECK(resp.status == USERFS_OK && resp.size < 16384U);
 
+    /* Symlink traversal enforces X_OK on 0700 dir, while root chown inside 0700 dir succeeds */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0700U; strcpy(req.path, "/priv");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_CREATE;
+    req.mode = 0644U; strcpy(req.path, "/priv/secret.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_SYMLINK; strcpy(req.path, "/pub_link"); strcpy(req.path2, "/priv/secret.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    /* Non-root following /pub_link into 0700 /priv must get EACCES */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT; req.uid = 1000U; req.gid = 1000U; strcpy(req.path, "/pub_link");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.uid = 1000U; req.gid = 1000U;
+    req.open_flags = USERFS_OPEN_READ; strcpy(req.path, "/pub_link");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+    /* Root chown("/priv/secret.txt", 1000, 1000) succeeds despite /priv being 0700 */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_SETATTR; req.flags = USERFS_SETATTR_UID | USERFS_SETATTR_GID;
+    req.uid = 1000U; req.gid = 1000U; strcpy(req.path, "/priv/secret.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.uid == 1000U && resp.gid == 1000U);
+
     return true;
 }
 
