@@ -445,9 +445,6 @@ NETBSD_USRBIN_SYMLINKS: tuple[tuple[str, str], ...] = (
     ("bzcat", "bzip2"),
     ("lex", "flex"),
     ("man", "mandoc"),
-    ("apropos", "mandoc"),
-    ("whatis", "mandoc"),
-    ("makewhatis", "mandoc"),
 )
 
 # Authentic unmodified NetBSD 10 manual pages installed under /usr/share/man/man1/.

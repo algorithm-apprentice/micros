@@ -146,7 +146,7 @@ enum app_client_error app_spawn(
         || environment_count != 1
         || environment == NULL
         || (strcmp(environment[0], "PATH=/bin") != 0
-            && strcmp(environment[0], "PATH=/bin:/sbin") != 0)
+            && strcmp(environment[0], "PATH=/bin:/sbin:/usr/bin") != 0)
         || descriptor_action_count != 3
         || descriptor_actions == NULL
         || result == NULL
