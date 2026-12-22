@@ -9,12 +9,12 @@ enum {
     VFS_VFAT_DIR_MAX_CLUSTERS = 1024,
 };
 
-static uint8_t vfat_sec0[FAT32_SECTOR_SIZE];
-static uint8_t vfat_sec1[FAT32_SECTOR_SIZE];
-static uint8_t vfat_fat_sec[FAT32_SECTOR_SIZE];
-static uint8_t vfat_lfn_entries[FAT32_MAX_LFN_ENTRIES + 1U][FAT32_DIRENT_SIZE];
-static char vfat_scan_name[VFS_NAME_MAX + 1U];
-static char vfat_lfn_accum[264];
+#define vfat_sec0        (vfs_fs_scratch_arena.vfat.sec0)
+#define vfat_sec1        (vfs_fs_scratch_arena.vfat.sec1)
+#define vfat_fat_sec     (vfs_fs_scratch_arena.vfat.fat_sec)
+#define vfat_lfn_entries (vfs_fs_scratch_arena.vfat.lfn_entries)
+#define vfat_scan_name   (vfs_fs_scratch_arena.vfat.scan_name)
+#define vfat_lfn_accum   (vfs_fs_scratch_arena.vfat.lfn_accum)
 
 static uint16_t vf_r16(const uint8_t *p)
 {

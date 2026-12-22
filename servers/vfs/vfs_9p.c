@@ -18,10 +18,10 @@ enum {
     VFS_9P_BUF_SIZE = P9_MAX_MESSAGE_SIZE,
 };
 
-/* Shared static 9P wire buffers keep VFS's 4 KiB service stack bounded.
+/* Shared static 9P wire buffers (in vfs_fs_scratch_arena) keep VFS's 4 KiB service stack bounded.
  * VFS is single-threaded and non-reentrant. */
-static uint8_t p9_tx_buf[VFS_9P_BUF_SIZE];
-static uint8_t p9_rx_buf[VFS_9P_BUF_SIZE];
+#define p9_tx_buf (vfs_fs_scratch_arena.p9.tx_buf)
+#define p9_rx_buf (vfs_fs_scratch_arena.p9.rx_buf)
 
 static bool p9_str_eq(const char *a, const char *b)
 {

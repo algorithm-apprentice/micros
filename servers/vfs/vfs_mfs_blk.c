@@ -2,20 +2,16 @@
 
 #include "micros/mfs.h"
 
-/* Shared static 4 KiB scratch buffers and inode slots keep VFS's 4 KiB service stack bounded.
+/* Shared static 4 KiB scratch buffers (in vfs_fs_scratch_arena) keep VFS's 4 KiB stack bounded.
  * VFS is single-threaded and MFS_BLK is strictly non-reentrant. */
-static union {
-    uint8_t bytes[MFS_BLOCK_SIZE];
-    struct mfs_superblock sb;
-    struct mfs_disk_inode inodes[MFS_BLOCK_SIZE / sizeof(struct mfs_disk_inode)];
-    struct mfs_dirent dirents[MFS_DIRENTS_PER_BLOCK];
-    uint32_t ptrs[MFS_INDIRECT_ENTRIES];
-} mfsb_blk0, mfsb_blk1, mfsb_blk2;
-static struct mfs_disk_inode mfsb_ino_main;
-static struct mfs_disk_inode mfsb_ino_aux0;
-static struct mfs_disk_inode mfsb_ino_aux1;
-static struct mfs_disk_inode mfsb_ino_aux2;
-static struct mfs_disk_inode mfsb_ino_helper;
+#define mfsb_blk0       (vfs_fs_scratch_arena.mfsb.blk0)
+#define mfsb_blk1       (vfs_fs_scratch_arena.mfsb.blk1)
+#define mfsb_blk2       (vfs_fs_scratch_arena.mfsb.blk2)
+#define mfsb_ino_main   (vfs_fs_scratch_arena.mfsb.ino_main)
+#define mfsb_ino_aux0   (vfs_fs_scratch_arena.mfsb.ino_aux0)
+#define mfsb_ino_aux1   (vfs_fs_scratch_arena.mfsb.ino_aux1)
+#define mfsb_ino_aux2   (vfs_fs_scratch_arena.mfsb.ino_aux2)
+#define mfsb_ino_helper (vfs_fs_scratch_arena.mfsb.ino_helper)
 
 static uint64_t mfsb_fnv1a(const void *data, size_t len)
 {

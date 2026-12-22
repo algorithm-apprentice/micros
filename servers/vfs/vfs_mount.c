@@ -1,5 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
+union vfs_fs_scratch vfs_fs_scratch_arena;
+
 static bool mount_str_eq(const char *a, const char *b)
 {
     size_t i = 0U;

@@ -4,6 +4,60 @@
 #include "servers/vfs/vfs_core.h"
 #include "servers/vfs/vfs_sandbox.h"
 #include "micros/mfs.h"
+#include "micros/p9_wire.h"
+
+/*
+ * Shared single-threaded scratch arena for mutually-exclusive secondary FS backends
+ * (ext2, 9p, mfs_blk, vfat; ADR-0273). VFS is single-threaded and vfs_blk forbids
+ * loop/crypt backing on secondary FS mounts, so these four arenas never overlap.
+ */
+union vfs_mfsb_blk_scratch {
+    uint8_t bytes[MFS_BLOCK_SIZE];
+    struct mfs_superblock sb;
+    struct mfs_disk_inode inodes[MFS_BLOCK_SIZE / sizeof(struct mfs_disk_inode)];
+    struct mfs_dirent dirents[MFS_DIRENTS_PER_BLOCK];
+    uint32_t ptrs[MFS_INDIRECT_ENTRIES];
+};
+
+union vfs_fs_scratch {
+    struct {
+        uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
+        uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
+        uint8_t blk2[EXT2_MAX_BLOCK_SIZE];
+        uint8_t blk3[EXT2_MAX_BLOCK_SIZE];
+        uint8_t ind_free_buf[EXT2_MAX_BLOCK_SIZE];
+        uint8_t sb_buf[EXT2_SUPER_SIZE];
+        struct ext2_inode ino_main;
+        struct ext2_inode ino_aux0;
+        struct ext2_inode ino_aux1;
+        struct ext2_inode ino_aux2;
+        char name_tmp[VFS_NAME_MAX + 1U];
+    } ext2;
+    struct {
+        uint8_t tx_buf[P9_MAX_MESSAGE_SIZE];
+        uint8_t rx_buf[P9_MAX_MESSAGE_SIZE];
+    } p9;
+    struct {
+        union vfs_mfsb_blk_scratch blk0;
+        union vfs_mfsb_blk_scratch blk1;
+        union vfs_mfsb_blk_scratch blk2;
+        struct mfs_disk_inode ino_main;
+        struct mfs_disk_inode ino_aux0;
+        struct mfs_disk_inode ino_aux1;
+        struct mfs_disk_inode ino_aux2;
+        struct mfs_disk_inode ino_helper;
+    } mfsb;
+    struct {
+        uint8_t sec0[FAT32_SECTOR_SIZE];
+        uint8_t sec1[FAT32_SECTOR_SIZE];
+        uint8_t fat_sec[FAT32_SECTOR_SIZE];
+        uint8_t lfn_entries[FAT32_MAX_LFN_ENTRIES + 1U][FAT32_DIRENT_SIZE];
+        char scan_name[VFS_NAME_MAX + 1U];
+        char lfn_accum[264];
+    } vfat;
+};
+
+extern union vfs_fs_scratch vfs_fs_scratch_arena;
 
 #define VFS_RAMFS_ROOT_NODE \
     UINT64_C(0x0000000100000000)
