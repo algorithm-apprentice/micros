@@ -643,7 +643,7 @@ static enum vfs_core_error validate_processes(
                 VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->waiter_kind > VFS_WAITER_SOCKET
+            || process->waiter_kind > VFS_WAITER_DEV
             || (process->bg_ttin_pending != (process->waiter_kind == VFS_WAITER_BG_JOB))
             || process->ngroups > PM_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0

@@ -180,6 +180,7 @@ int main(int argc, char **argv)
             return 2;
         }
         req.op = PCI_BUS_OP_ENABLE_BAR0;
+        req.reg_offset = 0U;
         if (pci_call(&req, &hdr, NULL, 0U) != 0) {
             return 1;
         }
@@ -189,6 +190,30 @@ int main(int argc, char **argv)
         }
         (void)printf("pci %s bar0=0x%llx size=0x%x\n",
                      argv[2], (unsigned long long)hdr.aux64, (unsigned)hdr.value);
+        return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "--enable-bar") == 0) {
+        if (
+            argc != 4
+            || !pci_bus_parse_bdf(argv[2], &req.bus, &req.dev, &req.func)
+            || argv[3][0] < '0' || argv[3][0] > '5' || argv[3][1] != '\0'
+        ) {
+            (void)fprintf(stderr, "usage: lspci --enable-bar BB:DD.F <0..5>\n");
+            return 2;
+        }
+        req.op = PCI_BUS_OP_ENABLE_BAR0;
+        req.reg_offset = (uint32_t)(argv[3][0] - '0');
+        if (pci_call(&req, &hdr, NULL, 0U) != 0) {
+            return 1;
+        }
+        if (hdr.status != PCI_BUS_OK) {
+            (void)fprintf(stderr, "lspci: enable-bar %s %s: %s\n",
+                          argv[2], argv[3], status_str(hdr.status));
+            return 1;
+        }
+        (void)printf("pci %s bar%u=0x%llx size=0x%x\n",
+                     argv[2], (unsigned)req.reg_offset,
+                     (unsigned long long)hdr.aux64, (unsigned)hdr.value);
         return 0;
     }
     if (argc >= 2 && strcmp(argv[1], "--rescan") == 0) {

@@ -747,10 +747,78 @@ bool vfs_perf_ctl_parse(
     uint64_t *target_pid_out
 );
 
-void vfs_virtual_release(
+enum vfs_core_error vfs_virtual_release(
     struct vfs_state *state,
     const struct vfs_open_file *slot_ptr,
-    const struct vfs_open_file *closing
+    const struct vfs_open_file *closing,
+    const struct vfs_io *io
+);
+
+bool vfs_fb_input_is_special(uint16_t special);
+
+void vfs_fb_input_open(
+    struct vfs_state *state,
+    size_t process_slot,
+    size_t descriptor,
+    size_t open_file_slot,
+    uint16_t special,
+    uint32_t mode,
+    const struct vfs_request *request,
+    struct vfs_result_action *action
+);
+
+enum vfs_core_error vfs_fb_input_transfer(
+    struct vfs_state *state,
+    size_t process_slot,
+    struct vfs_open_file *open_file,
+    bool is_write,
+    bool is_positional,
+    uint64_t explicit_offset,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+);
+
+enum vfs_core_error vfs_fb_input_ioctl(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_open_file *file,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+);
+
+void vfs_fb_input_poll_ready(
+    const struct vfs_state *state,
+    const struct vfs_open_file *file,
+    bool *in_ready_out,
+    bool *out_ready_out
+);
+
+enum vfs_core_error vfs_fb_input_cancel_waiter(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_io *io,
+    bool notify_interrupted
+);
+
+enum vfs_core_error vfs_fb_input_on_close(
+    struct vfs_state *state,
+    const struct vfs_open_file *slot_ptr,
+    const struct vfs_open_file *closing,
+    const struct vfs_io *io
+);
+
+enum vfs_core_error vfs_fb_input_on_process_exit(
+    struct vfs_state *state,
+    endpoint_t exiting_ep,
+    const struct vfs_io *io
+);
+
+size_t vfs_fb_input_format_proc_vt(
+    const struct vfs_state *state,
+    char *buf,
+    size_t cap
 );
 
 enum vfs_core_error vfs_socket_handle(

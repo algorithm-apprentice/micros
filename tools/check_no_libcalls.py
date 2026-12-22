@@ -17,6 +17,8 @@ TARGET_SUBTREES = (
     ("micros_vm_server.dir", ("servers", "lib/virtio")),
     ("micros_virtio_rngd.dir", ("lib/virtio",)),
     ("micros_xhcid.dir", ("lib/xhci",)),
+    ("micros_fbd.dir", ("lib/fb",)),
+    ("micros_inputd.dir", ("lib/virtio",)),
 )
 
 

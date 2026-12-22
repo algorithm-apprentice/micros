@@ -69,7 +69,9 @@ static int terminal_operation(
     }
     if (error == APP_CLIENT_OK && result.result == VFS_RESULT_OK) {
         if (output != NULL) {
-            bool string = command == VFS_TTY_IOCTL_TTYNAME || command == VFS_TTY_IOCTL_PTSNAME;
+            bool string = command == VFS_TTY_IOCTL_TTYNAME
+                || command == VFS_TTY_IOCTL_PTSNAME
+                || command == VFS_TTY_IOCTL_EV_GET_NAME;
 
             if (result.count == 0 || result.count > size || result.position != 0
                 || (string ? client->page[result.count - 1] != 0 : result.count != size)) {
@@ -361,6 +363,69 @@ int ioctl(int fd, unsigned long request, ...)
             *qsize = 1024;
         }
         return 0;
+    }
+    case VT_GETSTATE: {
+        va_start(arguments, request);
+        struct vt_stat *st = va_arg(arguments, struct vt_stat *);
+        va_end(arguments);
+        if (st == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        return terminal_operation(fd, VFS_TTY_IOCTL_VT_GETSTATE, 0, NULL, st, sizeof(*st), NULL);
+    }
+    case VT_ACTIVATE:
+    case VT_WAITACTIVE: {
+        va_start(arguments, request);
+        int vt_num = va_arg(arguments, int);
+        va_end(arguments);
+        if (vt_num <= 0) {
+            return plibc_set_errno(EINVAL);
+        }
+        return terminal_operation(
+            fd,
+            request == VT_ACTIVATE ? VFS_TTY_IOCTL_VT_ACTIVATE : VFS_TTY_IOCTL_VT_WAITACTIVE,
+            (uint64_t)(unsigned int)vt_num,
+            NULL,
+            NULL,
+            0,
+            NULL
+        );
+    }
+    case FBIOGET_FSCREENINFO: {
+        va_start(arguments, request);
+        struct fb_fix_screeninfo *fix = va_arg(arguments, struct fb_fix_screeninfo *);
+        va_end(arguments);
+        if (fix == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        return terminal_operation(fd, VFS_TTY_IOCTL_FB_GET_FIX, 0, NULL, fix, sizeof(*fix), NULL);
+    }
+    case FBIOGET_VSCREENINFO: {
+        va_start(arguments, request);
+        struct fb_var_screeninfo *var = va_arg(arguments, struct fb_var_screeninfo *);
+        va_end(arguments);
+        if (var == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        return terminal_operation(fd, VFS_TTY_IOCTL_FB_GET_VAR, 0, NULL, var, sizeof(*var), NULL);
+    }
+    case FBIOPUT_VSCREENINFO: {
+        va_start(arguments, request);
+        const struct fb_var_screeninfo *var = va_arg(arguments, const struct fb_var_screeninfo *);
+        va_end(arguments);
+        if (var == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        return terminal_operation(fd, VFS_TTY_IOCTL_FB_PUT_VAR, 0, var, NULL, sizeof(*var), NULL);
+    }
+    case EVIOCGNAME_64: {
+        va_start(arguments, request);
+        char *buf = va_arg(arguments, char *);
+        va_end(arguments);
+        if (buf == NULL) {
+            return plibc_set_errno(EFAULT);
+        }
+        return terminal_operation(fd, VFS_TTY_IOCTL_EV_GET_NAME, 0, NULL, buf, 64U, NULL);
     }
     default:
         return plibc_set_errno(ENOTTY);

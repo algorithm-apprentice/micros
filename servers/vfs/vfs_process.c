@@ -107,6 +107,8 @@ static enum vfs_core_error release_process_owned_state(
     if (vfs_flock_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_poll_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_socket_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
+        || vfs_fb_input_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
+        || vfs_fb_input_on_process_exit(state, endpoint, io) != VFS_CORE_OK
         || vfs_pty_cancel(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != VFS_CORE_OK
         || release_process_descriptors(
@@ -372,6 +374,8 @@ static bool vfs_state_names_process(
         || vfs_endpoint_has_any_pending(state, endpoint)
         || state->spawn.parent_endpoint == endpoint
         || state->spawn.child_endpoint == endpoint
+        || state->fb_dev.driver_ep == endpoint
+        || state->input_dev.driver_ep == endpoint
     );
 }
 
@@ -560,6 +564,10 @@ enum vfs_core_error vfs_process_interrupt(
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_SOCKET) {
         if (vfs_socket_cancel_waiter(state, process_slot, io, true) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_DEV) {
+        if (vfs_fb_input_cancel_waiter(state, process_slot, io, true) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_PIPE) {

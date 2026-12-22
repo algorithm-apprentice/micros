@@ -355,8 +355,7 @@ enum vfs_core_error vfs_release_open_file_reference(
     case VFS_OBJECT_CHARDEV:
         return VFS_CORE_OK;
     case VFS_OBJECT_VIRTUAL:
-        vfs_virtual_release(state, open_file, &closing);
-        return VFS_CORE_OK;
+        return vfs_virtual_release(state, open_file, &closing, io);
     case VFS_OBJECT_NONE:
         break;
     }

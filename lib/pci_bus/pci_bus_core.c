@@ -239,6 +239,73 @@ int32_t pci_bus_release(
     return PCI_BUS_OK;
 }
 
+int32_t pci_bus_enable_bar(
+    struct pci_bus_state *st,
+    const struct pcie_ops *ops,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func,
+    uint8_t bar_index,
+    bool caller_is_root,
+    uint64_t *bar_base_out,
+    uint64_t *bar_size_out
+)
+{
+    struct pci_bus_device_slot *slot;
+    uint64_t base = 0U;
+    uint64_t size = 0U;
+
+    if (st == NULL || ops == NULL || bar_index > 5U) {
+        return PCI_BUS_ERR_INVAL;
+    }
+    if (!caller_is_root) {
+        return PCI_BUS_ERR_PERM;
+    }
+    slot = pci_find_slot_mut(st, bus, dev, func);
+    if (slot == NULL) {
+        return PCI_BUS_ERR_NOENT;
+    }
+    if (bar_index == 0U) {
+        if (!slot->bar0_assigned) {
+            uint64_t slot_cursor = pcie_bdf_mmio32_bar_slot(&st->bus_info, &slot->hw, 0U);
+            uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000)
+                                    && slot_cursor != 0U)
+                ? &slot_cursor
+                : &st->mmio32_cursor;
+
+            if (!pcie_assign_bar_and_enable(ops, &st->bus_info, cursor_ptr, &slot->hw, 0U, false)) {
+                return PCI_BUS_ERR_NODEV;
+            }
+            if (cursor_ptr == &slot_cursor && slot_cursor > st->mmio32_cursor) {
+                st->mmio32_cursor = slot_cursor;
+            }
+            slot->bar0_assigned = true;
+        }
+        base = slot->hw.bar0_base;
+        size = slot->hw.bar0_size;
+    } else {
+        struct pcie_device_info tmp = slot->hw;
+        uint64_t slot_cursor = pcie_bdf_mmio32_bar_slot(&st->bus_info, &tmp, bar_index);
+        uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000)
+                                && slot_cursor != 0U)
+            ? &slot_cursor
+            : &st->mmio32_cursor;
+
+        if (!pcie_assign_bar_and_enable(ops, &st->bus_info, cursor_ptr, &tmp, bar_index, false)) {
+            return PCI_BUS_ERR_NODEV;
+        }
+        base = tmp.bar0_base;
+        size = tmp.bar0_size;
+    }
+    if (bar_base_out != NULL) {
+        *bar_base_out = base;
+    }
+    if (bar_size_out != NULL) {
+        *bar_size_out = size;
+    }
+    return PCI_BUS_OK;
+}
+
 int32_t pci_bus_enable_bar0(
     struct pci_bus_state *st,
     const struct pcie_ops *ops,
@@ -250,40 +317,9 @@ int32_t pci_bus_enable_bar0(
     uint64_t *bar0_size_out
 )
 {
-    struct pci_bus_device_slot *slot;
-
-    if (st == NULL || ops == NULL) {
-        return PCI_BUS_ERR_INVAL;
-    }
-    if (!caller_is_root) {
-        return PCI_BUS_ERR_PERM;
-    }
-    slot = pci_find_slot_mut(st, bus, dev, func);
-    if (slot == NULL) {
-        return PCI_BUS_ERR_NOENT;
-    }
-    if (!slot->bar0_assigned) {
-        uint64_t slot_cursor = pcie_bdf_mmio32_slot(&st->bus_info, &slot->hw);
-        uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000)
-                                && slot_cursor != 0U)
-            ? &slot_cursor
-            : &st->mmio32_cursor;
-
-        if (!pcie_assign_bar0_and_enable(ops, &st->bus_info, cursor_ptr, &slot->hw, false)) {
-            return PCI_BUS_ERR_NODEV;
-        }
-        if (cursor_ptr == &slot_cursor && slot_cursor > st->mmio32_cursor) {
-            st->mmio32_cursor = slot_cursor;
-        }
-        slot->bar0_assigned = true;
-    }
-    if (bar0_base_out != NULL) {
-        *bar0_base_out = slot->hw.bar0_base;
-    }
-    if (bar0_size_out != NULL) {
-        *bar0_size_out = slot->hw.bar0_size;
-    }
-    return PCI_BUS_OK;
+    return pci_bus_enable_bar(
+        st, ops, bus, dev, func, 0U, caller_is_root, bar0_base_out, bar0_size_out
+    );
 }
 
 int32_t pci_bus_cfg_read32(

@@ -11,6 +11,7 @@ enum {
     VIRTIO_DEVICE_ID_BLOCK = 2,
     VIRTIO_DEVICE_ID_RNG = 4,
     VIRTIO_DEVICE_ID_9P = 9,
+    VIRTIO_DEVICE_ID_INPUT = 18,
 };
 
 enum {

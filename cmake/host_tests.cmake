@@ -2181,6 +2181,17 @@ add_executable(
     tests/host/xhci_test.c
 )
 add_executable(
+    bochs_fb_test
+    lib/fb/font8x16.c
+    lib/fb/bochs_fb.c
+    tests/host/bochs_fb_test.c
+)
+add_executable(
+    virtio_input_test
+    lib/virtio/virtio_input.c
+    tests/host/virtio_input_test.c
+)
+add_executable(
     goldfish_rtc_test
     lib/rtc/goldfish_rtc.c
     tests/host/goldfish_rtc_test.c
@@ -2496,6 +2507,8 @@ foreach(
         ahci_test
         e1000_test
         xhci_test
+        bochs_fb_test
+        virtio_input_test
         goldfish_rtc_test
         pci_bus_test
         mib_core_test
@@ -2598,6 +2611,8 @@ add_test(NAME pcie-nvme COMMAND pcie_nvme_test)
 add_test(NAME ahci-core COMMAND ahci_test)
 add_test(NAME e1000-core COMMAND e1000_test)
 add_test(NAME xhci-core COMMAND xhci_test)
+add_test(NAME bochs-fb COMMAND bochs_fb_test)
+add_test(NAME virtio-input COMMAND virtio_input_test)
 add_test(NAME goldfish-rtc COMMAND goldfish_rtc_test)
 add_test(NAME pci-bus COMMAND pci_bus_test)
 add_test(NAME mib-core COMMAND mib_core_test)
@@ -2680,6 +2695,8 @@ add_dependencies(
     ahci_test
     e1000_test
     xhci_test
+    bochs_fb_test
+    virtio_input_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test
@@ -2761,6 +2778,8 @@ add_dependencies(
     ahci_test
     e1000_test
     xhci_test
+    bochs_fb_test
+    virtio_input_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test

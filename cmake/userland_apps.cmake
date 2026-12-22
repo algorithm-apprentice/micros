@@ -761,6 +761,37 @@ if(
                 user/lsusb/lsusb_main.c
             )
             target_compile_options(micros_lsusb PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_fbd
+                fbd
+                lib/application/sef_lu.c
+                lib/pcie/pcie.c
+                lib/pci_bus/pci_bus_core.c
+                lib/fb/font8x16.c
+                lib/fb/bochs_fb.c
+                user/drivers/fbd.c
+            )
+            target_compile_options(micros_fbd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_inputd
+                inputd
+                lib/application/sef_lu.c
+                lib/virtio/virtio_input.c
+                user/drivers/inputd.c
+            )
+            target_compile_options(micros_inputd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_fbctl
+                fbctl
+                user/fbctl/fbctl_main.c
+            )
+            target_compile_options(micros_fbctl PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_chvt
+                chvt
+                user/chvt/chvt_main.c
+            )
+            target_compile_options(micros_chvt PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(
                     micros_lu_fail_probe
@@ -769,6 +800,12 @@ if(
                     tests/qemu/lu_fail_probe.c
                 )
                 target_compile_options(micros_lu_fail_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+                micros_add_posix_application(
+                    micros_fb_input_probe
+                    fbinputprobe
+                    tests/qemu/fb_input_probe.c
+                )
+                target_compile_options(micros_fb_input_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             endif()
         endif()
         if(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
@@ -1039,6 +1076,10 @@ if(
                     micros_sysctl
                     micros_xhcid
                     micros_lsusb
+                    micros_fbd
+                    micros_inputd
+                    micros_fbctl
+                    micros_chvt
                     micros_ldso
                     micros_sysroot
                 )
@@ -1048,6 +1089,7 @@ if(
                     list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
                         --extra-file "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>:0755"
                         --extra-file "/usr/libexec/osfull/lufail=$<TARGET_FILE:micros_lu_fail_probe>:0755"
+                        --extra-file "/usr/libexec/osfull/fbinputprobe=$<TARGET_FILE:micros_fb_input_probe>:0755"
                     )
                     foreach(MICROS_PROBE_FILE IN LISTS MICROS_OSFULL_PROBE_BINS MICROS_OSFULL_PROBE_SHLIBS)
                         list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_ARGS
@@ -1062,6 +1104,7 @@ if(
                     list(APPEND MICROS_NETBSD_OS_TEST_EXTRA_DEPENDS
                         micros_os_full_probe
                         micros_lu_fail_probe
+                        micros_fb_input_probe
                         ${MICROS_OSFULL_PROBE_OUTPUTS}
                     )
                 endif()

@@ -1288,6 +1288,13 @@ enum vfs_core_error vfs_tty_handle_ioctl(
     if (result != VFS_RESULT_OK) {
         return VFS_CORE_OK;
     }
+    if (
+        file->kind == VFS_OBJECT_VIRTUAL
+        && file->virt_subkind == VFS_VIRT_SUB_NONE
+        && vfs_fb_input_is_special(file->special)
+    ) {
+        return vfs_fb_input_ioctl(state, process_slot, file, request, io, action);
+    }
     pty = vfs_kind_is_pty(file->kind);
     if (request->command == VFS_TTY_IOCTL_GRANTPT
         || request->command == VFS_TTY_IOCTL_UNLOCKPT
@@ -1348,6 +1355,13 @@ enum vfs_core_error vfs_tty_handle_ioctl(
         break;
     case VFS_TTY_IOCTL_TCGETSID:
         break;
+    case VFS_TTY_IOCTL_VT_GETSTATE:
+    case VFS_TTY_IOCTL_VT_ACTIVATE:
+    case VFS_TTY_IOCTL_VT_WAITACTIVE:
+    case VFS_TTY_IOCTL_FB_GET_FIX:
+    case VFS_TTY_IOCTL_FB_GET_VAR:
+    case VFS_TTY_IOCTL_FB_PUT_VAR:
+    case VFS_TTY_IOCTL_EV_GET_NAME:
     default:
         action->result = VFS_RESULT_NOT_SUPPORTED;
         return VFS_CORE_OK;

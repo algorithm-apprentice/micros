@@ -176,6 +176,18 @@ int32_t pci_bus_release(
     bool caller_is_root
 );
 
+int32_t pci_bus_enable_bar(
+    struct pci_bus_state *st,
+    const struct pcie_ops *ops,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func,
+    uint8_t bar_index,
+    bool caller_is_root,
+    uint64_t *bar_base_out,
+    uint64_t *bar_size_out
+);
+
 int32_t pci_bus_enable_bar0(
     struct pci_bus_state *st,
     const struct pcie_ops *ops,

@@ -5,6 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/fb.h"
+#include "micros/input.h"
+#include "micros/vt.h"
 #include "lib/tty/tty_ldisc.h"
 #include "micros/blk.h"
 #include "micros/blk_crypt.h"
@@ -163,6 +166,22 @@ enum vfs_virtual_id {
     VFS_VIRT_PROC_PLATFORM = 0x0036,
     VFS_VIRT_PROC_RNG_DRIVER = 0x0037,
     VFS_VIRT_PROC_SERVICE_CTL = 0x0038,
+    VFS_VIRT_DEV_INPUT_DIR = 0x0039,
+    VFS_VIRT_DEV_FB0 = 0x003a,
+    VFS_VIRT_DEV_INPUT0 = 0x003b,
+    VFS_VIRT_DEV_TTY0 = 0x003c,
+    VFS_VIRT_DEV_TTY1 = 0x003d,
+    VFS_VIRT_DEV_TTY2 = 0x003e,
+    VFS_VIRT_DEV_TTY3 = 0x003f,
+    VFS_VIRT_DEV_TTY4 = 0x0040,
+    VFS_VIRT_DEV_VTM0 = 0x0041,
+    VFS_VIRT_DEV_VTM1 = 0x0042,
+    VFS_VIRT_DEV_VTM2 = 0x0043,
+    VFS_VIRT_DEV_VTM3 = 0x0044,
+    VFS_VIRT_DEV_VTM4 = 0x0045,
+    VFS_VIRT_PROC_VT = 0x0046,
+    VFS_VIRT_PROC_FB_DRIVER = 0x0047,
+    VFS_VIRT_PROC_INPUT_DRIVER = 0x0048,
 };
 
 enum vfs_service_ctl_target {
@@ -311,6 +330,7 @@ enum vfs_waiter_kind {
     VFS_WAITER_FLOCK = 4,
     VFS_WAITER_POLL = 5,
     VFS_WAITER_SOCKET = 6,
+    VFS_WAITER_DEV = 7,
 };
 
 #define VFS_TMPFS_NODE_TAG UINT64_C(0x8000000000000000)
@@ -852,6 +872,22 @@ struct vfs_socket_waiter {
     uint8_t reserved;
 };
 
+struct vfs_dev_waiter {
+    uint64_t reply_token;
+    uint64_t grant_offset;
+    endpoint_t endpoint;
+    grant_t grant;
+    uint32_t count;
+    uint32_t req_type;
+    uint32_t fb_req_id;
+    uint16_t special;
+    uint16_t open_file_ref;
+    uint8_t is_write;
+    uint8_t is_positional;
+    uint8_t fb_op;
+    uint8_t reserved[5];
+};
+
 union vfs_waiter {
     struct vfs_pipe_waiter pipe;
     struct vfs_pty_waiter pty;
@@ -859,7 +895,10 @@ union vfs_waiter {
     struct vfs_lock_waiter flock;
     struct vfs_poll_waiter poll;
     struct vfs_socket_waiter socket;
+    struct vfs_dev_waiter dev;
 };
+
+_Static_assert(sizeof(struct vfs_dev_waiter) == 48, "dev_waiter stays bounded");
 
 _Static_assert(sizeof(struct vfs_bg_job) == 32, "bg_job stays bounded");
 _Static_assert(sizeof(struct vfs_lock_waiter) == 48, "lock_waiter stays bounded");
@@ -1037,6 +1076,40 @@ struct vfs_9p_vol {
     struct vfs_9p_node nodes[VFS_9P_NODE_CAPACITY];
 };
 
+enum {
+    VFS_VT_OUTPUT_CAPACITY = 1024,
+    VFS_INPUT_RING_CAP = 32,
+};
+
+struct vfs_vt {
+    bool initialized;
+    uint16_t out_head;
+    uint16_t out_count;
+    struct tty_ldisc line;
+    uint8_t out_buf[VFS_VT_OUTPUT_CAPACITY];
+};
+
+struct vfs_input_dev {
+    endpoint_t driver_ep;
+    uint16_t head;
+    uint16_t count;
+    char dev_name[INPUT_DEV_NAME_MAX];
+    struct input_event ring[VFS_INPUT_RING_CAP];
+};
+
+struct vfs_fb_dev {
+    endpoint_t driver_ep;
+    bool registered;
+    bool req_active;
+    bool req_dispatched;
+    uint16_t driver_open_file_ref;
+    uint16_t req_waiter_slot;
+    uint32_t next_req_id;
+    struct fb_fix_screeninfo fix;
+    struct fb_var_screeninfo var;
+    struct fb_driver_req req;
+};
+
 struct vfs_state {
     uint64_t initialization_magic;
     enum vfs_phase phase;
@@ -1086,6 +1159,11 @@ struct vfs_state {
     uint32_t swap_pages;
     uint64_t swap_node;
     char swap_path[64];
+    uint8_t active_vt;
+    uint32_t vt_generation;
+    struct vfs_vt vts[VT_COUNT];
+    struct vfs_input_dev input_dev;
+    struct vfs_fb_dev fb_dev;
     enum vfs_page_owner client_page_owner;
     enum vfs_page_owner backend_page_owner;
     enum vfs_page_owner tty_page_owner;

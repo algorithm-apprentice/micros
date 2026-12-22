@@ -10,6 +10,7 @@
 #include "micros/ipc.h"
 #include "micros/rs.h"
 #include "micros/sched.h"
+#include "micros/device_control.h"
 #include "servers/rs/rs_core.h"
 
 #define EXPECT_TRUE(expression) \
@@ -1107,8 +1108,18 @@ static bool test_rs_dynamic_hw_driver_policy(void)
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_MALFORMED);
     EXPECT_TRUE(env.hw_apply_calls == 0);
 
-    /* Valid UP applies hw policy; DS failure rolls back hw policy atomically */
+    /* Valid UP applies hw policy; overlapping second MMIO window is rejected */
     hw.mmio_base = UINT64_C(0x10004000);
+    hw.mmio2_base = UINT64_C(0x10004000);
+    hw.mmio2_length = UINT64_C(0x1000);
+    hw.quiesce2_offset = DEVICE_QUIESCE_NONE;
+    rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == RS_RESULT_MALFORMED);
+    EXPECT_TRUE(env.hw_apply_calls == 0);
+
+    /* Non-overlapping 2-window hw policy succeeds; DS failure rolls back atomically */
+    hw.mmio2_base = UINT64_C(0x10008000);
+    hw.mmio2_length = UINT64_C(0x1000);
     env.fail_ds_publish_ep = true;
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_BACKEND);
@@ -1119,7 +1130,12 @@ static bool test_rs_dynamic_hw_driver_policy(void)
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
     EXPECT_TRUE(env.hw_apply_calls == 2 && env.last_hw_apply_ep == d1);
-    EXPECT_TRUE(env.last_hw_policy.mmio_base == UINT64_C(0x10004000) && env.last_hw_policy.max_dma_pages == 1U);
+    EXPECT_TRUE(
+        env.last_hw_policy.mmio_base == UINT64_C(0x10004000)
+        && env.last_hw_policy.mmio2_base == UINT64_C(0x10008000)
+        && env.last_hw_policy.mmio2_length == UINT64_C(0x1000)
+        && env.last_hw_policy.max_dma_pages == 1U
+    );
 
     /* CRASH_REPORT revokes d1 policy and automatically re-applies to d2 */
     memset(&req, 0, sizeof(req));

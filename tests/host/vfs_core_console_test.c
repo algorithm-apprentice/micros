@@ -1193,6 +1193,495 @@ static bool multi_pending_tty_and_cross_process_io_is_exact(
     return true;
 }
 
+static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *context)
+{
+    struct vfs_request req;
+    struct vfs_result_action action;
+    enum vfs_trusted_result attached;
+    endpoint_t drv_ep = UINT32_C(0x00001015);
+    endpoint_t usr_ep = UINT32_C(0x00001016);
+    grant_t g1;
+    grant_t g2;
+    uint32_t fd_tty0;
+    uint32_t fd_tty2;
+    uint32_t fd_vtm0;
+    uint32_t fd_vtm2;
+    uint32_t fd_in_drv;
+    uint32_t fd_ev0;
+    uint32_t fd_fb_drv;
+    uint32_t fd_fb0;
+
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    EXPECT_TRUE(
+        vfs_attach_console(&context->state, drv_ep, 0, &attached) == VFS_CORE_OK
+        && attached == VFS_TRUSTED_OK
+        && vfs_attach_console(&context->state, usr_ep, 0, &attached) == VFS_CORE_OK
+        && attached == VFS_TRUSTED_OK
+    );
+    /* Make usr_ep non-root (uid=1000) to verify root-only enforcement */
+    {
+        bool found_usr = false;
+
+        for (size_t uslot = 0U; uslot < VFS_PROCESS_CAPACITY; ++uslot) {
+            if (context->state.processes[uslot].state == VFS_PROCESS_ACTIVE
+                && context->state.processes[uslot].endpoint == usr_ep) {
+                context->state.processes[uslot].ruid = 1000U;
+                context->state.processes[uslot].euid = 1000U;
+                found_usr = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(found_usr);
+    }
+
+    /* 1. Multi-VT: open /dev/tty0, /dev/tty2, /dev/vtm0, /dev/vtm2; non-root vtm0 rejected */
+    {
+        static const uint8_t p_vtm0[] = "/dev/vtm0";
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_vtm0, sizeof(p_vtm0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep;
+        req.grant = g1;
+        req.path_length = sizeof(p_vtm0);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+    }
+    {
+        static const uint8_t p_tty0[] = "/dev/tty0";
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_tty0, sizeof(p_tty0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1;
+        req.path_length = sizeof(p_tty0);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_tty0 = action.descriptor;
+
+        /* Non-root VT_ACTIVATE must fail with PERM */
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_tty0, sizeof(p_tty0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep;
+        req.grant = g2;
+        req.path_length = sizeof(p_tty0);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        uint32_t ufd = action.descriptor;
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.source = usr_ep;
+        req.descriptor = ufd;
+        req.command = VFS_TTY_IOCTL_VT_ACTIVATE;
+        req.grant_offset = 2U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+
+        /* Blocking VT_WAITACTIVE parks until VT_ACTIVATE switches to target VT! */
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.source = usr_ep;
+        req.descriptor = ufd;
+        req.command = VFS_TTY_IOCTL_VT_WAITACTIVE;
+        req.grant_offset = 2U;
+        req.reply_token = 0x555U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active);
+
+        /* Root VT_ACTIVATE 2 succeeds, wakes blocking VT_WAITACTIVE, and VT_GETSTATE reports active=2 */
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = fd_tty0;
+        req.command = VFS_TTY_IOCTL_VT_ACTIVATE;
+        req.grant_offset = 2U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        {
+            size_t uslot = 0U;
+
+            for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+                if (context->state.processes[i].state == VFS_PROCESS_ACTIVE
+                    && context->state.processes[i].endpoint == usr_ep) {
+                    uslot = i;
+                    break;
+                }
+            }
+            EXPECT_TRUE(context->state.processes[uslot].waiter_kind == VFS_WAITER_NONE);
+        }
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, sizeof(struct vt_stat)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = fd_tty0;
+        req.command = VFS_TTY_IOCTL_VT_GETSTATE;
+        req.grant = g2;
+        req.count = sizeof(struct vt_stat);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        struct vt_stat vs;
+        memcpy(&vs, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(vs));
+        EXPECT_TRUE(vs.v_active == 2U);
+    }
+    /* Master /dev/vtm0 writes "ok\n" -> routed to active VT2 (/dev/tty2) */
+    {
+        static const uint8_t p_tty2[] = "/dev/tty2";
+        static const uint8_t p_vtm0[] = "/dev/vtm0";
+        static const uint8_t p_vtm2[] = "/dev/vtm2";
+        static const uint8_t keys[] = "ok\n";
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_tty2, sizeof(p_tty2)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1; req.path_length = sizeof(p_tty2); req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_tty2 = action.descriptor;
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_vtm0, sizeof(p_vtm0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_vtm0); req.open_flags = VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_vtm0 = action.descriptor;
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_vtm2, sizeof(p_vtm2)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_vtm2); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_vtm2 = action.descriptor;
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, keys, 3U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_vtm0; req.grant = g1; req.count = 3U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && action.transferred_count == 3U);
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, 16U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.descriptor = fd_tty2; req.grant = g2; req.count = 16U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && action.transferred_count == 3U
+                    && memcmp(vfs_test_fixture_application_bytes(&context->fixture, g2), "ok\n", 3U) == 0);
+        /* Echoed bytes readable on /dev/vtm2 */
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, 16U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_vtm2; req.grant = g2; req.count = 16U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && action.transferred_count >= 3U);
+    }
+
+    /* 2. Input: /proc/input_driver -> /dev/input/event0 + EVIOCGNAME */
+    {
+        static const uint8_t p_idrv[] = "/proc/input_driver";
+        static const uint8_t p_ev0[] = "/dev/input/event0";
+        struct input_driver_packet pkt;
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_idrv, sizeof(p_idrv)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_idrv); req.open_flags = VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_in_drv = action.descriptor;
+
+        memset(&pkt, 0, sizeof(pkt));
+        pkt.kind = INPUT_DRV_MSG_SET_NAME;
+        memcpy(pkt.u.name, "QEMU Virtio Keyboard", 21U);
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&pkt, sizeof(pkt)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_in_drv; req.grant = g1; req.count = sizeof(pkt);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+
+        memset(&pkt, 0, sizeof(pkt));
+        pkt.kind = INPUT_DRV_MSG_EVENT;
+        pkt.u.ev.type = EV_KEY;
+        pkt.u.ev.code = KEY_A;
+        pkt.u.ev.value = 1;
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&pkt, sizeof(pkt)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_in_drv; req.grant = g1; req.count = sizeof(pkt);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+
+        /* Non-root open of /dev/input/event0 must be denied (prevents keystroke sniffing) */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_ev0, sizeof(p_ev0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep; req.grant = g1; req.path_length = sizeof(p_ev0); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_ev0, sizeof(p_ev0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1; req.path_length = sizeof(p_ev0); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_ev0 = action.descriptor;
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, 64U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = fd_ev0; req.command = VFS_TTY_IOCTL_EV_GET_NAME; req.grant = g2; req.count = 64U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK
+                    && strcmp((const char *)vfs_test_fixture_application_bytes(&context->fixture, g2),
+                              "QEMU Virtio Keyboard") == 0);
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, sizeof(struct input_event)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.descriptor = fd_ev0; req.grant = g2; req.count = sizeof(struct input_event);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && action.transferred_count == sizeof(struct input_event));
+        struct input_event got_ev;
+        memcpy(&got_ev, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(got_ev));
+        EXPECT_TRUE(got_ev.type == EV_KEY && got_ev.code == KEY_A && got_ev.value == 1);
+    }
+
+    /* 3. Framebuffer: /dev/fb0 unregistered -> ENXIO; /proc/fb_driver REGISTER -> async write + close EIO wake */
+    {
+        static const uint8_t p_fb0[] = "/dev/fb0";
+        static const uint8_t p_fdrv[] = "/proc/fb_driver";
+        struct fb_driver_resp reg;
+        uint8_t px[4] = {0x33, 0x22, 0x11, 0x00};
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_fb0, sizeof(p_fb0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1; req.path_length = sizeof(p_fb0); req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_NO_DEVICE);
+
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_fdrv, sizeof(p_fdrv)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_fdrv);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_fb_drv = action.descriptor;
+
+        memset(&reg, 0, sizeof(reg));
+        reg.op = FB_DRV_OP_REGISTER;
+        memcpy(reg.fix.id, "bochs-display", 14U);
+        reg.fix.smem_len = 640U * 400U * 4U;
+        reg.fix.line_length = 640U * 4U;
+        reg.var.xres = 640U;
+        reg.var.yres = 400U;
+        reg.var.bits_per_pixel = 32U;
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+
+        /* Non-root O_RDONLY open of /dev/fb0 must be denied (prevents screen-scraping/BAR0 leak) */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_fb0, sizeof(p_fb0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep; req.grant = g1; req.path_length = sizeof(p_fb0); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+
+        /* Unrelated root process opening & closing /proc/fb_driver must NOT deregister active fbd */
+        {
+            uint32_t other_fd;
+
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_fdrv, sizeof(p_fdrv)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+            req.grant = g1; req.path_length = sizeof(p_fdrv); req.open_flags = VFS_OPEN_READ;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            other_fd = action.descriptor;
+            req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+            req.descriptor = other_fd;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK && context->state.fb_dev.registered);
+        }
+
+        /* Open /dev/fb0 and query FBIOGET_VSCREENINFO */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_fb0, sizeof(p_fb0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1; req.path_length = sizeof(p_fb0); req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        fd_fb0 = action.descriptor;
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, sizeof(struct fb_var_screeninfo)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = fd_fb0; req.command = VFS_TTY_IOCTL_FB_GET_VAR;
+        req.grant = g2; req.count = sizeof(struct fb_var_screeninfo);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        struct fb_var_screeninfo got_var;
+        memcpy(&got_var, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(got_var));
+        EXPECT_TRUE(got_var.xres == 640U && got_var.yres == 400U && got_var.bits_per_pixel == 32U);
+
+        /* Client writes 4 bytes -> parked asynchronously; driver reads req and writes resp */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, px, 4U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.descriptor = fd_fb0; req.grant = g1; req.count = 4U; req.reply_token = 0x777U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active && context->state.fb_dev.req_active);
+
+        g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(struct fb_driver_req)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+        req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g2; req.count = sizeof(struct fb_driver_req);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK);
+        struct fb_driver_req dreq;
+        memcpy(&dreq, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(dreq));
+        EXPECT_TRUE(dreq.op == FB_DRV_OP_WRITE && dreq.length == 4U && memcmp(dreq.data, px, 4U) == 0);
+
+        reg.req_id = dreq.req_id;
+        reg.op = FB_DRV_OP_WRITE;
+        reg.status = 0;
+        reg.length = 4U;
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK && !context->state.fb_dev.req_active);
+
+        /* Write past smem_len returns NO_SPACE (ENOSPC), not 0-byte OK */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, px, 4U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_MAP_IO);
+        req.descriptor = fd_fb0;
+        req.command = VFS_MAP_IO_PWRITE;
+        req.argument = VFS_MAP_IO_USER_FD;
+        req.grant = g1; req.count = 4U;
+        req.seek_offset = (int64_t)reg.fix.smem_len;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_NO_SPACE);
+
+        /* Regression: VT_ACTIVATE 4 must NOT wake a parked FBIOPUT_VSCREENINFO (FB_DRV_OP_SET_VAR==4) waiter! */
+        {
+            struct fb_var_screeninfo set_v = got_var;
+            uint32_t drv_tty0;
+            static const uint8_t p_tty0_r[] = "/dev/tty0";
+
+            set_v.xres = 320U;
+            set_v.yres = 240U;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ,
+                (const uint8_t *)&set_v, sizeof(set_v)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+            req.descriptor = fd_fb0; req.command = VFS_TTY_IOCTL_FB_PUT_VAR;
+            req.grant = g1; req.count = sizeof(set_v); req.reply_token = 0x779U;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && !action.active && context->state.fb_dev.req_active);
+
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_READ, p_tty0_r, sizeof(p_tty0_r)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+            req.source = drv_ep; req.grant = g1; req.path_length = sizeof(p_tty0_r);
+            req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            drv_tty0 = action.descriptor;
+
+            req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+            req.source = drv_ep; req.descriptor = drv_tty0;
+            req.command = VFS_TTY_IOCTL_VT_ACTIVATE; req.grant_offset = 4U;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            /* Parked FBIOPUT_VSCREENINFO waiter must still be active and untouched! */
+            size_t aslot = context->state.fb_dev.req_waiter_slot - 1U;
+            EXPECT_TRUE(context->state.fb_dev.req_active
+                        && context->state.fb_dev.req_waiter_slot != 0U
+                        && context->state.processes[aslot].waiter_kind == VFS_WAITER_DEV
+                        && context->state.waiters[aslot].dev.special == VFS_VIRT_DEV_FB0);
+
+            /* Driver reads & completes the FBIOPUT_VSCREENINFO request cleanly */
+            g2 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_WRITE, NULL, sizeof(struct fb_driver_req)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_READ);
+            req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g2; req.count = sizeof(struct fb_driver_req);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            memcpy(&dreq, vfs_test_fixture_application_bytes(&context->fixture, g2), sizeof(dreq));
+            EXPECT_TRUE(dreq.op == FB_DRV_OP_SET_VAR);
+            reg.req_id = dreq.req_id;
+            reg.op = FB_DRV_OP_SET_VAR;
+            reg.status = 0;
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+            req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g1; req.count = sizeof(reg);
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK && !context->state.fb_dev.req_active
+                        && context->state.processes[aslot].waiter_kind == VFS_WAITER_NONE);
+        }
+
+        /* Second write parked while driver closes /proc/fb_driver -> immediate EIO wake! */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, px, 4U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.descriptor = fd_fb0; req.grant = g1; req.count = 4U; req.reply_token = 0x778U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active && context->state.fb_dev.req_active);
+
+        req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+        req.source = drv_ep; req.descriptor = fd_fb_drv;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_OK
+                    && !context->state.fb_dev.registered
+                    && !context->state.fb_dev.req_active);
+    }
+    EXPECT_TRUE(vfs_state_validate(&context->state) == VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_console_async_cleanup_run(
     struct vfs_core_test_context *context
 )
@@ -1217,6 +1706,7 @@ bool vfs_core_console_async_cleanup_run(
         && detach_during_pending_write_is_exact(context)
         && grant_and_request_id_failures_are_exact(context)
         && multi_pending_tty_and_cross_process_io_is_exact(context)
+        && fb_input_multivt_devices_are_exact(context)
     );
 }
 
