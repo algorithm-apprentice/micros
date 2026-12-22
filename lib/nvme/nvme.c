@@ -199,6 +199,7 @@ static bool nvme_submit_and_poll(
                         }
                     }
                 }
+                ops->fence(ops->context);
                 continue;
             }
             /* Acquire barrier: order DMA completion/payload writes before reading CQE/bounce. */

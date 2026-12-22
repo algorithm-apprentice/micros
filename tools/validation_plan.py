@@ -100,6 +100,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-upstream-pkgs",
     "test-qemu-netbsd-userland",
     "test-qemu-pkg",
+    "test-qemu-sv48-zicbom",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -1742,6 +1743,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-upstream-pkgs",
     "test-qemu-netbsd-userland",
     "test-qemu-pkg",
+    "test-qemu-sv48-zicbom",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -1782,6 +1784,7 @@ SHARED_QEMU_PATHS = (
     "kernel/timer.c",
     "kernel/user_execution.c",
     "arch/riscv64/boot.S",
+    "kernel/memory/mmu_runtime.c",
     "tools/check_elf_sections.py",
     "tools/run_qemu_smoke.py",
     "tests/host/test_run_qemu_smoke.py",
@@ -2924,6 +2927,11 @@ GATE_INPUTS["test-qemu-netbsd-userland"] = GATE_INPUTS["test-qemu-sysroot-pie"] 
 GATE_INPUTS["test-qemu-pkg"] = GATE_INPUTS["test-qemu-netbsd-userland"] + (
     "third_party/zlib/",
     "tools/run_qemu_pkg.py",
+)
+GATE_INPUTS["test-qemu-sv48-zicbom"] = GATE_INPUTS["test-qemu-nvme-ext2-root"] + (
+    "kernel/memory/mmu_runtime.c",
+    "tools/run_qemu_userfs.py",
+    "tools/run_qemu_sv48_zicbom.py",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",

@@ -344,7 +344,7 @@ uint64_t handoff_test_user_address_of(
 
 uint64_t handoff_test_expected_satp(uint64_t root)
 {
-    return RISCV_SATP_MODE_SV39 | (root >> 12);
+    return riscv_mmu_expected_satp(root);
 }
 
 uint64_t handoff_test_abi_result(int64_t result)

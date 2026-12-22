@@ -39,6 +39,7 @@ struct device_policy_record {
 
 struct device_core_state {
     uint32_t slot_count;
+    uint32_t cbom_block_size;
     uint64_t timebase_hz;
     uint8_t gem_mac[6];
     bool gem_mac_valid;
@@ -163,6 +164,28 @@ enum syscall_abi_result device_core_dma_pin_batch(
     uint64_t virtual_base,
     size_t page_count,
     const uint64_t *physical_addresses
+);
+
+void device_core_set_cbom_block_size(
+    struct device_core_state *state,
+    uint32_t cbom_block_size
+);
+
+struct device_dma_sync_span {
+    uint64_t physical_address;
+    size_t length;
+};
+
+enum syscall_abi_result device_core_resolve_dma_sync(
+    const struct device_core_state *state,
+    const struct privilege_profile *profile,
+    struct process_handle process,
+    endpoint_t endpoint,
+    uint64_t user_address,
+    size_t length,
+    uint32_t direction,
+    struct device_dma_sync_span spans_out[DEVICE_DMA_SYNC_MAX_SPANS],
+    size_t *span_count_out
 );
 
 enum syscall_abi_result device_core_dma_unpin_batch(

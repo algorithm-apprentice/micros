@@ -515,8 +515,9 @@ static bool post_handoff_kernel_activation_works(
         && user_address_space_activate_kernel()
             == USER_ADDRESS_SPACE_OK
         && user_address_space_test_read_satp()
-            == (RISCV_SATP_MODE_SV39
-                | (context->kernel_report->root_physical_address >> 12))
+            == riscv_mmu_expected_satp(
+                context->kernel_report->root_physical_address
+            )
         && user_address_space_test_snapshot_matches(context)
     );
 }

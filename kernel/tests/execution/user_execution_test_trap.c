@@ -168,10 +168,7 @@ static bool active_root_is_valid(
             &process
         ) == KERNEL_OBJECT_OK
         && user_execution_test_read_satp()
-            == (
-                RISCV_SATP_MODE_SV39
-                | (process->address_space_root >> 12)
-            )
+            == riscv_mmu_expected_satp(process->address_space_root)
     );
 }
 

@@ -335,6 +335,25 @@ void device_core_set_timebase(
     }
 }
 
+void device_core_set_cbom_block_size(
+    struct device_core_state *state,
+    uint32_t cbom_block_size
+)
+{
+    if (state == NULL) {
+        return;
+    }
+    if (
+        cbom_block_size >= 16U
+        && cbom_block_size <= 4096U
+        && (cbom_block_size & (cbom_block_size - 1U)) == 0U
+    ) {
+        state->cbom_block_size = cbom_block_size;
+    } else {
+        state->cbom_block_size = 0U;
+    }
+}
+
 bool device_core_caller_has_access(
     const struct device_core_state *state,
     const struct privilege_profile *profile,
@@ -377,6 +396,13 @@ void device_core_query_slots(
             snapshot_out->gem_mac[i] = state->gem_mac[i];
         }
         snapshot_out->gem_mac_valid = 1U;
+    }
+    if (
+        state->cbom_block_size >= 16U
+        && state->cbom_block_size <= 4096U
+        && (state->cbom_block_size & (state->cbom_block_size - 1U)) == 0U
+    ) {
+        snapshot_out->cbom_block_shift = (uint8_t)__builtin_ctz(state->cbom_block_size);
     }
     for (uint32_t i = 0U; i < state->slot_count; ++i) {
         struct device_slot_entry entry = state->slots[i];
@@ -824,6 +850,80 @@ enum syscall_abi_result device_core_dma_pin_batch(
         };
     }
     state->active_dma_pin_count += (uint32_t)page_count;
+    return SYSCALL_ABI_OK;
+}
+
+enum syscall_abi_result device_core_resolve_dma_sync(
+    const struct device_core_state *state,
+    const struct privilege_profile *profile,
+    struct process_handle process,
+    endpoint_t endpoint,
+    uint64_t user_address,
+    size_t length,
+    uint32_t direction,
+    struct device_dma_sync_span spans_out[DEVICE_DMA_SYNC_MAX_SPANS],
+    size_t *span_count_out
+)
+{
+    uint64_t cursor;
+    size_t remaining;
+    size_t count = 0U;
+
+    if (
+        state == NULL
+        || profile == NULL
+        || spans_out == NULL
+        || span_count_out == NULL
+        || length == 0U
+        || length > DEVICE_DMA_SYNC_MAX_BYTES
+        || user_address > UINT64_MAX - (uint64_t)length
+        || (direction != DEVICE_DMA_SYNC_TO_DEVICE
+            && direction != DEVICE_DMA_SYNC_FROM_DEVICE
+            && direction != DEVICE_DMA_SYNC_BIDIRECTIONAL)
+    ) {
+        return SYSCALL_ABI_ARGUMENT;
+    }
+    if (!device_core_caller_has_access(state, profile, endpoint)) {
+        return SYSCALL_ABI_UNAUTHORIZED;
+    }
+    cursor = user_address;
+    remaining = length;
+    while (remaining != 0U) {
+        uint64_t page_va = cursor & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+        size_t page_off = (size_t)(cursor - page_va);
+        size_t chunk = SV39_PAGE_SIZE - page_off;
+        uint64_t page_pa = 0U;
+        bool found = false;
+
+        if (chunk > remaining) {
+            chunk = remaining;
+        }
+        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
+            if (
+                state->dma_pins[i].active
+                && state->dma_pins[i].endpoint == endpoint
+                && state->dma_pins[i].process.slot == process.slot
+                && state->dma_pins[i].process.generation == process.generation
+                && state->dma_pins[i].virtual_address == page_va
+            ) {
+                page_pa = state->dma_pins[i].physical_address;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return SYSCALL_ABI_MEMORY_FAULT;
+        }
+        if (count >= DEVICE_DMA_SYNC_MAX_SPANS) {
+            return SYSCALL_ABI_ARGUMENT;
+        }
+        spans_out[count].physical_address = page_pa + (uint64_t)page_off;
+        spans_out[count].length = chunk;
+        ++count;
+        cursor += (uint64_t)chunk;
+        remaining -= chunk;
+    }
+    *span_count_out = count;
     return SYSCALL_ABI_OK;
 }
 

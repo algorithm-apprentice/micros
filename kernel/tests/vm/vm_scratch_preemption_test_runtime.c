@@ -34,7 +34,7 @@ uint64_t vm_scratch_test_read_satp(void)
 
 uint64_t vm_scratch_test_expected_satp(uint64_t root)
 {
-    return RISCV_SATP_MODE_SV39 | (root >> 12);
+    return riscv_mmu_expected_satp(root);
 }
 
 bool vm_scratch_test_current_is(

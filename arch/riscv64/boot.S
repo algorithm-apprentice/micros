@@ -56,14 +56,16 @@ _start_entry:
     sub s3, t1, t0                      /* s3 = kernel_size */
 
     /*
-     * Build early bootstrap Sv39 page tables in BSS:
-     *   - VPN2 510 (0xffffffff80000000): 2 MiB RWX leaves -> [P, P + kernel_size)
-     *   - VPN2 256..447 (0xffffffc000000000, 192 GiB): 1 GiB RW/NX physmap leaves
-     *   - VPN2 [slot_start..slot_end]: temporary 1 GiB RWX identity trampoline for P
+     * Build early bootstrap Sv48/Sv39 page tables in BSS (ADR-0264 / ADR-0275):
+     *   - early_boot_l2:
+     *     - VPN2 510 (0xffffffff80000000): 2 MiB RWX leaves -> [P, P + kernel_size)
+     *     - VPN2 256..447 (0xffffffc000000000, 192 GiB): 1 GiB RW/NX physmap leaves
+     *     - VPN2 [slot_start..slot_end]: temporary 1 GiB RWX identity trampoline for P
+     *   - early_boot_l3 (used when hardware supports Sv48, satp.MODE=9):
+     *     - VPN3 511 (0xffffff8000000000..0xffffffffffffffff) -> early_boot_l2
+     *     - VPN3 0   (0x0000000000000000..0x0000007fffffffff) -> early_boot_l2 (temp identity)
      */
-    la t4, early_boot_l2         /* t4 = physical PA of early L2 root */
-    la t0, early_boot_root_pa
-    sd t4, 0(t0)
+    la t4, early_boot_l2         /* t4 = physical PA of early L2 */
     la t5, early_boot_l1         /* t5 = physical PA of early L1 kernel table */
 
     /* Populate early L1 kernel image table (2 MiB leaves). */
@@ -122,16 +124,56 @@ _start_entry:
     addi t0, t0, 1
     j 7b
 8:
-    /* Activate Sv39 with early root and jump to higher-half _start_high. */
+    /* Populate early_boot_l3[511] (higher half) and early_boot_l3[0] (temp identity) -> early_boot_l2. */
+    la t3, early_boot_l3
+    srli a2, t4, 12
+    slli a2, a2, 10
+    ori a2, a2, 0x01                    /* V only (table PTE) */
+    li t0, 4088                         /* 511 * 8 */
+    add t0, t3, t0
+    sd a2, 0(t0)
+    sd a2, 0(t3)                        /* slot 0: temporary identity trampoline */
+
+    /*
+     * WARL satp probe (ADR-0275): attempt Sv48 (MODE=9) with early_boot_l3 first.
+     * On Sv39-only cores (e.g., sifive_u U54 or -cpu rv64,sv48=off), hardware ignores
+     * the unsupported MODE=9 write so satp stays Bare and we fall back cleanly to Sv39.
+     */
     fence rw, rw
     sfence.vma x0, x0
+    srli t0, t3, 12
+    li t1, 9
+    slli t1, t1, 60
+    or t0, t0, t1
+    csrw satp, t0
+    sfence.vma x0, x0
+    csrr t2, satp
+    srli t2, t2, 60
+    li t1, 9
+    beq t2, t1, .Lmmu_sv48_active
+
+    /* Fallback to 3-level Sv39 (MODE=8) with early_boot_l2. */
     srli t0, t4, 12
     li t1, 8
     slli t1, t1, 60
     or t0, t0, t1
     csrw satp, t0
     sfence.vma x0, x0
+    la t0, early_boot_root_pa
+    sd t4, 0(t0)
+    li t1, 8
+    la t0, riscv_mmu_mode_active
+    sd t1, 0(t0)
+    j .Lmmu_jump_high
 
+.Lmmu_sv48_active:
+    la t0, early_boot_root_pa
+    sd t3, 0(t0)
+    li t1, 9
+    la t0, riscv_mmu_mode_active
+    sd t1, 0(t0)
+
+.Lmmu_jump_high:
     la t0, _start_high                  /* physical address P + offset */
     sub t0, t0, s2                      /* exact offset from _start */
     li t1, -1
@@ -140,8 +182,8 @@ _start_entry:
     jr t0
 
 _start_high:
-    /* Immediately remove temporary lower-half identity mappings. */
-    la t4, early_boot_l2         /* higher-half VA */
+    /* Immediately remove temporary lower-half identity mappings in both L2 and L3. */
+    la t4, early_boot_l2                /* higher-half VA */
     mv t0, s4
 9:
     bgtu t0, s5, 10f
@@ -151,6 +193,8 @@ _start_high:
     addi t0, t0, 1
     j 9b
 10:
+    la t3, early_boot_l3
+    sd zero, 0(t3)
     fence rw, rw
     sfence.vma x0, x0
 
@@ -187,6 +231,11 @@ early_boot_identity_enable:
     addi t0, t0, 1
     j 1b
 2:
+    la t2, early_boot_l3
+    li t6, 4088                         /* 511 * 8 */
+    add t6, t2, t6
+    ld t5, 0(t6)                        /* copy L3[511] (table PTE -> early_boot_l2) */
+    sd t5, 0(t2)                        /* into L3[0] for Sv48 identity trampoline */
     fence rw, rw
     ret
 .size early_boot_identity_enable, . - early_boot_identity_enable
@@ -213,6 +262,8 @@ early_boot_identity_disable:
     addi t0, t0, 1
     j 1b
 2:
+    la t2, early_boot_l3
+    sd zero, 0(t2)
     fence rw, rw
     sfence.vma x0, x0
     ret
@@ -225,8 +276,8 @@ secondary_hart_entry:
     /*
      * OpenSBI HSM entry (satp = Bare, PC = physical P + offset):
      *   a0 = hart_id, a1 = higher-half struct hart *.
-     * Pivot through early_boot_root_pa to higher half without using a stack,
-     * then switch immediately to the final W^X smp_kernel_root_pa.
+     * Pivot through early_boot_root_pa using riscv_mmu_mode_active (Sv48 or Sv39)
+     * to higher half without using a stack, then switch to final W^X smp_kernel_root_pa.
      */
     csrci sstatus, 2
     mv s0, a0
@@ -235,9 +286,10 @@ secondary_hart_entry:
 
     la t0, early_boot_root_pa
     ld t0, 0(t0)
+    la t1, riscv_mmu_mode_active
+    ld t1, 0(t1)
     sfence.vma x0, x0
     srli t0, t0, 12
-    li t1, 8
     slli t1, t1, 60
     or t0, t0, t1
     csrw satp, t0
@@ -254,7 +306,7 @@ secondary_hart_entry:
     ld sp, 0(s1)
     la t0, smp_kernel_root_pa
     ld a0, 0(t0)
-    call riscv_activate_sv39
+    call riscv_activate_mmu
     mv a0, s0
     mv a1, s1
     call smp_secondary_main
@@ -265,6 +317,10 @@ secondary_hart_entry:
 
 .section .bss, "aw", @nobits
 .balign 4096
+.globl early_boot_l3
+early_boot_l3:
+    .skip 4096
+.balign 4096
 .globl early_boot_l2
 early_boot_l2:
     .skip 4096
@@ -272,6 +328,10 @@ early_boot_l2:
 .globl early_boot_l1
 early_boot_l1:
     .skip 4096
+.balign 8
+.globl riscv_mmu_mode_active
+riscv_mmu_mode_active:
+    .skip 8
 
 .section .stack, "aw", @nobits
 .balign 16

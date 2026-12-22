@@ -82,7 +82,7 @@ uint64_t grant_syscall_test_user_address_of(const unsigned char *symbol)
 
 uint64_t grant_syscall_test_expected_satp(uint64_t root)
 {
-    return RISCV_SATP_MODE_SV39 | (root >> 12);
+    return riscv_mmu_expected_satp(root);
 }
 
 uint64_t grant_syscall_test_abi_result(int64_t result)

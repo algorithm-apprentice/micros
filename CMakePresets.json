@@ -1185,6 +1185,11 @@
       "targets": ["test-qemu-pkg"]
     },
     {
+      "name": "test-qemu-sv48-zicbom",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-sv48-zicbom"]
+    },
+    {
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
       "targets": ["test-qemu-vm-fault"]
@@ -2216,6 +2221,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-pkg" }
+      ]
+    },
+    {
+      "name": "test-qemu-sv48-zicbom",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-sv48-zicbom" }
       ]
     },
     {

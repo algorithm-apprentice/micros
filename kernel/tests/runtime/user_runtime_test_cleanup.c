@@ -279,10 +279,7 @@ _Noreturn void user_runtime_test_finish(void)
         || ledger->allocator->free_frame_count != runtime->baseline_free
         || !user_runtime_test_scheduler_is_idle(objects)
         || user_runtime_test_read_satp()
-            != (
-                RISCV_SATP_MODE_SV39
-                | (kernel_space->root_physical_address >> 12)
-            )
+            != riscv_mmu_expected_satp(kernel_space->root_physical_address)
         || grant_runtime_validate() != GRANT_OK
         || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)

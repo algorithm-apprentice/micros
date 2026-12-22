@@ -509,9 +509,11 @@ void user_address_space_construct_vm_freeze_prevalidated(
             USER_ADDRESS_SPACE_VM_TABLE_STACK
         ]
     );
-    for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
-        if (index != plan->tables.root_index) {
-            root->entries[index] = kernel_root->entries[index];
+    if (!riscv_mmu_is_sv48()) {
+        for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
+            if (index != plan->tables.root_index) {
+                root->entries[index] = kernel_root->entries[index];
+            }
         }
     }
     root->entries[plan->tables.root_index] =

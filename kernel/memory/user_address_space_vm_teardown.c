@@ -389,6 +389,7 @@ void user_address_space_commit_vm_teardown_prevalidated(
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         panic_invariant("vm-teardown-commit");
     }
+    riscv_mmu_clear_process_l3(plan->process.slot);
     for (index = 0; index < plan->entry_count; ++index) {
         clear_page(plan->data_frames[index]);
     }
@@ -556,6 +557,8 @@ void user_address_space_commit_vm_exec_swap_prevalidated(
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         panic_invariant("vm-exec-swap-commit");
     }
+    riscv_mmu_clear_process_l3(plan->caller.slot);
+    riscv_mmu_clear_process_l3(plan->staging.slot);
     for (index = 0; index < plan->old_entry_count; ++index) {
         clear_page(plan->old_data_frames[index]);
     }

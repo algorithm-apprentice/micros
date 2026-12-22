@@ -26,6 +26,14 @@ enum {
     DEVICE_DMA_PIN_CAPACITY = 128,
     DEVICE_MAX_DMA_PAGES_PER_ENDPOINT = 32,
     DEVICE_DMA_PIN_BATCH_MAX = 16,
+    DEVICE_DMA_SYNC_MAX_BYTES = 65536,
+    DEVICE_DMA_SYNC_MAX_SPANS = 17,
+};
+
+enum device_dma_sync_direction {
+    DEVICE_DMA_SYNC_TO_DEVICE = 1,
+    DEVICE_DMA_SYNC_FROM_DEVICE = 2,
+    DEVICE_DMA_SYNC_BIDIRECTIONAL = 3,
 };
 
 enum device_bus_kind {
@@ -47,6 +55,7 @@ enum device_control_command {
     DEVICE_CONTROL_DMA_PIN = 6,
     DEVICE_CONTROL_DMA_UNPIN = 7,
     DEVICE_CONTROL_CLOCK_MS = 8,
+    DEVICE_CONTROL_DMA_SYNC = 9,
 };
 
 struct device_slot_entry {
@@ -64,9 +73,17 @@ struct device_slot_snapshot {
     uint64_t timebase_hz;
     uint8_t gem_mac[6];
     uint8_t gem_mac_valid;
-    uint8_t reserved;
+    uint8_t cbom_block_shift; /* 0 = coherent/no Zicbom, else block_size = (1u << shift) */
     struct device_slot_entry slots[DEVICE_MAX_SLOTS];
 };
+
+static inline uint32_t device_slot_cbom_block_size(const struct device_slot_snapshot *snap)
+{
+    if (snap == NULL || snap->cbom_block_shift < 4U || snap->cbom_block_shift > 12U) {
+        return 0U;
+    }
+    return UINT32_C(1) << snap->cbom_block_shift;
+}
 
 struct device_mmio_window {
     uint64_t physical_base;

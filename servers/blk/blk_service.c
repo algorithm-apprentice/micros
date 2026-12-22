@@ -58,6 +58,7 @@ static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
 static uint8_t blk_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 static uint8_t blk_dma_raw[sizeof(union blk_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
 static enum blk_hw_kind blk_hw_kind;
+static uint32_t blk_cbom_block_size;
 static struct virtio_blk_dma *blk_virtio_dma;
 static struct nvme_dma *blk_nvme_dma;
 static struct ahci_dma *blk_ahci_dma;
@@ -394,6 +395,22 @@ static uint64_t blk_nvme_now_ms(void *ctx)
     return ms;
 }
 
+static void blk_dma_fence(void *ctx)
+{
+    virtio_user_fence(ctx);
+    if (
+        blk_cbom_block_size != 0U
+        && blk_dma_region.va_base != 0U
+        && blk_dma_region.page_count != 0U
+    ) {
+        (void)micros_runtime_device_dma_sync(
+            blk_dma_region.va_base,
+            blk_dma_region.page_count * VIRTIO_DMA_PAGE_SIZE,
+            DEVICE_DMA_SYNC_BIDIRECTIONAL
+        );
+    }
+}
+
 static bool blk_hw_probe_nvme(
     const struct device_slot_snapshot *snap,
     struct blk_device_info *info_out
@@ -487,7 +504,7 @@ static bool blk_hw_probe_nvme(
         .write32 = virtio_user_mmio_write32,
         .read64 = blk_nvme_mmio_read64,
         .write64 = blk_nvme_mmio_write64,
-        .fence = virtio_user_fence,
+        .fence = blk_dma_fence,
         .virt_to_phys = virtio_user_virt_to_phys,
         .now_ms = blk_nvme_now_ms,
     };
@@ -597,7 +614,7 @@ static bool blk_hw_probe_ahci(
         .context = &blk_dma_region,
         .read32 = virtio_user_mmio_read32,
         .write32 = virtio_user_mmio_write32,
-        .fence = virtio_user_fence,
+        .fence = blk_dma_fence,
         .virt_to_phys = virtio_user_virt_to_phys,
         .now_ms = blk_nvme_now_ms,
     };
@@ -668,6 +685,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
     if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return false;
     }
+    blk_cbom_block_size = device_slot_cbom_block_size(&snap);
     /* Scan descending so QEMU virt's first CLI -device virtio-blk-device (highest MMIO slot)
      * binds as the primary root BLK device when multiple disks are attached. */
     for (uint32_t rev = snap.slot_count; rev > 0U; --rev) {
@@ -729,6 +747,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
             return false;
         }
         blk_mmio_ops = virtio_user_make_ops(&blk_dma_region);
+        blk_mmio_ops.fence = blk_dma_fence;
         if (
             virtio_blk_init_mapped(
                 &blk_virtio_dev,

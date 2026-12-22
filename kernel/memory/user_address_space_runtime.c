@@ -333,17 +333,11 @@ static uint64_t read_satp(void) {
 }
 
 uint64_t user_address_space_expected_satp(uint64_t root) {
-    return RISCV_SATP_MODE_SV39 | (root >> 12);
+    return riscv_mmu_expected_satp(root);
 }
 
 uint64_t user_address_space_active_root(void) {
-    const uint64_t ppn_mask = (UINT64_C(1) << 44) - UINT64_C(1);
-    uint64_t satp = read_satp();
-
-    if ((satp & RISCV_SATP_MODE_SV39) == 0) {
-        return 0;
-    }
-    return (satp & ppn_mask) << 12;
+    return riscv_mmu_active_root_from_satp(read_satp());
 }
 
 _Noreturn void user_address_space_panic_invariant(const char *reason) {

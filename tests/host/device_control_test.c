@@ -436,11 +436,93 @@ static bool test_bus_windows_pcie_spi_gem(void)
     return true;
 }
 
+static bool test_dma_sync_and_cbom_block_size(void)
+{
+    struct device_core_state state;
+    struct device_slot_snapshot snap;
+    struct device_dma_sync_span spans[DEVICE_DMA_SYNC_MAX_SPANS];
+    size_t span_count = 0U;
+    struct privilege_profile drv_prof = {
+        .id = PRIVILEGE_PROFILE_BLK,
+        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
+    };
+    struct privilege_profile unauth_prof = {
+        .id = PRIVILEGE_PROFILE_APPLICATION,
+        .kernel_operations = 0U,
+    };
+    struct process_handle proc_a = {.slot = 3U, .generation = 1U};
+    struct process_handle proc_b = {.slot = 4U, .generation = 1U};
+    const endpoint_t ep_a = 10U;
+    const endpoint_t ep_b = 11U;
+    const uint64_t pas[2] = {UINT64_C(0x82001000), UINT64_C(0x82009000)};
+
+    device_core_init(&state);
+    device_core_set_cbom_block_size(&state, 64U);
+    device_core_query_slots(&state, &snap);
+    CHECK(device_slot_cbom_block_size(&snap) == 64U);
+
+    /* Non-power-of-two or out-of-range CBOM block sizes fail closed to 0. */
+    device_core_set_cbom_block_size(&state, 48U);
+    device_core_query_slots(&state, &snap);
+    CHECK(device_slot_cbom_block_size(&snap) == 0U);
+    device_core_set_cbom_block_size(&state, 64U);
+
+    CHECK(device_core_dma_pin_batch(
+        &state, &drv_prof, proc_a, ep_a, UINT64_C(0x40200000), 2U, pas
+    ) == SYSCALL_ABI_OK);
+
+    /* Multi-page unaligned sub-range spanning two discontiguous pinned pages resolves cleanly. */
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_a, ep_a,
+        UINT64_C(0x40200fc0), 192U, DEVICE_DMA_SYNC_FROM_DEVICE,
+        spans, &span_count
+    ) == SYSCALL_ABI_OK);
+    CHECK(span_count == 2U);
+    CHECK(spans[0].physical_address == UINT64_C(0x82001fc0) && spans[0].length == 64U);
+    CHECK(spans[1].physical_address == UINT64_C(0x82009000) && spans[1].length == 128U);
+
+    /* Unpinned trailing page or another process/endpoint must be rejected! */
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_a, ep_a,
+        UINT64_C(0x40201f00), 512U, DEVICE_DMA_SYNC_TO_DEVICE,
+        spans, &span_count
+    ) == SYSCALL_ABI_MEMORY_FAULT);
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_b, ep_b,
+        UINT64_C(0x40200000), 64U, DEVICE_DMA_SYNC_BIDIRECTIONAL,
+        spans, &span_count
+    ) == SYSCALL_ABI_MEMORY_FAULT);
+    CHECK(device_core_resolve_dma_sync(
+        &state, &unauth_prof, proc_a, ep_a,
+        UINT64_C(0x40200000), 64U, DEVICE_DMA_SYNC_TO_DEVICE,
+        spans, &span_count
+    ) == SYSCALL_ABI_UNAUTHORIZED);
+
+    /* Invalid direction, zero length, and > DEVICE_DMA_SYNC_MAX_BYTES rejected cleanly. */
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_a, ep_a,
+        UINT64_C(0x40200000), 0U, DEVICE_DMA_SYNC_TO_DEVICE,
+        spans, &span_count
+    ) == SYSCALL_ABI_ARGUMENT);
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_a, ep_a,
+        UINT64_C(0x40200000), 64U, 99U,
+        spans, &span_count
+    ) == SYSCALL_ABI_ARGUMENT);
+    CHECK(device_core_resolve_dma_sync(
+        &state, &drv_prof, proc_a, ep_a,
+        UINT64_C(0x40200000), DEVICE_DMA_SYNC_MAX_BYTES + 1U, DEVICE_DMA_SYNC_TO_DEVICE,
+        spans, &span_count
+    ) == SYSCALL_ABI_ARGUMENT);
+    return true;
+}
+
 int main(void)
 {
     if (!test_static_driver_mmio_and_dma()
         || !test_dynamic_rs_policy_delegation_and_revocation()
-        || !test_bus_windows_pcie_spi_gem()) {
+        || !test_bus_windows_pcie_spi_gem()
+        || !test_dma_sync_and_cbom_block_size()) {
         return 1;
     }
     printf("device_control_test: PASS\n");

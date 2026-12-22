@@ -103,6 +103,7 @@ void device_runtime_reset(void)
         return;
     }
     device_core_set_timebase(&device_state, plat->timebase_hz);
+    device_core_set_cbom_block_size(&device_state, plat->cbom_block_size);
     for (uint32_t i = 0U; i < plat->virtio_slot_count && i < FDT_MAX_VIRTIO_SLOTS; ++i) {
         const struct fdt_virtio_slot *slot = &plat->virtio_slots[i];
         uint64_t len = slot->size >= SV39_PAGE_SIZE ? slot->size : SV39_PAGE_SIZE;

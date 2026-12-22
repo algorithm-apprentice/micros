@@ -528,6 +528,48 @@ static bool test_rejects_malformed_entries(void)
     return true;
 }
 
+static bool test_sv48_canonical_and_vpn_indices(void)
+{
+    uint16_t index = 0U;
+    const uint64_t high_kernel_va = UINT64_C(0xffffffff80000000);
+    const uint64_t high_physmap_va = UINT64_C(0xffffffc000000000);
+    const uint64_t high_user_va = UINT64_C(0x0000123456789000);
+
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(UINT64_C(0x0000000000000000)));
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(UINT64_C(0x00007fffffffffff)));
+    EXPECT_TRUE(!sv48_virtual_address_is_canonical(UINT64_C(0x0000800000000000)));
+    EXPECT_TRUE(!sv48_virtual_address_is_canonical(UINT64_C(0xffff7fffffffffff)));
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(UINT64_C(0xffff800000000000)));
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(high_physmap_va));
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(high_kernel_va));
+    EXPECT_TRUE(sv48_virtual_address_is_canonical(UINT64_C(0xffffffffffffffff)));
+
+    /* Kernel higher-half layout sits entirely inside Sv48 L3[511]. */
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_kernel_va, 3U, &index));
+    EXPECT_TRUE(index == 511U);
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_kernel_va, 2U, &index));
+    EXPECT_TRUE(index == 510U);
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_physmap_va, 3U, &index));
+    EXPECT_TRUE(index == 511U);
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_physmap_va, 2U, &index));
+    EXPECT_TRUE(index == 256U);
+
+    /* 48-bit user VA above 256 GiB decodes all 4 VPN levels cleanly. */
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_user_va, 3U, &index));
+    EXPECT_TRUE(index == (uint16_t)((high_user_va >> 39) & 0x1ffU));
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_user_va, 2U, &index));
+    EXPECT_TRUE(index == (uint16_t)((high_user_va >> 30) & 0x1ffU));
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_user_va, 1U, &index));
+    EXPECT_TRUE(index == (uint16_t)((high_user_va >> 21) & 0x1ffU));
+    EXPECT_ERROR(SV39_OK, sv48_vpn_index(high_user_va, 0U, &index));
+    EXPECT_TRUE(index == (uint16_t)((high_user_va >> 12) & 0x1ffU));
+
+    EXPECT_ERROR(SV39_ERROR_LEVEL, sv48_vpn_index(high_user_va, 4U, &index));
+    EXPECT_ERROR(SV39_ERROR_NONCANONICAL, sv48_vpn_index(UINT64_C(0x0000800000000000), 3U, &index));
+    EXPECT_ERROR(SV39_ERROR_ARGUMENT, sv48_vpn_index(high_user_va, 0U, NULL));
+    return true;
+}
+
 struct test_case {
     const char *name;
     bool (*run)(void);
@@ -563,6 +605,10 @@ int main(void)
         {
             "rejects malformed entries",
             test_rejects_malformed_entries,
+        },
+        {
+            "validates Sv48 canonical addresses and 4-level VPN indices",
+            test_sv48_canonical_and_vpn_indices,
         },
     };
     size_t index;

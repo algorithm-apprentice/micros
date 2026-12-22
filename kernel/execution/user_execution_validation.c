@@ -440,11 +440,7 @@ user_execution_validate_trap_capture(
             thread->owner,
             &process
         ) != KERNEL_OBJECT_OK
-        || read_satp()
-            != (
-                RISCV_SATP_MODE_SV39
-                | (process->address_space_root >> 12)
-            )
+        || read_satp() != riscv_mmu_expected_satp(process->address_space_root)
     ) {
         return USER_EXECUTION_ERROR_INVARIANT;
     }
@@ -494,11 +490,7 @@ user_execution_validate_return(
             thread->owner,
             &process
         ) != KERNEL_OBJECT_OK
-        || read_satp()
-            != (
-                RISCV_SATP_MODE_SV39
-                | (process->address_space_root >> 12)
-            )
+        || read_satp() != riscv_mmu_expected_satp(process->address_space_root)
     ) {
         return USER_EXECUTION_ERROR_INVARIANT;
     }
