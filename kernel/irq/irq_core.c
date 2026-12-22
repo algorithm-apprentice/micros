@@ -35,6 +35,8 @@ static bool irq_flags_are_valid(uint32_t flags)
         && (shared != exclusive);
 }
 
+#define IRQ_MSI_HANDLE_TAG (UINT64_C(1) << 63)
+
 static irq_hook_t irq_pack_handle(size_t slot, uint32_t generation)
 {
     return ((uint64_t)generation << IRQ_HOOK_SLOT_BITS) | (uint64_t)slot;
@@ -49,13 +51,83 @@ static bool irq_unpack_handle(
     uint64_t slot = handle & ((UINT64_C(1) << IRQ_HOOK_SLOT_BITS) - 1U);
     uint64_t gen = handle >> IRQ_HOOK_SLOT_BITS;
 
-    if (handle == IRQ_HOOK_NONE || slot >= IRQ_HOOK_CAPACITY
-        || gen == 0 || gen > UINT32_MAX) {
+    if (handle == IRQ_HOOK_NONE || (handle & IRQ_MSI_HANDLE_TAG) != 0U
+        || slot >= IRQ_HOOK_CAPACITY || gen == 0 || gen > UINT32_MAX) {
         return false;
     }
     *slot_out = (size_t)slot;
     *generation_out = (uint32_t)gen;
     return true;
+}
+
+static irq_hook_t irq_pack_msi_handle(size_t slot, uint32_t generation)
+{
+    return IRQ_MSI_HANDLE_TAG
+        | ((uint64_t)generation << IRQ_HOOK_SLOT_BITS)
+        | (uint64_t)slot;
+}
+
+static bool irq_unpack_msi_handle(
+    irq_hook_t handle,
+    size_t *slot_out,
+    uint32_t *generation_out
+)
+{
+    uint64_t raw;
+    uint64_t slot;
+    uint64_t gen;
+
+    if ((handle & IRQ_MSI_HANDLE_TAG) == 0U) {
+        return false;
+    }
+    raw = handle & ~IRQ_MSI_HANDLE_TAG;
+    slot = raw & ((UINT64_C(1) << IRQ_HOOK_SLOT_BITS) - 1U);
+    gen = raw >> IRQ_HOOK_SLOT_BITS;
+    if (slot >= IRQ_MSI_CAPACITY || gen == 0 || gen > UINT32_MAX) {
+        return false;
+    }
+    *slot_out = (size_t)slot;
+    *generation_out = (uint32_t)gen;
+    return true;
+}
+
+static void irq_reclaim_msi_route(
+    struct irq_msi_route *m,
+    const struct irq_ops *ops
+)
+{
+    uint32_t gen = m->generation;
+
+    if (m->active == IRQ_MSI_ACTIVE && ops != NULL && ops->msi_free != NULL) {
+        (void)ops->msi_free(ops->context, m->vector_id);
+    }
+    m->vector_id = 0U;
+    m->delivered_count = 0U;
+    m->owner_process = (struct process_handle){0U, 0U};
+    m->owner_endpoint = ENDPOINT_NONE;
+    m->notify_bit = 0U;
+    m->target_hart_id = 0U;
+    m->msi_address = 0U;
+    if (gen == UINT32_MAX) {
+        m->active = IRQ_MSI_QUARANTINED;
+        m->generation = UINT32_MAX;
+    } else {
+        m->active = IRQ_MSI_FREE;
+        m->generation = gen == 0U ? 1U : (gen + 1U);
+    }
+}
+
+static bool irq_complete_keep_masked(
+    const struct irq_ops *ops,
+    uint32_t source
+)
+{
+    if (ops->plic_complete_masked != NULL) {
+        return ops->plic_complete_masked(ops->context, source);
+    }
+    return ops->plic_unmask(ops->context, source)
+        && ops->plic_complete(ops->context, source)
+        && ops->plic_mask(ops->context, source);
 }
 
 static bool irq_ops_valid(const struct irq_ops *ops)
@@ -183,9 +255,7 @@ static bool irq_reconcile_source_after_change(
             return true;
         }
         if (src->route_count == 0) {
-            /* RISC-V PLIC silently ignores completions for disabled sources. */
-            if (!ops->plic_unmask(ops->context, source)
-                || !ops->plic_complete(ops->context, source)
+            if (!irq_complete_keep_masked(ops, source)
                 || !ops->plic_unconfigure(ops->context, source)) {
                 return false;
             }
@@ -201,10 +271,7 @@ static bool irq_reconcile_source_after_change(
             }
             src->phase = IRQ_SOURCE_ARMED;
         } else {
-            /* Unmask briefly in S-mode so PLIC accepts completion before masking. */
-            if (!ops->plic_unmask(ops->context, source)
-                || !ops->plic_complete(ops->context, source)
-                || !ops->plic_mask(ops->context, source)) {
+            if (!irq_complete_keep_masked(ops, source)) {
                 return false;
             }
             src->phase = IRQ_SOURCE_MASKED;
@@ -334,9 +401,37 @@ void irq_router_initialize(struct irq_router *router)
     for (size_t i = 0; i < IRQ_HOOK_CAPACITY; ++i) {
         router->hooks[i].generation = 1U;
     }
+    for (size_t i = 0; i < IRQ_MSI_CAPACITY; ++i) {
+        router->msi_routes[i].generation = 1U;
+        router->msi_routes[i].owner_endpoint = ENDPOINT_NONE;
+    }
     for (size_t i = 0; i < PROCESS_CAPACITY; ++i) {
         router->policies[i].endpoint = ENDPOINT_NONE;
     }
+}
+
+static bool irq_caller_authorized_for_msi(
+    const struct irq_router *router,
+    const struct privilege_profile *profile,
+    struct process_handle caller_process,
+    endpoint_t caller_endpoint
+)
+{
+    if ((profile->operations & PRIVILEGE_OPERATION_RECEIVE) == 0U) {
+        return false;
+    }
+    if ((profile->kernel_operations & KERNEL_OPERATION_IRQ_CONTROL) != 0U
+        && profile->irq_mask != 0U) {
+        return true;
+    }
+    if (caller_process.slot < PROCESS_CAPACITY) {
+        const struct irq_policy_slot *pol = &router->policies[caller_process.slot];
+
+        if (pol->endpoint == caller_endpoint && pol->allowed_mask != 0U) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool irq_router_has_source_routes(
@@ -359,6 +454,11 @@ bool irq_router_has_enabled_sources(
     }
     for (uint32_t s = 1U; s <= IRQ_SOURCE_MAX; ++s) {
         if (router->sources[s].phase == IRQ_SOURCE_ARMED) {
+            return true;
+        }
+    }
+    for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        if (router->msi_routes[i].active == IRQ_MSI_ACTIVE) {
             return true;
         }
     }
@@ -523,10 +623,57 @@ bool irq_router_validate(const struct irq_router *router)
     }
 
     uint32_t expected_mask = 0;
+    uint32_t seen_msi_mask = 0;
 
     for (size_t i = 0; i < IRQ_HOOK_CAPACITY; ++i) {
         if (irq_hook_is_live(&router->hooks[i])) {
             expected_mask |= UINT32_C(1) << i;
+        }
+    }
+    for (size_t i = 0; i < IRQ_MSI_CAPACITY; ++i) {
+        const struct irq_msi_route *m = &router->msi_routes[i];
+
+        if (m->reserved0 != 0U || m->reserved1 != 0U || m->generation == 0U) {
+            return false;
+        }
+        if (m->active == IRQ_MSI_ACTIVE) {
+            uint32_t mbit;
+
+            if (
+                m->vector_id < IRQ_MSI_VECTOR_BASE
+                || m->vector_id >= IRQ_MSI_VECTOR_BASE + IRQ_MSI_CAPACITY
+                || !irq_notify_bit_is_valid(m->notify_bit)
+                || m->owner_process.slot >= PROCESS_CAPACITY
+                || m->owner_process.generation == 0U
+                || m->owner_endpoint == ENDPOINT_NONE
+                || m->msi_address == 0U
+                || (m->msi_address & 0xfffU) != 0U
+            ) {
+                return false;
+            }
+            mbit = UINT32_C(1) << (m->vector_id - IRQ_MSI_VECTOR_BASE);
+            if ((seen_msi_mask & mbit) != 0U) {
+                return false;
+            }
+            seen_msi_mask |= mbit;
+        } else if (m->active == IRQ_MSI_FREE || m->active == IRQ_MSI_QUARANTINED) {
+            if (
+                m->vector_id != 0U
+                || m->delivered_count != 0U
+                || m->owner_process.slot != 0U
+                || m->owner_process.generation != 0U
+                || m->owner_endpoint != ENDPOINT_NONE
+                || m->notify_bit != 0U
+                || m->target_hart_id != 0U
+                || m->msi_address != 0U
+            ) {
+                return false;
+            }
+            if (m->active == IRQ_MSI_QUARANTINED && m->generation != UINT32_MAX) {
+                return false;
+            }
+        } else {
+            return false;
         }
     }
     return seen_source_mask == expected_mask && seen_owner_mask == expected_mask;
@@ -846,6 +993,21 @@ enum syscall_abi_result irq_router_set_policy(
             }
         }
     }
+    if (!irq_caller_authorized_for_msi(router, target_profile, target_process, target_endpoint)) {
+        bool freed_msi = false;
+
+        for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+            struct irq_msi_route *m = &router->msi_routes[i];
+
+            if (m->active == IRQ_MSI_ACTIVE && m->owner_endpoint == target_endpoint) {
+                irq_reclaim_msi_route(m, ops);
+                freed_msi = true;
+            }
+        }
+        if (freed_msi) {
+            ops->sync_external_enable(ops->context);
+        }
+    }
     return SYSCALL_ABI_OK;
 }
 
@@ -1025,9 +1187,7 @@ enum irq_dispatch_result irq_router_dispatch_claimed_on_hart(
         return IRQ_DISPATCH_UNROUTED;
     }
     if (src->phase == IRQ_SOURCE_MASKED) {
-        if (!ops->plic_unmask(ops->context, source)
-            || !ops->plic_complete(ops->context, source)
-            || !ops->plic_mask(ops->context, source)) {
+        if (!irq_complete_keep_masked(ops, source)) {
             return IRQ_DISPATCH_ERROR;
         }
         return IRQ_DISPATCH_SPURIOUS;
@@ -1134,16 +1294,217 @@ bool irq_router_detach_endpoint(
         }
         cur = next;
     }
+    bool ok = true;
+
     if (affected_sources != 0) {
         for (uint32_t s = 1U; s <= IRQ_SOURCE_MAX; ++s) {
             if ((affected_sources & (UINT64_C(1) << s)) != 0) {
                 if (!irq_reconcile_source_after_change(router, s, ops)) {
-                    return false;
+                    ok = false;
                 }
             }
         }
     }
-    return true;
+    {
+        bool freed_msi = false;
+
+        for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+            struct irq_msi_route *m = &router->msi_routes[i];
+
+            if (m->active == IRQ_MSI_ACTIVE && m->owner_endpoint == endpoint) {
+                irq_reclaim_msi_route(m, ops);
+                freed_msi = true;
+            }
+        }
+        if (freed_msi) {
+            ops->sync_external_enable(ops->context);
+        }
+    }
+    return ok;
+}
+
+enum syscall_abi_result irq_router_alloc_msi(
+    struct irq_router *router,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
+    endpoint_t caller_endpoint,
+    uint64_t target_hart_id,
+    uint64_t notify_bit,
+    const struct irq_ops *ops,
+    struct irq_msi_info *info_out
+)
+{
+    const struct privilege_profile *profile = NULL;
+    const struct endpoint_record *ep_record = NULL;
+    uint64_t resolved_hart = target_hart_id;
+    uint32_t vector_id = 0U;
+    uint64_t msi_address = 0U;
+    size_t free_slot = IRQ_MSI_CAPACITY;
+
+    if (
+        router == NULL
+        || router->magic != IRQ_ROUTER_MAGIC
+        || !irq_ops_valid(ops)
+        || ops->msi_alloc == NULL
+        || ops->msi_free == NULL
+    ) {
+        return SYSCALL_ABI_STATE;
+    }
+    if (!irq_notify_bit_is_valid(notify_bit) || info_out == NULL) {
+        return SYSCALL_ABI_ARGUMENT;
+    }
+    if (
+        !irq_resolve_caller_profile(registry, objects, caller_process, &profile)
+        || endpoint_resolve_active(registry, objects, caller_endpoint, &ep_record) != ENDPOINT_OK
+        || ep_record == NULL
+        || ep_record->owner.slot != caller_process.slot
+        || ep_record->owner.generation != caller_process.generation
+    ) {
+        return SYSCALL_ABI_STATE;
+    }
+    if (!irq_caller_authorized_for_msi(router, profile, caller_process, caller_endpoint)) {
+        return SYSCALL_ABI_UNAUTHORIZED;
+    }
+    for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        if (router->msi_routes[i].active == IRQ_MSI_FREE) {
+            free_slot = i;
+            break;
+        }
+    }
+    if (free_slot >= IRQ_MSI_CAPACITY) {
+        return SYSCALL_ABI_STATE;
+    }
+    if (target_hart_id == IRQ_AFFINITY_AUTO) {
+        if (ops->select_default_hart == NULL
+            || !ops->select_default_hart(ops->context, IRQ_MSI_VECTOR_BASE, &resolved_hart)) {
+            return SYSCALL_ABI_STATE;
+        }
+    }
+    if (resolved_hart > UINT32_MAX) {
+        return SYSCALL_ABI_ARGUMENT;
+    }
+    if (!ops->msi_alloc(ops->context, resolved_hart, &vector_id, &msi_address)) {
+        return SYSCALL_ABI_STATE;
+    }
+    {
+        struct irq_msi_route *m = &router->msi_routes[free_slot];
+
+        if (m->generation == 0U) {
+            m->generation = 1U;
+        }
+        m->active = IRQ_MSI_ACTIVE;
+        m->vector_id = vector_id;
+        m->delivered_count = 0U;
+        m->owner_process = caller_process;
+        m->owner_endpoint = caller_endpoint;
+        m->notify_bit = notify_bit;
+        m->target_hart_id = resolved_hart;
+        m->msi_address = msi_address;
+
+        *info_out = (struct irq_msi_info){
+            .version = IRQ_ABI_VERSION,
+            .vector_id = vector_id,
+            .msi_address = msi_address,
+            .msi_data = vector_id,
+            .target_hart_id = (uint32_t)resolved_hart,
+            .handle = irq_pack_msi_handle(free_slot, m->generation),
+        };
+    }
+    ops->sync_external_enable(ops->context);
+    return SYSCALL_ABI_OK;
+}
+
+enum syscall_abi_result irq_router_free_msi(
+    struct irq_router *router,
+    struct process_handle caller_process,
+    endpoint_t caller_endpoint,
+    irq_hook_t handle,
+    const struct irq_ops *ops
+)
+{
+    size_t slot = 0U;
+    uint32_t gen = 0U;
+    struct irq_msi_route *m;
+
+    if (router == NULL || router->magic != IRQ_ROUTER_MAGIC || !irq_ops_valid(ops)) {
+        return SYSCALL_ABI_STATE;
+    }
+    if (!irq_unpack_msi_handle(handle, &slot, &gen)) {
+        return SYSCALL_ABI_ARGUMENT;
+    }
+    m = &router->msi_routes[slot];
+    if (m->active != IRQ_MSI_ACTIVE || m->generation != gen) {
+        return SYSCALL_ABI_STATE;
+    }
+    if (
+        m->owner_endpoint != caller_endpoint
+        || m->owner_process.slot != caller_process.slot
+        || m->owner_process.generation != caller_process.generation
+    ) {
+        return SYSCALL_ABI_UNAUTHORIZED;
+    }
+    irq_reclaim_msi_route(m, ops);
+    ops->sync_external_enable(ops->context);
+    return SYSCALL_ABI_OK;
+}
+
+bool irq_router_handles_msi(
+    const struct irq_router *router,
+    uint32_t vector_id
+)
+{
+    if (router == NULL || router->magic != IRQ_ROUTER_MAGIC) {
+        return false;
+    }
+    for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        if (router->msi_routes[i].active == IRQ_MSI_ACTIVE
+            && router->msi_routes[i].vector_id == vector_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+enum irq_dispatch_result irq_router_dispatch_msi_on_hart(
+    struct irq_router *router,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    uint32_t vector_id,
+    uint64_t claimed_hart_id,
+    const struct irq_ops *ops
+)
+{
+    (void)claimed_hart_id;
+    if (router == NULL || router->magic != IRQ_ROUTER_MAGIC || !irq_ops_valid(ops)) {
+        return IRQ_DISPATCH_ERROR;
+    }
+    for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        struct irq_msi_route *m = &router->msi_routes[i];
+
+        if (m->active == IRQ_MSI_ACTIVE && m->vector_id == vector_id) {
+            const struct endpoint_record *record = NULL;
+
+            if (
+                endpoint_resolve_active(registry, objects, m->owner_endpoint, &record)
+                    != ENDPOINT_OK
+                || record == NULL
+                || record->owner.slot != m->owner_process.slot
+                || record->owner.generation != m->owner_process.generation
+                || !ops->notify_endpoint(ops->context, m->owner_endpoint, m->notify_bit)
+            ) {
+                irq_reclaim_msi_route(m, ops);
+                ops->sync_external_enable(ops->context);
+                return IRQ_DISPATCH_SPURIOUS;
+            }
+            ++m->delivered_count;
+            if (ops->msi_note_delivered != NULL) {
+                ops->msi_note_delivered(ops->context);
+            }
+            return IRQ_DISPATCH_HANDLED;
+        }
+    }
+    return IRQ_DISPATCH_SPURIOUS;
 }
 
 void irq_router_panic_disable(struct irq_router *router)
@@ -1163,6 +1524,11 @@ void irq_router_panic_disable(struct irq_router *router)
         src->affinity_explicit = 0;
         src->claimed_once = 0;
         src->last_claimed_hart_id = 0;
+    }
+    for (size_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        if (router->msi_routes[i].active == IRQ_MSI_ACTIVE) {
+            irq_reclaim_msi_route(&router->msi_routes[i], NULL);
+        }
     }
     for (size_t p = 0; p < PROCESS_CAPACITY; ++p) {
         router->policies[p].endpoint = ENDPOINT_NONE;

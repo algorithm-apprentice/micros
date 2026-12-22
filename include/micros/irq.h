@@ -12,6 +12,8 @@ enum {
     IRQ_HOOK_CAPACITY = 16,
     IRQ_SHARED_LIMIT = 4,
     IRQ_HOOK_SLOT_BITS = 8,
+    IRQ_MSI_VECTOR_BASE = 128,
+    IRQ_MSI_CAPACITY = 16,
 };
 
 typedef uint64_t irq_hook_t;
@@ -27,6 +29,8 @@ enum irq_control_command {
     IRQ_CONTROL_QUERY = 6,
     IRQ_CONTROL_SET_AFFINITY = 7,
     IRQ_CONTROL_GET_AFFINITY = 8,
+    IRQ_CONTROL_ALLOC_MSI = 9,
+    IRQ_CONTROL_FREE_MSI = 10,
 };
 
 #define IRQ_AFFINITY_AUTO UINT64_MAX
@@ -78,6 +82,20 @@ struct irq_affinity_info {
 _Static_assert(
     sizeof(struct irq_affinity_info) == 32,
     "irq_affinity_info must be exactly 32 bytes"
+);
+
+struct irq_msi_info {
+    uint32_t version;
+    uint32_t vector_id;
+    uint64_t msi_address;
+    uint32_t msi_data;
+    uint32_t target_hart_id;
+    irq_hook_t handle;
+};
+
+_Static_assert(
+    sizeof(struct irq_msi_info) == 32,
+    "irq_msi_info must be exactly 32 bytes"
 );
 
 #endif

@@ -121,5 +121,6 @@ bool test_platform_parses_sifive_u_topology(void);
 bool test_platform_parses_dw_apb_uart_and_console_config_pack(void);
 bool test_platform_bus_hardening_and_edge_cases(void);
 bool test_platform_parses_sv48_and_zicbom(void);
+bool test_platform_parses_aia_aplic_imsic_and_pcie_msi(void);
 
 #endif

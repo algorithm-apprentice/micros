@@ -7,6 +7,7 @@
 #include "kernel/platform/plic_core.h"
 
 bool plic_initialize(void);
+void plic_init_secondary_hart(void);
 bool plic_prepare_tty(void);
 bool plic_enable_tty(void);
 bool plic_prepare_tty_enable(
@@ -28,6 +29,7 @@ bool plic_has_enabled_sources(void);
 bool plic_claim(uint32_t *source);
 bool plic_claim_on_hart(uint64_t hart_id, uint32_t *source);
 bool plic_complete(uint32_t source);
+bool plic_complete_masked(uint32_t source);
 bool plic_set_source_affinity_hart(
     uint32_t source,
     uint64_t hart_id,
@@ -39,6 +41,12 @@ bool plic_get_source_affinity_hart(
     uint32_t *plic_context_out
 );
 uint64_t plic_hart_claimed_count(uint64_t hart_id);
+bool plic_alloc_msi(
+    uint64_t hart_id,
+    uint32_t *eiid_out,
+    uint64_t *msi_address_out
+);
+bool plic_free_msi(uint32_t eiid);
 bool plic_validate(enum plic_phase expected_phase);
 bool plic_runtime_run_self_test(void);
 

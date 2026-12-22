@@ -492,18 +492,29 @@ static bool page_is_platform_device(uint64_t page)
     size_t virtio_count = platform_virtio_slot_count();
     size_t plic_hart_count = platform_plic_hart_count();
 
-    if (
-        page == platform_uart_physical_base()
-        || page == platform_plic_priority_page_base()
-    ) {
+    if (page == platform_uart_physical_base()) {
         return true;
     }
-    for (size_t i = 0; i < plic_hart_count; ++i) {
-        const struct platform_plic_hart_context *hc =
-            platform_plic_hart_context(i);
+    if (platform_has_aia()) {
+        const struct platform_aia *aia = platform_aia_info();
 
-        if (page == hc->enable_page_base || page == hc->context_page_base) {
+        if (
+            (page >= aia->aplic_base && page < aia->aplic_base + aia->aplic_size)
+            || (page >= aia->imsic_base && page < aia->imsic_base + aia->imsic_size)
+        ) {
             return true;
+        }
+    } else {
+        if (page == platform_plic_priority_page_base()) {
+            return true;
+        }
+        for (size_t i = 0; i < plic_hart_count; ++i) {
+            const struct platform_plic_hart_context *hc =
+                platform_plic_hart_context(i);
+
+            if (page == hc->enable_page_base || page == hc->context_page_base) {
+                return true;
+            }
         }
     }
     for (size_t i = 0; i < virtio_count; ++i) {
@@ -619,6 +630,23 @@ fixed_mappings_are_valid(const struct kernel_address_space_private_state *state,
                                    expected_leaf_count)) {
             return false;
         }
+    }
+    if (platform_has_aia()) {
+        const struct platform_aia *aia = platform_aia_info();
+
+        if (
+            !physmap_range_matches(state, aia->aplic_base, aia->aplic_base + aia->aplic_size,
+                                   SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)
+            || !guard_page_is_absent(state, aia->aplic_base + aia->aplic_size)
+            || !physmap_range_matches(state, aia->imsic_base, aia->imsic_base + aia->imsic_size,
+                                      SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+                                      expected_leaf_count)
+            || !guard_page_is_absent(state, aia->imsic_base + aia->imsic_size)
+        ) {
+            return false;
+        }
+        return true;
     }
     if (
         !physmap_range_matches(state, plic_prio, plic_prio + SV39_PAGE_SIZE,

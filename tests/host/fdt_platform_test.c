@@ -1187,3 +1187,172 @@ bool test_platform_parses_sv48_and_zicbom(void)
     platform_info_reset_defaults();
     return true;
 }
+
+bool test_platform_parses_aia_aplic_imsic_and_pcie_msi(void)
+{
+    static struct dtb_builder b;
+    static uint8_t blob[TEST_BLOB_CAPACITY];
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
+    /* PCIe ranges (non-prefetchable MMIO32 at 0x40000000, size 0x40000000) */
+    static const uint32_t pci_ranges[7] = {
+        0x02000000U, 0x00000000U, 0x40000000U,
+        0x00000000U, 0x40000000U,
+        0x00000000U, 0x40000000U,
+    };
+    /* 28-byte (7-cell) interrupt-map entries targeting S-mode APLIC phandle 0x0c (#interrupt-cells=2) */
+    static const uint32_t pci_imap_aplic[28] = {
+        0x0000U, 0U, 0U, 1U, 0x0cU, 0x20U, 4U,
+        0x0000U, 0U, 0U, 2U, 0x0cU, 0x21U, 4U,
+        0x0000U, 0U, 0U, 3U, 0x0cU, 0x22U, 4U,
+        0x0000U, 0U, 0U, 4U, 0x0cU, 0x23U, 4U,
+    };
+    static const uint32_t pci_imap_mask[4] = { 0x1800U, 0U, 0U, 7U };
+    static const uint32_t uart_irq[2] = { 10U, 4U };
+    static const uint32_t s_imsic_ext[4] = { 0x20U, 9U, 0x10U, 9U }; /* cpu@1 -> file 0, cpu@0 -> file 1 */
+    static const uint32_t m_imsic_ext[4] = { 0x20U, 11U, 0x10U, 11U };
+    size_t sz;
+
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_begin(&b, "memory@80000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x10000000));
+    b_end(&b);
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "timebase-frequency", 10000000U);
+
+    b_begin(&b, "cpu@0");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 0);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 0x10U);
+    b_end(&b);
+    b_end(&b);
+
+    b_begin(&b, "cpu@1");
+    b_prop_str(&b, "device_type", "cpu");
+    b_prop_u32(&b, "reg", 1);
+    b_prop_str(&b, "status", "okay");
+    b_prop_str(&b, "mmu-type", "riscv,sv48");
+    b_begin(&b, "interrupt-controller");
+    b_prop_str(&b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(&b, "phandle", 0x20U);
+    b_end(&b);
+    b_end(&b);
+    b_end(&b); /* cpus */
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+
+    /* Place pci BEFORE aplic/imsics (matching real QEMU DTB ordering). */
+    b_begin(&b, "pci@30000000");
+    b_prop_str(&b, "compatible", "pci-host-ecam-generic");
+    b_prop_u32(&b, "#address-cells", 3);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_reg64(&b, UINT64_C(0x30000000), UINT64_C(0x10000000));
+    b_prop_cells(&b, "ranges", pci_ranges, 7);
+    b_prop_cells(&b, "interrupt-map", pci_imap_aplic, 28);
+    b_prop_cells(&b, "interrupt-map-mask", pci_imap_mask, 4);
+    b_prop_u32(&b, "msi-parent", 0x0aU);
+    b_end(&b);
+
+    b_begin(&b, "serial@10000000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x100));
+    b_prop_cells(&b, "interrupts", uart_irq, 2);
+    b_end(&b);
+
+    /* M-mode APLIC + M-mode IMSIC must be ignored in favor of S-mode domains. */
+    b_begin(&b, "aplic@c000000");
+    b_prop_str(&b, "compatible", "riscv,aplic");
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x8000));
+    b_prop_u32(&b, "phandle", 0x0bU);
+    b_prop_u32(&b, "riscv,num-sources", 96U);
+    b_prop_u32(&b, "msi-parent", 0x09U);
+    b_prop_u32(&b, "#interrupt-cells", 2U);
+    b_end(&b);
+
+    b_begin(&b, "aplic@d000000");
+    b_prop_str(&b, "compatible", "riscv,aplic");
+    b_prop_reg64(&b, UINT64_C(0x0d000000), UINT64_C(0x8000));
+    b_prop_u32(&b, "phandle", 0x0cU);
+    b_prop_u32(&b, "riscv,num-sources", 96U);
+    b_prop_u32(&b, "msi-parent", 0x0aU);
+    b_prop_u32(&b, "#interrupt-cells", 2U);
+    b_end(&b);
+
+    b_begin(&b, "imsics@24000000");
+    b_prop_str(&b, "compatible", "riscv,imsics");
+    b_prop_reg64(&b, UINT64_C(0x24000000), UINT64_C(0x2000));
+    b_prop_u32(&b, "phandle", 0x09U);
+    b_prop_u32(&b, "riscv,num-ids", 255U);
+    b_prop_cells(&b, "interrupts-extended", m_imsic_ext, 4);
+    b_end(&b);
+
+    b_begin(&b, "imsics@28000000");
+    b_prop_str(&b, "compatible", "riscv,imsics");
+    b_prop_reg64(&b, UINT64_C(0x28000000), UINT64_C(0x2000));
+    b_prop_u32(&b, "phandle", 0x0aU);
+    b_prop_u32(&b, "riscv,num-ids", 255U);
+    b_prop_cells(&b, "interrupts-extended", s_imsic_ext, 4);
+    b_end(&b);
+
+    b_end(&b); /* soc */
+    b_end(&b); /* root */
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(!plat.has_plic);
+    EXPECT_TRUE(plat.has_aia);
+    EXPECT_TRUE(plat.aia.aplic_base == UINT64_C(0x0d000000));
+    EXPECT_TRUE(plat.aia.aplic_size == UINT64_C(0x8000));
+    EXPECT_TRUE(plat.aia.aplic_num_sources == 96U);
+    EXPECT_TRUE(plat.aia.imsic_base == UINT64_C(0x28000000));
+    EXPECT_TRUE(plat.aia.imsic_size == UINT64_C(0x2000));
+    EXPECT_TRUE(plat.aia.imsic_num_ids == 255U);
+    /* Verify non-trivial phandle mapping: cpu@0 -> file 1, cpu@1 -> file 0. */
+    EXPECT_TRUE(plat.aia.hart_imsic_file[0] == 1);
+    EXPECT_TRUE(plat.aia.hart_imsic_file[1] == 0);
+    /* Verify 28-byte APLIC interrupt-map and msi-parent match. */
+    EXPECT_TRUE(plat.pcie.present && plat.pcie.has_msi);
+    EXPECT_TRUE(plat.pcie.intx_irqs[0] == 32U && plat.pcie.intx_irqs[3] == 35U);
+    EXPECT_TRUE(plat.uart.irq_source == 10U);
+
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(platform_has_aia());
+    EXPECT_TRUE(platform_aia_info()->hart_count == 2U);
+    EXPECT_TRUE(platform_aia_info()->harts[0].hart_id == 0U);
+    EXPECT_TRUE(platform_aia_info()->harts[0].imsic_file_index == 1U);
+    EXPECT_TRUE(platform_aia_info()->harts[0].imsic_page_base == UINT64_C(0x28001000));
+    EXPECT_TRUE(platform_aia_info()->harts[1].hart_id == 1U);
+    EXPECT_TRUE(platform_aia_info()->harts[1].imsic_file_index == 0U);
+    EXPECT_TRUE(platform_aia_info()->harts[1].imsic_page_base == UINT64_C(0x28000000));
+    EXPECT_TRUE((platform_info()->device_irq_mask & (UINT64_C(1) << 32)) != 0U);
+
+    /* APLIC with >= 128 sources clamps strictly below MSI-X pool (127); RTC overlapping IMSIC is dropped. */
+    plat.aia.aplic_num_sources = 160U;
+    plat.rtc.present = true;
+    plat.rtc.base = UINT64_C(0x28000000);
+    plat.rtc.size = UINT64_C(0x1000);
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(platform_aia_info()->aplic_num_sources == 127U);
+    EXPECT_TRUE(!platform_info()->rtc.present);
+
+    /* IMSIC num_ids smaller than APLIC source_count is rejected cleanly. */
+    plat.aia.aplic_num_sources = 96U;
+    plat.aia.imsic_num_ids = 63U;
+    EXPECT_TRUE(!platform_info_apply_fdt(&plat, 0U));
+
+    platform_info_reset_defaults();
+    return true;
+}

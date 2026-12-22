@@ -101,6 +101,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-netbsd-userland",
     "test-qemu-pkg",
     "test-qemu-sv48-zicbom",
+    "test-qemu-aia-msix",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -1744,6 +1745,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-netbsd-userland",
     "test-qemu-pkg",
     "test-qemu-sv48-zicbom",
+    "test-qemu-aia-msix",
     "test-qemu-dlfcn",
     "test-qemu-math",
     "test-qemu-rt-signals",
@@ -2932,6 +2934,13 @@ GATE_INPUTS["test-qemu-sv48-zicbom"] = GATE_INPUTS["test-qemu-nvme-ext2-root"] +
     "kernel/memory/mmu_runtime.c",
     "tools/run_qemu_userfs.py",
     "tools/run_qemu_sv48_zicbom.py",
+)
+GATE_INPUTS["test-qemu-aia-msix"] = GATE_INPUTS["test-qemu-nvme-ext2-root"] + (
+    "arch/riscv64/aia.h",
+    "kernel/platform/aia_core.h",
+    "kernel/platform/aia_core.c",
+    "tools/run_qemu_userfs.py",
+    "tools/run_qemu_aia_msix.py",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",

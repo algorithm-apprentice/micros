@@ -295,6 +295,19 @@ void platform_info_exclude_bus_range(
     }
 }
 
+static bool irq_controller_range_overlaps(
+    const struct platform_info *cand,
+    uint64_t base,
+    uint64_t size
+)
+{
+    if (cand->aia.active) {
+        return ranges_overlap(base, size, cand->aia.aplic_base, cand->aia.aplic_size)
+            || ranges_overlap(base, size, cand->aia.imsic_base, cand->aia.imsic_size);
+    }
+    return ranges_overlap(base, size, cand->plic.base, cand->plic.size);
+}
+
 bool platform_info_apply_fdt(
     const struct fdt_platform_info *fdt,
     uintptr_t boot_hart_id
@@ -306,15 +319,16 @@ bool platform_info_apply_fdt(
     uint32_t uart_page_offset;
     uint32_t uart_reg_span = 0U;
     uint64_t uart_span;
-    uint64_t enable_offset;
-    uint64_t context_offset;
+    uint64_t enable_offset = 0U;
+    uint64_t context_offset = 0U;
     uint32_t source_count;
+    bool use_aia = false;
     bool any_explicit_sv39 = false;
 
     if (
         fdt == NULL
         || !fdt->has_uart
-        || !fdt->has_plic
+        || (!fdt->has_plic && !fdt->has_aia)
         || fdt->cpu_count > FDT_MAX_CPUS
         || fdt->virtio_slot_count > FDT_MAX_VIRTIO_SLOTS
     ) {
@@ -348,47 +362,234 @@ bool platform_info_apply_fdt(
     }
     uart_span = SV39_PAGE_SIZE;
 
-    if (
-        (fdt->plic.base % SV39_PAGE_SIZE) != 0U
-        || fdt->plic.size < PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE
-        || !sv39_identity_range_valid(fdt->plic.base, fdt->plic.size)
-        || ranges_overlap(uart_page_base, uart_span, fdt->plic.base, fdt->plic.size)
-    ) {
-        return false;
-    }
-
     size_t boot_cpu_index = fdt->cpu_count;
 
-    for (size_t i = 0; i < fdt->cpu_count; ++i) {
-        if (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id) {
-            plic_ctx = fdt->plic.hart_s_contexts[i];
-            boot_cpu_index = i;
-            break;
+    use_aia = fdt->has_aia && fdt->aia.has_aplic && fdt->aia.has_imsic;
+    if (use_aia) {
+        int32_t boot_file = -1;
+        uint64_t aplic_span = fdt->aia.aplic_size;
+        uint64_t imsic_span = fdt->aia.imsic_size;
+
+        if (
+            (fdt->aia.aplic_base % SV39_PAGE_SIZE) != 0U
+            || (aplic_span % SV39_PAGE_SIZE) != 0U
+            || aplic_span < 4U * SV39_PAGE_SIZE
+            || aplic_span > 16U * SV39_PAGE_SIZE
+            || !sv39_identity_range_valid(fdt->aia.aplic_base, aplic_span)
+            || (fdt->aia.imsic_base % SV39_PAGE_SIZE) != 0U
+            || (imsic_span % SV39_PAGE_SIZE) != 0U
+            || imsic_span < SV39_PAGE_SIZE
+            || imsic_span > (uint64_t)FDT_MAX_CPUS * SV39_PAGE_SIZE
+            || !sv39_identity_range_valid(fdt->aia.imsic_base, imsic_span)
+            || ranges_overlap(fdt->aia.aplic_base, aplic_span, fdt->aia.imsic_base, imsic_span)
+            || ranges_overlap(uart_page_base, uart_span, fdt->aia.aplic_base, aplic_span)
+            || ranges_overlap(uart_page_base, uart_span, fdt->aia.imsic_base, imsic_span)
+            || fdt->aia.imsic_num_ids < 63U
+            || fdt->aia.imsic_num_ids > 2047U
+        ) {
+            return false;
         }
-    }
-    if (plic_ctx < 0) {
-        /* Reject explicitly if boot hart lacks an S-mode PLIC context in FDT. */
-        return false;
-    }
+        for (size_t i = 0U; i < fdt->cpu_count; ++i) {
+            if (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id) {
+                boot_file = fdt->aia.hart_imsic_file[i];
+                boot_cpu_index = i;
+                break;
+            }
+        }
+        if (boot_file < 0 || ((uint64_t)(uint32_t)boot_file + 1U) * SV39_PAGE_SIZE > imsic_span) {
+            return false;
+        }
+        source_count = fdt->aia.aplic_num_sources;
+        if (source_count >= IRQ_MSI_VECTOR_BASE) {
+            source_count = IRQ_MSI_VECTOR_BASE - 1U;
+        }
+        if (
+            fdt->uart.irq_source >= IRQ_MSI_VECTOR_BASE
+            || source_count < fdt->uart.irq_source
+            || fdt->aia.imsic_num_ids < source_count
+        ) {
+            return false;
+        }
+        candidate.aia.active = true;
+        candidate.aia.aplic_base = fdt->aia.aplic_base;
+        candidate.aia.aplic_size = aplic_span;
+        candidate.aia.aplic_num_sources = source_count;
+        candidate.aia.imsic_num_ids = fdt->aia.imsic_num_ids;
+        candidate.aia.imsic_base = fdt->aia.imsic_base;
+        candidate.aia.imsic_size = imsic_span;
+        candidate.aia.hart_count = 1U;
+        candidate.aia.harts[0].hart_id = (uint64_t)boot_hart_id;
+        candidate.aia.harts[0].imsic_file_index = (uint32_t)boot_file;
+        candidate.aia.harts[0].imsic_page_base =
+            fdt->aia.imsic_base + (uint64_t)(uint32_t)boot_file * SV39_PAGE_SIZE;
 
-    enable_offset = (uint64_t)PLIC_ENABLE_OFFSET
-        + (uint64_t)(uint32_t)plic_ctx * (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE;
-    context_offset = (uint64_t)PLIC_CONTEXT_OFFSET
-        + (uint64_t)(uint32_t)plic_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
-    if (
-        enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
-        || enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
-        || context_offset + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
-    ) {
-        return false;
-    }
+        /* Mirror hart & source summary into candidate.plic for shared callers. */
+        candidate.plic.base = fdt->aia.aplic_base;
+        candidate.plic.size = aplic_span;
+        candidate.plic.supervisor_context = (uint32_t)boot_file;
+        candidate.plic.source_count = source_count;
+        candidate.plic.target_hart_id = (uint64_t)boot_hart_id;
+        candidate.plic.hart_count = 1U;
+        candidate.plic.harts[0].hart_id = (uint64_t)boot_hart_id;
+        candidate.plic.harts[0].supervisor_context = (uint32_t)boot_file;
 
-    source_count = fdt->plic.ndev;
-    if (source_count < fdt->uart.irq_source) {
-        return false;
-    }
-    if (source_count > PLATFORM_PLIC_MAX_SOURCES) {
-        source_count = PLATFORM_PLIC_MAX_SOURCES;
+        for (size_t i = 0U; i < fdt->cpu_count; ++i) {
+            int32_t file_idx = fdt->aia.hart_imsic_file[i];
+            uint64_t hid = fdt->cpu_hart_ids[i];
+
+            if (i == boot_cpu_index) {
+                continue;
+            }
+            if (hid == (uint64_t)boot_hart_id) {
+                return false;
+            }
+            if (file_idx < 0) {
+                continue;
+            }
+            if (
+                candidate.aia.hart_count >= FDT_MAX_CPUS
+                || ((uint64_t)(uint32_t)file_idx + 1U) * SV39_PAGE_SIZE > imsic_span
+            ) {
+                return false;
+            }
+            for (size_t prev = 0U; prev < candidate.aia.hart_count; ++prev) {
+                if (
+                    candidate.aia.harts[prev].hart_id == hid
+                    || candidate.aia.harts[prev].imsic_file_index == (uint32_t)file_idx
+                ) {
+                    return false;
+                }
+            }
+            {
+                size_t slot = candidate.aia.hart_count;
+
+                candidate.aia.harts[slot].hart_id = hid;
+                candidate.aia.harts[slot].imsic_file_index = (uint32_t)file_idx;
+                candidate.aia.harts[slot].imsic_page_base =
+                    fdt->aia.imsic_base + (uint64_t)(uint32_t)file_idx * SV39_PAGE_SIZE;
+                candidate.aia.hart_count = slot + 1U;
+                candidate.plic.harts[slot].hart_id = hid;
+                candidate.plic.harts[slot].supervisor_context = (uint32_t)file_idx;
+                candidate.plic.hart_count = slot + 1U;
+            }
+        }
+    } else {
+        if (
+            (fdt->plic.base % SV39_PAGE_SIZE) != 0U
+            || fdt->plic.size < PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE
+            || !sv39_identity_range_valid(fdt->plic.base, fdt->plic.size)
+            || ranges_overlap(uart_page_base, uart_span, fdt->plic.base, fdt->plic.size)
+        ) {
+            return false;
+        }
+
+        for (size_t i = 0; i < fdt->cpu_count; ++i) {
+            if (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id) {
+                plic_ctx = fdt->plic.hart_s_contexts[i];
+                boot_cpu_index = i;
+                break;
+            }
+        }
+        if (plic_ctx < 0) {
+            /* Reject explicitly if boot hart lacks an S-mode PLIC context in FDT. */
+            return false;
+        }
+
+        enable_offset = (uint64_t)PLIC_ENABLE_OFFSET
+            + (uint64_t)(uint32_t)plic_ctx * (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE;
+        context_offset = (uint64_t)PLIC_CONTEXT_OFFSET
+            + (uint64_t)(uint32_t)plic_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
+        if (
+            enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
+            || enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
+            || context_offset + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
+        ) {
+            return false;
+        }
+
+        source_count = fdt->plic.ndev;
+        if (source_count < fdt->uart.irq_source) {
+            return false;
+        }
+        if (source_count > PLATFORM_PLIC_MAX_SOURCES) {
+            source_count = PLATFORM_PLIC_MAX_SOURCES;
+        }
+
+        candidate.plic.base = fdt->plic.base;
+        candidate.plic.size = fdt->plic.size;
+        candidate.plic.priority_page_base = fdt->plic.base;
+        candidate.plic.enable_word_base = fdt->plic.base + enable_offset;
+        candidate.plic.enable_page_base =
+            candidate.plic.enable_word_base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+        candidate.plic.context_page_base = fdt->plic.base + context_offset;
+        candidate.plic.supervisor_context = (uint32_t)plic_ctx;
+        candidate.plic.source_count = source_count;
+        candidate.plic.target_hart_id = (uint64_t)boot_hart_id;
+        candidate.plic.hart_count = 1U;
+        candidate.plic.harts[0].hart_id = (uint64_t)boot_hart_id;
+        candidate.plic.harts[0].supervisor_context = (uint32_t)plic_ctx;
+        candidate.plic.harts[0].reserved = 0U;
+        candidate.plic.harts[0].enable_word_base = candidate.plic.enable_word_base;
+        candidate.plic.harts[0].enable_page_base = candidate.plic.enable_page_base;
+        candidate.plic.harts[0].context_page_base = candidate.plic.context_page_base;
+        for (size_t i = 0U; i < fdt->cpu_count; ++i) {
+            int32_t s_ctx = fdt->plic.hart_s_contexts[i];
+            uint64_t hid = fdt->cpu_hart_ids[i];
+            uint64_t h_en_off;
+            uint64_t h_ctx_off;
+
+            if (i == boot_cpu_index) {
+                continue;
+            }
+            if (hid == (uint64_t)boot_hart_id) {
+                return false;
+            }
+            if (s_ctx < 0) {
+                continue;
+            }
+            if (candidate.plic.hart_count >= FDT_MAX_CPUS) {
+                return false;
+            }
+            for (size_t prev = 0U; prev < candidate.plic.hart_count; ++prev) {
+                if (
+                    candidate.plic.harts[prev].hart_id == hid
+                    || candidate.plic.harts[prev].supervisor_context == (uint32_t)s_ctx
+                ) {
+                    return false;
+                }
+            }
+            h_en_off = (uint64_t)PLIC_ENABLE_OFFSET
+                + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE;
+            h_ctx_off = (uint64_t)PLIC_CONTEXT_OFFSET
+                + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
+            if (
+                h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
+                || h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
+                || h_ctx_off + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
+            ) {
+                return false;
+            }
+            {
+                uint64_t h_en_word = fdt->plic.base + h_en_off;
+                uint64_t h_en_page = h_en_word & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+                uint64_t h_ctx_page = fdt->plic.base + h_ctx_off;
+                size_t slot = candidate.plic.hart_count;
+
+                if (
+                    !sv39_identity_range_valid(h_en_page, SV39_PAGE_SIZE)
+                    || !sv39_identity_range_valid(h_ctx_page, SV39_PAGE_SIZE)
+                ) {
+                    return false;
+                }
+                candidate.plic.harts[slot].hart_id = hid;
+                candidate.plic.harts[slot].supervisor_context = (uint32_t)s_ctx;
+                candidate.plic.harts[slot].reserved = 0U;
+                candidate.plic.harts[slot].enable_word_base = h_en_word;
+                candidate.plic.harts[slot].enable_page_base = h_en_page;
+                candidate.plic.harts[slot].context_page_base = h_ctx_page;
+                candidate.plic.hart_count = slot + 1U;
+            }
+        }
     }
 
     candidate.from_fdt = true;
@@ -404,82 +605,6 @@ bool platform_info_apply_fdt(
     candidate.uart.reg_io_width = fdt->uart.reg_io_width;
     candidate.uart.clock_frequency = fdt->uart.clock_frequency;
 
-    candidate.plic.base = fdt->plic.base;
-    candidate.plic.size = fdt->plic.size;
-    candidate.plic.priority_page_base = fdt->plic.base;
-    candidate.plic.enable_word_base = fdt->plic.base + enable_offset;
-    candidate.plic.enable_page_base =
-        candidate.plic.enable_word_base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
-    candidate.plic.context_page_base = fdt->plic.base + context_offset;
-    candidate.plic.supervisor_context = (uint32_t)plic_ctx;
-    candidate.plic.source_count = source_count;
-    candidate.plic.target_hart_id = (uint64_t)boot_hart_id;
-    candidate.plic.hart_count = 1U;
-    candidate.plic.harts[0].hart_id = (uint64_t)boot_hart_id;
-    candidate.plic.harts[0].supervisor_context = (uint32_t)plic_ctx;
-    candidate.plic.harts[0].reserved = 0U;
-    candidate.plic.harts[0].enable_word_base = candidate.plic.enable_word_base;
-    candidate.plic.harts[0].enable_page_base = candidate.plic.enable_page_base;
-    candidate.plic.harts[0].context_page_base = candidate.plic.context_page_base;
-    for (size_t i = 0U; i < fdt->cpu_count; ++i) {
-        int32_t s_ctx = fdt->plic.hart_s_contexts[i];
-        uint64_t hid = fdt->cpu_hart_ids[i];
-        uint64_t h_en_off;
-        uint64_t h_ctx_off;
-
-        if (i == boot_cpu_index) {
-            continue;
-        }
-        if (hid == (uint64_t)boot_hart_id) {
-            return false;
-        }
-        if (s_ctx < 0) {
-            continue;
-        }
-        if (candidate.plic.hart_count >= FDT_MAX_CPUS) {
-            return false;
-        }
-        for (size_t prev = 0U; prev < candidate.plic.hart_count; ++prev) {
-            if (
-                candidate.plic.harts[prev].hart_id == hid
-                || candidate.plic.harts[prev].supervisor_context == (uint32_t)s_ctx
-            ) {
-                return false;
-            }
-        }
-        h_en_off = (uint64_t)PLIC_ENABLE_OFFSET
-            + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE;
-        h_ctx_off = (uint64_t)PLIC_CONTEXT_OFFSET
-            + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
-        if (
-            h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
-            || h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
-            || h_ctx_off + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
-        ) {
-            return false;
-        }
-        {
-            uint64_t h_en_word = fdt->plic.base + h_en_off;
-            uint64_t h_en_page = h_en_word & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
-            uint64_t h_ctx_page = fdt->plic.base + h_ctx_off;
-            size_t slot = candidate.plic.hart_count;
-
-            if (
-                !sv39_identity_range_valid(h_en_page, SV39_PAGE_SIZE)
-                || !sv39_identity_range_valid(h_ctx_page, SV39_PAGE_SIZE)
-            ) {
-                return false;
-            }
-            candidate.plic.harts[slot].hart_id = hid;
-            candidate.plic.harts[slot].supervisor_context = (uint32_t)s_ctx;
-            candidate.plic.harts[slot].reserved = 0U;
-            candidate.plic.harts[slot].enable_word_base = h_en_word;
-            candidate.plic.harts[slot].enable_page_base = h_en_page;
-            candidate.plic.harts[slot].context_page_base = h_ctx_page;
-            candidate.plic.hart_count = slot + 1U;
-        }
-    }
-
     candidate.virtio_slot_count = 0U;
     candidate.device_irq_mask = 0U;
     for (size_t i = 0; i < fdt->virtio_slot_count; ++i) {
@@ -491,7 +616,7 @@ bool platform_info_apply_fdt(
             || s->size > SV39_PAGE_SIZE
             || !sv39_identity_range_valid(s->base, SV39_PAGE_SIZE)
             || ranges_overlap(s->base, SV39_PAGE_SIZE, uart_page_base, uart_span)
-            || ranges_overlap(s->base, SV39_PAGE_SIZE, fdt->plic.base, fdt->plic.size)
+            || irq_controller_range_overlaps(&candidate, s->base, SV39_PAGE_SIZE)
         ) {
             return false;
         }
@@ -537,9 +662,9 @@ bool platform_info_apply_fdt(
             && sv39_identity_range_valid(p->mmio32_base, p->mmio32_size)
             && !ranges_overlap(p->ecam_base, p->ecam_size, p->mmio32_base, p->mmio32_size)
             && !ranges_overlap(p->ecam_base, p->ecam_size, uart_page_base, uart_span)
-            && !ranges_overlap(p->ecam_base, p->ecam_size, fdt->plic.base, fdt->plic.size)
+            && !irq_controller_range_overlaps(&candidate, p->ecam_base, p->ecam_size)
             && !ranges_overlap(p->mmio32_base, p->mmio32_size, uart_page_base, uart_span)
-            && !ranges_overlap(p->mmio32_base, p->mmio32_size, fdt->plic.base, fdt->plic.size);
+            && !irq_controller_range_overlaps(&candidate, p->mmio32_base, p->mmio32_size);
 
         for (size_t i = 0U; ok && i < candidate.virtio_slot_count; ++i) {
             if (
@@ -584,7 +709,7 @@ bool platform_info_apply_fdt(
             && span <= 16U * SV39_PAGE_SIZE
             && sv39_identity_range_valid(s->base, span)
             && !ranges_overlap(s->base, span, uart_page_base, uart_span)
-            && !ranges_overlap(s->base, span, fdt->plic.base, fdt->plic.size)
+            && !irq_controller_range_overlaps(&candidate, s->base, span)
             && (!candidate.pcie.present
                 || (!ranges_overlap(s->base, span, candidate.pcie.ecam_base, candidate.pcie.ecam_size)
                     && !ranges_overlap(s->base, span, candidate.pcie.mmio32_base, candidate.pcie.mmio32_size)));
@@ -620,7 +745,7 @@ bool platform_info_apply_fdt(
             && span <= 16U * SV39_PAGE_SIZE
             && sv39_identity_range_valid(g->base, span)
             && !ranges_overlap(g->base, span, uart_page_base, uart_span)
-            && !ranges_overlap(g->base, span, fdt->plic.base, fdt->plic.size)
+            && !irq_controller_range_overlaps(&candidate, g->base, span)
             && (!candidate.pcie.present
                 || (!ranges_overlap(g->base, span, candidate.pcie.ecam_base, candidate.pcie.ecam_size)
                     && !ranges_overlap(g->base, span, candidate.pcie.mmio32_base, candidate.pcie.mmio32_size)))
@@ -667,7 +792,11 @@ bool platform_info_apply_fdt(
     uint32_t uniform_cbom_size = 0U;
     for (size_t i = 0; i < fdt->cpu_count && candidate.sv39_cpu_count < FDT_MAX_CPUS; ++i) {
         bool usable = (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id)
-            || (any_explicit_sv39 ? fdt->cpu_has_sv39[i] : (fdt->plic.hart_s_contexts[i] >= 0));
+            || (any_explicit_sv39
+                ? fdt->cpu_has_sv39[i]
+                : (use_aia
+                    ? (fdt->aia.hart_imsic_file[i] >= 0)
+                    : (fdt->plic.hart_s_contexts[i] >= 0)));
 
         if (usable) {
             candidate.sv39_hart_ids[candidate.sv39_cpu_count++] = fdt->cpu_hart_ids[i];
@@ -692,7 +821,23 @@ bool platform_info_apply_fdt(
         candidate.sv39_hart_ids[candidate.sv39_cpu_count++] = (uint64_t)boot_hart_id;
     }
 
-    candidate.rtc = fdt->rtc;
+    if (fdt->rtc.present) {
+        uint64_t rbase = fdt->rtc.base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+        uint64_t rspan = fdt->rtc.size >= SV39_PAGE_SIZE
+            ? ((fdt->rtc.size + SV39_PAGE_SIZE - 1U) & ~(uint64_t)(SV39_PAGE_SIZE - 1U))
+            : SV39_PAGE_SIZE;
+
+        if (
+            fdt->rtc.base != 0U
+            && fdt->rtc.size != 0U
+            && fdt->rtc.size <= 4U * SV39_PAGE_SIZE
+            && sv39_identity_range_valid(rbase, rspan)
+            && !ranges_overlap(rbase, rspan, uart_page_base, uart_span)
+            && !irq_controller_range_overlaps(&candidate, rbase, rspan)
+        ) {
+            candidate.rtc = fdt->rtc;
+        }
+    }
     copy_bytes(&active_platform, &candidate, sizeof(active_platform));
     return true;
 }
@@ -700,6 +845,26 @@ bool platform_info_apply_fdt(
 uint64_t platform_uart_physical_base(void)
 {
     return active_platform.uart.page_base;
+}
+
+void platform_info_set_aia_msi_active(uint32_t active_count)
+{
+    __atomic_store_n(&active_platform.aia.msi_active, active_count, __ATOMIC_RELEASE);
+}
+
+void platform_info_inc_aia_msi_delivered(void)
+{
+    (void)__atomic_fetch_add(&active_platform.aia.msi_delivered, UINT64_C(1), __ATOMIC_RELAXED);
+}
+
+bool platform_has_aia(void)
+{
+    return active_platform.aia.active;
+}
+
+const struct platform_aia *platform_aia_info(void)
+{
+    return &active_platform.aia;
 }
 
 uint32_t platform_uart_page_offset(void)

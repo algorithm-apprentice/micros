@@ -45,6 +45,21 @@ struct fdt_plic_info {
     int32_t hart_s_contexts[FDT_MAX_CPUS];
 };
 
+struct fdt_aia_info {
+    bool has_aplic;
+    bool has_imsic;
+    uint64_t aplic_base;
+    uint64_t aplic_size;
+    uint32_t aplic_num_sources;
+    uint32_t aplic_phandle;
+    uint32_t aplic_msi_parent;
+    uint64_t imsic_base;
+    uint64_t imsic_size;
+    uint32_t imsic_num_ids;
+    uint32_t imsic_phandle;
+    int32_t hart_imsic_file[FDT_MAX_CPUS];
+};
+
 struct fdt_virtio_slot {
     uint64_t base;
     uint64_t size;
@@ -61,12 +76,14 @@ struct fdt_rtc_info {
 
 struct fdt_pcie_info {
     bool present;
+    bool has_msi;
     uint64_t ecam_base;
     uint64_t ecam_size;
     uint64_t mmio32_base;
     uint64_t mmio32_size;
     uint8_t bus_start;
     uint8_t bus_end;
+    uint32_t msi_parent;
     uint32_t intx_irqs[4];
 };
 
@@ -104,6 +121,8 @@ struct fdt_platform_info {
     struct fdt_uart_info uart;
     bool has_plic;
     struct fdt_plic_info plic;
+    bool has_aia;
+    struct fdt_aia_info aia;
     size_t virtio_slot_count;
     struct fdt_virtio_slot virtio_slots[FDT_MAX_VIRTIO_SLOTS];
     struct fdt_rtc_info rtc;

@@ -296,6 +296,53 @@ enum syscall_return irq_handle_captured_user_ecall(
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         break;
     }
+    case IRQ_CONTROL_ALLOC_MSI: {
+        struct irq_user_span spans[2];
+        size_t span_count = 0;
+        struct irq_msi_info info;
+
+        if (arguments->a4 != 0) {
+            result = SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        result = resolve_user_write_spans(
+            context->process, arguments->a3, sizeof(info), spans, &span_count
+        );
+        if (result != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            break;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
+        result = irq_router_alloc_msi(
+            router,
+            registry,
+            objects,
+            context->process,
+            caller_endpoint,
+            arguments->a1,
+            arguments->a2,
+            ops,
+            &info
+        );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+        if (result == SYSCALL_ABI_OK) {
+            copy_to_spans(spans, span_count, (const uint8_t *)&info);
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        break;
+    }
+    case IRQ_CONTROL_FREE_MSI:
+        if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
+            result = SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
+        result = irq_router_free_msi(
+            router, context->process, caller_endpoint, arguments->a1, ops
+        );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+        break;
     default:
         result = SYSCALL_ABI_ARGUMENT;
         break;

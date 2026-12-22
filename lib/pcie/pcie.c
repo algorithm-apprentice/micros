@@ -526,3 +526,179 @@ bool pcie_assign_bar0_and_enable(
 {
     return pcie_assign_bar_and_enable(ops, bus_info, mmio32_cursor, dev, 0U, disable_intx);
 }
+
+bool pcie_find_msix(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    struct pcie_msix_cap *cap_out
+)
+{
+    uint32_t cmd_status;
+    uint32_t ptr;
+    uint64_t visited[4] = {0U, 0U, 0U, 0U};
+
+    if (!pcie_ops_valid(ops) || dev == NULL || cap_out == NULL) {
+        return false;
+    }
+    pcie_zero(cap_out, sizeof(*cap_out));
+    if (dev->header_type != 0x00U) {
+        return false;
+    }
+    cmd_status = ops->cfg_read32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS
+    );
+    if ((cmd_status & PCIE_STATUS_CAP_LIST) == 0U) {
+        return false;
+    }
+    ptr = ops->cfg_read32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_CAP_PTR
+    ) & 0xfcU;
+
+    for (unsigned step = 0U; step < 48U && ptr >= 0x40U && ptr <= 0xfcU; ++step) {
+        uint32_t idx = ptr >> 2;
+        uint32_t cap0;
+        uint8_t cap_id;
+        uint32_t next_ptr;
+
+        if ((visited[idx >> 6] & (UINT64_C(1) << (idx & 63U))) != 0U) {
+            break; /* cycle guard */
+        }
+        visited[idx >> 6] |= UINT64_C(1) << (idx & 63U);
+
+        cap0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, (uint16_t)ptr);
+        if (cap0 == UINT32_C(0xffffffff)) {
+            break;
+        }
+        cap_id = (uint8_t)(cap0 & 0xffU);
+        next_ptr = (cap0 >> 8) & 0xfcU;
+        if (cap_id == PCIE_CAP_ID_MSIX) {
+            uint16_t msg_ctrl;
+            uint32_t table_reg;
+            uint32_t pba_reg;
+            uint8_t table_bir;
+            uint8_t pba_bir;
+
+            if (ptr > 0xf4U) {
+                return false;
+            }
+            msg_ctrl = (uint16_t)((cap0 >> 16) & 0xffffU);
+            table_reg = ops->cfg_read32(
+                ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(ptr + 4U)
+            );
+            pba_reg = ops->cfg_read32(
+                ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(ptr + 8U)
+            );
+            table_bir = (uint8_t)(table_reg & 0x7U);
+            pba_bir = (uint8_t)(pba_reg & 0x7U);
+
+            if (table_bir > 5U || pba_bir > 5U) {
+                return false;
+            }
+            cap_out->present = true;
+            cap_out->cap_offset = (uint8_t)ptr;
+            cap_out->table_size = (uint16_t)((msg_ctrl & PCIE_MSIX_CTRL_TABLE_MASK) + 1U);
+            cap_out->table_bir = table_bir;
+            cap_out->table_offset = table_reg & ~UINT32_C(0x7);
+            cap_out->pba_bir = pba_bir;
+            cap_out->pba_offset = pba_reg & ~UINT32_C(0x7);
+            return true;
+        }
+        ptr = next_ptr;
+    }
+    return false;
+}
+
+bool pcie_msix_program_entry(
+    uintptr_t bar_va,
+    size_t bar_size,
+    const struct pcie_msix_cap *cap,
+    uint16_t vector_index,
+    uint64_t msi_address,
+    uint32_t msi_data,
+    bool masked
+)
+{
+    size_t entry_off;
+    volatile uint32_t *entry;
+
+    if (
+        bar_va == 0U
+        || cap == NULL
+        || !cap->present
+        || vector_index >= cap->table_size
+        || msi_address == 0U
+        || (msi_address & 3U) != 0U
+    ) {
+        return false;
+    }
+    entry_off = (size_t)cap->table_offset + (size_t)vector_index * PCIE_MSIX_ENTRY_SIZE;
+    if (entry_off >= bar_size || bar_size - entry_off < PCIE_MSIX_ENTRY_SIZE) {
+        return false;
+    }
+    entry = (volatile uint32_t *)(bar_va + entry_off);
+    entry[PCIE_MSIX_ENTRY_CTRL / 4U] = PCIE_MSIX_VEC_MASKED;
+    entry[PCIE_MSIX_ENTRY_ADDR_LO / 4U] = (uint32_t)(msi_address & UINT64_C(0xffffffff));
+    entry[PCIE_MSIX_ENTRY_ADDR_HI / 4U] = (uint32_t)(msi_address >> 32);
+    entry[PCIE_MSIX_ENTRY_DATA / 4U] = msi_data;
+    entry[PCIE_MSIX_ENTRY_CTRL / 4U] = masked ? PCIE_MSIX_VEC_MASKED : 0U;
+    return true;
+}
+
+bool pcie_msix_set_enable(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    const struct pcie_msix_cap *cap,
+    bool enable,
+    bool function_mask
+)
+{
+    uint32_t cap0;
+    uint16_t msg_ctrl;
+
+    if (
+        !pcie_ops_valid(ops)
+        || dev == NULL
+        || cap == NULL
+        || !cap->present
+        || cap->cap_offset < 0x40U
+        || cap->cap_offset > 0xf4U
+        || (cap->cap_offset & 3U) != 0U
+    ) {
+        return false;
+    }
+    cap0 = ops->cfg_read32(
+        ops->context, dev->bus, dev->dev, dev->func, (uint16_t)cap->cap_offset
+    );
+    if (cap0 == UINT32_C(0xffffffff) || (cap0 & 0xffU) != PCIE_CAP_ID_MSIX) {
+        return false;
+    }
+    if (enable) {
+        uint32_t cmd_status = ops->cfg_read32(
+            ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS
+        );
+
+        if (cmd_status == UINT32_C(0xffffffff)) {
+            return false;
+        }
+        ops->cfg_write32(
+            ops->context, dev->bus, dev->dev, dev->func,
+            PCIE_REG_COMMAND_STATUS, (cmd_status & 0xffffU) | PCIE_CMD_INTX_DISABLE
+        );
+    }
+    msg_ctrl = (uint16_t)((cap0 >> 16) & 0xffffU);
+    if (enable) {
+        msg_ctrl |= PCIE_MSIX_CTRL_ENABLE;
+    } else {
+        msg_ctrl &= (uint16_t)~PCIE_MSIX_CTRL_ENABLE;
+    }
+    if (function_mask) {
+        msg_ctrl |= PCIE_MSIX_CTRL_FMASK;
+    } else {
+        msg_ctrl &= (uint16_t)~PCIE_MSIX_CTRL_FMASK;
+    }
+    cap0 = (cap0 & 0xffffU) | ((uint32_t)msg_ctrl << 16);
+    ops->cfg_write32(
+        ops->context, dev->bus, dev->dev, dev->func, (uint16_t)cap->cap_offset, cap0
+    );
+    return true;
+}
