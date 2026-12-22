@@ -1715,6 +1715,7 @@ enum vfs_core_error vfs_spawn_commit_hidden(
             vfs_cred_copy_process(child, &state->processes[parent_slot]);
             vfs_rlimit_copy_process(state, child_slot, parent_slot);
             vfs_container_copy_process(state, child_slot, parent_slot, child->semantic_pid);
+    vfs_userfs_inherit_cwd(state, parent_slot, child_slot);
         } else {
             vfs_rlimit_init_defaults(state, child_slot);
             vfs_sandbox_init_process(state, child_slot);
@@ -2095,6 +2096,7 @@ enum vfs_core_error vfs_spawn_fork_process(
     vfs_rlimit_copy_process(state, child_slot, parent_slot);
     vfs_sandbox_fork_process(state, child_slot, parent_slot);
     vfs_container_copy_process(state, child_slot, parent_slot, child->semantic_pid);
+    vfs_userfs_inherit_cwd(state, parent_slot, child_slot);
     for (descriptor = 0; descriptor < VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
 

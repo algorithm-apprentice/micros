@@ -382,6 +382,68 @@ static int32_t mf_resolve_parent(
     return USERFS_OK;
 }
 
+static int32_t mf_follow_node(
+    struct memfs_state *fs,
+    uint32_t start_dir,
+    uint32_t nid,
+    uint32_t *node_out
+)
+{
+    uint32_t cur_dir = start_dir;
+    uint32_t cur = nid;
+
+    for (unsigned depth = 0U; depth < 8U; ++depth) {
+        char tgt[USERFS_PATH_MAX];
+        uint32_t tlen = 0U;
+        size_t i = 0U;
+
+        if (!mf_is_symlink(&fs->nodes[cur - 1U])) {
+            *node_out = cur;
+            return USERFS_OK;
+        }
+        if (mf_read_node_bytes(fs, cur, 0U, (uint8_t *)tgt, sizeof(tgt) - 1U, &tlen) != USERFS_OK
+            || tlen == 0U) {
+            return USERFS_ERR_NOENT;
+        }
+        tgt[tlen] = '\0';
+        if (tgt[0] == '/') {
+            cur_dir = MEMFS_ROOT_NODE_ID;
+            i = 1U;
+        }
+        cur = cur_dir;
+        while (tgt[i] != '\0') {
+            size_t start;
+            size_t clen;
+
+            while (tgt[i] == '/') ++i;
+            if (tgt[i] == '\0') break;
+            start = i;
+            while (tgt[i] != '\0' && tgt[i] != '/') ++i;
+            clen = i - start;
+            if (!mf_is_dir(&fs->nodes[cur - 1U])) {
+                return USERFS_ERR_NOTDIR;
+            }
+            cur_dir = cur;
+            if (clen == 1U && tgt[start] == '.') {
+                continue;
+            }
+            if (clen == 2U && tgt[start] == '.' && tgt[start + 1U] == '.') {
+                cur = fs->nodes[cur - 1U].parent_id;
+                continue;
+            }
+            {
+                struct memfs_dirent *d = mf_find_dirent(fs, cur, tgt + start, clen);
+
+                if (d == NULL) {
+                    return USERFS_ERR_NOENT;
+                }
+                cur = d->child_id;
+            }
+        }
+    }
+    return USERFS_ERR_LOOP;
+}
+
 static int32_t mf_resolve_path(
     struct memfs_state *fs,
     const char *path,
@@ -460,7 +522,25 @@ void memfs_handle_request(
 
     switch ((enum userfs_op)req->op) {
     case USERFS_OP_STAT:
-        rc = mf_resolve_path(fs, req->path, &nid);
+        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        if (rc == USERFS_OK) {
+            if (leaf_len == 0U || (leaf_len == 1U && leaf[0] == '.')) {
+                nid = pid;
+            } else if (leaf_len == 2U && leaf[0] == '.' && leaf[1] == '.') {
+                nid = fs->nodes[pid - 1U].parent_id;
+            } else {
+                struct memfs_dirent *d = mf_find_dirent(fs, pid, leaf, leaf_len);
+
+                if (d == NULL) {
+                    rc = USERFS_ERR_NOENT;
+                } else {
+                    nid = d->child_id;
+                    if ((req->flags & USERFS_FLAG_NOFOLLOW) == 0U && mf_is_symlink(&fs->nodes[nid - 1U])) {
+                        rc = mf_follow_node(fs, pid, nid, &nid);
+                    }
+                }
+            }
+        }
         resp->status = rc;
         if (rc == USERFS_OK) {
             mf_fill_stat(fs, nid, resp);
@@ -478,10 +558,11 @@ void memfs_handle_request(
         return;
 
     case USERFS_OP_OPEN: {
-        bool want_creat = (req->open_flags & UINT32_C(0x04)) != 0U;
-        bool want_excl = (req->open_flags & UINT32_C(0x08)) != 0U;
-        bool want_trunc = (req->open_flags & UINT32_C(0x10)) != 0U;
-        bool want_dir = (req->open_flags & UINT32_C(0x40)) != 0U;
+        bool want_creat = (req->open_flags & USERFS_OPEN_CREATE) != 0U;
+        bool want_excl = (req->open_flags & USERFS_OPEN_EXCLUSIVE) != 0U;
+        bool want_dir = (req->open_flags & USERFS_OPEN_DIRECTORY) != 0U;
+        bool want_trunc = (req->open_flags & USERFS_OPEN_TRUNC) != 0U;
+        bool created = false;
 
         rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
@@ -519,6 +600,18 @@ void memfs_handle_request(
                     resp->status = USERFS_ERR_NOSPC;
                     return;
                 }
+                created = true;
+            }
+        }
+        if (mf_is_symlink(&fs->nodes[nid - 1U])) {
+            if ((req->flags & USERFS_FLAG_NOFOLLOW) != 0U) {
+                resp->status = USERFS_ERR_LOOP;
+                return;
+            }
+            rc = mf_follow_node(fs, pid, nid, &nid);
+            if (rc != USERFS_OK) {
+                resp->status = rc;
+                return;
             }
         }
         if (want_dir && !mf_is_dir(&fs->nodes[nid - 1U])) {
@@ -529,6 +622,9 @@ void memfs_handle_request(
             (void)mf_truncate_node(fs, nid, 0U);
         }
         mf_fill_stat(fs, nid, resp);
+        if (created) {
+            resp->flags |= USERFS_FLAG_CREATED;
+        }
         resp->status = USERFS_OK;
         return;
     }

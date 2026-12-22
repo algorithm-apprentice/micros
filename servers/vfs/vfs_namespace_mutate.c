@@ -2367,6 +2367,8 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
                     (void)vfs_vfat_unmount(state, io, fs_slot);
                 } else if (was_kind == VFS_MOUNT_KIND_EXT2) {
                     (void)vfs_ext2_unmount(state, io, fs_slot);
+                } else if (was_kind == VFS_MOUNT_KIND_USERFS) {
+                    (void)vfs_userfs_unbind_mount(state, fs_slot, io);
                 }
                 vfs_zero_bytes(m, sizeof(*m));
                 --state->dynamic_mount_count;

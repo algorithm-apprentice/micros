@@ -875,6 +875,86 @@ size_t vfs_fb_input_format_proc_vt(
     size_t cap
 );
 
+/* Acyclic VFS <-> User-Space Filesystem Server Bridge (ADR-0273) */
+void vfs_userfs_driver_open(
+    struct vfs_state *state,
+    size_t process_slot,
+    size_t descriptor,
+    size_t open_file_slot,
+    uint32_t mode,
+    const struct vfs_request *request,
+    struct vfs_result_action *action
+);
+enum vfs_core_error vfs_userfs_driver_transfer(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_open_file *open_file,
+    bool is_write,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+);
+bool vfs_userfs_find_registered_for_mount(
+    const struct vfs_state *state,
+    const char *fstype,
+    const char *source,
+    uint8_t *slot_out,
+    bool *readonly_out
+);
+void vfs_userfs_bind_mount(struct vfs_state *state, uint8_t slot_id, uint8_t mount_id);
+enum vfs_core_error vfs_userfs_unbind_mount(
+    struct vfs_state *state,
+    uint8_t slot_id,
+    const struct vfs_io *io
+);
+bool vfs_userfs_mount_is_busy(const struct vfs_state *state, uint8_t mount_id);
+bool vfs_userfs_mount_has_writers(const struct vfs_state *state, uint8_t mount_id);
+void vfs_userfs_poll_ready(
+    const struct vfs_state *state,
+    const struct vfs_open_file *file,
+    bool *in_ready_out,
+    bool *out_ready_out
+);
+enum vfs_core_error vfs_userfs_on_close(
+    struct vfs_state *state,
+    const struct vfs_open_file *slot_ptr,
+    const struct vfs_open_file *closing,
+    const struct vfs_io *io
+);
+enum vfs_core_error vfs_userfs_cancel_waiter(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_io *io,
+    bool notify_interrupted
+);
+enum vfs_core_error vfs_userfs_on_process_exit(
+    struct vfs_state *state,
+    size_t process_slot,
+    endpoint_t exiting_ep,
+    const struct vfs_io *io
+);
+bool vfs_userfs_state_names_process(const struct vfs_state *state, endpoint_t ep);
+void vfs_userfs_clear_proc_cwd(struct vfs_state *state, size_t process_slot);
+void vfs_userfs_inherit_cwd(struct vfs_state *state, size_t parent_slot, size_t child_slot);
+bool vfs_userfs_rewrite_escaped_relpath(
+    const struct vfs_state *state,
+    size_t process_slot,
+    bool use_dirfd,
+    uint32_t dirfd,
+    const uint8_t *raw_path,
+    uint8_t *out_buf,
+    size_t out_cap,
+    uint32_t *out_len_with_nul
+);
+bool vfs_userfs_try_handle_request(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action,
+    enum vfs_core_error *err_out
+);
+
 enum vfs_core_error vfs_socket_handle(
     struct vfs_state *state,
     size_t process_slot,

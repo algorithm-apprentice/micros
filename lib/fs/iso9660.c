@@ -486,7 +486,7 @@ void iso9660_handle_request(
 
     case USERFS_OP_OPEN:
         /* Reject write/create/truncate on read-only ISO 9660 */
-        if ((req->open_flags & (UINT32_C(0x02) | UINT32_C(0x04) | UINT32_C(0x10))) != 0U) {
+        if ((req->open_flags & (USERFS_OPEN_WRITE | USERFS_OPEN_CREATE | USERFS_OPEN_TRUNC)) != 0U) {
             resp->status = USERFS_ERR_ROFS;
             return;
         }
@@ -495,7 +495,12 @@ void iso9660_handle_request(
             resp->status = rc;
             return;
         }
-        if ((req->open_flags & UINT32_C(0x40)) != 0U && !ent.is_dir) {
+        if ((req->flags & USERFS_FLAG_NOFOLLOW) != 0U
+            && (ent.mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK) {
+            resp->status = USERFS_ERR_LOOP;
+            return;
+        }
+        if ((req->open_flags & USERFS_OPEN_DIRECTORY) != 0U && !ent.is_dir) {
             resp->status = USERFS_ERR_NOTDIR;
             return;
         }

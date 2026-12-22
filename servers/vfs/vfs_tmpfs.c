@@ -74,6 +74,9 @@ bool vfs_tmpfs_node_is_valid(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
                 return vfs_ext2_node_is_valid(state, node);
             }
+            if (state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
+                return node == state->mounts[mid].root_node;
+            }
         }
     }
     return tmpfs_resolve_inode((struct vfs_state *)state, node, NULL) != NULL;

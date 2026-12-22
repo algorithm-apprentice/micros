@@ -870,6 +870,78 @@ static int32_t e2_resolve_parent(
     return USERFS_OK;
 }
 
+static int32_t e2_follow_inode(
+    struct ext2_fs_state *fs,
+    const struct ext2_fs_io *io,
+    uint32_t start_dir,
+    uint32_t ino,
+    uint32_t *ino_out
+)
+{
+    uint32_t cur_dir = start_dir;
+    uint32_t cur = ino;
+
+    for (unsigned depth = 0U; depth < 8U; ++depth) {
+        char tgt[USERFS_PATH_MAX];
+        uint32_t tlen = 0U;
+        size_t i = 0U;
+
+        if (!e2_rd_inode(fs, io, cur, &fs->ino0)) {
+            return USERFS_ERR_IO;
+        }
+        if (!e2_is_symlink(&fs->ino0)) {
+            *ino_out = cur;
+            return USERFS_OK;
+        }
+        tlen = fs->ino0.size < (uint32_t)(sizeof(tgt) - 1U)
+            ? fs->ino0.size : (uint32_t)(sizeof(tgt) - 1U);
+        if (tlen == 0U) {
+            return USERFS_ERR_NOENT;
+        }
+        if (fs->ino0.blocks_512 == 0U && tlen <= EXT2_FAST_SYMLINK_MAX) {
+            e2_copy(tgt, fs->ino0.block, tlen);
+        } else if (fs->ino0.block[0] != 0U && e2_rd_blk(fs, io, fs->ino0.block[0], fs->blk0)) {
+            if (tlen > fs->sb.block_size) {
+                tlen = fs->sb.block_size;
+            }
+            e2_copy(tgt, fs->blk0, tlen);
+        } else {
+            return USERFS_ERR_IO;
+        }
+        tgt[tlen] = '\0';
+        if (tgt[0] == '/') {
+            cur_dir = EXT2_ROOT_INO;
+            i = 1U;
+        }
+        cur = cur_dir;
+        while (tgt[i] != '\0') {
+            size_t start;
+            size_t clen;
+            uint32_t next_ino = 0U;
+            int32_t rc;
+
+            while (tgt[i] == '/') ++i;
+            if (tgt[i] == '\0') break;
+            start = i;
+            while (tgt[i] != '\0' && tgt[i] != '/') ++i;
+            clen = i - start;
+            if (!e2_rd_inode(fs, io, cur, &fs->ino1)) {
+                return USERFS_ERR_IO;
+            }
+            if (!e2_is_dir(&fs->ino1)) {
+                return USERFS_ERR_NOTDIR;
+            }
+            cur_dir = cur;
+            rc = e2_dir_lookup(fs, io, &fs->ino1, tgt + start, clen, &next_ino);
+            if (rc != USERFS_OK) {
+                return rc;
+            }
+            cur = next_ino;
+        }
+    }
+    return USERFS_ERR_LOOP;
+}
+
 static int32_t e2_resolve_path(
     struct ext2_fs_state *fs,
     const struct ext2_fs_io *io,
@@ -963,14 +1035,38 @@ void ext2_fs_handle_request(
 
     switch ((enum userfs_op)req->op) {
     case USERFS_OP_STAT:
-        rc = e2_resolve_path(fs, io, req->path, &ino);
+        rc = e2_resolve_parent(fs, io, req->path, &pino, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
+        if (leaf_len == 0U) {
+            ino = pino;
+        } else {
+            if (!e2_rd_inode(fs, io, pino, &fs->ino1)) {
+                resp->status = USERFS_ERR_IO;
+                return;
+            }
+            rc = e2_dir_lookup(fs, io, &fs->ino1, leaf, leaf_len, &ino);
+            if (rc != USERFS_OK) {
+                resp->status = rc;
+                return;
+            }
+        }
         if (!e2_rd_inode(fs, io, ino, &fs->ino0)) {
             resp->status = USERFS_ERR_IO;
             return;
+        }
+        if ((req->flags & USERFS_FLAG_NOFOLLOW) == 0U && e2_is_symlink(&fs->ino0)) {
+            rc = e2_follow_inode(fs, io, pino, ino, &ino);
+            if (rc != USERFS_OK) {
+                resp->status = rc;
+                return;
+            }
+            if (!e2_rd_inode(fs, io, ino, &fs->ino0)) {
+                resp->status = USERFS_ERR_IO;
+                return;
+            }
         }
         e2_fill_stat(ino, &fs->ino0, resp);
         resp->status = USERFS_OK;
@@ -986,11 +1082,12 @@ void ext2_fs_handle_request(
         return;
 
     case USERFS_OP_OPEN: {
-        bool want_write = (req->open_flags & (UINT32_C(0x02) | UINT32_C(0x04) | UINT32_C(0x10))) != 0U;
-        bool want_creat = (req->open_flags & UINT32_C(0x04)) != 0U;
-        bool want_excl = (req->open_flags & UINT32_C(0x08)) != 0U;
-        bool want_trunc = (req->open_flags & UINT32_C(0x10)) != 0U;
-        bool want_dir = (req->open_flags & UINT32_C(0x40)) != 0U;
+        bool want_write = (req->open_flags & (USERFS_OPEN_WRITE | USERFS_OPEN_CREATE | USERFS_OPEN_TRUNC)) != 0U;
+        bool want_creat = (req->open_flags & USERFS_OPEN_CREATE) != 0U;
+        bool want_excl = (req->open_flags & USERFS_OPEN_EXCLUSIVE) != 0U;
+        bool want_dir = (req->open_flags & USERFS_OPEN_DIRECTORY) != 0U;
+        bool want_trunc = (req->open_flags & USERFS_OPEN_TRUNC) != 0U;
+        bool created = false;
 
         if (want_write && fs->readonly) {
             resp->status = USERFS_ERR_ROFS;
@@ -1035,6 +1132,7 @@ void ext2_fs_handle_request(
                     resp->status = USERFS_ERR_NOSPC;
                     return;
                 }
+                created = true;
             } else {
                 resp->status = rc;
                 return;
@@ -1043,6 +1141,21 @@ void ext2_fs_handle_request(
         if (!e2_rd_inode(fs, io, ino, &fs->ino0)) {
             resp->status = USERFS_ERR_IO;
             return;
+        }
+        if (e2_is_symlink(&fs->ino0)) {
+            if ((req->flags & USERFS_FLAG_NOFOLLOW) != 0U) {
+                resp->status = USERFS_ERR_LOOP;
+                return;
+            }
+            rc = e2_follow_inode(fs, io, pino, ino, &ino);
+            if (rc != USERFS_OK) {
+                resp->status = rc;
+                return;
+            }
+            if (!e2_rd_inode(fs, io, ino, &fs->ino0)) {
+                resp->status = USERFS_ERR_IO;
+                return;
+            }
         }
         if (want_dir && !e2_is_dir(&fs->ino0)) {
             resp->status = USERFS_ERR_NOTDIR;
@@ -1053,6 +1166,9 @@ void ext2_fs_handle_request(
             (void)e2_rd_inode(fs, io, ino, &fs->ino0);
         }
         e2_fill_stat(ino, &fs->ino0, resp);
+        if (created) {
+            resp->flags |= USERFS_FLAG_CREATED;
+        }
         resp->status = USERFS_OK;
         return;
     }

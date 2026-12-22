@@ -1611,6 +1611,7 @@ static enum vfs_core_error change_process_dir_vnode(
             process->root_mount_id = target_mid;
         } else {
             process->cwd_mount_id = target_mid;
+            vfs_userfs_clear_proc_cwd(state, process_slot);
         }
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
@@ -1641,6 +1642,7 @@ static enum vfs_core_error change_process_dir_vnode(
     } else {
         process->working_directory_vnode = (uint16_t)(vnode_slot + 1);
         process->cwd_mount_id = target_mid;
+        vfs_userfs_clear_proc_cwd(state, process_slot);
     }
     vfs_prepare_result(request, VFS_RESULT_OK, action);
     return VFS_CORE_OK;

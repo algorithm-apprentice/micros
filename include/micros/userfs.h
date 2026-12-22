@@ -75,9 +75,18 @@ enum userfs_status {
     USERFS_ERR_NOSYS = -38,     /* ENOSYS */
 };
 
-/* Flags in userfs_req.flags */
+/* Flags in userfs_req.flags / userfs_resp.flags */
 #define USERFS_FLAG_NOFOLLOW  UINT32_C(0x00000001)
 #define USERFS_FLAG_READONLY  UINT32_C(0x00000002)
+#define USERFS_FLAG_CREATED   UINT32_C(0x00000004)
+
+/* Open flags in userfs_req.open_flags (must match VFS_OPEN_* in micros/vfs.h) */
+#define USERFS_OPEN_READ      UINT32_C(0x00000001)
+#define USERFS_OPEN_WRITE     UINT32_C(0x00000002)
+#define USERFS_OPEN_CREATE    UINT32_C(0x00000004)
+#define USERFS_OPEN_EXCLUSIVE UINT32_C(0x00000008)
+#define USERFS_OPEN_DIRECTORY UINT32_C(0x00000010)
+#define USERFS_OPEN_TRUNC     UINT32_C(0x00000040)
 
 /* Setattr mask bits (match RAMFS_SETATTR_*) */
 #define USERFS_SETATTR_MODE   UINT32_C(0x00000001)

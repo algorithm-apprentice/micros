@@ -7,6 +7,7 @@
 
 #include "micros/fb.h"
 #include "micros/input.h"
+#include "micros/userfs.h"
 #include "micros/vt.h"
 #include "lib/tty/tty_ldisc.h"
 #include "micros/blk.h"
@@ -182,6 +183,7 @@ enum vfs_virtual_id {
     VFS_VIRT_PROC_VT = 0x0046,
     VFS_VIRT_PROC_FB_DRIVER = 0x0047,
     VFS_VIRT_PROC_INPUT_DRIVER = 0x0048,
+    VFS_VIRT_PROC_FS_DRIVER = 0x0049,
 };
 
 enum vfs_service_ctl_target {
@@ -211,6 +213,7 @@ enum vfs_virt_subkind {
     VFS_VIRT_SUB_CRYPT = 8,
     VFS_VIRT_SUB_VDISK = 9,
     VFS_VIRT_SUB_PART = 10,
+    VFS_VIRT_SUB_USERFS = 11,
 };
 
 enum vfs_pending_state {
@@ -331,6 +334,7 @@ enum vfs_waiter_kind {
     VFS_WAITER_POLL = 5,
     VFS_WAITER_SOCKET = 6,
     VFS_WAITER_DEV = 7,
+    VFS_WAITER_USERFS = 8,
 };
 
 #define VFS_TMPFS_NODE_TAG UINT64_C(0x8000000000000000)
@@ -358,6 +362,7 @@ enum vfs_mount_kind {
     VFS_MOUNT_KIND_9P = 5,
     VFS_MOUNT_KIND_VFAT = 6,
     VFS_MOUNT_KIND_EXT2 = 7,
+    VFS_MOUNT_KIND_USERFS = 8,
 };
 
 enum vfs_blk_dev_kind {
@@ -888,6 +893,23 @@ struct vfs_dev_waiter {
     uint8_t reserved[5];
 };
 
+struct vfs_userfs_waiter {
+    uint64_t reply_token;
+    uint64_t grant_offset;
+    endpoint_t endpoint;
+    grant_t grant;
+    uint32_t count;
+    uint32_t req_id;
+    uint16_t open_file_ref;
+    uint16_t descriptor;
+    uint8_t userfs_slot;
+    uint8_t mount_id;
+    uint8_t op;
+    uint8_t sub_flags;
+    uint32_t extra_arg;
+    uint32_t orig_msg_type;
+};
+
 union vfs_waiter {
     struct vfs_pipe_waiter pipe;
     struct vfs_pty_waiter pty;
@@ -896,9 +918,11 @@ union vfs_waiter {
     struct vfs_poll_waiter poll;
     struct vfs_socket_waiter socket;
     struct vfs_dev_waiter dev;
+    struct vfs_userfs_waiter userfs;
 };
 
 _Static_assert(sizeof(struct vfs_dev_waiter) == 48, "dev_waiter stays bounded");
+_Static_assert(sizeof(struct vfs_userfs_waiter) == 48, "userfs_waiter stays bounded");
 
 _Static_assert(sizeof(struct vfs_bg_job) == 32, "bg_job stays bounded");
 _Static_assert(sizeof(struct vfs_lock_waiter) == 48, "lock_waiter stays bounded");
@@ -1110,6 +1134,49 @@ struct vfs_fb_dev {
     struct fb_driver_req req;
 };
 
+enum {
+    VFS_USERFS_HANDLE_CAP = 32,
+    VFS_USERFS_CWD_CAP = 16,
+};
+
+struct vfs_userfs_slot {
+    uint8_t in_use;
+    uint8_t connected;
+    uint8_t readonly;
+    uint8_t mount_id;
+    uint8_t req_active;
+    uint8_t req_dispatched;
+    uint16_t driver_open_file_ref;
+    uint16_t req_waiter_slot;
+    uint16_t reserved;
+    endpoint_t driver_ep;
+    uint32_t req_id;
+    uint64_t root_node_id;
+    char fs_type[USERFS_TYPE_MAX];
+    char tag[USERFS_TAG_MAX];
+};
+
+struct vfs_userfs_handle {
+    uint8_t in_use;
+    uint8_t mount_id;
+    uint8_t slot_id;
+    uint8_t is_dir;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t node_id;
+    uint64_t size;
+    uint64_t dir_cursor;
+    char rel_path[120];
+};
+
+struct vfs_userfs_cwd {
+    uint8_t in_use;
+    uint8_t mount_id;
+    uint16_t proc_slot;
+    char rel_path[124];
+};
+
 struct vfs_state {
     uint64_t initialization_magic;
     enum vfs_phase phase;
@@ -1164,6 +1231,7 @@ struct vfs_state {
     struct vfs_vt vts[VT_COUNT];
     struct vfs_input_dev input_dev;
     struct vfs_fb_dev fb_dev;
+    uint32_t userfs_next_req_id;
     enum vfs_page_owner client_page_owner;
     enum vfs_page_owner backend_page_owner;
     enum vfs_page_owner tty_page_owner;
@@ -1207,6 +1275,11 @@ struct vfs_state {
     struct vfs_9p_vol p9_vols[VFS_9P_CAPACITY];
     struct vfs_vfat_vol vfat_vols[VFS_VFAT_CAPACITY];
     struct vfs_ext2_vol ext2_vols[VFS_EXT2_CAPACITY];
+    uint8_t userfs_mount_mask;
+    uint8_t userfs_pad[3];
+    struct vfs_userfs_slot userfs_slots[USERFS_SLOT_MAX];
+    struct vfs_userfs_handle userfs_handles[VFS_USERFS_HANDLE_CAP];
+    struct vfs_userfs_cwd userfs_cwds[VFS_USERFS_CWD_CAP];
     _Alignas(4096) uint8_t client_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t tty_page[VFS_TRANSFER_MAX];

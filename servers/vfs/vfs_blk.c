@@ -1601,10 +1601,12 @@ static enum vfs_core_error blk_pin_regular_file(
                              || mk == VFS_MOUNT_KIND_VFAT
                              || mk == VFS_MOUNT_KIND_EXT2
                              || mk == VFS_MOUNT_KIND_9P
+                             || mk == VFS_MOUNT_KIND_USERFS
                              || rmk == VFS_MOUNT_KIND_MFS_BLK
                              || rmk == VFS_MOUNT_KIND_VFAT
                              || rmk == VFS_MOUNT_KIND_EXT2
-                             || rmk == VFS_MOUNT_KIND_9P);
+                             || rmk == VFS_MOUNT_KIND_9P
+                             || rmk == VFS_MOUNT_KIND_USERFS);
 
     if ((resp.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || backed_by_blk_fs) {
