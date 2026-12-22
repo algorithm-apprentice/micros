@@ -147,7 +147,7 @@ enum app_client_error app_spawn(
         || environment_count != 1
         || environment == NULL
         || (strcmp(environment[0], "PATH=/bin") != 0
-            && strcmp(environment[0], "PATH=/bin:/sbin:/usr/bin") != 0)
+            && strcmp(environment[0], "PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin") != 0)
         || descriptor_action_count != 3
         || descriptor_actions == NULL
         || result == NULL
@@ -571,16 +571,16 @@ static bool test_init_policy(void)
         && fake.lstat_calls == 1
         && fake.spawn_calls == 2
         && strcmp(fake.spawn_history_arg1[0], "/etc/rc") == 0
-        && strcmp(fake.spawn_history_env0[0], "PATH=/bin:/sbin:/usr/bin") == 0
+        && strcmp(fake.spawn_history_env0[0], "PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin") == 0
         && strcmp(fake.spawn_history_arg1[1], "") == 0
-        && strcmp(fake.spawn_history_env0[1], "PATH=/bin:/sbin:/usr/bin") == 0
+        && strcmp(fake.spawn_history_env0[1], "PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin") == 0
         && fake.wait_calls == 2
         && fake.reaped_checkpoints == 1
         && micros_init_run_session(&client)
         && fake.lstat_calls == 1
         && fake.spawn_calls == 3
         && strcmp(fake.spawn_history_arg1[2], "") == 0
-        && strcmp(fake.spawn_history_env0[2], "PATH=/bin:/sbin:/usr/bin") == 0
+        && strcmp(fake.spawn_history_env0[2], "PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin") == 0
     );
     /* ADR-0237: non-root, group/world-writable, symlink, or dir /etc/rc is refused without execution. */
     fake_reset(FAKE_INIT);

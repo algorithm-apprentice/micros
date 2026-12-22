@@ -1029,6 +1029,21 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
+    add_custom_target(
+        test-qemu-pkg
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_pkg.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --ports-work-dir "${CMAKE_BINARY_DIR}/ports-pkg"
+            --netbsd-work-dir "${CMAKE_BINARY_DIR}/ports-netbsd"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros ${MICROS_NETBSD_OS_APP_DEPENDS}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
 elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
     add_custom_target(
         test-qemu-mfs-root

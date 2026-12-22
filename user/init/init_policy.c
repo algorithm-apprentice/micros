@@ -77,7 +77,7 @@ static bool init_run_boot_rc(
 )
 {
     static const char *const rc_arguments[] = {"sh", "/etc/rc"};
-    static const char *const rc_environment[] = {"PATH=/bin:/sbin:/usr/bin"};
+    static const char *const rc_environment[] = {"PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin"};
     struct app_vfs_result rc_stat;
     struct app_pm_result spawn_result;
     struct app_pm_result wait_result;
@@ -147,7 +147,7 @@ bool micros_init_run_session(
 {
     static const char *const arguments[] = {"sh"};
     static const char *const environment[] = {"PATH=/bin"};
-    static const char *const full_environment[] = {"PATH=/bin:/sbin:/usr/bin"};
+    static const char *const full_environment[] = {"PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin"};
     static const struct spawn_descriptor_action actions[] = {
         {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},

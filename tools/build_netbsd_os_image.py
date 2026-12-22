@@ -53,11 +53,19 @@ ROOTFS_DIRECTORIES: tuple[tuple[str, int], ...] = (
     ("usr/include", 0o755),
     ("usr/include/micros", 0o755),
     ("usr/lib", 0o755),
+    ("usr/pkg", 0o755),
+    ("usr/pkg/bin", 0o755),
+    ("usr/pkg/lib", 0o755),
+    ("usr/pkg/share", 0o755),
     ("usr/share", 0o755),
     ("usr/share/misc", 0o755),
     ("usr/share/man", 0o755),
     ("usr/share/man/man1", 0o755),
     ("var", 0o755),
+    ("var/db", 0o755),
+    ("var/db/pkg", 0o755),
+    ("var/db/pkgin", 0o755),
+    ("var/db/pkgin/cache", 0o755),
     ("var/log", 0o755),
     ("var/run", 0o755),
     ("var/tmp", 0o1777),
@@ -144,11 +152,20 @@ ETC_TEXT_FILES: tuple[tuple[str, str, int], ...] = (
     ),
     (
         "etc/profile",
-        "export PATH=/bin:/sbin:/usr/bin\n"
+        "export PATH=/bin:/sbin:/usr/bin:/usr/pkg/bin\n"
         "export HOME=/\n"
         "export TERM=vt100\n",
         0o644,
     ),
+)
+
+PKG_SBIN_APPLETS: tuple[str, ...] = (
+    "pkg_create",
+    "pkg_add",
+    "pkg_info",
+    "pkg_delete",
+    "pkg_admin",
+    "pkgin",
 )
 
 RC_FILES: tuple[tuple[str, str, int], ...] = (
@@ -307,6 +324,93 @@ def _compile_standalone_mount(
         cached_stamp.write_text(fingerprint + "\n", encoding="ascii")
 
 
+def _compile_standalone_pkg(
+    repo_root: Path,
+    sysroot: Path,
+    libz_so: Path,
+    out_bin: Path,
+    *,
+    cache_dir: Path | None = None,
+) -> None:
+    cc = sysroot / "bin" / "micros-rv64-cc"
+    srcs = (
+        repo_root / "lib" / "pkg" / "pkg_archive.c",
+        repo_root / "lib" / "pkg" / "pkg_db.c",
+        repo_root / "user" / "pkg" / "pkg_main.c",
+    )
+    extra_hdrs = (
+        repo_root / "lib" / "pkg" / "pkg_core.h",
+        repo_root / "lib" / "pkg" / "pkg_internal.h",
+        repo_root / "third_party" / "zlib" / "zlib.h",
+        repo_root / "third_party" / "zlib" / "zconf.h",
+    )
+    if not cc.is_file():
+        raise FileNotFoundError(f"missing sysroot compiler driver: {cc}")
+    for p in (*srcs, *extra_hdrs, libz_so):
+        if not p.is_file():
+            raise FileNotFoundError(f"missing pkg build input: {p}")
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    cached_bin: Path | None = None
+    cached_stamp: Path | None = None
+    fingerprint = ""
+    if cache_dir is not None:
+        h = hashlib.sha256()
+        libc_so = sysroot / "usr" / "lib" / "libc.so"
+        crt0_o = sysroot / "usr" / "lib" / "crt0.o"
+        inc_dir = sysroot / "usr" / "include"
+        for dep in (*srcs, *extra_hdrs, libz_so, cc, libc_so, crt0_o):
+            if not dep.is_file():
+                raise FileNotFoundError(f"missing pkg build input: {dep}")
+            h.update(dep.name.encode("ascii"))
+            h.update(b"\0")
+            h.update(dep.read_bytes())
+        if not inc_dir.is_dir():
+            raise FileNotFoundError(f"missing sysroot include directory: {inc_dir}")
+        for hdr in sorted(inc_dir.rglob("*.h")):
+            if hdr.is_file():
+                h.update(hdr.relative_to(inc_dir).as_posix().encode("ascii"))
+                h.update(b"\0")
+                h.update(hdr.read_bytes())
+        fingerprint = h.hexdigest()
+        cached_bin = cache_dir / "sbin-pkg"
+        cached_stamp = cache_dir / "sbin-pkg.stamp"
+        if (
+            cached_bin.is_file()
+            and cached_stamp.is_file()
+            and cached_stamp.read_text(encoding="ascii").strip() == fingerprint
+        ):
+            shutil.copy2(cached_bin, out_bin)
+            os.chmod(out_bin, 0o755)
+            return
+    subprocess.run(
+        [
+            str(cc),
+            "-std=c17",
+            "-Os",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-Wmissing-prototypes",
+            "-Wstrict-prototypes",
+            f"-I{repo_root}",
+            f"-I{repo_root / 'third_party' / 'zlib'}",
+            *(str(s) for s in srcs),
+            str(libz_so),
+            "-o",
+            str(out_bin),
+        ],
+        check=True,
+    )
+    build_upstream_pkgs._verify_rv64_softfloat_elf(out_bin, expect_pie=True)
+    os.chmod(out_bin, 0o755)
+    if cached_bin is not None and cached_stamp is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(out_bin, cached_bin)
+        os.chmod(cached_bin, 0o755)
+        cached_stamp.write_text(fingerprint + "\n", encoding="ascii")
+
+
 def parse_extra_file_spec(spec: str) -> tuple[str, Path, int | None]:
     """Parse DST=SRC[:OCTAL_MODE] into (guest_dst, host_src, mode_or_none)."""
     if "=" not in spec:
@@ -330,6 +434,7 @@ def assemble_netbsd_os_tree(
     staging_dir: Path,
     sysroot: Path | None = None,
     prebuilt_mount: Path | None = None,
+    prebuilt_pkg: Path | None = None,
     mount_cache_dir: Path | None = None,
     motd: str = "micros NetBSD 10\n",
     extra_files: tuple[tuple[str, Path, int | None], ...] = (),
@@ -413,6 +518,25 @@ def assemble_netbsd_os_tree(
         umount_dst.unlink()
     os.symlink("mount", umount_dst)
 
+    # 4b. Standalone micros /sbin/pkg + NetBSD/MINIX 3 pkg_* and pkgin hardlinks (ADR-0274).
+    pkg_dst = staging_dir / "sbin" / "pkg"
+    _prepare_regular_file_target(pkg_dst)
+    if prebuilt_pkg is not None:
+        shutil.copy2(prebuilt_pkg, pkg_dst)
+        os.chmod(pkg_dst, 0o755)
+    else:
+        if sysroot is None:
+            raise ValueError("sysroot is required to compile /sbin/pkg when prebuilt_pkg is unset")
+        libz_so = staging_dir / "lib" / "libz.so.1"
+        _compile_standalone_pkg(
+            repo_root, sysroot, libz_so, pkg_dst, cache_dir=mount_cache_dir
+        )
+    for applet in PKG_SBIN_APPLETS:
+        link_dst = staging_dir / "sbin" / applet
+        if link_dst.exists() or link_dst.is_symlink():
+            link_dst.unlink()
+        os.link(pkg_dst, link_dst)
+
     # 5. /etc configuration, /etc/rc*, and /etc/motd.
     for rel, text, mode in ETC_TEXT_FILES:
         dst = staging_dir / rel
@@ -474,6 +598,7 @@ def build_netbsd_os_image(
     jobs: int = 4,
     prebuilt_netbsd_rootfs: Path | None = None,
     prebuilt_mount: Path | None = None,
+    prebuilt_pkg: Path | None = None,
     motd: str = "micros NetBSD 10\n",
     extra_files: tuple[tuple[str, Path, int | None], ...] = (),
     include_sdk_headers: bool = True,
@@ -503,6 +628,7 @@ def build_netbsd_os_image(
             staging_dir=staging,
             sysroot=sysroot.resolve() if sysroot is not None else None,
             prebuilt_mount=prebuilt_mount.resolve() if prebuilt_mount is not None else None,
+            prebuilt_pkg=prebuilt_pkg.resolve() if prebuilt_pkg is not None else None,
             mount_cache_dir=work_dir.resolve(),
             motd=motd,
             extra_files=extra_files,
@@ -534,6 +660,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--motd", default="micros NetBSD 10\n")
     parser.add_argument("--prebuilt-netbsd-rootfs", type=Path, default=None)
     parser.add_argument("--prebuilt-mount", type=Path, default=None)
+    parser.add_argument("--prebuilt-pkg", type=Path, default=None)
     parser.add_argument("--extra-file", action="append", default=[], help="Extra file DST=SRC[:OCTAL_MODE]")
     args = parser.parse_args(argv)
 
@@ -553,6 +680,7 @@ def main(argv: list[str] | None = None) -> int:
         jobs=args.jobs,
         prebuilt_netbsd_rootfs=args.prebuilt_netbsd_rootfs,
         prebuilt_mount=args.prebuilt_mount,
+        prebuilt_pkg=args.prebuilt_pkg,
         motd=args.motd,
         extra_files=extras,
     )

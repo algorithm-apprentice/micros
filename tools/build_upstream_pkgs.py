@@ -272,7 +272,7 @@ def build_all(
     ])
     sqlite3_bin = rootfs / "bin" / "sqlite3"
     _run([
-        str(cc), str(sh_obj), f"-L{rootfs / 'lib'}", "-lsqlite3",
+        str(cc), str(sh_obj), f"-L{rootfs / 'lib'}", "-Wl,-rpath,/usr/pkg/lib", "-lsqlite3",
         "-lpthread", "-ldl", "-lm", "-o", str(sqlite3_bin),
     ])
 
