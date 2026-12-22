@@ -374,6 +374,41 @@ micros_runtime_result_t micros_runtime_irq_get_affinity(
     );
 }
 
+micros_runtime_result_t micros_runtime_irq_alloc_msi(
+    uint64_t target_hart_id,
+    uint64_t notify_bit,
+    struct irq_msi_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        IRQ_CONTROL_ALLOC_MSI,
+        target_hart_id,
+        notify_bit,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_free_msi(irq_hook_t handle)
+{
+    return runtime_syscall(
+        IRQ_CONTROL_FREE_MSI,
+        handle,
+        0,
+        0,
+        0,
+        0,
+        0,
+        SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
 micros_runtime_result_t micros_runtime_sendnb(
     endpoint_t destination,
     const struct ipc_message *message

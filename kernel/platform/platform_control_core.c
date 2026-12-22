@@ -92,6 +92,14 @@ enum syscall_abi_result platform_control_fill_snapshot(
     if (platform->has_zicbom && platform->cbom_block_size != 0U) {
         out->flags |= PLATFORM_SNAPSHOT_FLAG_ZICBOM_PRESENT;
     }
+    if (platform->aia.active) {
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_AIA_ACTIVE;
+        out->aia_imsic_base = platform->aia.imsic_base;
+        out->aia_imsic_size = platform->aia.imsic_size;
+        out->aia_imsic_num_ids = platform->aia.imsic_num_ids;
+        out->aia_msi_active = __atomic_load_n(&platform->aia.msi_active, __ATOMIC_ACQUIRE);
+        out->aia_msi_delivered = __atomic_load_n(&platform->aia.msi_delivered, __ATOMIC_RELAXED);
+    }
     out->mmu_mode = platform->mmu_mode != 0U ? platform->mmu_mode : 8U;
     out->cbom_block_size = platform->cbom_block_size;
     out->online_harts = online_harts;

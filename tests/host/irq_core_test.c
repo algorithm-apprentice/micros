@@ -1293,6 +1293,234 @@ static bool test_high_irq_sources_32_to_63(void)
     return true;
 }
 
+static uint32_t g_test_msi_mask;
+static uint32_t g_test_msi_delivered;
+static uint32_t g_test_complete_masked_calls;
+
+static bool test_complete_masked_cb(void *ctx, uint32_t source)
+{
+    ++g_test_complete_masked_calls;
+    return smp_plic_unmask(ctx, source)
+        && smp_plic_complete(ctx, source)
+        && smp_plic_mask(ctx, source);
+}
+
+static bool test_msi_alloc_cb(
+    void *ctx,
+    uint64_t target_hart_id,
+    uint32_t *vector_id_out,
+    uint64_t *msi_address_out
+)
+{
+    (void)ctx;
+    for (uint32_t i = 0U; i < IRQ_MSI_CAPACITY; ++i) {
+        if ((g_test_msi_mask & (UINT32_C(1) << i)) == 0U) {
+            g_test_msi_mask |= UINT32_C(1) << i;
+            *vector_id_out = IRQ_MSI_VECTOR_BASE + i;
+            *msi_address_out = UINT64_C(0x28000000) + target_hart_id * UINT64_C(0x1000);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool test_msi_free_cb(void *ctx, uint32_t vector_id)
+{
+    uint32_t slot;
+
+    (void)ctx;
+    if (vector_id < IRQ_MSI_VECTOR_BASE || vector_id >= IRQ_MSI_VECTOR_BASE + IRQ_MSI_CAPACITY) {
+        return false;
+    }
+    slot = vector_id - IRQ_MSI_VECTOR_BASE;
+    if ((g_test_msi_mask & (UINT32_C(1) << slot)) == 0U) {
+        return false;
+    }
+    g_test_msi_mask &= ~(UINT32_C(1) << slot);
+    return true;
+}
+
+static void test_msi_note_delivered_cb(void *ctx)
+{
+    (void)ctx;
+    ++g_test_msi_delivered;
+}
+
+static bool test_msi_alloc_dispatch_and_cleanup(void)
+{
+    struct irq_smp_env env;
+    struct privilege_profile profiles[4];
+    struct process_handle procs[4];
+    endpoint_t eps[4];
+    struct hart_handle hart;
+    struct plic_context_registers ctxs[2];
+    struct plic_registers regs;
+    struct irq_msi_info info;
+
+    g_test_msi_mask = 0U;
+    g_test_msi_delivered = 0U;
+    g_test_complete_masked_calls = 0U;
+    memset(&env, 0, sizeof(env));
+    memset(profiles, 0, sizeof(profiles));
+    env.online_mask = 0x03U;
+    CHECK(kernel_objects_initialize(&env.objects, 1, 2) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env.objects, 0U, &hart) == KERNEL_OBJECT_OK);
+    profiles[0].id = 1;
+    strcpy(profiles[0].name, "RS");
+    profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    profiles[0].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
+    profiles[1].id = 2;
+    strcpy(profiles[1].name, "BLK");
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    profiles[1].irq_mask = UINT64_C(1) << 32;
+    profiles[1].kernel_operations = KERNEL_OPERATION_IRQ_CONTROL;
+    profiles[2].id = 3;
+    strcpy(profiles[2].name, "DYN");
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    profiles[3].id = 4;
+    strcpy(profiles[3].name, "APP");
+    profiles[3].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
+    CHECK(endpoint_registry_initialize(&env.registry, profiles, 4) == ENDPOINT_OK);
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(process_create(&env.objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(endpoint_reserve(&env.registry, &env.objects, procs[i], &eps[i]) == ENDPOINT_OK);
+        CHECK(endpoint_install_profile(&env.registry, &env.objects, procs[i], profiles[i].id)
+              == ENDPOINT_OK);
+        CHECK(endpoint_activate(&env.registry, &env.objects, eps[i]) == ENDPOINT_OK);
+    }
+    ctxs[0] = (struct plic_context_registers){
+        .hart_id = 0U, .context_id = 1U,
+        .enable = env.plic_enable[0], .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+    };
+    ctxs[1] = (struct plic_context_registers){
+        .hart_id = 1U, .context_id = 3U,
+        .enable = env.plic_enable[1], .threshold = &env.plic_threshold[1],
+        .claim_complete = &env.plic_claim_complete[1],
+    };
+    regs = (struct plic_registers){
+        .priority = &env.plic_priorities[TTY_UART_IRQ_SOURCE],
+        .priority_base = env.plic_priorities,
+        .enable = env.plic_enable[0],
+        .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+        .tty_source = TTY_UART_IRQ_SOURCE,
+        .source_count = 63U,
+        .context_count = 2U,
+        .boot_hart_id = 0U,
+        .boot_context_id = 1U,
+        .contexts = ctxs,
+    };
+    CHECK(plic_controller_initialize(&env.plic, &regs) == PLIC_OK);
+    irq_router_initialize(&env.router);
+    env.ops = (struct irq_ops){
+        .context = &env,
+        .plic_configure = smp_plic_configure,
+        .plic_unconfigure = smp_plic_unconfigure,
+        .plic_mask = smp_plic_mask,
+        .plic_unmask = smp_plic_unmask,
+        .plic_complete = smp_plic_complete,
+        .plic_complete_masked = test_complete_masked_cb,
+        .sync_external_enable = smp_sync_external_enable,
+        .notify_endpoint = smp_notify_endpoint,
+        .plic_set_affinity = smp_plic_set_affinity,
+        .plic_get_affinity = smp_plic_get_affinity,
+        .select_default_hart = smp_select_default_hart,
+        .msi_alloc = test_msi_alloc_cb,
+        .msi_free = test_msi_free_cb,
+        .msi_note_delivered = test_msi_note_delivered_cb,
+    };
+
+    /* Unprivileged APP is rejected. */
+    CHECK(irq_router_alloc_msi(
+              &env.router, &env.registry, &env.objects, procs[3], eps[3],
+              IRQ_AFFINITY_AUTO, UINT64_C(1) << 16, &env.ops, &info)
+          == SYSCALL_ABI_UNAUTHORIZED);
+
+    /* BLK allocates MSI with IRQ_AFFINITY_AUTO -> lands on secondary hart 1. */
+    CHECK(irq_router_alloc_msi(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              IRQ_AFFINITY_AUTO, UINT64_C(1) << 16, &env.ops, &info)
+          == SYSCALL_ABI_OK);
+    CHECK(info.version == IRQ_ABI_VERSION
+          && info.vector_id == IRQ_MSI_VECTOR_BASE
+          && info.msi_data == IRQ_MSI_VECTOR_BASE
+          && info.target_hart_id == 1U
+          && info.msi_address == UINT64_C(0x28001000)
+          && info.handle != IRQ_HOOK_NONE);
+    CHECK(irq_router_handles_msi(&env.router, info.vector_id));
+    CHECK(irq_router_has_enabled_sources(&env.router));
+    CHECK(irq_router_validate(&env.router));
+
+    /* Wired IRQ hook at slot 0 and MSI route at slot 0 must never alias handle spaces. */
+    {
+        irq_hook_t wired_h = IRQ_HOOK_NONE;
+
+        CHECK(irq_router_register(
+                  &env.router, &env.registry, &env.objects, procs[1], eps[1],
+                  32U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 18, &env.ops, &wired_h)
+              == SYSCALL_ABI_OK);
+        CHECK(wired_h != info.handle);
+        CHECK(irq_router_free_msi(&env.router, procs[1], eps[1], wired_h, &env.ops)
+              == SYSCALL_ABI_ARGUMENT);
+        CHECK(irq_router_unregister(&env.router, procs[1], eps[1], info.handle, &env.ops)
+              == SYSCALL_ABI_ARGUMENT);
+        /* In-service MASK uses plic_complete_masked without leaving an unmasked source. */
+        {
+            uint32_t c32 = 0U;
+            env.plic_claim_complete[1] = 32U;
+            CHECK(plic_controller_claim_on_context(&env.plic, 1U, &c32) == PLIC_OK && c32 == 32U);
+            CHECK(irq_router_dispatch_claimed_on_hart(
+                      &env.router, &env.registry, &env.objects, 32U, 1U, &env.ops)
+                  == IRQ_DISPATCH_HANDLED);
+            CHECK(irq_router_mask(&env.router, procs[1], eps[1], wired_h, &env.ops)
+                  == SYSCALL_ABI_OK);
+            CHECK(g_test_complete_masked_calls == 1U);
+            CHECK(irq_router_unregister(&env.router, procs[1], eps[1], wired_h, &env.ops)
+                  == SYSCALL_ABI_OK);
+            env.notified_mask[procs[1].slot] = 0U;
+        }
+    }
+
+    /* Direct MSI dispatch notifies BLK and increments delivered counter. */
+    CHECK(irq_router_dispatch_msi_on_hart(
+              &env.router, &env.registry, &env.objects, info.vector_id, 1U, &env.ops)
+          == IRQ_DISPATCH_HANDLED);
+    CHECK(env.notified_mask[procs[1].slot] == (UINT64_C(1) << 16));
+    CHECK(g_test_msi_delivered == 1U);
+
+    /* Foreign process cannot free BLK's MSI handle. */
+    CHECK(irq_router_free_msi(&env.router, procs[3], eps[3], info.handle, &env.ops)
+          == SYSCALL_ABI_UNAUTHORIZED);
+    CHECK(irq_router_free_msi(&env.router, procs[1], eps[1], info.handle, &env.ops)
+          == SYSCALL_ABI_OK);
+    CHECK(g_test_msi_mask == 0U && !irq_router_has_enabled_sources(&env.router));
+    CHECK(irq_router_validate(&env.router));
+
+    /* Exhausted MSI generation quarantines the slot cleanly instead of wrapping. */
+    env.router.msi_routes[0].generation = UINT32_MAX;
+    CHECK(irq_router_alloc_msi(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              1U, UINT64_C(1) << 16, &env.ops, &info) == SYSCALL_ABI_OK);
+    CHECK(irq_router_free_msi(&env.router, procs[1], eps[1], info.handle, &env.ops)
+          == SYSCALL_ABI_OK);
+    CHECK(env.router.msi_routes[0].active == IRQ_MSI_QUARANTINED);
+    CHECK(irq_router_validate(&env.router));
+
+    /* RS-delegated dynamic driver allocates MSI and endpoint detach cleans it up automatically. */
+    CHECK(irq_router_set_policy(
+              &env.router, &env.registry, &env.objects, procs[0], eps[2],
+              UINT64_C(1) << 33, &env.ops) == SYSCALL_ABI_OK);
+    CHECK(irq_router_alloc_msi(
+              &env.router, &env.registry, &env.objects, procs[2], eps[2],
+              1U, UINT64_C(1) << 17, &env.ops, &info) == SYSCALL_ABI_OK);
+    CHECK(g_test_msi_mask == 1U);
+    CHECK(irq_router_detach_endpoint(&env.router, eps[2], &env.ops));
+    CHECK(g_test_msi_mask == 0U && !irq_router_handles_msi(&env.router, info.vector_id));
+    CHECK(irq_router_validate(&env.router));
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -1300,6 +1528,7 @@ int main(void)
         || !test_randomized_irq_model()
         || !test_per_hart_affinity_and_in_service_migration()
         || !test_high_irq_sources_32_to_63()
+        || !test_msi_alloc_dispatch_and_cleanup()
     ) {
         return 1;
     }

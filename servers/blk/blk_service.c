@@ -15,6 +15,7 @@
 #include "micros/ds.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/irq.h"
 #include "micros/runtime.h"
 #include "servers/blk/blk_core.h"
 
@@ -58,6 +59,7 @@ static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
 static uint8_t blk_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 static uint8_t blk_dma_raw[sizeof(union blk_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
 static enum blk_hw_kind blk_hw_kind;
+static irq_hook_t blk_nvme_msi_handle;
 static uint32_t blk_cbom_block_size;
 static struct virtio_blk_dma *blk_virtio_dma;
 static struct nvme_dma *blk_nvme_dma;
@@ -422,6 +424,9 @@ static bool blk_hw_probe_nvme(
     struct pcie_ops p_ops;
     struct pcie_bus_info bus_info;
     struct pcie_device_info nvme_pci;
+    struct pcie_msix_cap msix_cap;
+    struct irq_msi_info msi_info;
+    bool nvme_use_irq = false;
     uint64_t mmio_cursor;
     struct device_mmio_map_request req;
     uint64_t bar_va = 0U;
@@ -472,6 +477,8 @@ static bool blk_hw_probe_nvme(
         blk_pcie_ecam_close(&ecam_ctx);
         return false;
     }
+    blk_svc_clear(&msix_cap, sizeof(msix_cap));
+    (void)pcie_find_msix(&p_ops, &nvme_pci, &msix_cap);
     blk_pcie_ecam_close(&ecam_ctx);
 
     /* Map NVMe BAR0 with kernel crash quiesce writing CC=0 to halt DMA on service crash. */
@@ -498,6 +505,48 @@ static bool blk_hw_probe_nvme(
         return false;
     }
 
+    /* On RISC-V AIA (APLIC+IMSIC) platforms, bind NVMe vector 0 to a direct per-hart MSI-X. */
+    blk_nvme_msi_handle = IRQ_HOOK_NONE;
+    if (
+        msix_cap.present
+        && msix_cap.table_bir == 0U
+        && msix_cap.table_offset < nvme_pci.bar0_size
+        && nvme_pci.bar0_size - msix_cap.table_offset >= PCIE_MSIX_ENTRY_SIZE
+    ) {
+        blk_svc_clear(&msi_info, sizeof(msi_info));
+        if (
+            micros_runtime_irq_alloc_msi(
+                IRQ_AFFINITY_AUTO,
+                UINT64_C(1) << KERNEL_EVENT_IRQ_SHIFT,
+                &msi_info
+            ) == SYSCALL_ABI_OK
+        ) {
+            if (
+                pcie_msix_set_enable(&p_ops, &nvme_pci, &msix_cap, true, true)
+                && pcie_msix_program_entry(
+                    (uintptr_t)bar_va,
+                    (size_t)nvme_pci.bar0_size,
+                    &msix_cap,
+                    0U,
+                    msi_info.msi_address,
+                    msi_info.msi_data,
+                    false
+                )
+            ) {
+                virtio_user_fence(NULL);
+                if (pcie_msix_set_enable(&p_ops, &nvme_pci, &msix_cap, true, false)) {
+                    blk_nvme_msi_handle = msi_info.handle;
+                    nvme_use_irq = true;
+                }
+            }
+            if (!nvme_use_irq) {
+                (void)pcie_msix_set_enable(&p_ops, &nvme_pci, &msix_cap, false, false);
+                (void)micros_runtime_irq_free_msi(msi_info.handle);
+            }
+            blk_pcie_ecam_close(&ecam_ctx);
+        }
+    }
+
     blk_nvme_ops = (struct nvme_mmio_ops){
         .context = &blk_dma_region,
         .read32 = virtio_user_mmio_read32,
@@ -511,12 +560,18 @@ static bool blk_hw_probe_nvme(
     if (
         nvme_init(
             &blk_nvme_dev, blk_nvme_dma, &blk_nvme_ops,
-            (uintptr_t)bar_va, (uint32_t)nvme_pci.bar0_size, nvme_pci.irq_source, false
+            (uintptr_t)bar_va, (uint32_t)nvme_pci.bar0_size, nvme_pci.irq_source, nvme_use_irq
         )
     ) {
         blk_hw_kind = BLK_HW_NVME;
         *info_out = blk_nvme_dev.info;
         return true;
+    }
+    if (blk_nvme_msi_handle != IRQ_HOOK_NONE) {
+        (void)pcie_msix_set_enable(&p_ops, &nvme_pci, &msix_cap, false, false);
+        blk_pcie_ecam_close(&ecam_ctx);
+        (void)micros_runtime_irq_free_msi(blk_nvme_msi_handle);
+        blk_nvme_msi_handle = IRQ_HOOK_NONE;
     }
     (void)micros_runtime_device_mmio_unmap(bar_va);
     (void)micros_runtime_device_dma_unpin(blk_dma_region.va_base, blk_dma_region.page_count);

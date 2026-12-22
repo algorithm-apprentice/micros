@@ -524,16 +524,36 @@ static size_t format_proc_platform(
     pos = vfs_virt_append_str(buf, cap, pos, " clk=");
     pos = vfs_virt_append_u64(buf, cap, pos, p->uart_clock_hz);
 
-    pos = vfs_virt_append_str(buf, cap, pos, "\nplic\t\t: base=0x");
-    pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_base);
-    pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
-    pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_size);
-    pos = vfs_virt_append_str(buf, cap, pos, " ctx=");
-    pos = vfs_virt_append_u64(buf, cap, pos, p->plic_context);
-    pos = vfs_virt_append_str(buf, cap, pos, " ndev=");
-    pos = vfs_virt_append_u64(buf, cap, pos, p->plic_source_count);
-    pos = vfs_virt_append_str(buf, cap, pos, " hart=");
-    pos = vfs_virt_append_u64(buf, cap, pos, p->plic_target_hart);
+    pos = vfs_virt_append_str(buf, cap, pos, "\nirq_controller\t: ");
+    if ((p->flags & PLATFORM_SNAPSHOT_FLAG_AIA_ACTIVE) != 0U) {
+        pos = vfs_virt_append_str(buf, cap, pos, "aia-aplic-imsic\naplic\t\t: base=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_base);
+        pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_size);
+        pos = vfs_virt_append_str(buf, cap, pos, " sources=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->plic_source_count);
+        pos = vfs_virt_append_str(buf, cap, pos, "\nimsic\t\t: base=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->aia_imsic_base);
+        pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->aia_imsic_size);
+        pos = vfs_virt_append_str(buf, cap, pos, " ids=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->aia_imsic_num_ids);
+        pos = vfs_virt_append_str(buf, cap, pos, " msi_active=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->aia_msi_active);
+        pos = vfs_virt_append_str(buf, cap, pos, " msi_delivered=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->aia_msi_delivered);
+    } else {
+        pos = vfs_virt_append_str(buf, cap, pos, "plic\nplic\t\t: base=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_base);
+        pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
+        pos = vfs_virt_append_hex_addr(buf, cap, pos, p->plic_size);
+        pos = vfs_virt_append_str(buf, cap, pos, " ctx=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->plic_context);
+        pos = vfs_virt_append_str(buf, cap, pos, " ndev=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->plic_source_count);
+        pos = vfs_virt_append_str(buf, cap, pos, " hart=");
+        pos = vfs_virt_append_u64(buf, cap, pos, p->plic_target_hart);
+    }
 
     pos = vfs_virt_append_str(buf, cap, pos, "\nrtc\t\t: ");
     if ((p->flags & PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) != 0U) {

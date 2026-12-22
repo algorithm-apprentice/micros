@@ -48,12 +48,35 @@ struct platform_plic {
     struct platform_plic_hart_context harts[FDT_MAX_CPUS];
 };
 
+struct platform_aia_hart {
+    uint64_t hart_id;
+    uint32_t imsic_file_index;
+    uint32_t reserved;
+    uint64_t imsic_page_base;
+};
+
+struct platform_aia {
+    bool active;
+    uint64_t aplic_base;
+    uint64_t aplic_size;
+    uint32_t aplic_num_sources;
+    uint32_t imsic_num_ids;
+    uint64_t imsic_base;
+    uint64_t imsic_size;
+    size_t hart_count;
+    struct platform_aia_hart harts[FDT_MAX_CPUS];
+    uint32_t msi_active;
+    uint32_t msi_reserved;
+    uint64_t msi_delivered;
+};
+
 struct platform_info {
     bool from_fdt;
     char model[FDT_MAX_MODEL_LEN];
     char compatible[FDT_MAX_MODEL_LEN];
     struct platform_uart uart;
     struct platform_plic plic;
+    struct platform_aia aia;
     size_t virtio_slot_count;
     struct fdt_virtio_slot virtio_slots[FDT_MAX_VIRTIO_SLOTS];
     uint64_t device_irq_mask;
@@ -78,6 +101,14 @@ const struct platform_info *platform_info(void);
 void platform_info_reset_defaults(void);
 
 void platform_info_set_mmu_mode(uint32_t mmu_mode);
+
+void platform_info_set_aia_msi_active(uint32_t active_count);
+
+void platform_info_inc_aia_msi_delivered(void);
+
+bool platform_has_aia(void);
+
+const struct platform_aia *platform_aia_info(void);
 
 void platform_info_set_memory_summary(
     uint64_t fdt_ram_bytes,

@@ -57,6 +57,7 @@ add_executable(
     kernel/diagnostic/diagnostic_control.c
     kernel/diagnostic/panic_history.c
     kernel/platform/plic.c
+    kernel/platform/aia_core.c
     kernel/platform/plic_core.c
     ${MICROS_PM_CONTROL_CORE_SOURCES}
     ${MICROS_PM_CONTROL_TARGET_SOURCES}

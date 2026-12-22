@@ -18,6 +18,12 @@ enum irq_hook_state {
     IRQ_HOOK_QUARANTINED = 4,
 };
 
+enum irq_msi_state {
+    IRQ_MSI_FREE = 0,
+    IRQ_MSI_ACTIVE = 1,
+    IRQ_MSI_QUARANTINED = 2,
+};
+
 enum irq_dispatch_result {
     IRQ_DISPATCH_HANDLED = 0,
     IRQ_DISPATCH_SPURIOUS = 1,
@@ -59,12 +65,27 @@ struct irq_policy_slot {
     uint64_t allowed_mask;
 };
 
+struct irq_msi_route {
+    uint8_t active;
+    uint8_t reserved0;
+    uint16_t reserved1;
+    uint32_t vector_id;
+    uint32_t generation;
+    uint32_t delivered_count;
+    struct process_handle owner_process;
+    endpoint_t owner_endpoint;
+    uint64_t notify_bit;
+    uint64_t target_hart_id;
+    uint64_t msi_address;
+};
+
 struct irq_router {
     uint64_t magic;
     uint32_t active_hook_count;
     uint32_t reserved;
     struct irq_source_state sources[IRQ_SOURCE_MAX + 1U];
     struct irq_hook hooks[IRQ_HOOK_CAPACITY];
+    struct irq_msi_route msi_routes[IRQ_MSI_CAPACITY];
     uint16_t owner_heads[PROCESS_CAPACITY];
     struct irq_policy_slot policies[PROCESS_CAPACITY];
 };
@@ -76,6 +97,7 @@ struct irq_ops {
     bool (*plic_mask)(void *context, uint32_t source);
     bool (*plic_unmask)(void *context, uint32_t source);
     bool (*plic_complete)(void *context, uint32_t source);
+    bool (*plic_complete_masked)(void *context, uint32_t source);
     void (*sync_external_enable)(void *context);
     bool (*notify_endpoint)(
         void *context,
@@ -100,6 +122,17 @@ struct irq_ops {
         uint32_t source,
         uint64_t *hart_id_out
     );
+    bool (*msi_alloc)(
+        void *context,
+        uint64_t target_hart_id,
+        uint32_t *vector_id_out,
+        uint64_t *msi_address_out
+    );
+    bool (*msi_free)(
+        void *context,
+        uint32_t vector_id
+    );
+    void (*msi_note_delivered)(void *context);
 };
 
 void irq_router_initialize(struct irq_router *router);
@@ -214,6 +247,40 @@ enum irq_dispatch_result irq_router_dispatch_claimed_on_hart(
 bool irq_router_detach_endpoint(
     struct irq_router *router,
     endpoint_t endpoint,
+    const struct irq_ops *ops
+);
+
+enum syscall_abi_result irq_router_alloc_msi(
+    struct irq_router *router,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
+    endpoint_t caller_endpoint,
+    uint64_t target_hart_id,
+    uint64_t notify_bit,
+    const struct irq_ops *ops,
+    struct irq_msi_info *info_out
+);
+
+enum syscall_abi_result irq_router_free_msi(
+    struct irq_router *router,
+    struct process_handle caller_process,
+    endpoint_t caller_endpoint,
+    irq_hook_t handle,
+    const struct irq_ops *ops
+);
+
+bool irq_router_handles_msi(
+    const struct irq_router *router,
+    uint32_t vector_id
+);
+
+enum irq_dispatch_result irq_router_dispatch_msi_on_hart(
+    struct irq_router *router,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    uint32_t vector_id,
+    uint64_t claimed_hart_id,
     const struct irq_ops *ops
 );
 

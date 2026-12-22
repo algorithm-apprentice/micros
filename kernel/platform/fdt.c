@@ -13,6 +13,7 @@ enum {
     FDT_MAX_PROPERTY_NAME_LENGTH = 31,
     FDT_MAX_ALIASES = 32,
     FDT_MAX_UART_CANDIDATES = 8,
+    FDT_MAX_APLIC_CANDIDATES = 4,
     FDT_MAX_NODE_PATH = 96,
     FDT_RISCV_IRQ_S_EXT = 9,
 };
@@ -77,9 +78,20 @@ struct fdt_node {
     uint8_t size_cells;
     uint8_t bus_address_cells;
     uint8_t bus_size_cells;
-    uint32_t aux0; /* cpu: intc_phandle | intc: phandle | uart: reg_shift | plic: ndev */
-    uint32_t aux1; /* uart: reg_io_width */
+    uint32_t aux0; /* cpu: intc_phandle | intc: phandle | uart: reg_shift | plic: ndev | aplic/imsic: num */
+    uint32_t aux1; /* uart: reg_io_width | cpu: cbom_block_size | aplic: interrupt-cells */
     uint32_t aux2; /* uart: clock_frequency */
+    uint32_t phandle;
+    uint32_t msi_parent;
+};
+
+struct fdt_aplic_candidate {
+    uint64_t base;
+    uint64_t size;
+    uint32_t num_sources;
+    uint32_t phandle;
+    uint32_t msi_parent;
+    uint32_t interrupt_cells;
 };
 
 struct fdt_alias_entry {
@@ -106,6 +118,12 @@ struct fdt_parser {
     uint32_t stdout_path_length;
     const uint8_t *plic_irq_ext;
     uint32_t plic_irq_ext_length;
+    const uint8_t *imsic_irq_ext;
+    uint32_t imsic_irq_ext_length;
+    const uint8_t *pcie_imap_value;
+    uint32_t pcie_imap_length;
+    const uint8_t *pcie_imap_mask_value;
+    uint32_t pcie_imap_mask_length;
     const uint8_t *ranges_value;
     uint32_t ranges_length;
     size_t ranges_depth;
@@ -125,6 +143,8 @@ struct fdt_parser {
     struct fdt_alias_entry aliases[FDT_MAX_ALIASES];
     size_t uart_candidate_count;
     struct fdt_uart_candidate uart_candidates[FDT_MAX_UART_CANDIDATES];
+    size_t aplic_candidate_count;
+    struct fdt_aplic_candidate aplic_candidates[FDT_MAX_APLIC_CANDIDATES];
 };
 
 static uint32_t read_be32(const uint8_t *bytes)
@@ -1062,6 +1082,23 @@ static enum fdt_error handle_property(
     } else if (property_name_equal(name, "riscv,ndev") && length == sizeof(uint32_t)) {
         node->flags |= FDT_NODE_HAS_NDEV;
         node->aux0 = read_be32(value);
+    } else if (
+        (property_name_equal(name, "riscv,num-sources")
+            || property_name_equal(name, "riscv,num-ids"))
+        && length == sizeof(uint32_t)
+    ) {
+        node->flags |= FDT_NODE_HAS_NDEV;
+        node->aux0 = read_be32(value);
+    } else if (property_name_equal(name, "#interrupt-cells") && length == sizeof(uint32_t)) {
+        node->aux1 = read_be32(value);
+    } else if (
+        (property_name_equal(name, "phandle") || property_name_equal(name, "linux,phandle"))
+        && length == sizeof(uint32_t)
+    ) {
+        node->flags |= FDT_NODE_HAS_PHANDLE;
+        node->phandle = read_be32(value);
+    } else if (property_name_equal(name, "msi-parent") && length >= sizeof(uint32_t)) {
+        node->msi_parent = read_be32(value);
     }
 
     return FDT_OK;
@@ -1280,6 +1317,56 @@ static void record_platform_device(
         return;
     }
 
+    /* RISC-V AIA Supervisor IMSIC (select domain whose interrupts-extended targets S_EXT = 9) */
+    if (
+        !parser->platform->aia.has_imsic
+        && stringlist_contains(node->compat_value, node->compat_length, "riscv,imsics")
+        && (node->flags & FDT_NODE_HAS_IRQ) == 0U
+        && node->irq_value != NULL
+        && node->irq_length >= 2U * sizeof(uint32_t)
+        && (node->irq_length % (2U * sizeof(uint32_t))) == 0U
+    ) {
+        size_t pairs = node->irq_length / (2U * sizeof(uint32_t));
+        bool all_s_ext = true;
+
+        for (size_t p = 0U; p < pairs; ++p) {
+            uint32_t ph = read_be32(node->irq_value + p * 8U);
+            uint32_t irq_type = read_be32(node->irq_value + p * 8U + 4U);
+
+            if (ph == 0U || irq_type != FDT_RISCV_IRQ_S_EXT) {
+                all_s_ext = false;
+                break;
+            }
+        }
+        if (all_s_ext) {
+            parser->platform->aia.has_imsic = true;
+            parser->platform->aia.imsic_base = reg_base;
+            parser->platform->aia.imsic_size = reg_size;
+            parser->platform->aia.imsic_num_ids =
+                (node->flags & FDT_NODE_HAS_NDEV) != 0U ? node->aux0 : 255U;
+            parser->platform->aia.imsic_phandle = node->phandle;
+            parser->imsic_irq_ext = node->irq_value;
+            parser->imsic_irq_ext_length = node->irq_length;
+        }
+        return;
+    }
+
+    /* RISC-V AIA APLIC candidates (S-mode domain selected in finalize_platform_info by msi-parent) */
+    if (stringlist_contains(node->compat_value, node->compat_length, "riscv,aplic")) {
+        if (parser->aplic_candidate_count < FDT_MAX_APLIC_CANDIDATES) {
+            struct fdt_aplic_candidate *ac =
+                &parser->aplic_candidates[parser->aplic_candidate_count++];
+
+            ac->base = reg_base;
+            ac->size = reg_size;
+            ac->num_sources = (node->flags & FDT_NODE_HAS_NDEV) != 0U ? node->aux0 : 96U;
+            ac->phandle = node->phandle;
+            ac->msi_parent = node->msi_parent;
+            ac->interrupt_cells = node->aux1 != 0U ? node->aux1 : 2U;
+        }
+        return;
+    }
+
     /* Console UART candidates */
     uart_kind = classify_uart_compatible(node->compat_value, node->compat_length);
     if (uart_kind != UART_KIND_NONE) {
@@ -1407,36 +1494,23 @@ static void record_platform_device(
                 }
             }
         }
+        pcie.msi_parent = node->msi_parent;
         if (
             parser->imap_depth == parser->depth
             && parser->imap_value != NULL
             && parser->imap_length >= 24U
-            && (parser->imap_length % 24U) == 0U
         ) {
-            uint32_t mask_addr0 = UINT32_C(0x1800);
-            uint32_t mask_pin = UINT32_C(0x7);
-
+            /* Deferred to finalize_platform_info() so APLIC #interrupt-cells=2 vs PLIC #interrupt-cells=1
+             * is resolved independent of DTB node ordering. */
+            parser->pcie_imap_value = parser->imap_value;
+            parser->pcie_imap_length = parser->imap_length;
             if (
                 parser->imap_mask_depth == parser->depth
                 && parser->imap_mask_value != NULL
                 && parser->imap_mask_length == 16U
             ) {
-                mask_addr0 = read_be32(parser->imap_mask_value);
-                mask_pin = read_be32(parser->imap_mask_value + 12U);
-            }
-            for (size_t off = 0U; off < parser->imap_length; off += 24U) {
-                const uint8_t *e = parser->imap_value + off;
-                uint32_t c_addr0 = read_be32(e);
-                uint32_t c_pin = read_be32(e + 12U);
-                uint32_t p_irq = read_be32(e + 20U);
-
-                if ((c_addr0 & mask_addr0) == 0U) {
-                    uint32_t pin = c_pin & mask_pin;
-
-                    if (pin >= 1U && pin <= 4U && p_irq != 0U) {
-                        pcie.intx_irqs[pin - 1U] = p_irq;
-                    }
-                }
+                parser->pcie_imap_mask_value = parser->imap_mask_value;
+                parser->pcie_imap_mask_length = parser->imap_mask_length;
             }
         }
         if (pcie.ecam_size != 0U && pcie.mmio32_size != 0U) {
@@ -1842,6 +1916,114 @@ static void finalize_platform_info(struct fdt_parser *parser)
         }
     }
 
+    /* 2b. Resolve RISC-V AIA S-mode IMSIC file indices and matching S-mode APLIC domain. */
+    if (platform->aia.has_imsic && parser->imsic_irq_ext != NULL) {
+        if (
+            bus_range_overlaps_memory_map(
+                parser->memory_map, platform->aia.imsic_base, platform->aia.imsic_size
+            )
+        ) {
+            zero_bytes(&platform->aia, sizeof(platform->aia));
+            for (size_t i = 0U; i < FDT_MAX_CPUS; ++i) {
+                platform->aia.hart_imsic_file[i] = -1;
+            }
+        } else {
+            size_t pair_count = parser->imsic_irq_ext_length / (2U * sizeof(uint32_t));
+
+            for (size_t f = 0U; f < pair_count; ++f) {
+                uint32_t phandle = read_be32(parser->imsic_irq_ext + f * 8U);
+                uint32_t irq_type = read_be32(parser->imsic_irq_ext + f * 8U + 4U);
+
+                if (irq_type != FDT_RISCV_IRQ_S_EXT || phandle == 0U) {
+                    continue;
+                }
+                for (size_t c = 0U; c < platform->cpu_count; ++c) {
+                    if (platform->cpu_intc_phandles[c] == phandle) {
+                        platform->aia.hart_imsic_file[c] = (int32_t)f;
+                        break;
+                    }
+                }
+            }
+            for (size_t a = 0U; a < parser->aplic_candidate_count; ++a) {
+                const struct fdt_aplic_candidate *ac = &parser->aplic_candidates[a];
+
+                if (
+                    platform->aia.imsic_phandle != 0U
+                    && ac->msi_parent == platform->aia.imsic_phandle
+                    && !bus_range_overlaps_memory_map(parser->memory_map, ac->base, ac->size)
+                ) {
+                    platform->aia.has_aplic = true;
+                    platform->aia.aplic_base = ac->base;
+                    platform->aia.aplic_size = ac->size;
+                    platform->aia.aplic_num_sources = ac->num_sources;
+                    platform->aia.aplic_phandle = ac->phandle;
+                    platform->aia.aplic_msi_parent = ac->msi_parent;
+                    break;
+                }
+            }
+            if (platform->aia.has_aplic && platform->aia.has_imsic) {
+                platform->has_aia = true;
+            }
+        }
+    }
+
+    /* 2c. Resolve PCIe interrupt-map (supporting both #interrupt-cells=1 PLIC 24B and #interrupt-cells=2 APLIC 28B) and MSI parent. */
+    if (platform->pcie.present) {
+        if (
+            platform->has_aia
+            && platform->aia.imsic_phandle != 0U
+            && platform->pcie.msi_parent == platform->aia.imsic_phandle
+        ) {
+            platform->pcie.has_msi = true;
+        }
+        if (parser->pcie_imap_value != NULL && parser->pcie_imap_length >= 24U) {
+            uint32_t mask_addr0 = UINT32_C(0x1800);
+            uint32_t mask_pin = UINT32_C(0x7);
+            size_t entry_bytes = 0U;
+
+            if (
+                parser->pcie_imap_mask_value != NULL
+                && parser->pcie_imap_mask_length == 16U
+            ) {
+                mask_addr0 = read_be32(parser->pcie_imap_mask_value);
+                mask_pin = read_be32(parser->pcie_imap_mask_value + 12U);
+            }
+            /* Determine entry stride deterministically from first entry's parent phandle. */
+            {
+                uint32_t first_parent = read_be32(parser->pcie_imap_value + 16U);
+                bool parent_is_aplic = platform->has_aia
+                    && platform->aia.aplic_phandle != 0U
+                    && first_parent == platform->aia.aplic_phandle;
+
+                if (parent_is_aplic && (parser->pcie_imap_length % 28U) == 0U) {
+                    entry_bytes = 28U;
+                } else if (!parent_is_aplic && (parser->pcie_imap_length % 24U) == 0U) {
+                    entry_bytes = 24U;
+                } else if ((parser->pcie_imap_length % 28U) == 0U && (parser->pcie_imap_length % 24U) != 0U) {
+                    entry_bytes = 28U;
+                } else if ((parser->pcie_imap_length % 24U) == 0U) {
+                    entry_bytes = 24U;
+                }
+            }
+            if (entry_bytes != 0U) {
+                for (size_t off = 0U; off < parser->pcie_imap_length; off += entry_bytes) {
+                    const uint8_t *e = parser->pcie_imap_value + off;
+                    uint32_t c_addr0 = read_be32(e);
+                    uint32_t c_pin = read_be32(e + 12U);
+                    uint32_t p_irq = read_be32(e + 20U);
+
+                    if ((c_addr0 & mask_addr0) == 0U) {
+                        uint32_t pin = c_pin & mask_pin;
+
+                        if (pin >= 1U && pin <= 4U && p_irq != 0U) {
+                            platform->pcie.intx_irqs[pin - 1U] = p_irq;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /* 3. Sort discovered VirtIO-MMIO slots deterministically by base ascending. */
     for (size_t i = 1; i < platform->virtio_slot_count; ++i) {
         struct fdt_virtio_slot key = platform->virtio_slots[i];
@@ -2010,6 +2192,7 @@ enum fdt_error fdt_parse_platform(
         zero_bytes(platform, sizeof(*platform));
         for (size_t i = 0; i < FDT_MAX_CPUS; ++i) {
             platform->plic.hart_s_contexts[i] = -1;
+            platform->aia.hart_imsic_file[i] = -1;
         }
     }
 

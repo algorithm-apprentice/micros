@@ -392,6 +392,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-netbsd-userland",
                         "test-qemu-pkg",
                         "test-qemu-sv48-zicbom",
+                        "test-qemu-aia-msix",
                         "test-qemu-dlfcn",
                         "test-qemu-math",
                         "test-qemu-rt-signals",
@@ -1214,6 +1215,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-netbsd-userland": "tools/run_qemu_netbsd_userland.py",
             "test-qemu-pkg": "tools/run_qemu_pkg.py",
             "test-qemu-sv48-zicbom": "tools/run_qemu_sv48_zicbom.py",
+            "test-qemu-aia-msix": "tools/run_qemu_aia_msix.py",
             "test-qemu-dlfcn": "tests/qemu/dlfcn_probe.c",
             "test-qemu-math": "tests/qemu/math_fenv_probe.c",
             "test-qemu-rt-signals": "tests/qemu/rt_signals_probe.c",
@@ -1266,6 +1268,7 @@ class ValidationPlanTests(unittest.TestCase):
                 "test-qemu-netbsd-userland",
                 "test-qemu-pkg",
                 "test-qemu-sv48-zicbom",
+                "test-qemu-aia-msix",
             ],
             validation_plan.affected_workflows(["servers/mfs/mfs_storage.c"]),
         )
@@ -1300,6 +1303,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-netbsd-userland",
                         "test-qemu-pkg",
                         "test-qemu-sv48-zicbom",
+                        "test-qemu-aia-msix",
                     ],
                     validation_plan.affected_workflows([path]),
                 )

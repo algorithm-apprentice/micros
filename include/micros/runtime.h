@@ -152,6 +152,14 @@ micros_runtime_result_t micros_runtime_irq_get_affinity(
     struct irq_affinity_info *info_out
 );
 
+micros_runtime_result_t micros_runtime_irq_alloc_msi(
+    uint64_t target_hart_id,
+    uint64_t notify_bit,
+    struct irq_msi_info *info_out
+);
+
+micros_runtime_result_t micros_runtime_irq_free_msi(irq_hook_t handle);
+
 micros_runtime_result_t micros_runtime_sendnb(
     endpoint_t destination,
     const struct ipc_message *message

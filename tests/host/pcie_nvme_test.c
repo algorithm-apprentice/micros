@@ -635,10 +635,79 @@ static bool run_nvme_suite(uint32_t lba_size)
     return true;
 }
 
+static bool test_pcie_msix_capability_and_table(void)
+{
+    struct mock_ecam ecam;
+    struct pcie_ops ops = {
+        .context = &ecam,
+        .cfg_read32 = mock_cfg_read32,
+        .cfg_write32 = mock_cfg_write32,
+    };
+    struct pcie_device_info dev;
+    struct pcie_msix_cap cap;
+    uint32_t bar0[0x4000U / 4U];
+
+    memset(&ecam, 0, sizeof(ecam));
+    memset(&dev, 0, sizeof(dev));
+    memset(bar0, 0, sizeof(bar0));
+    ecam.funcs[2][0].present = true;
+    dev.bus = 0U;
+    dev.dev = 2U;
+    dev.func = 0U;
+    dev.header_type = 0U;
+
+    /* Populate capability chain: 0x40 (PM cap 0x01 -> next 0x60) -> 0x60 (MSI-X 0x11, 4 vectors, BAR0+0x2000). */
+    ecam.funcs[2][0].cfg[0x04 / 4] = PCIE_STATUS_CAP_LIST | PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER;
+    ecam.funcs[2][0].cfg[0x34 / 4] = 0x40U;
+    ecam.funcs[2][0].cfg[0x40 / 4] = 0x00006001U;
+    ecam.funcs[2][0].cfg[0x60 / 4] = ((uint32_t)(4U - 1U) << 16) | 0x00000011U;
+    ecam.funcs[2][0].cfg[0x64 / 4] = 0x2000U | 0U; /* BIR 0, offset 0x2000 */
+    ecam.funcs[2][0].cfg[0x68 / 4] = 0x3000U | 0U; /* PBA BIR 0, offset 0x3000 */
+
+    CHECK(pcie_find_msix(&ops, &dev, &cap));
+    CHECK(cap.present && cap.cap_offset == 0x60U && cap.table_size == 4U
+          && cap.table_bir == 0U && cap.table_offset == 0x2000U
+          && cap.pba_bir == 0U && cap.pba_offset == 0x3000U);
+
+    CHECK(pcie_msix_program_entry(
+        (uintptr_t)bar0, sizeof(bar0), &cap, 0U,
+        UINT64_C(0x0000000128001000), 128U, false
+    ));
+    CHECK(bar0[0x2000U / 4U + 0U] == UINT32_C(0x28001000));
+    CHECK(bar0[0x2000U / 4U + 1U] == UINT32_C(0x00000001));
+    CHECK(bar0[0x2000U / 4U + 2U] == 128U);
+    CHECK(bar0[0x2000U / 4U + 3U] == 0U);
+    /* Out-of-bounds vector rejected cleanly. */
+    CHECK(!pcie_msix_program_entry(
+        (uintptr_t)bar0, sizeof(bar0), &cap, 4U,
+        UINT64_C(0x28001000), 128U, false
+    ));
+
+    CHECK(pcie_msix_set_enable(&ops, &dev, &cap, true, false));
+    CHECK((ecam.funcs[2][0].cfg[0x60 / 4] & ((uint32_t)PCIE_MSIX_CTRL_ENABLE << 16)) != 0U);
+    CHECK((ecam.funcs[2][0].cfg[0x60 / 4] & ((uint32_t)PCIE_MSIX_CTRL_FMASK << 16)) == 0U);
+    CHECK((ecam.funcs[2][0].cfg[0x04 / 4] & PCIE_CMD_INTX_DISABLE) != 0U);
+
+    CHECK(pcie_msix_set_enable(&ops, &dev, &cap, false, true));
+    CHECK((ecam.funcs[2][0].cfg[0x60 / 4] & ((uint32_t)PCIE_MSIX_CTRL_ENABLE << 16)) == 0U);
+    CHECK((ecam.funcs[2][0].cfg[0x60 / 4] & ((uint32_t)PCIE_MSIX_CTRL_FMASK << 16)) != 0U);
+
+    /* Unmapped/missing ECAM function (reads 0xffffffff) fails closed in pcie_msix_set_enable. */
+    ecam.funcs[2][0].present = false;
+    CHECK(!pcie_msix_set_enable(&ops, &dev, &cap, true, false));
+    ecam.funcs[2][0].present = true;
+
+    /* Cycle in capability list terminates safely without hanging. */
+    ecam.funcs[2][0].cfg[0x40 / 4] = 0x00004001U;
+    CHECK(!pcie_find_msix(&ops, &dev, &cap));
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_pcie_enumeration_and_bar_assignment()
+        || !test_pcie_msix_capability_and_table()
         || !run_nvme_suite(512U)
         || !run_nvme_suite(4096U)
     ) {

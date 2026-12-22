@@ -1748,6 +1748,7 @@ _Noreturn void smp_secondary_main(
     struct hart_handle handle;
 
     riscv_trap_install(hart);
+    plic_init_secondary_hart();
     riscv_software_interrupt_enable();
     handle = kernel_object_runtime_hart_handle(hart);
     if (hart_id < 64U) {

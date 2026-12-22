@@ -51,6 +51,12 @@ static bool rt_plic_complete(void *ctx, uint32_t source)
     return plic_complete(source);
 }
 
+static bool rt_plic_complete_masked(void *ctx, uint32_t source)
+{
+    (void)ctx;
+    return plic_complete_masked(source);
+}
+
 static void rt_sync_external_enable(void *ctx)
 {
     (void)ctx;
@@ -181,6 +187,32 @@ static bool rt_select_default_hart(
     return true;
 }
 
+static bool rt_msi_alloc(
+    void *ctx,
+    uint64_t target_hart_id,
+    uint32_t *vector_id_out,
+    uint64_t *msi_address_out
+)
+{
+    (void)ctx;
+    if (!rt_hart_is_online(target_hart_id)) {
+        return false;
+    }
+    return plic_alloc_msi(target_hart_id, vector_id_out, msi_address_out);
+}
+
+static bool rt_msi_free(void *ctx, uint32_t vector_id)
+{
+    (void)ctx;
+    return plic_free_msi(vector_id);
+}
+
+static void rt_msi_note_delivered(void *ctx)
+{
+    (void)ctx;
+    platform_info_inc_aia_msi_delivered();
+}
+
 static const struct irq_ops k_irq_runtime_ops = {
     .context = NULL,
     .plic_configure = rt_plic_configure,
@@ -188,12 +220,16 @@ static const struct irq_ops k_irq_runtime_ops = {
     .plic_mask = rt_plic_mask,
     .plic_unmask = rt_plic_unmask,
     .plic_complete = rt_plic_complete,
+    .plic_complete_masked = rt_plic_complete_masked,
     .sync_external_enable = rt_sync_external_enable,
     .notify_endpoint = rt_notify_endpoint,
     .source_reserved_by_tty = rt_source_reserved_by_tty,
     .plic_set_affinity = rt_plic_set_affinity,
     .plic_get_affinity = rt_plic_get_affinity,
     .select_default_hart = rt_select_default_hart,
+    .msi_alloc = rt_msi_alloc,
+    .msi_free = rt_msi_free,
+    .msi_note_delivered = rt_msi_note_delivered,
 };
 
 void irq_runtime_initialize(void)
@@ -255,6 +291,26 @@ void irq_runtime_dispatch_external(
     }
     if (source == 0) {
         smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+        return;
+    }
+    if (source >= IRQ_MSI_VECTOR_BASE && source < IRQ_MSI_VECTOR_BASE + IRQ_MSI_CAPACITY) {
+        const struct endpoint_registry *registry =
+            ipc_runtime_registry();
+        const struct kernel_objects *objects =
+            kernel_object_runtime_registry();
+        enum irq_dispatch_result res = irq_router_dispatch_msi_on_hart(
+            &irq_router,
+            registry,
+            objects,
+            source,
+            (uint64_t)hart->hardware_id,
+            &k_irq_runtime_ops
+        );
+
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+        if (res != IRQ_DISPATCH_HANDLED && res != IRQ_DISPATCH_SPURIOUS) {
+            TRAP_PANIC(hart->hardware_id, "irq-msi-dispatch-invariant", frame);
+        }
         return;
     }
     if (irq_runtime_handles_source(source)) {

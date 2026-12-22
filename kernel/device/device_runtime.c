@@ -89,9 +89,20 @@ static bool runtime_range_safe_from_core_mmio(
     uint64_t plic_len = plat->plic.size >= SV39_PAGE_SIZE
         ? plat->plic.size : SV39_PAGE_SIZE;
 
-    return !runtime_ranges_overlap(base, len, uart_base, uart_len)
-        && (plat->plic.base == 0U
-            || !runtime_ranges_overlap(base, len, plat->plic.base, plic_len));
+    if (runtime_ranges_overlap(base, len, uart_base, uart_len)) {
+        return false;
+    }
+    if (plat->aia.active) {
+        if (
+            runtime_ranges_overlap(base, len, plat->aia.aplic_base, plat->aia.aplic_size)
+            || runtime_ranges_overlap(base, len, plat->aia.imsic_base, plat->aia.imsic_size)
+        ) {
+            return false;
+        }
+        return true;
+    }
+    return plat->plic.base == 0U
+        || !runtime_ranges_overlap(base, len, plat->plic.base, plic_len);
 }
 
 void device_runtime_reset(void)

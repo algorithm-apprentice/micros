@@ -96,7 +96,10 @@ static const struct privilege_profile profiles[] = {
             | PRIVILEGE_OPERATION_REPLY
             | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
+        .kernel_operations =
+            KERNEL_OPERATION_DEVICE_CONTROL
+            | KERNEL_OPERATION_IRQ_CONTROL,
+        .irq_mask = IRQ_VIRTIO_MASK,
     },
     {
         .id = PRIVILEGE_PROFILE_MFS,

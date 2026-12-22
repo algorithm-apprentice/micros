@@ -18,7 +18,27 @@ enum {
     PCIE_REG_BAR0 = 0x10,
     PCIE_REG_BAR1 = 0x14,
     PCIE_REG_BAR5 = 0x24,
+    PCIE_REG_CAP_PTR = 0x34,
     PCIE_REG_IRQ_LINE_PIN = 0x3c,
+
+    /* Status register bits (in upper 16 bits of PCIE_REG_COMMAND_STATUS) */
+    PCIE_STATUS_CAP_LIST = 0x00100000U,
+
+    /* Standard PCI Capability IDs */
+    PCIE_CAP_ID_MSIX = 0x11U,
+
+    /* MSI-X Message Control bits (upper 16 bits of cap dword 0) */
+    PCIE_MSIX_CTRL_ENABLE = 0x8000U,
+    PCIE_MSIX_CTRL_FMASK = 0x4000U,
+    PCIE_MSIX_CTRL_TABLE_MASK = 0x07ffU,
+
+    /* MSI-X Table Entry layout (16 bytes per vector) */
+    PCIE_MSIX_ENTRY_SIZE = 16U,
+    PCIE_MSIX_ENTRY_ADDR_LO = 0x00U,
+    PCIE_MSIX_ENTRY_ADDR_HI = 0x04U,
+    PCIE_MSIX_ENTRY_DATA = 0x08U,
+    PCIE_MSIX_ENTRY_CTRL = 0x0cU,
+    PCIE_MSIX_VEC_MASKED = 0x00000001U,
 
     /* Command register bits */
     PCIE_CMD_IO_SPACE = 0x0001U,
@@ -118,12 +138,47 @@ bool pcie_assign_bar_and_enable(
     bool disable_intx
 );
 
+struct pcie_msix_cap {
+    bool present;
+    uint8_t cap_offset;
+    uint8_t table_bir;
+    uint8_t pba_bir;
+    uint16_t table_size;
+    uint16_t reserved;
+    uint32_t table_offset;
+    uint32_t pba_offset;
+};
+
 bool pcie_assign_bar0_and_enable(
     const struct pcie_ops *ops,
     const struct pcie_bus_info *bus_info,
     uint64_t *mmio32_cursor,
     struct pcie_device_info *dev,
     bool disable_intx
+);
+
+bool pcie_find_msix(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    struct pcie_msix_cap *cap_out
+);
+
+bool pcie_msix_program_entry(
+    uintptr_t bar_va,
+    size_t bar_size,
+    const struct pcie_msix_cap *cap,
+    uint16_t vector_index,
+    uint64_t msi_address,
+    uint32_t msi_data,
+    bool masked
+);
+
+bool pcie_msix_set_enable(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    const struct pcie_msix_cap *cap,
+    bool enable,
+    bool function_mask
 );
 
 #endif
