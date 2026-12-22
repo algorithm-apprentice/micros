@@ -2201,6 +2201,43 @@ add_executable(
     lib/fs/memfs.c
     tests/host/memfs_test.c
 )
+add_library(
+    micros_host_zlib STATIC
+    third_party/zlib/adler32.c
+    third_party/zlib/compress.c
+    third_party/zlib/crc32.c
+    third_party/zlib/deflate.c
+    third_party/zlib/gzclose.c
+    third_party/zlib/gzlib.c
+    third_party/zlib/gzread.c
+    third_party/zlib/gzwrite.c
+    third_party/zlib/infback.c
+    third_party/zlib/inffast.c
+    third_party/zlib/inflate.c
+    third_party/zlib/inftrees.c
+    third_party/zlib/trees.c
+    third_party/zlib/uncompr.c
+    third_party/zlib/zutil.c
+)
+target_include_directories(micros_host_zlib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib")
+target_compile_definitions(micros_host_zlib PRIVATE Z_HAVE_UNISTD_H)
+if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(micros_host_zlib PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+endif()
+add_executable(
+    pkg_cli
+    lib/pkg/pkg_archive.c
+    lib/pkg/pkg_db.c
+    user/pkg/pkg_main.c
+)
+target_link_libraries(pkg_cli PRIVATE micros_host_zlib)
+add_executable(
+    pkg_test
+    lib/pkg/pkg_archive.c
+    lib/pkg/pkg_db.c
+    tests/host/pkg_test.c
+)
+target_link_libraries(pkg_test PRIVATE micros_host_zlib)
 add_executable(
     ext2fs_test
     lib/fs/ext2.c
@@ -2561,6 +2598,8 @@ foreach(
         vm_region_test
         vm_dynamic_test
         vm_swap_test
+        pkg_cli
+        pkg_test
 )
     target_include_directories(
         "${nodeq_lib_target}"
@@ -2668,6 +2707,7 @@ add_test(NAME vm-file COMMAND vm_file_test)
 add_test(NAME vm-region COMMAND vm_region_test)
 add_test(NAME vm-dynamic COMMAND vm_dynamic_test)
 add_test(NAME vm-swap COMMAND vm_swap_test)
+add_test(NAME pkg-core COMMAND pkg_test $<TARGET_FILE:pkg_cli>)
 set_tests_properties(mfs-model PROPERTIES LABELS slow)
 add_dependencies(
     test-unit-fast
@@ -2754,6 +2794,8 @@ add_dependencies(
     vm_region_test
     vm_dynamic_test
     vm_swap_test
+    pkg_cli
+    pkg_test
 )
 add_dependencies(
     test-unit
@@ -2841,6 +2883,8 @@ add_dependencies(
     vm_region_test
     vm_dynamic_test
     vm_swap_test
+    pkg_cli
+    pkg_test
 )
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
