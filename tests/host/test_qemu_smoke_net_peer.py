@@ -67,7 +67,7 @@ class QemuSmokeNetPeerTest(unittest.TestCase):
         self.assertNotIn("-nic", cmd_pcie)
         self.assertIn("ich9-ahci,id=ahci0", cmd_pcie)
         self.assertIn("ide-hd,drive=sata0,bus=ahci0.0", cmd_pcie)
-        self.assertIn("e1000,netdev=net0,mac=52:54:00:12:34:56", cmd_pcie)
+        self.assertIn("e1000,netdev=net0,mac=52:54:00:12:34:56,romfile=", cmd_pcie)
         self.assertIn("qemu-xhci,id=xhci0", cmd_pcie)
         self.assertIn("usb-kbd,bus=xhci0.0", cmd_pcie)
         self.assertIn("usb-storage,drive=usbdisk0,bus=xhci0.0", cmd_pcie)

@@ -201,7 +201,7 @@ def build_qemu_command(
                 "-netdev",
                 netdev,
                 "-device",
-                "e1000,netdev=net0,mac=52:54:00:12:34:56",
+                "e1000,netdev=net0,mac=52:54:00:12:34:56,romfile=",
             ]
         )
     if virtio_rng:
