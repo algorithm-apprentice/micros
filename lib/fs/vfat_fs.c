@@ -2620,6 +2620,7 @@ void vfat_fs_handle_request(
             resp->status = r;
             return;
         }
+        resp->node_id = vf_make_file_nid(dir_clus, entry_idx);
         resp->size = final_sz;
         resp->status = USERFS_OK;
         return;

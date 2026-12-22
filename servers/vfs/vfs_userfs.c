@@ -9,10 +9,12 @@
  * VFS pread/pwrite on its backing file or block device).
  */
 
-/* Static per-slot in-flight request buffer (keeps struct vfs_state compact and
- * allows all USERFS_SLOT_MAX=6 dynamic FS daemons to serve requests concurrently). */
+/* Static shared transaction request payload pool (keeps struct vfs_state compact
+ * while supporting up to USERFS_TXN_POOL_CAP=24 concurrent queued/in-flight
+ * transactions across all USERFS_SLOT_MAX=6 dynamic FS daemons). */
 _Static_assert(USERFS_SLOT_MAX <= 8U, "USERFS_SLOT_MAX must fit in uint8_t userfs_mount_mask");
-static struct userfs_req vfs_userfs_pending_reqs[USERFS_SLOT_MAX];
+_Static_assert(USERFS_TXN_POOL_CAP < USERFS_TXN_NONE, "USERFS_TXN_POOL_CAP must fit before sentinel");
+static struct userfs_req vfs_userfs_req_bufs[USERFS_TXN_POOL_CAP];
 static struct userfs_req vfs_userfs_build_req;
 static char vfs_userfs_path_tmp0[USERFS_PATH_MAX];
 static char vfs_userfs_path_tmp1[USERFS_PATH_MAX];
@@ -609,6 +611,288 @@ static enum vfs_core_error ufs_reply_simple(
     return ufs_reply_waiter_full(state, slot, &act, io);
 }
 
+static uint8_t ufs_classify_barrier(
+    uint8_t op,
+    uint8_t sub_flags,
+    const struct userfs_req *req
+)
+{
+    switch ((enum userfs_op)op) {
+    case USERFS_OP_STAT:
+    case USERFS_OP_READLINK:
+    case USERFS_OP_STATVFS:
+        return UFS_BARRIER_SHARED_PATH;
+    case USERFS_OP_OPEN:
+        return (req->open_flags & (USERFS_OPEN_CREATE | USERFS_OPEN_TRUNC)) != 0U
+            ? UFS_BARRIER_MOUNT
+            : UFS_BARRIER_SHARED_PATH;
+    case USERFS_OP_FSTAT:
+        return UFS_BARRIER_SHARED_NODE;
+    case USERFS_OP_READ:
+        return (sub_flags & USERFS_SUB_POSITIONAL) != 0U
+            ? UFS_BARRIER_SHARED_NODE
+            : UFS_BARRIER_OPEN_FILE;
+    case USERFS_OP_GETDENTS:
+        return UFS_BARRIER_OPEN_FILE;
+    case USERFS_OP_WRITE:
+    case USERFS_OP_FSYNC:
+        return req->node_id != 0U ? UFS_BARRIER_NODE : UFS_BARRIER_MOUNT;
+    case USERFS_OP_TRUNCATE:
+    case USERFS_OP_SETATTR:
+        return req->node_id != 0U ? UFS_BARRIER_NODE : UFS_BARRIER_MOUNT;
+    case USERFS_OP_MKDIR:
+    case USERFS_OP_UNLINK:
+    case USERFS_OP_RMDIR:
+    case USERFS_OP_RENAME:
+    case USERFS_OP_SYMLINK:
+    case USERFS_OP_LINK:
+    case USERFS_OP_NONE:
+    case USERFS_DRV_OP_REGISTER:
+    case USERFS_DRV_OP_DETACH_LU:
+    default:
+        return UFS_BARRIER_MOUNT;
+    }
+}
+
+static bool ufs_txns_conflict(
+    const struct vfs_userfs_txn_meta *a,
+    const struct vfs_userfs_txn_meta *b
+)
+{
+    if (a->barrier_kind == UFS_BARRIER_MOUNT || b->barrier_kind == UFS_BARRIER_MOUNT) {
+        return true;
+    }
+    if ((a->barrier_kind == UFS_BARRIER_NODE && b->barrier_kind == UFS_BARRIER_SHARED_PATH)
+        || (a->barrier_kind == UFS_BARRIER_SHARED_PATH && b->barrier_kind == UFS_BARRIER_NODE)) {
+        return true;
+    }
+    if (a->barrier_kind == UFS_BARRIER_OPEN_FILE
+        && b->barrier_kind == UFS_BARRIER_OPEN_FILE
+        && a->open_file_ref != 0U
+        && a->open_file_ref == b->open_file_ref) {
+        return true;
+    }
+    if (a->node_id != 0U && a->node_id == b->node_id) {
+        if (a->barrier_kind == UFS_BARRIER_NODE || b->barrier_kind == UFS_BARRIER_NODE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ufs_slot_queue_reset(struct vfs_userfs_slot *sl)
+{
+    sl->queued_count = 0U;
+    sl->dispatched_count = 0U;
+    sl->queue_head = USERFS_TXN_NONE;
+    sl->queue_tail = USERFS_TXN_NONE;
+}
+
+static void ufs_slot_queue_push(struct vfs_state *state, uint8_t slot_id, uint16_t idx)
+{
+    struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+
+    state->userfs_txns[idx].next_idx = USERFS_TXN_NONE;
+    if (sl->queue_tail == USERFS_TXN_NONE) {
+        sl->queue_head = idx;
+        sl->queue_tail = idx;
+    } else {
+        state->userfs_txns[sl->queue_tail].next_idx = idx;
+        sl->queue_tail = idx;
+    }
+    ++sl->queued_count;
+}
+
+static void ufs_slot_queue_unlink(struct vfs_state *state, uint8_t slot_id, uint16_t target)
+{
+    struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+    uint16_t prev = USERFS_TXN_NONE;
+    uint16_t cur = sl->queue_head;
+
+    while (cur < USERFS_TXN_POOL_CAP) {
+        uint16_t nxt = state->userfs_txns[cur].next_idx;
+
+        if (cur == target) {
+            if (prev == USERFS_TXN_NONE) {
+                sl->queue_head = nxt;
+            } else {
+                state->userfs_txns[prev].next_idx = nxt;
+            }
+            if (sl->queue_tail == cur) {
+                sl->queue_tail = prev;
+            }
+            if (state->userfs_txns[cur].state == VFS_UFS_TXN_QUEUED && sl->queued_count > 0U) {
+                --sl->queued_count;
+            } else if (state->userfs_txns[cur].state == VFS_UFS_TXN_DISPATCHED
+                       && sl->dispatched_count > 0U) {
+                --sl->dispatched_count;
+            }
+            vfs_zero_bytes(&state->userfs_txns[cur], sizeof(state->userfs_txns[cur]));
+            return;
+        }
+        prev = cur;
+        cur = nxt;
+    }
+}
+
+static bool ufs_alloc_txn(
+    struct vfs_state *state,
+    uint8_t slot_id,
+    uint16_t *idx_out
+)
+{
+    const struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+    uint32_t slot_total = (uint32_t)sl->queued_count + (uint32_t)sl->dispatched_count;
+    uint32_t free_count = 0U;
+    uint32_t reserve_for_idle_siblings = 0U;
+    uint16_t first_free = USERFS_TXN_NONE;
+
+    if (slot_total >= USERFS_SLOT_QUEUE_MAX) {
+        return false;
+    }
+    for (uint16_t i = 0U; i < USERFS_TXN_POOL_CAP; ++i) {
+        if (state->userfs_txns[i].state == VFS_UFS_TXN_FREE) {
+            if (first_free == USERFS_TXN_NONE) {
+                first_free = i;
+            }
+            ++free_count;
+        }
+    }
+    if (first_free == USERFS_TXN_NONE) {
+        return false;
+    }
+    if (slot_total > 0U) {
+        for (uint8_t s = 0U; s < USERFS_SLOT_MAX; ++s) {
+            const struct vfs_userfs_slot *other = &state->userfs_slots[s];
+
+            if (s != slot_id && other->in_use != 0U && other->connected != 0U
+                && other->queued_count == 0U && other->dispatched_count == 0U) {
+                ++reserve_for_idle_siblings;
+            }
+        }
+        if (free_count <= reserve_for_idle_siblings) {
+            return false;
+        }
+    }
+    *idx_out = first_free;
+    return true;
+}
+
+static uint16_t ufs_find_next_dispatchable(const struct vfs_state *state, uint8_t slot_id)
+{
+    const struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+    uint8_t win = sl->max_inflight != 0U ? sl->max_inflight : 1U;
+    uint16_t cur;
+
+    if (sl->in_use == 0U || sl->connected == 0U
+        || sl->queued_count == 0U || sl->dispatched_count >= win) {
+        return USERFS_TXN_NONE;
+    }
+    cur = sl->queue_head;
+    while (cur < USERFS_TXN_POOL_CAP) {
+        const struct vfs_userfs_txn_meta *cand = &state->userfs_txns[cur];
+
+        if (cand->state == VFS_UFS_TXN_QUEUED) {
+            bool blocked = false;
+            uint16_t p = sl->queue_head;
+
+            while (p < USERFS_TXN_POOL_CAP && p != cur) {
+                if (ufs_txns_conflict(&state->userfs_txns[p], cand)) {
+                    blocked = true;
+                    break;
+                }
+                p = state->userfs_txns[p].next_idx;
+            }
+            if (!blocked) {
+                return cur;
+            }
+        }
+        cur = cand->next_idx;
+    }
+    return USERFS_TXN_NONE;
+}
+
+/* Refresh offset from settled open_file->position / handle->size right before dispatch. */
+static bool ufs_prepare_dispatch_offset(
+    struct vfs_state *state,
+    uint16_t txn_idx,
+    enum vfs_result *fail_res_out
+)
+{
+    const struct vfs_userfs_txn_meta *tm = &state->userfs_txns[txn_idx];
+    struct userfs_req *req = &vfs_userfs_req_bufs[txn_idx];
+    size_t p;
+    const struct vfs_userfs_waiter *w;
+    const struct vfs_open_file *of;
+    const struct vfs_userfs_handle *h;
+
+    if (tm->waiter_slot == 0U || tm->waiter_slot > VFS_PROCESS_CAPACITY) {
+        *fail_res_out = VFS_RESULT_IO;
+        return false;
+    }
+    p = (size_t)(tm->waiter_slot - 1U);
+    if (state->processes[p].state != VFS_PROCESS_ACTIVE
+        || state->processes[p].waiter_kind != VFS_WAITER_USERFS) {
+        *fail_res_out = VFS_RESULT_IO;
+        return false;
+    }
+    w = &state->waiters[p].userfs;
+    if ((w->sub_flags & USERFS_SUB_POSITIONAL) != 0U
+        || (req->op != USERFS_OP_READ && req->op != USERFS_OP_WRITE && req->op != USERFS_OP_GETDENTS)) {
+        return true;
+    }
+    if (tm->open_file_ref < 1U || tm->open_file_ref > VFS_OPEN_FILE_CAPACITY) {
+        *fail_res_out = VFS_RESULT_IO;
+        return false;
+    }
+    of = &state->open_files[tm->open_file_ref - 1U];
+    if (of->state != VFS_OPEN_FILE_ACTIVE || of->virt_subkind != VFS_VIRT_SUB_USERFS
+        || of->special >= VFS_USERFS_HANDLE_CAP
+        || state->userfs_handles[of->special].in_use == 0U) {
+        *fail_res_out = VFS_RESULT_IO;
+        return false;
+    }
+    h = &state->userfs_handles[of->special];
+    if (req->op == USERFS_OP_READ || req->op == USERFS_OP_GETDENTS) {
+        req->offset = of->position;
+        return true;
+    }
+    /* Non-positional USERFS_OP_WRITE (including O_APPEND): recompute settled offset & limits. */
+    {
+        uint64_t off = (of->open_flags & VFS_OPEN_APPEND) != 0U ? h->size : of->position;
+
+        if (off > MFS_FILE_SIZE_MAX || (uint64_t)req->length > MFS_FILE_SIZE_MAX - off) {
+            *fail_res_out = VFS_RESULT_RANGE;
+            return false;
+        }
+        if (off + (uint64_t)req->length > state->process_rlimits[p][PM_RLIMIT_FSIZE].cur) {
+            *fail_res_out = VFS_RESULT_FILE_TOO_LARGE;
+            return false;
+        }
+        req->offset = off;
+        return true;
+    }
+}
+
+static void ufs_sync_node_size(
+    struct vfs_state *state,
+    uint8_t mount_id,
+    uint64_t node_id,
+    uint64_t new_size
+)
+{
+    if (node_id == 0U) {
+        return;
+    }
+    for (size_t i = 0U; i < VFS_USERFS_HANDLE_CAP; ++i) {
+        struct vfs_userfs_handle *h = &state->userfs_handles[i];
+
+        if (h->in_use != 0U && h->is_dir == 0U && h->mount_id == mount_id && h->node_id == node_id) {
+            h->size = new_size;
+        }
+    }
+}
+
 static enum vfs_core_error ufs_fail_slot_client(
     struct vfs_state *state,
     uint8_t slot_id,
@@ -617,28 +901,88 @@ static enum vfs_core_error ufs_fail_slot_client(
 {
     struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
 
-    if (sl->req_active != 0U && sl->req_waiter_slot != 0U) {
-        size_t p = (size_t)(sl->req_waiter_slot - 1U);
-        uint32_t rid = sl->req_id;
+    if (sl->in_use == 0U) {
+        return VFS_CORE_OK;
+    }
+    while (sl->queue_head < USERFS_TXN_POOL_CAP) {
+        uint16_t idx = sl->queue_head;
+        struct vfs_userfs_txn_meta tm;
 
-        sl->req_active = 0U;
-        sl->req_dispatched = 0U;
-        sl->req_waiter_slot = 0U;
-        sl->req_id = 0U;
-        if (p < VFS_PROCESS_CAPACITY
-            && state->processes[p].state == VFS_PROCESS_ACTIVE
-            && state->processes[p].waiter_kind == VFS_WAITER_USERFS
-            && state->waiters[p].userfs.userfs_slot == slot_id
-            && state->waiters[p].userfs.req_id == rid
-            && (state->waiters[p].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
-            return ufs_reply_simple(state, p, VFS_RESULT_IO, 0U, io);
+        vfs_copy_bytes(&tm, &state->userfs_txns[idx], sizeof(tm));
+        ufs_slot_queue_unlink(state, slot_id, idx);
+        if (tm.canceled == 0U && tm.waiter_slot >= 1U && tm.waiter_slot <= VFS_PROCESS_CAPACITY) {
+            size_t p = (size_t)(tm.waiter_slot - 1U);
+
+            if (state->processes[p].state == VFS_PROCESS_ACTIVE
+                && state->processes[p].waiter_kind == VFS_WAITER_USERFS
+                && state->waiters[p].userfs.userfs_slot == slot_id
+                && state->waiters[p].userfs.req_id == tm.req_id
+                && (state->waiters[p].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
+                if (ufs_reply_simple(state, p, VFS_RESULT_IO, 0U, io) != VFS_CORE_OK) {
+                    return VFS_CORE_ERROR_INVARIANT;
+                }
+            }
         }
     }
-    sl->req_active = 0U;
-    sl->req_dispatched = 0U;
-    sl->req_waiter_slot = 0U;
-    sl->req_id = 0U;
+    ufs_slot_queue_reset(sl);
     return VFS_CORE_OK;
+}
+
+/* Pops & prepares the next dispatchable txn, failing any post-queue limit violations inline. */
+static enum vfs_core_error ufs_pick_ready_txn(
+    struct vfs_state *state,
+    uint8_t slot_id,
+    const struct vfs_io *io,
+    uint16_t *idx_out
+)
+{
+    for (;;) {
+        uint16_t idx = ufs_find_next_dispatchable(state, slot_id);
+        enum vfs_result fail_res = VFS_RESULT_IO;
+
+        if (idx == USERFS_TXN_NONE) {
+            *idx_out = USERFS_TXN_NONE;
+            return VFS_CORE_OK;
+        }
+        if (ufs_prepare_dispatch_offset(state, idx, &fail_res)) {
+            *idx_out = idx;
+            return VFS_CORE_OK;
+        }
+        {
+            struct vfs_userfs_txn_meta tm;
+
+            vfs_copy_bytes(&tm, &state->userfs_txns[idx], sizeof(tm));
+            ufs_slot_queue_unlink(state, slot_id, idx);
+            if (tm.canceled == 0U && tm.waiter_slot >= 1U
+                && tm.waiter_slot <= VFS_PROCESS_CAPACITY) {
+                size_t p = (size_t)(tm.waiter_slot - 1U);
+
+                if (state->processes[p].state == VFS_PROCESS_ACTIVE
+                    && state->processes[p].waiter_kind == VFS_WAITER_USERFS
+                    && state->waiters[p].userfs.req_id == tm.req_id
+                    && (state->waiters[p].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
+                    if (ufs_reply_simple(state, p, fail_res, 0U, io) != VFS_CORE_OK) {
+                        return VFS_CORE_ERROR_INVARIANT;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void ufs_mark_txn_dispatched(struct vfs_state *state, uint8_t slot_id, uint16_t idx)
+{
+    struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+
+    state->userfs_txns[idx].state = VFS_UFS_TXN_DISPATCHED;
+    if (sl->queued_count > 0U) {
+        --sl->queued_count;
+    }
+    ++sl->dispatched_count;
+    ++sl->total_dispatched;
+    if ((uint32_t)sl->dispatched_count > sl->max_observed_inflight) {
+        sl->max_observed_inflight = (uint32_t)sl->dispatched_count;
+    }
 }
 
 static enum vfs_core_error ufs_wake_driver_reader(
@@ -649,39 +993,55 @@ static enum vfs_core_error ufs_wake_driver_reader(
 {
     struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
 
-    if (sl->req_active == 0U || sl->req_dispatched != 0U || sl->connected == 0U) {
+    if (sl->connected == 0U) {
         return vfs_poll_wake(state, io);
     }
-    for (size_t p = 0U; p < VFS_PROCESS_CAPACITY; ++p) {
-        struct vfs_userfs_waiter *w;
-        enum vfs_client_result cr;
+    for (;;) {
+        uint16_t idx = USERFS_TXN_NONE;
+        bool dispatched = false;
 
-        if (state->processes[p].state != VFS_PROCESS_ACTIVE
-            || state->processes[p].waiter_kind != VFS_WAITER_USERFS) {
-            continue;
+        if (ufs_pick_ready_txn(state, slot_id, io, &idx) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        w = &state->waiters[p].userfs;
-        if ((w->sub_flags & USERFS_SUB_DRIVER_RD) == 0U
-            || w->open_file_ref != sl->driver_open_file_ref) {
-            continue;
-        }
-        if (w->count < sizeof(struct userfs_req)) {
-            if (ufs_reply_simple(state, p, VFS_RESULT_MALFORMED, 0U, io) != VFS_CORE_OK) {
-                return VFS_CORE_ERROR_INVARIANT;
-            }
-            continue;
-        }
-        cr = ufs_copy(io, w->endpoint, w->grant, w->grant_offset,
-                      &vfs_userfs_pending_reqs[slot_id], sizeof(struct userfs_req), true);
-        if (cr == VFS_CLIENT_OK) {
-            sl->req_dispatched = 1U;
-            if (ufs_reply_simple(state, p, VFS_RESULT_OK, sizeof(struct userfs_req), io) != VFS_CORE_OK) {
-                return VFS_CORE_ERROR_INVARIANT;
-            }
+        if (idx == USERFS_TXN_NONE) {
             break;
         }
-        if (ufs_reply_simple(state, p, VFS_RESULT_GRANT, 0U, io) != VFS_CORE_OK) {
-            return VFS_CORE_ERROR_INVARIANT;
+        for (size_t p = 0U; p < VFS_PROCESS_CAPACITY; ++p) {
+            struct vfs_userfs_waiter *w;
+            enum vfs_client_result cr;
+
+            if (state->processes[p].state != VFS_PROCESS_ACTIVE
+                || state->processes[p].waiter_kind != VFS_WAITER_USERFS) {
+                continue;
+            }
+            w = &state->waiters[p].userfs;
+            if ((w->sub_flags & USERFS_SUB_DRIVER_RD) == 0U
+                || w->open_file_ref != sl->driver_open_file_ref) {
+                continue;
+            }
+            if (w->count < sizeof(struct userfs_req)) {
+                if (ufs_reply_simple(state, p, VFS_RESULT_MALFORMED, 0U, io) != VFS_CORE_OK) {
+                    return VFS_CORE_ERROR_INVARIANT;
+                }
+                continue;
+            }
+            cr = ufs_copy(io, w->endpoint, w->grant, w->grant_offset,
+                          &vfs_userfs_req_bufs[idx], sizeof(struct userfs_req), true);
+            if (cr == VFS_CLIENT_OK) {
+                ufs_mark_txn_dispatched(state, slot_id, idx);
+                if (ufs_reply_simple(state, p, VFS_RESULT_OK, sizeof(struct userfs_req), io)
+                    != VFS_CORE_OK) {
+                    return VFS_CORE_ERROR_INVARIANT;
+                }
+                dispatched = true;
+                break;
+            }
+            if (ufs_reply_simple(state, p, VFS_RESULT_GRANT, 0U, io) != VFS_CORE_OK) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+        if (!dispatched) {
+            break;
         }
     }
     return vfs_poll_wake(state, io);
@@ -705,16 +1065,18 @@ static enum vfs_core_error ufs_submit_req(
 {
     struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
     struct vfs_userfs_waiter *w;
+    struct vfs_userfs_txn_meta *tm;
+    uint16_t txn_idx = USERFS_TXN_NONE;
 
     if (sl->in_use == 0U || sl->connected == 0U) {
         vfs_prepare_result(request, VFS_RESULT_IO, action);
         return VFS_CORE_OK;
     }
-    if (sl->req_active != 0U) {
+    if (state->processes[process_slot].waiter_kind != VFS_WAITER_NONE) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
-    if (state->processes[process_slot].waiter_kind != VFS_WAITER_NONE) {
+    if (!ufs_alloc_txn(state, slot_id, &txn_idx)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -722,16 +1084,23 @@ static enum vfs_core_error ufs_submit_req(
     if (state->userfs_next_req_id == 0U) {
         state->userfs_next_req_id = 1U;
     }
-    vfs_copy_bytes(&vfs_userfs_pending_reqs[slot_id], req_body, sizeof(struct userfs_req));
-    vfs_userfs_pending_reqs[slot_id].magic = USERFS_PROTO_MAGIC;
-    vfs_userfs_pending_reqs[slot_id].version = USERFS_PROTO_VERSION;
-    vfs_userfs_pending_reqs[slot_id].req_id = state->userfs_next_req_id;
-    vfs_userfs_pending_reqs[slot_id].op = (uint32_t)op;
+    vfs_copy_bytes(&vfs_userfs_req_bufs[txn_idx], req_body, sizeof(struct userfs_req));
+    vfs_userfs_req_bufs[txn_idx].magic = USERFS_PROTO_MAGIC;
+    vfs_userfs_req_bufs[txn_idx].version = USERFS_PROTO_VERSION;
+    vfs_userfs_req_bufs[txn_idx].req_id = state->userfs_next_req_id;
+    vfs_userfs_req_bufs[txn_idx].op = (uint32_t)op;
 
-    sl->req_active = 1U;
-    sl->req_dispatched = 0U;
-    sl->req_waiter_slot = (uint16_t)(process_slot + 1U);
-    sl->req_id = state->userfs_next_req_id;
+    tm = &state->userfs_txns[txn_idx];
+    vfs_zero_bytes(tm, sizeof(*tm));
+    tm->state = VFS_UFS_TXN_QUEUED;
+    tm->slot_id = slot_id;
+    tm->barrier_kind = ufs_classify_barrier(op, sub_flags, &vfs_userfs_req_bufs[txn_idx]);
+    tm->waiter_slot = (uint16_t)(process_slot + 1U);
+    tm->open_file_ref = open_file_ref;
+    tm->next_idx = USERFS_TXN_NONE;
+    tm->req_id = state->userfs_next_req_id;
+    tm->node_id = req_body->node_id;
+    ufs_slot_queue_push(state, slot_id, txn_idx);
 
     state->processes[process_slot].waiter_kind = VFS_WAITER_USERFS;
     w = &state->waiters[process_slot].userfs;
@@ -808,6 +1177,7 @@ static bool ufs_find_slot_by_driver_of(const struct vfs_state *state, uint16_t o
 static enum vfs_core_error ufs_complete_client_reply(
     struct vfs_state *state,
     uint8_t slot_id,
+    uint16_t txn_idx,
     size_t wslot,
     const struct userfs_resp *resp,
     const struct vfs_io *io
@@ -848,7 +1218,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             }
             {
                 enum vfs_result cwd_res = ufs_set_proc_cwd(
-                    state, wslot, w.mount_id, vfs_userfs_pending_reqs[slot_id].path
+                    state, wslot, w.mount_id, vfs_userfs_req_bufs[txn_idx].path
                 );
                 if (cwd_res != VFS_RESULT_OK) {
                     act.result = cwd_res;
@@ -991,10 +1361,13 @@ static enum vfs_core_error ufs_complete_client_reply(
             return ufs_reply_waiter_full(state, wslot, &act, io);
         }
         if (ftype == RAMFS_MODE_DIRECTORY
-            && ufs_str_len(vfs_userfs_pending_reqs[slot_id].path, USERFS_PATH_MAX)
+            && ufs_str_len(vfs_userfs_req_bufs[txn_idx].path, USERFS_PATH_MAX)
                 >= sizeof(state->userfs_handles[0].rel_path)) {
             act.result = VFS_RESULT_RANGE;
             return ufs_reply_waiter_full(state, wslot, &act, io);
+        }
+        if ((oflags & VFS_OPEN_TRUNC) != 0U && ftype == RAMFS_MODE_REGULAR) {
+            ufs_sync_node_size(state, w.mount_id, resp->node_id, clamped_size);
         }
         if (!ufs_find_free_fd_and_open_file(state, wslot, &fd, &of_slot)) {
             act.result = VFS_RESULT_NO_SPACE;
@@ -1017,7 +1390,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             h->size = ftype == RAMFS_MODE_DIRECTORY ? 0U : clamped_size;
             h->dir_cursor = 0U;
             if (h->is_dir != 0U) {
-                ufs_str_copy(h->rel_path, sizeof(h->rel_path), vfs_userfs_pending_reqs[slot_id].path);
+                ufs_str_copy(h->rel_path, sizeof(h->rel_path), vfs_userfs_req_bufs[txn_idx].path);
             } else {
                 h->rel_path[0] = '\0';
             }
@@ -1080,7 +1453,10 @@ static enum vfs_core_error ufs_complete_client_reply(
 
             if (of->state == VFS_OPEN_FILE_ACTIVE && of->virt_subkind == VFS_VIRT_SUB_USERFS
                 && of->special < VFS_USERFS_HANDLE_CAP) {
+                uint64_t nid = state->userfs_handles[of->special].node_id;
+
                 state->userfs_handles[of->special].size = clamped_size;
+                ufs_sync_node_size(state, w.mount_id, nid, clamped_size);
             }
             if ((w.sub_flags & USERFS_SUB_POSITIONAL) == 0U) {
                 if ((of->open_flags & VFS_OPEN_APPEND) != 0U) {
@@ -1221,17 +1597,24 @@ static enum vfs_core_error ufs_complete_client_reply(
         return ufs_reply_waiter_full(state, wslot, &act, io);
     }
 
-    case USERFS_OP_TRUNCATE:
+    case USERFS_OP_TRUNCATE: {
+        uint64_t clamped_sz = resp->size <= MFS_FILE_SIZE_MAX ? resp->size : MFS_FILE_SIZE_MAX;
+
         if (w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
             const struct vfs_open_file *of = &state->open_files[w.open_file_ref - 1U];
 
             if (of->state == VFS_OPEN_FILE_ACTIVE && of->virt_subkind == VFS_VIRT_SUB_USERFS
                 && of->special < VFS_USERFS_HANDLE_CAP) {
-                state->userfs_handles[of->special].size =
-                    resp->size <= MFS_FILE_SIZE_MAX ? resp->size : MFS_FILE_SIZE_MAX;
+                uint64_t nid = state->userfs_handles[of->special].node_id;
+
+                state->userfs_handles[of->special].size = clamped_sz;
+                ufs_sync_node_size(state, w.mount_id, nid, clamped_sz);
             }
+        } else if (resp->node_id != 0U) {
+            ufs_sync_node_size(state, w.mount_id, resp->node_id, clamped_sz);
         }
         return ufs_reply_waiter_full(state, wslot, &act, io);
+    }
 
     case USERFS_OP_SETATTR:
         if (w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
@@ -1292,19 +1675,24 @@ enum vfs_core_error vfs_userfs_driver_transfer(
             vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             return VFS_CORE_OK;
         }
-        if (ufs_find_slot_by_driver_of(state, of_ref, &slot_id)
-            && state->userfs_slots[slot_id].req_active != 0U
-            && state->userfs_slots[slot_id].req_dispatched == 0U) {
-            if (ufs_copy(io, request->source, request->grant, request->grant_offset,
-                         &vfs_userfs_pending_reqs[slot_id], sizeof(struct userfs_req), true)
-                != VFS_CLIENT_OK) {
-                vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        if (ufs_find_slot_by_driver_of(state, of_ref, &slot_id)) {
+            uint16_t idx = USERFS_TXN_NONE;
+
+            if (ufs_pick_ready_txn(state, slot_id, io, &idx) != VFS_CORE_OK) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            if (idx != USERFS_TXN_NONE) {
+                if (ufs_copy(io, request->source, request->grant, request->grant_offset,
+                             &vfs_userfs_req_bufs[idx], sizeof(struct userfs_req), true)
+                    != VFS_CLIENT_OK) {
+                    vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+                    return VFS_CORE_OK;
+                }
+                ufs_mark_txn_dispatched(state, slot_id, idx);
+                vfs_prepare_result(request, VFS_RESULT_OK, action);
+                action->transferred_count = sizeof(struct userfs_req);
                 return VFS_CORE_OK;
             }
-            state->userfs_slots[slot_id].req_dispatched = 1U;
-            vfs_prepare_result(request, VFS_RESULT_OK, action);
-            action->transferred_count = sizeof(struct userfs_req);
-            return VFS_CORE_OK;
         }
         if (nonblock) {
             vfs_prepare_result(request, VFS_RESULT_AGAIN, action);
@@ -1351,12 +1739,15 @@ enum vfs_core_error vfs_userfs_driver_transfer(
             uint8_t free_slot = USERFS_SLOT_MAX;
             uint8_t match_slot = USERFS_SLOT_MAX;
             uint8_t existing_of_slot = USERFS_SLOT_MAX;
+            uint8_t max_inflight;
 
             if (!ufs_ident_valid(resp->fs_type, sizeof(resp->fs_type))
-                || !ufs_ident_valid(resp->tag, sizeof(resp->tag))) {
+                || !ufs_ident_valid(resp->tag, sizeof(resp->tag))
+                || resp->max_inflight > USERFS_SLOT_INFLIGHT_MAX) {
                 vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
                 return VFS_CORE_OK;
             }
+            max_inflight = resp->max_inflight != 0U ? (uint8_t)resp->max_inflight : 1U;
             for (uint8_t i = 0U; i < USERFS_SLOT_MAX; ++i) {
                 const struct vfs_userfs_slot *sl = &state->userfs_slots[i];
 
@@ -1386,7 +1777,11 @@ enum vfs_core_error vfs_userfs_driver_transfer(
                 sl->driver_open_file_ref = of_ref;
                 sl->connected = 1U;
                 sl->readonly = (resp->flags & USERFS_FLAG_READONLY) != 0U ? 1U : 0U;
+                sl->max_inflight = max_inflight;
                 sl->root_node_id = resp->node_id;
+                if (sl->queued_count == 0U && sl->dispatched_count == 0U) {
+                    ufs_slot_queue_reset(sl);
+                }
                 if (sl->mount_id != 0U && sl->mount_id < VFS_MOUNT_CAPACITY && sl->readonly != 0U) {
                     state->mounts[sl->mount_id].flags |= VFS_MOUNT_RDONLY;
                 }
@@ -1402,6 +1797,8 @@ enum vfs_core_error vfs_userfs_driver_transfer(
                 sl->in_use = 1U;
                 sl->connected = 1U;
                 sl->readonly = (resp->flags & USERFS_FLAG_READONLY) != 0U ? 1U : 0U;
+                sl->max_inflight = max_inflight;
+                ufs_slot_queue_reset(sl);
                 sl->driver_ep = request->source;
                 sl->driver_open_file_ref = of_ref;
                 sl->root_node_id = resp->node_id;
@@ -1437,23 +1834,58 @@ enum vfs_core_error vfs_userfs_driver_transfer(
 
             if (ufs_find_slot_by_driver_of(state, of_ref, &slot_id)) {
                 struct vfs_userfs_slot *sl = &state->userfs_slots[slot_id];
+                uint16_t cur = sl->queue_head;
+                uint16_t found = USERFS_TXN_NONE;
 
-                if (sl->req_active != 0U && sl->req_waiter_slot != 0U && resp->req_id == sl->req_id) {
-                    size_t wslot = (size_t)(sl->req_waiter_slot - 1U);
+                while (cur < USERFS_TXN_POOL_CAP) {
+                    if (state->userfs_txns[cur].state == VFS_UFS_TXN_DISPATCHED
+                        && state->userfs_txns[cur].req_id == resp->req_id) {
+                        found = cur;
+                        break;
+                    }
+                    cur = state->userfs_txns[cur].next_idx;
+                }
+                if (found != USERFS_TXN_NONE) {
+                    struct vfs_userfs_txn_meta tm;
+                    bool completed = false;
 
-                    sl->req_active = 0U;
-                    sl->req_dispatched = 0U;
-                    sl->req_waiter_slot = 0U;
-                    sl->req_id = 0U;
-                    if (wslot < VFS_PROCESS_CAPACITY
-                        && state->processes[wslot].state == VFS_PROCESS_ACTIVE
-                        && state->processes[wslot].waiter_kind == VFS_WAITER_USERFS
-                        && state->waiters[wslot].userfs.userfs_slot == slot_id
-                        && state->waiters[wslot].userfs.req_id == resp->req_id
-                        && (state->waiters[wslot].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
-                        if (ufs_complete_client_reply(state, slot_id, wslot, resp, io) != VFS_CORE_OK) {
-                            return VFS_CORE_ERROR_INVARIANT;
+                    vfs_copy_bytes(&tm, &state->userfs_txns[found], sizeof(tm));
+                    if (tm.canceled == 0U && tm.waiter_slot >= 1U
+                        && tm.waiter_slot <= VFS_PROCESS_CAPACITY) {
+                        size_t wslot = (size_t)(tm.waiter_slot - 1U);
+
+                        if (state->processes[wslot].state == VFS_PROCESS_ACTIVE
+                            && state->processes[wslot].waiter_kind == VFS_WAITER_USERFS
+                            && state->waiters[wslot].userfs.userfs_slot == slot_id
+                            && state->waiters[wslot].userfs.req_id == resp->req_id
+                            && (state->waiters[wslot].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
+                            completed = true;
+                            if (ufs_complete_client_reply(state, slot_id, found, wslot, resp, io)
+                                != VFS_CORE_OK) {
+                                ufs_slot_queue_unlink(state, slot_id, found);
+                                return VFS_CORE_ERROR_INVARIANT;
+                            }
                         }
+                    }
+                    if (!completed && resp->status == USERFS_OK && sl->mount_id != 0U) {
+                        const struct userfs_req *orig = &vfs_userfs_req_bufs[found];
+
+                        if (orig->op == USERFS_OP_WRITE
+                            || orig->op == USERFS_OP_TRUNCATE
+                            || (orig->op == USERFS_OP_OPEN
+                                && (orig->open_flags & USERFS_OPEN_TRUNC) != 0U)) {
+                            uint64_t nid = tm.node_id != 0U ? tm.node_id : resp->node_id;
+                            uint64_t clamped_sz = resp->size <= MFS_FILE_SIZE_MAX
+                                ? resp->size : MFS_FILE_SIZE_MAX;
+
+                            if (nid != 0U) {
+                                ufs_sync_node_size(state, sl->mount_id, nid, clamped_sz);
+                            }
+                        }
+                    }
+                    ufs_slot_queue_unlink(state, slot_id, found);
+                    if (ufs_wake_driver_reader(state, slot_id, io) != VFS_CORE_OK) {
+                        return VFS_CORE_ERROR_INVARIANT;
                     }
                 }
             }
@@ -1539,6 +1971,14 @@ bool vfs_userfs_mount_is_busy(const struct vfs_state *state, uint8_t mount_id)
             return true;
         }
     }
+    for (uint8_t s = 0U; s < USERFS_SLOT_MAX; ++s) {
+        if (state->userfs_slots[s].in_use != 0U
+            && state->userfs_slots[s].mount_id == mount_id
+            && (state->userfs_slots[s].queued_count != 0U
+                || state->userfs_slots[s].dispatched_count != 0U)) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -1555,6 +1995,25 @@ bool vfs_userfs_mount_has_writers(const struct vfs_state *state, uint8_t mount_i
             && state->userfs_handles[of->special].mount_id == mount_id
             && (of->access & VFS_ACCESS_WRITE) != 0U) {
             return true;
+        }
+    }
+    for (uint8_t s = 0U; s < USERFS_SLOT_MAX; ++s) {
+        const struct vfs_userfs_slot *sl = &state->userfs_slots[s];
+        uint16_t cur;
+
+        if (sl->in_use == 0U || sl->mount_id != mount_id) {
+            continue;
+        }
+        cur = sl->queue_head;
+        while (cur < USERFS_TXN_POOL_CAP) {
+            const struct vfs_userfs_txn_meta *tm = &state->userfs_txns[cur];
+            const struct userfs_req *orig = &vfs_userfs_req_bufs[cur];
+
+            if (tm->barrier_kind >= UFS_BARRIER_NODE
+                || (orig->op == USERFS_OP_OPEN && (orig->open_flags & USERFS_OPEN_WRITE) != 0U)) {
+                return true;
+            }
+            cur = tm->next_idx;
         }
     }
     return false;
@@ -1575,8 +2034,7 @@ void vfs_userfs_poll_ready(
         uint8_t slot_id = 0U;
 
         *in_ready_out = ufs_find_slot_by_driver_of(state, of_ref, &slot_id)
-            && state->userfs_slots[slot_id].req_active != 0U
-            && state->userfs_slots[slot_id].req_dispatched == 0U;
+            && ufs_find_next_dispatchable(state, slot_id) != USERFS_TXN_NONE;
         *out_ready_out = true;
     }
 }
@@ -1627,26 +2085,48 @@ enum vfs_core_error vfs_userfs_cancel_waiter(
 )
 {
     struct vfs_userfs_waiter *w;
+    bool unlinked_queued = false;
+    uint8_t wake_sid = USERFS_SLOT_MAX;
 
     if (state->processes[process_slot].waiter_kind != VFS_WAITER_USERFS) {
         return VFS_CORE_OK;
     }
     w = &state->waiters[process_slot].userfs;
-    if ((w->sub_flags & USERFS_SUB_DRIVER_RD) == 0U && w->userfs_slot < USERFS_SLOT_MAX) {
-        struct vfs_userfs_slot *sl = &state->userfs_slots[w->userfs_slot];
+    if ((w->sub_flags & USERFS_SUB_DRIVER_RD) == 0U && w->userfs_slot < USERFS_SLOT_MAX
+        && state->userfs_slots[w->userfs_slot].in_use != 0U) {
+        uint8_t sid = w->userfs_slot;
+        struct vfs_userfs_slot *sl = &state->userfs_slots[sid];
+        uint16_t cur = sl->queue_head;
 
-        if (sl->req_active != 0U && sl->req_waiter_slot == (uint16_t)(process_slot + 1U)) {
-            sl->req_active = 0U;
-            sl->req_dispatched = 0U;
-            sl->req_waiter_slot = 0U;
-            sl->req_id = 0U;
+        while (cur < USERFS_TXN_POOL_CAP) {
+            struct vfs_userfs_txn_meta *tm = &state->userfs_txns[cur];
+            uint16_t nxt = tm->next_idx;
+
+            if (tm->waiter_slot == (uint16_t)(process_slot + 1U) && tm->req_id == w->req_id) {
+                if (tm->state == VFS_UFS_TXN_QUEUED) {
+                    ufs_slot_queue_unlink(state, sid, cur);
+                    unlinked_queued = true;
+                    wake_sid = sid;
+                } else if (tm->state == VFS_UFS_TXN_DISPATCHED) {
+                    tm->canceled = 1U;
+                    tm->waiter_slot = 0U;
+                }
+                break;
+            }
+            cur = nxt;
         }
     }
     if (notify_interrupted) {
-        return ufs_reply_simple(state, process_slot, VFS_RESULT_INTERRUPTED, 0U, io);
+        if (ufs_reply_simple(state, process_slot, VFS_RESULT_INTERRUPTED, 0U, io) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    } else {
+        state->processes[process_slot].waiter_kind = VFS_WAITER_NONE;
+        vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
     }
-    state->processes[process_slot].waiter_kind = VFS_WAITER_NONE;
-    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    if (unlinked_queued && wake_sid < USERFS_SLOT_MAX) {
+        return ufs_wake_driver_reader(state, wake_sid, io);
+    }
     return VFS_CORE_OK;
 }
 

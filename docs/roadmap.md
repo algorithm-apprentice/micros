@@ -987,7 +987,7 @@ Status: **Complete** (**M26.1** and **M26.2** delivered).
 
 ### Milestone 27: decoupled `VFS` and generic multi-inflight async `VFS`
 
-Status: **In progress** (**M27.1** delivered per [ADR-0277](adr/0277-vfs-decoupling-and-userspace-vfat-9p-services.md); **M27.2** next).
+Status: **Complete** (**M27.1** delivered per [ADR-0277](adr/0277-vfs-decoupling-and-userspace-vfat-9p-services.md); **M27.2** delivered per [ADR-0278](adr/0278-generic-multi-inflight-per-mount-async-vfs.md)).
 
 #### Deliverables
 
@@ -995,11 +995,13 @@ Status: **In progress** (**M27.1** delivered per [ADR-0277](adr/0277-vfs-decoupl
   - Freestanding FAT32 + VFAT LFN engine (`lib/fs/vfat_fs.{h,c}`, `/sbin/vfatd`, `vfatfs-core`) with stable on-disk `node_id`s surviving SEF Live Update and `RS` crash reincarnation;
   - Freestanding 9P2000.L engine (`lib/fs/p9_fs.{h,c}`, `/sbin/p9fsd`, `p9fs-core`) with exclusive VirtIO-9p MMIO + 7-page DMA delegation from `RS` (`DEVICE_CONTROL`), sequential-index-to-64-bit-cookie `Treaddir` pagination, and SEF Live Update open-handle path serialization;
   - Production `MICROS_VFS_BUILTIN_SECONDARY_FS=0` removing built-in `ext2`/`vfat`/`9p` and 7-page 9P DMA from `FULL_OS` `VFS` (with metadata-only `/proc/platform` 9P tag discovery), wired bootstrap `tmpfs` converged to `32` blocks / `128` dirents (`micros-vfs-service.elf` reduced from `507` to `379 / 512` pages), and `/proc/fs_driver` expanded to `6` concurrent slots (`USERFS_SLOT_MAX = 6`).
-- **M27.2 (Planned)**: Generic multi-inflight per-mount async `VFS` transaction engine eliminating single-inflight `EBUSY` on `userfs` mounts and generalizing per-mount async I/O.
+- **M27.2 (Complete)**: Generic multi-inflight per-mount async `VFS` transaction engine ([ADR-0278](adr/0278-generic-multi-inflight-per-mount-async-vfs.md)):
+  - Upgraded `servers/vfs/vfs_userfs.c` from single-inflight `EBUSY` to a 24-slot shared async transaction pool (`USERFS_SLOT_QUEUE_MAX = 8`, `USERFS_SLOT_INFLIGHT_MAX = 4`) with sibling-mount starvation protection, out-of-order `req_id` completion, FIFO anti-starvation per-node & per-mount barrier ordering, dispatch-time `O_APPEND`/sequential offset refresh, cross-handle size coherence, and clean `QUEUED`/`DISPATCHED` cancellation & crash/LU draining;
+  - Upgraded `/sbin/memfsd` (`user/fs/memfsd.c`) to negotiate `max_inflight = 4` with `O_NONBLOCK` pipelined batch draining and out-of-order response delivery.
 
 #### Exit criteria
 
-- `vfatfs-core`, `p9fs-core`, `vfs-core`, `vfs-storage-fs`, `vfs-9p-platform`, `check_no_libcalls.py`, `test-qemu-storage`, `test-qemu-virtio-periph`, and 4-hart `test-qemu-userfs` (all 5 simultaneous `RS`-supervised FS daemons `iso9660d` + `memfsd` + `ext2fsd` + `vfatd` + `p9fsd`, open-fd SEF Live Update and `kill -9` `RS` reincarnation, host FAT32 + host 9P + `e2fsck -fn` 0-error verification, `resources=baseline`) all pass.
+- `vfatfs-core`, `p9fs-core`, `vfs-core` (including `userfs_multi_inflight_async_engine_is_exact`), `vfs-storage-fs`, `vfs-9p-platform`, `check_no_libcalls.py`, `test-qemu-storage`, `test-qemu-virtio-periph`, and 4-hart `test-qemu-userfs` (all 5 simultaneous `RS`-supervised FS daemons `iso9660d` + `memfsd` + `ext2fsd` + `vfatd` + `p9fsd`, 4-hart parallel `O_APPEND`/RW stress with zero `EBUSY`, open-fd SEF Live Update and `kill -9` `RS` reincarnation, host FAT32 + host 9P + `e2fsck -fn` 0-error verification, `resources=baseline`) all pass.
 
 Tracked in [v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21), [Milestone 22](#milestone-22-standalone-bootable-netbsd-10-ext2-os-and-stage-2-retirement), [Milestone 23](#milestone-23-minix-3-parity-phase-1-rs-live-update-mibpci-services-and-goldfish-rtc), [Milestone 24](#milestone-24-minix-3-parity-phase-2-pcie-drivers-fbinputvt-and-fs-services), [Milestone 25](#milestone-25-minix-3-parity-phase-3-netbsd-terminfo-curses-nvi-tools-and-package-management), [Milestone 26](#milestone-26-modern-riscv64-hardware-architecture-sv48-zicbom-aia-and-msi-x), and [Milestone 27](#milestone-27-decoupled-vfs-and-generic-multi-inflight-async-vfs).
 Physical RISC-V hardware and board-specific drivers remain outside the core

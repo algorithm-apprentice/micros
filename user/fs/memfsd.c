@@ -11,8 +11,8 @@
  */
 
 static struct memfs_state g_memfs;
-static struct userfs_req g_req;
-static struct userfs_resp g_resp;
+static struct userfs_req g_reqs[USERFS_SLOT_INFLIGHT_MAX];
+static struct userfs_resp g_resps[USERFS_SLOT_INFLIGHT_MAX];
 static uint8_t g_lu_buf[PM_SERVICE_LU_STATE_MAX];
 
 static bool memfsd_pack_lu(const struct userfs_lu_state *st, size_t *total_out)
@@ -85,7 +85,9 @@ int main(int argc, char **argv)
             st = rx;
             ++st.lu_transfers;
         }
-        drv_fd = ufs_open_and_register("memfs", tag, MEMFS_ROOT_NODE_ID, false, &g_resp);
+        drv_fd = ufs_open_and_register_ex(
+            "memfs", tag, MEMFS_ROOT_NODE_ID, false, USERFS_SLOT_INFLIGHT_MAX, true, &g_resps[0]
+        );
         listen_fd = ufs_bind_ctl_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
@@ -99,7 +101,9 @@ int main(int argc, char **argv)
             return 24;
         }
     } else {
-        drv_fd = ufs_open_and_register("memfs", tag, MEMFS_ROOT_NODE_ID, false, &g_resp);
+        drv_fd = ufs_open_and_register_ex(
+            "memfs", tag, MEMFS_ROOT_NODE_ID, false, USERFS_SLOT_INFLIGHT_MAX, true, &g_resps[0]
+        );
         listen_fd = ufs_bind_ctl_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
@@ -124,7 +128,7 @@ int main(int argc, char **argv)
                 (void)sef_lu_refuse((uint32_t)ENOSPC);
                 continue;
             }
-            ufs_detach_lu(&drv_fd, &g_resp);
+            ufs_detach_lu(&drv_fd, &g_resps[0]);
             if (listen_fd >= 0) {
                 (void)close(listen_fd);
                 listen_fd = -1;
@@ -138,7 +142,9 @@ int main(int argc, char **argv)
             if (ok && outcome == SEF_LU_ROLLBACK) {
                 ++st.lu_rollbacks;
             }
-            drv_fd = ufs_open_and_register("memfs", tag, MEMFS_ROOT_NODE_ID, false, &g_resp);
+            drv_fd = ufs_open_and_register_ex(
+                "memfs", tag, MEMFS_ROOT_NODE_ID, false, USERFS_SLOT_INFLIGHT_MAX, true, &g_resps[0]
+            );
             listen_fd = ufs_bind_ctl_socket(sock_path);
             if (drv_fd < 0 || listen_fd < 0) {
                 if (drv_fd >= 0) (void)close(drv_fd);
@@ -159,12 +165,29 @@ int main(int argc, char **argv)
             continue;
         }
         if ((pfds[0].revents & POLLIN) != 0) {
-            ssize_t n = read(drv_fd, &g_req, sizeof(g_req));
+            size_t batch = 0U;
 
-            if (n == (ssize_t)sizeof(g_req)) {
-                memfs_handle_request(&g_memfs, &g_req, &g_resp);
-                ++st.fs_ops;
-                (void)ufs_write_full(drv_fd, &g_resp, sizeof(g_resp));
+            while (batch < USERFS_SLOT_INFLIGHT_MAX) {
+                ssize_t n = read(drv_fd, &g_reqs[batch], sizeof(g_reqs[batch]));
+
+                if (n == (ssize_t)sizeof(g_reqs[batch])) {
+                    ++batch;
+                } else {
+                    break;
+                }
+            }
+            if (batch > 0U) {
+                if ((uint32_t)batch > st.batch_max) {
+                    st.batch_max = (uint32_t)batch;
+                }
+                for (size_t i = 0U; i < batch; ++i) {
+                    memfs_handle_request(&g_memfs, &g_reqs[i], &g_resps[i]);
+                    ++st.fs_ops;
+                }
+                /* Reply in reverse order when batch > 1 to exercise out-of-order req_id completion. */
+                for (size_t i = batch; i > 0U; --i) {
+                    (void)ufs_write_full(drv_fd, &g_resps[i - 1U], sizeof(g_resps[i - 1U]));
+                }
                 state_written = ufs_write_statefile(statefile, "memfs", tag, &st);
             }
         }

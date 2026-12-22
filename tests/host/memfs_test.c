@@ -231,6 +231,14 @@ static bool test_memfs_crud_and_sef_serialization(void)
     memfs_handle_request(&fs, &req, &resp);
     CHECK(resp.status == USERFS_OK && resp.uid == 1000U && resp.gid == 1000U);
 
+    /* Path-based USERFS_OP_TRUNCATE returns canonical resp.node_id + new size */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_TRUNCATE;
+    strcpy(req.path, "/priv/secret.txt");
+    req.offset = 3U;
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.node_id != 0U && resp.size == 3U);
+
     return true;
 }
 

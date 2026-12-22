@@ -23,6 +23,10 @@ enum {
     USERFS_PROTO_MAGIC = 0x55465331U, /* 'UFS1' */
     USERFS_PROTO_VERSION = 1U,
     USERFS_SLOT_MAX = 6U,
+    USERFS_SLOT_INFLIGHT_MAX = 4U,
+    USERFS_SLOT_QUEUE_MAX = 8U,
+    USERFS_TXN_POOL_CAP = 24U,
+    USERFS_TXN_NONE = 0xffffU,
     USERFS_TYPE_MAX = 16U,
     USERFS_TAG_MAX = 32U,
     USERFS_PATH_MAX = 256U,
@@ -50,7 +54,7 @@ enum userfs_op {
     USERFS_OP_SYMLINK = 19U,   /* path=link_path, path2=target, uid, gid -> node_id + stat */
     USERFS_OP_READLINK = 20U,  /* path -> data[0..length] */
     USERFS_OP_LINK = 21U,      /* path=target_path, path2=link_path -> status */
-    USERFS_OP_TRUNCATE = 22U,  /* node_id (if !=0) or path, offset=new_size -> size */
+    USERFS_OP_TRUNCATE = 22U,  /* node_id (if !=0) or path, offset=new_size -> node_id, size */
     USERFS_OP_SETATTR = 23U,   /* node_id (if !=0) or path, flags=mask, mode, uid, gid, atime, mtime -> stat */
     USERFS_OP_STATVFS = 24U,   /* -> statvfs fields */
     USERFS_OP_FSYNC = 25U,     /* node_id -> status */
@@ -160,7 +164,7 @@ struct userfs_resp {
     uint64_t f_files;
     uint64_t f_ffree;
     uint32_t f_namemax;
-    uint32_t reserved;
+    uint32_t max_inflight; /* REGISTER: optional dispatch window [0->1, 1..USERFS_SLOT_INFLIGHT_MAX] */
     /* REGISTER fields */
     char fs_type[USERFS_TYPE_MAX];
     char tag[USERFS_TAG_MAX];
@@ -208,7 +212,7 @@ struct userfs_lu_state {
     uint32_t fs_ops;
     uint32_t lu_transfers;
     uint32_t lu_rollbacks;
-    uint32_t reserved;
+    uint32_t batch_max;
 };
 
 #endif

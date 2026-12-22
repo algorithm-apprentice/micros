@@ -608,6 +608,30 @@ def run_gate(args: argparse.Namespace) -> int:
                 ("P9_CRASH_OK",),
             )
 
+            # 9d. M27.2 4-hart parallel async concurrency stress (zero EBUSY on memfsd/ext2fsd/vfatd!).
+            sess.send_cmd(
+                'P=""; for w in 1 2 3 4; do (i=0; while [ $i -lt 10 ]; do '
+                'echo "w$w-$i" >> /mnt/mem/plog.txt && read L < /mnt/mem/keep.txt || exit 1; '
+                'i=$((i+1)); done) & P="$P $!"; done; echo MP_GO',
+                ("MP_GO",),
+            )
+            sess.send_cmd(
+                'for p in $P; do wait $p || exit 1; done && '
+                '[ "$(wc -l < /mnt/mem/plog.txt | tr -d " ")" = "40" ] && '
+                'cat /tmp/mem.s && grep -q "batch_max=" /tmp/mem.s && echo MEM_PAR_OK',
+                ("MEM_PAR_OK",),
+            )
+            sess.send_cmd(
+                'P=""; for w in 1 2 3 4; do (echo e2-$w >/mnt/ext2/p$w.txt && '
+                'grep -q ^e2-$w$ /mnt/ext2/p$w.txt && echo vf-$w >/mnt/vfat/P$w.txt && '
+                'grep -q ^vf-$w$ /mnt/vfat/P$w.txt || exit 1) & P="$P $!"; done; echo DP_GO',
+                ("DP_GO",),
+            )
+            sess.send_cmd(
+                'for p in $P; do wait $p || exit 1; done && sync && echo PAR_DISK_OK',
+                ("PAR_DISK_OK",),
+            )
+
             # 10. Non-root EPERM/EACCES enforcement on /proc/fs_driver and all RW USERFS mounts.
             sess.send_cmd(
                 f'useradd -u {nonroot_uid} -m u1 && '
@@ -688,6 +712,10 @@ def run_gate(args: argparse.Namespace) -> int:
                 "/persist.txt": b"line-before-lu\nline-after-lu\n",
                 "/sub/deep.txt": b"deep-ext2-data\n",
                 "/post_crash.txt": b"after-rs-reincarnation\n",
+                "/p1.txt": b"e2-1\n",
+                "/p2.txt": b"e2-2\n",
+                "/p3.txt": b"e2-3\n",
+                "/p4.txt": b"e2-4\n",
             },
         )
         _debugfs_cmd(disk, f"dump /var/tmp/userfs_vfat.img {vfat_extracted}", writable=False)
@@ -697,6 +725,10 @@ def run_gate(args: argparse.Namespace) -> int:
                 "Host_Seed_VFAT.txt": b"vfat-seed-v1\n",
                 "LongDir/Keep_Long.txt": b"vf-before\nvf-after\n",
                 "Post_Crash_VFAT.txt": b"vf-post-crash\n",
+                "P1.txt": b"vf-1\n",
+                "P2.txt": b"vf-2\n",
+                "P3.txt": b"vf-3\n",
+                "P4.txt": b"vf-4\n",
             },
         )
         gp9 = p9_share / "guest_p9.txt"
@@ -726,7 +758,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--os-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     return run_gate(parser.parse_args(argv))
 
