@@ -113,7 +113,7 @@ def _boot_commands(
             # Verify simultaneous PCIe AHCI SATA + Intel e1000 GbE + xHCI USB 3.0 delegation & SEF Live Update (ADR-0271).
             cmds.extend((
                 (
-                    "ifconfig eth0 | grep -q '52:54:00:12:34:56' && ifconfig eth0 | grep -q '10\\.0\\.2\\.16' && echo E1000_IF_OK",
+                    "while ! ifconfig eth0 | grep -q '10\\.0\\.2\\.16'; do :; done && ifconfig eth0 | grep -q '52:54:00:12:34:56' && echo E1000_IF_OK",
                     ("E1000_IF_OK",),
                 ),
                 (
@@ -129,7 +129,7 @@ def _boot_commands(
                     ("AHCI_BLK_CRASH_OK",),
                 ),
                 (
-                    'echo crash > /proc/net/ctl && /sbin/service status net | grep -q restarts=1/4 && ping -q -c 1 10.0.2.2 >/dev/null && echo "e1k-rec" | nc 10.0.2.2 8080 && echo E1000_CRASH_OK',
+                    'echo crash > /proc/net/ctl && /sbin/service status net | grep -q restarts=1/4 && while ! ifconfig eth0 | grep -q "10\\.0\\.2\\.16"; do :; done && ping -q -c 2 10.0.2.2 >/dev/null && echo "e1k-rec" | nc 10.0.2.2 8080 && echo E1000_CRASH_OK',
                     ("E1K-REC", "E1000_CRASH_OK"),
                 ),
                 (
@@ -211,7 +211,7 @@ def _boot_commands(
     ]
     if ahci:
         cmds2.append((
-            "ping -q -c 1 10.0.2.2 >/dev/null && echo E1000_B2_OK",
+            'while ! ifconfig eth0 | grep -q "10\\.0\\.2\\.16"; do :; done && ping -q -c 2 10.0.2.2 >/dev/null && echo E1000_B2_OK',
             ("E1000_B2_OK",),
         ))
     if sifive_u:
