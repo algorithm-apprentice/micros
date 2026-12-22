@@ -108,6 +108,7 @@ static enum vfs_core_error release_process_owned_state(
         || vfs_poll_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_socket_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_fb_input_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
+        || vfs_fb_input_on_process_exit(state, endpoint, io) != VFS_CORE_OK
         || vfs_pty_cancel(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != VFS_CORE_OK
         || release_process_descriptors(
@@ -373,6 +374,8 @@ static bool vfs_state_names_process(
         || vfs_endpoint_has_any_pending(state, endpoint)
         || state->spawn.parent_endpoint == endpoint
         || state->spawn.child_endpoint == endpoint
+        || state->fb_dev.driver_ep == endpoint
+        || state->input_dev.driver_ep == endpoint
     );
 }
 
@@ -412,9 +415,6 @@ enum vfs_core_error vfs_process_exit(
         (void)io->rng_driver_op(
             io->context, VFS_RNG_DRV_DETACH, request->child_endpoint, NULL, 0U, NULL
         );
-    }
-    if (vfs_fb_input_on_process_exit(state, request->child_endpoint, io) != VFS_CORE_OK) {
-        return VFS_CORE_ERROR_INVARIANT;
     }
     uint16_t controlling_pty = vfs_pty_for_session(state, request->semantic_pid);
 

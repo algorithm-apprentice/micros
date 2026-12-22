@@ -62,7 +62,9 @@ static void mock_cfg_write32(
             m->devs[dev].bar0_probing = true;
         } else {
             m->devs[dev].bar0_probing = false;
-            m->devs[dev].bar0_val = value & m->devs[dev].bar0_mask;
+            m->devs[dev].bar0_val =
+                (value & (m->devs[dev].bar0_mask & ~UINT32_C(0xf)))
+                | (m->devs[dev].bar0_mask & UINT32_C(0xf));
         }
         return;
     }
@@ -71,7 +73,9 @@ static void mock_cfg_write32(
             m->devs[dev].bar2_probing = true;
         } else {
             m->devs[dev].bar2_probing = false;
-            m->devs[dev].bar2_val = value & m->devs[dev].bar2_mask;
+            m->devs[dev].bar2_val =
+                (value & (m->devs[dev].bar2_mask & ~UINT32_C(0xf)))
+                | (m->devs[dev].bar2_mask & UINT32_C(0xf));
         }
         return;
     }
@@ -194,6 +198,43 @@ static bool test_pci_bus_enumeration_claims_and_lu(void)
     }
     CHECK(pci_bus_enable_bar0(&st, &ops, 0U, 3U, 0U, true, &bar0_base, &bar0_size) == PCI_BUS_OK);
     CHECK(bar0_base == UINT64_C(0x43000000) && bar0_size == UINT64_C(0x4000));
+    /* Regression: enabling BAR1 on a 64-bit BAR0 device must be rejected and leave BAR0 high intact! */
+    {
+        uint64_t b1_base = 0U;
+        uint64_t b1_size = 0U;
+
+        mock.devs[3].cfg[5] = 0U;
+        CHECK(pci_bus_enable_bar(&st, &ops, 0U, 3U, 0U, 1U, true, &b1_base, &b1_size)
+              == PCI_BUS_ERR_NODEV);
+        CHECK(mock.devs[3].cfg[5] == 0U);
+    }
+    /* Regression: oversized secondary BAR2 (32 KiB > 16 KiB slice) and multi-func 16 MiB BAR0 rejected! */
+    {
+        uint64_t bad_base = 0U;
+        uint64_t bad_size = 0U;
+        uint32_t saved_bar2_mask = mock.devs[2].bar2_mask;
+        uint32_t saved_bar2_val = mock.devs[2].bar2_val;
+        uint32_t saved_hdr1 = mock.devs[1].cfg[3];
+
+        mock.devs[2].bar2_val = 0U;
+        mock.devs[2].bar2_mask = UINT32_C(0xffff8000); /* 32 KiB > 16 KiB secondary slice */
+        CHECK(pci_bus_enable_bar(&st, &ops, 0U, 2U, 0U, 2U, true, &bad_base, &bad_size)
+              == PCI_BUS_ERR_NODEV);
+        mock.devs[2].bar2_mask = saved_bar2_mask;
+        mock.devs[2].bar2_val = saved_bar2_val;
+
+        /* Multi-function device (header type bit 7 set) cannot take 16 MiB BAR0 (> 2 MiB slice). */
+        mock.devs[1].cfg[3] = UINT32_C(0x00800000);
+        mock.devs[1].bar0_val = UINT32_C(0x00000008);
+        {
+            struct pcie_device_info mf_dev = st.devices[1].hw;
+            uint64_t mf_cur = pcie_bdf_mmio32_bar_slot(&binfo, &mf_dev, 0U);
+
+            CHECK(!pcie_assign_bar_and_enable(&ops, &binfo, &mf_cur, &mf_dev, 0U, false));
+        }
+        mock.devs[1].cfg[3] = saved_hdr1;
+        mock.devs[1].bar0_val = UINT32_C(0x41000008);
+    }
     /* Verify 64-bit BAR0 attribute survives rescan and SEF Live Update */
     CHECK(pci_bus_rescan(&st, &ops) == 4U);
     CHECK(pci_bus_export_list(&st, list, 8U) == 4U && list[3].bar0_is_64bit == 1U);

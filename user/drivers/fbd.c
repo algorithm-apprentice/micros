@@ -40,8 +40,10 @@ struct vt_screen {
     uint8_t fg;
     uint8_t bg;
     uint8_t esc_state; /* 0=normal, 1=ESC, 2=CSI */
+    uint8_t csi_priv;
     uint32_t csi_params[4];
     uint32_t csi_count;
+    uint32_t csi_idx;
     bool dirty;
 };
 
@@ -381,29 +383,45 @@ static void vt_screen_put_byte(struct vt_screen *scr, uint8_t ch)
     if (scr->esc_state == 1U) {
         if (ch == '[') {
             scr->esc_state = 2U;
+            scr->csi_priv = 0U;
             memset(scr->csi_params, 0, sizeof(scr->csi_params));
             scr->csi_count = 0U;
+            scr->csi_idx = 0U;
         } else {
             scr->esc_state = 0U;
         }
         return;
     }
     if (scr->esc_state == 2U) {
-        if (ch >= '0' && ch <= '9') {
-            if (scr->csi_count == 0U) {
-                scr->csi_count = 1U;
+        if (ch >= 0x30U && ch <= 0x3fU) {
+            if (ch >= '0' && ch <= '9') {
+                if (scr->csi_idx < 4U) {
+                    if (scr->csi_count <= scr->csi_idx) {
+                        scr->csi_count = scr->csi_idx + 1U;
+                    }
+                    scr->csi_params[scr->csi_idx] =
+                        scr->csi_params[scr->csi_idx] * 10U + (uint32_t)(ch - '0');
+                }
+            } else if (ch == ';') {
+                ++scr->csi_idx;
+                if (scr->csi_idx < 4U && scr->csi_count <= scr->csi_idx) {
+                    scr->csi_count = scr->csi_idx + 1U;
+                }
+            } else {
+                /* Private parameter prefix byte ('?', '>', '<', '='): ignore sequence */
+                scr->csi_priv = 1U;
             }
-            scr->csi_params[scr->csi_count - 1U] =
-                scr->csi_params[scr->csi_count - 1U] * 10U + (uint32_t)(ch - '0');
             return;
         }
-        if (ch == ';') {
-            if (scr->csi_count < 4U) {
-                ++scr->csi_count;
-            }
+        if (ch >= 0x20U && ch <= 0x2fU) {
+            /* Intermediate CSI bytes: consume until final byte 0x40..0x7e */
+            scr->csi_priv = 1U;
             return;
         }
         scr->esc_state = 0U;
+        if (scr->csi_priv != 0U || ch < 0x40U || ch > 0x7eU) {
+            return;
+        }
         if (ch == 'J' && scr->csi_params[0] == 2U) {
             vt_screen_clear(scr);
             scr->row = 1U;
@@ -416,6 +434,9 @@ static void vt_screen_put_byte(struct vt_screen *scr, uint8_t ch)
         } else if (ch == 'm') {
             uint32_t cnt = scr->csi_count == 0U ? 1U : scr->csi_count;
 
+            if (cnt > 4U) {
+                cnt = 4U;
+            }
             for (uint32_t i = 0U; i < cnt; ++i) {
                 uint32_t p = scr->csi_params[i];
 
@@ -632,6 +653,33 @@ static int fbd_register_vfs(void)
     return fd;
 }
 
+static void fbd_write_drv_resp(int drv_fd)
+{
+    for (;;) {
+        ssize_t wn = write(drv_fd, &g_drv_resp, sizeof(g_drv_resp));
+
+        if (wn == (ssize_t)sizeof(g_drv_resp)) {
+            return;
+        }
+        if (wn < 0 && errno == EINTR) {
+            continue;
+        }
+        return;
+    }
+}
+
+static void fbd_refresh_vfs_screeninfo(int drv_fd)
+{
+    if (drv_fd < 0) {
+        return;
+    }
+    memset(&g_drv_resp, 0, sizeof(g_drv_resp));
+    g_drv_resp.op = FB_DRV_OP_REGISTER;
+    g_drv_resp.fix = g_fb.fix;
+    g_drv_resp.var = g_fb.var;
+    fbd_write_drv_resp(drv_fd);
+}
+
 static void fbd_service_dev_fb0(
     int drv_fd,
     const struct bochs_fb_ops *ops,
@@ -677,7 +725,7 @@ static void fbd_service_dev_fb0(
     }
     g_drv_resp.fix = g_fb.fix;
     g_drv_resp.var = g_fb.var;
-    (void)write(drv_fd, &g_drv_resp, sizeof(g_drv_resp));
+    fbd_write_drv_resp(drv_fd);
 }
 
 static int fbd_bind_socket(const char *sock_path)
@@ -708,6 +756,7 @@ static int fbd_bind_socket(const char *sock_path)
 
 static __attribute__((noinline)) void fbd_handle_client(
     int cfd,
+    int drv_fd,
     const struct bochs_fb_ops *ops,
     struct fb_lu_state *st,
     uint32_t active_vt
@@ -729,9 +778,6 @@ static __attribute__((noinline)) void fbd_handle_client(
     g_cli_resp.magic = FB_PROTO_MAGIC;
     g_cli_resp.version = FB_PROTO_VERSION;
     g_cli_resp.op = g_cli_req.op;
-    g_cli_resp.active_vt = active_vt;
-    g_cli_resp.fix = g_fb.fix;
-    g_cli_resp.var = g_fb.var;
     if (g_cli_req.magic != FB_PROTO_MAGIC || g_cli_req.version != FB_PROTO_VERSION || g_cli_req.flags != 0U) {
         g_cli_resp.status = FB_SOCK_ERR_INVAL;
         (void)write_full(cfd, &g_cli_resp, sizeof(g_cli_resp));
@@ -740,11 +786,20 @@ static __attribute__((noinline)) void fbd_handle_client(
     ++st->req_count;
 
     if (g_cli_req.op == FB_SOCK_OP_INFO || g_cli_req.op == FB_SOCK_OP_STATS) {
+        g_cli_resp.active_vt = active_vt;
+        g_cli_resp.fix = g_fb.fix;
+        if (!is_root) {
+            g_cli_resp.fix.smem_start = 0U;
+        }
+        g_cli_resp.var = g_fb.var;
         g_cli_resp.status = FB_SOCK_OK;
     } else if (g_cli_req.op == FB_SOCK_OP_READ_PIXEL) {
-        if (g_cli_req.x >= g_fb.var.xres || g_cli_req.y >= g_fb.var.yres) {
+        if (!is_root) {
+            g_cli_resp.status = FB_SOCK_ERR_PERM;
+        } else if (g_cli_req.x >= g_fb.var.xres || g_cli_req.y >= g_fb.var.yres) {
             g_cli_resp.status = FB_SOCK_ERR_INVAL;
         } else {
+            g_cli_resp.active_vt = active_vt;
             g_cli_resp.pixel = bochs_fb_get_pixel(&g_fb, g_cli_req.x, g_cli_req.y);
             g_cli_resp.status = FB_SOCK_OK;
         }
@@ -755,6 +810,8 @@ static __attribute__((noinline)) void fbd_handle_client(
             st->xres = g_fb.var.xres;
             st->yres = g_fb.var.yres;
             st->bpp = g_fb.var.bits_per_pixel;
+            fbd_refresh_vfs_screeninfo(drv_fd);
+            g_cli_resp.active_vt = active_vt;
             g_cli_resp.fix = g_fb.fix;
             g_cli_resp.var = g_fb.var;
             g_cli_resp.status = FB_SOCK_OK;
@@ -766,6 +823,7 @@ static __attribute__((noinline)) void fbd_handle_client(
             g_cli_resp.status = FB_SOCK_ERR_PERM;
         } else {
             bochs_fb_fill_rect(&g_fb, ops, g_cli_req.x, g_cli_req.y, g_cli_req.w, g_cli_req.h, g_cli_req.fg);
+            g_cli_resp.active_vt = active_vt;
             g_cli_resp.status = FB_SOCK_OK;
         }
     } else if (g_cli_req.op == FB_SOCK_OP_DRAW_TEXT) {
@@ -777,18 +835,65 @@ static __attribute__((noinline)) void fbd_handle_client(
 
             bochs_fb_draw_text(&g_fb, ops, g_cli_req.x, g_cli_req.y, g_cli_req.text, tlen,
                                g_cli_req.fg, g_cli_req.bg);
+            g_cli_resp.active_vt = active_vt;
             g_cli_resp.status = FB_SOCK_OK;
         }
     } else {
         g_cli_resp.status = FB_SOCK_ERR_INVAL;
     }
 
-    g_cli_resp.req_count = st->req_count;
-    g_cli_resp.dev_ops = st->dev_ops;
-    g_cli_resp.vt_redraws = st->vt_redraws;
-    g_cli_resp.lu_transfers = st->lu_transfers;
-    g_cli_resp.lu_rollbacks = st->lu_rollbacks;
+    if (g_cli_resp.status == FB_SOCK_OK) {
+        g_cli_resp.req_count = st->req_count;
+        g_cli_resp.dev_ops = st->dev_ops;
+        g_cli_resp.vt_redraws = st->vt_redraws;
+        g_cli_resp.lu_transfers = st->lu_transfers;
+        g_cli_resp.lu_rollbacks = st->lu_rollbacks;
+    }
     (void)write_full(cfd, &g_cli_resp, sizeof(g_cli_resp));
+}
+
+static bool fbd_pump_vts(
+    const int vtm_fds[VT_COUNT],
+    const struct bochs_fb_ops *ops,
+    struct fb_lu_state *st,
+    uint32_t *active_vt,
+    uint32_t *last_vt_gen
+)
+{
+    uint32_t cur_vt = *active_vt;
+    uint32_t cur_gen = *last_vt_gen;
+
+    for (uint32_t i = 0U; i < VT_COUNT; ++i) {
+        if (vtm_fds[i] < 0) {
+            continue;
+        }
+        for (uint32_t burst = 0U; burst < 16U; ++burst) {
+            ssize_t rn = read(vtm_fds[i], g_vtm_tmp, sizeof(g_vtm_tmp));
+
+            if (rn <= 0) {
+                break;
+            }
+            for (ssize_t k = 0; k < rn; ++k) {
+                vt_screen_put_byte(&g_vts[i], g_vtm_tmp[k]);
+            }
+        }
+    }
+    if (query_proc_vt(&cur_vt, &cur_gen)) {
+        if (cur_vt != *active_vt || cur_gen != *last_vt_gen) {
+            *active_vt = cur_vt;
+            *last_vt_gen = cur_gen;
+            g_vts[*active_vt - 1U].dirty = true;
+        }
+    }
+    if (g_vts[*active_vt - 1U].dirty) {
+        bochs_fb_render_cells(&g_fb, ops, g_vts[*active_vt - 1U].cells,
+                              VT_COLS, VT_ROWS,
+                              g_vts[*active_vt - 1U].col, g_vts[*active_vt - 1U].row);
+        g_vts[*active_vt - 1U].dirty = false;
+        ++st->vt_redraws;
+        return true;
+    }
+    return false;
 }
 
 int main(int argc, char **argv)
@@ -862,7 +967,7 @@ int main(int argc, char **argv)
         listen_fd = fbd_bind_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
-            if (listen_fd >= 0) (void)close(listen_fd);
+            if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
             fbd_hw_detach(&vram_va, &reg_va);
             (void)sef_lu_commit(false, 23U);
             return 23;
@@ -870,6 +975,7 @@ int main(int argc, char **argv)
         if (!sef_lu_commit(true, 0U)) {
             (void)close(drv_fd);
             (void)close(listen_fd);
+            (void)unlink(sock_path);
             fbd_hw_detach(&vram_va, &reg_va);
             return 24;
         }
@@ -882,7 +988,7 @@ int main(int argc, char **argv)
         listen_fd = fbd_bind_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
-            if (listen_fd >= 0) (void)close(listen_fd);
+            if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
             fbd_hw_detach(&vram_va, &reg_va);
             return 14;
         }
@@ -909,8 +1015,6 @@ int main(int argc, char **argv)
     for (;;) {
         struct pollfd pfds[2 + VT_COUNT];
         nfds_t nfds = 0U;
-        uint32_t cur_vt = active_vt;
-        uint32_t cur_gen = last_vt_gen;
 
         if (sef_lu_requested()) {
             enum sef_lu_outcome outcome = SEF_LU_NONE;
@@ -947,7 +1051,7 @@ int main(int argc, char **argv)
             listen_fd = fbd_bind_socket(sock_path);
             if (drv_fd < 0 || listen_fd < 0) {
                 if (drv_fd >= 0) (void)close(drv_fd);
-                if (listen_fd >= 0) (void)close(listen_fd);
+                if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
                 fbd_hw_detach(&vram_va, &reg_va);
                 return 14;
             }
@@ -979,6 +1083,11 @@ int main(int argc, char **argv)
         }
         (void)poll(pfds, nfds, 25);
 
+        /* Drain VT output & flush active VT redraw BEFORE serving fb.sock clients so
+         * FB_SOCK_OP_STATS / FB_SOCK_OP_READ_PIXEL observe up-to-date VT state and pixels. */
+        if (fbd_pump_vts(vtm_fds, &ops, &st, &active_vt, &last_vt_gen)) {
+            statefile_written = try_write_statefile(statefile, &st);
+        }
         if ((pfds[1].revents & POLLIN) != 0) {
             fbd_service_dev_fb0(drv_fd, &ops, &st);
             statefile_written = try_write_statefile(statefile, &st);
@@ -987,40 +1096,10 @@ int main(int argc, char **argv)
             int cfd = accept(listen_fd, NULL, NULL);
 
             if (cfd >= 0) {
-                fbd_handle_client(cfd, &ops, &st, active_vt);
+                fbd_handle_client(cfd, drv_fd, &ops, &st, active_vt);
                 (void)close(cfd);
                 statefile_written = try_write_statefile(statefile, &st);
             }
-        }
-        for (uint32_t i = 0U; i < VT_COUNT; ++i) {
-            if (vtm_fds[i] < 0) {
-                continue;
-            }
-            for (uint32_t burst = 0U; burst < 16U; ++burst) {
-                ssize_t rn = read(vtm_fds[i], g_vtm_tmp, sizeof(g_vtm_tmp));
-
-                if (rn <= 0) {
-                    break;
-                }
-                for (ssize_t k = 0; k < rn; ++k) {
-                    vt_screen_put_byte(&g_vts[i], g_vtm_tmp[k]);
-                }
-            }
-        }
-        if (query_proc_vt(&cur_vt, &cur_gen)) {
-            if (cur_vt != active_vt || cur_gen != last_vt_gen) {
-                active_vt = cur_vt;
-                last_vt_gen = cur_gen;
-                g_vts[active_vt - 1U].dirty = true;
-            }
-        }
-        if (g_vts[active_vt - 1U].dirty) {
-            bochs_fb_render_cells(&g_fb, &ops, g_vts[active_vt - 1U].cells,
-                                  VT_COLS, VT_ROWS,
-                                  g_vts[active_vt - 1U].col, g_vts[active_vt - 1U].row);
-            g_vts[active_vt - 1U].dirty = false;
-            ++st.vt_redraws;
-            statefile_written = try_write_statefile(statefile, &st);
         }
     }
 }

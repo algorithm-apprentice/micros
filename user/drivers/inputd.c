@@ -464,7 +464,7 @@ int main(int argc, char **argv)
         listen_fd = inputd_bind_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
-            if (listen_fd >= 0) (void)close(listen_fd);
+            if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
             inputd_hw_detach(&mapped_va, &ops);
             (void)sef_lu_commit(false, 23U);
             return 23;
@@ -472,6 +472,7 @@ int main(int argc, char **argv)
         if (!sef_lu_commit(true, 0U)) {
             (void)close(drv_fd);
             (void)close(listen_fd);
+            (void)unlink(sock_path);
             inputd_hw_detach(&mapped_va, &ops);
             return 24;
         }
@@ -484,7 +485,7 @@ int main(int argc, char **argv)
         listen_fd = inputd_bind_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
-            if (listen_fd >= 0) (void)close(listen_fd);
+            if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
             inputd_hw_detach(&mapped_va, &ops);
             return 14;
         }
@@ -526,7 +527,7 @@ int main(int argc, char **argv)
             listen_fd = inputd_bind_socket(sock_path);
             if (drv_fd < 0 || listen_fd < 0) {
                 if (drv_fd >= 0) (void)close(drv_fd);
-                if (listen_fd >= 0) (void)close(listen_fd);
+                if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
                 inputd_hw_detach(&mapped_va, &ops);
                 return 14;
             }

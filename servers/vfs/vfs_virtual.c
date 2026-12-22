@@ -47,7 +47,7 @@ enum vfs_core_error vfs_virtual_release(
     if (closing != NULL && vfs_blk_open_file_is_blkdev(closing)) {
         vfs_blk_on_close(state, closing->virt_subkind, closing->special);
     }
-    return vfs_fb_input_on_close(state, closing, io);
+    return vfs_fb_input_on_close(state, slot_ptr, closing, io);
 }
 
 enum virt_walk_state {
@@ -1671,10 +1671,10 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     }
     if (special == VFS_VIRT_DEV_FB0) {
-        return VFS_MODE_CHAR | UINT32_C(0660);
+        return VFS_MODE_CHAR | UINT32_C(0600);
     }
     if (special == VFS_VIRT_DEV_INPUT0) {
-        return VFS_MODE_CHAR | UINT32_C(0644);
+        return VFS_MODE_CHAR | UINT32_C(0600);
     }
     if (special >= VFS_VIRT_DEV_TTY0 && special <= VFS_VIRT_DEV_TTY4) {
         return VFS_MODE_CHAR | UINT32_C(0666);
@@ -2172,6 +2172,8 @@ void vfs_virtual_path_metadata(
                         || vp.special == VFS_VIRT_PROC_PERF_CTL
                         || vp.special == VFS_VIRT_PROC_PERF_SAMPLES
                         || vp.special == VFS_VIRT_PROC_RNG_DRIVER
+                        || vp.special == VFS_VIRT_DEV_FB0
+                        || vp.special == VFS_VIRT_DEV_INPUT0
                         || vp.special == VFS_VIRT_PROC_FB_DRIVER
                         || vp.special == VFS_VIRT_PROC_INPUT_DRIVER
                         || (vp.special >= VFS_VIRT_DEV_VTM0 && vp.special <= VFS_VIRT_DEV_VTM4)

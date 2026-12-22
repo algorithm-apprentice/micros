@@ -261,6 +261,72 @@ static void pcie_restore_bar(
     );
 }
 
+static uint64_t pcie_bdf_mmio32_bar_limit(
+    const struct pcie_bus_info *bus_info,
+    const struct pcie_device_info *dev,
+    uint8_t bar_index,
+    bool is_multifunc
+)
+{
+    uint64_t bus_rel;
+
+    if (bus_info == NULL || dev == NULL || bar_index > 5U || dev->bus < bus_info->bus_start) {
+        return 0U;
+    }
+    bus_rel = (uint64_t)(dev->bus - bus_info->bus_start);
+    if (bus_info->mmio32_size >= UINT64_C(0x40000000)) {
+        if (bus_rel >= 4U) {
+            return 0U;
+        }
+        if (bar_index > 0U) {
+            return UINT64_C(0x4000); /* 16 KiB secondary BAR slice */
+        }
+        if (bus_rel == 0U) {
+            return (!is_multifunc && dev->func == 0U)
+                ? UINT64_C(0x01000000) /* 16 MiB single-function Bus 0 device window */
+                : UINT64_C(0x00200000); /* 2 MiB per-(dev,func) slice */
+        }
+        return UINT64_C(0x00080000); /* 512 KiB on Buses 1..3 */
+    }
+    if (bus_info->mmio32_size >= UINT64_C(0x10000000)) {
+        if (bus_rel >= 4U) {
+            return 0U;
+        }
+        if (bar_index > 0U) {
+            return UINT64_C(0x1000); /* 4 KiB secondary BAR slice */
+        }
+        return bus_rel == 0U ? UINT64_C(0x00080000) : UINT64_C(0x00020000);
+    }
+    return UINT64_C(0x01000000);
+}
+
+static bool pcie_bar_is_upper_half_of_64bit(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    uint8_t bar_index
+)
+{
+    uint8_t k = 0U;
+
+    while (k < bar_index) {
+        uint32_t v = ops->cfg_read32(
+            ops->context, dev->bus, dev->dev, dev->func,
+            (uint16_t)(PCIE_REG_BAR0 + (uint16_t)k * 4U)
+        );
+        bool is_mem64 = ((v & 1U) == 0U) && (((v >> 1) & 3U) == 2U);
+
+        if (is_mem64) {
+            if (k + 1U == bar_index) {
+                return true;
+            }
+            k = (uint8_t)(k + 2U);
+        } else {
+            k = (uint8_t)(k + 1U);
+        }
+    }
+    return false;
+}
+
 bool pcie_assign_bar_and_enable(
     const struct pcie_ops *ops,
     const struct pcie_bus_info *bus_info,
@@ -271,6 +337,11 @@ bool pcie_assign_bar_and_enable(
 )
 {
     uint16_t bar_reg;
+    uint32_t hdr_reg;
+    bool is_multifunc;
+    uint64_t slot_limit;
+    uint64_t slot_base;
+    bool enforce_slot_bounds;
     uint32_t cmd_status;
     uint32_t orig_cmd;
     uint32_t orig_bar0;
@@ -299,6 +370,22 @@ bool pcie_assign_bar_and_enable(
     ) {
         return false;
     }
+    if (pcie_bar_is_upper_half_of_64bit(ops, dev, bar_index)) {
+        return false;
+    }
+    hdr_reg = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_HEADER_TYPE);
+    is_multifunc = (hdr_reg & UINT32_C(0x00800000)) != 0U;
+    slot_limit = pcie_bdf_mmio32_bar_limit(bus_info, dev, bar_index, is_multifunc);
+    if (slot_limit == 0U) {
+        return false;
+    }
+    slot_base = pcie_bdf_mmio32_bar_slot(bus_info, dev, bar_index);
+    enforce_slot_bounds = (
+        bus_info->mmio32_size >= UINT64_C(0x10000000)
+        && slot_base != 0U
+        && mmio32_cursor != NULL
+        && *mmio32_cursor == slot_base
+    );
     bar_reg = (uint16_t)(PCIE_REG_BAR0 + (uint16_t)bar_index * 4U);
     aperture_end = bus_info->mmio32_base + bus_info->mmio32_size;
 
@@ -348,12 +435,16 @@ bool pcie_assign_bar_and_enable(
         return false;
     }
     bar_size = (~full_mask) + 1U;
-    if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > UINT64_C(0x01000000)) {
+    if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > slot_limit) {
         pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
         return false;
     }
 
     map_align = bar_size < PCIE_CONFIG_PAGE_SIZE ? PCIE_CONFIG_PAGE_SIZE : bar_size;
+    if (map_align > slot_limit) {
+        pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+        return false;
+    }
     orig_base = (uint64_t)(orig_bar0 & ~UINT32_C(0xf))
         | (is_64bit ? ((uint64_t)orig_bar1 << 32) : 0U);
 
@@ -389,6 +480,7 @@ bool pcie_assign_bar_and_enable(
         if (
             map_align > aperture_end - cursor
             || cursor > UINT64_C(0x100000000) - map_align
+            || (enforce_slot_bounds && (cursor < slot_base || cursor - slot_base > slot_limit - map_align))
         ) {
             pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
             return false;

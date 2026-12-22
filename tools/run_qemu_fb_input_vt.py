@@ -5,7 +5,7 @@ Verifies end-to-end on real QEMU RISC-V64 virt hardware:
   1. PCIe bochs-display (1234:1111) BAR0 (250 pages) + BAR2 (1 page) delegated via /sbin/pcid -> /sbin/fbd.
   2. POSIX /dev/fb0 ioctl(FBIOGET_FSCREENINFO, FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO) + pwrite/pread,
      verified against real host-side QEMU QMP screendump PPM RGB pixels (both 640x400 and 320x240 modes).
-  3. VirtIO-MMIO virtio-keyboard-device (id=18) -> /sbin/inputd -> real QMP send-key hardware interrupts ->
+  3. VirtIO-MMIO virtio-keyboard-device (id=18) -> /sbin/inputd (polled eventq) -> real QMP send-key hardware events ->
      POSIX /dev/input/event0 (EVIOCGNAME + 24-byte struct input_event) + active /dev/tty1 canonical input.
   4. Real hardware Alt+F2 via QMP send-key -> active VT switch to VT2 -> /dev/tty2 input + VT_WAITACTIVE
      wakeup + host QMP screendump verifying VT2 green banner and rendered text pixels in bochs-display VRAM.
@@ -78,13 +78,15 @@ def ppm_pixel(width: int, pixels: bytes, x: int, y: int) -> tuple[int, int, int]
 class QmpClient:
     """Minimal synchronous QMP Unix-socket client."""
 
-    def __init__(self, sock_path: Path, deadline: float) -> None:
+    def __init__(self, sock_path: Path, deadline: float, proc: subprocess.Popen[bytes] | None = None) -> None:
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         while True:
             try:
                 self._sock.connect(str(sock_path))
                 break
             except OSError:
+                if proc is not None and proc.poll() is not None:
+                    raise RuntimeError(f"QEMU exited early (rc={proc.returncode}) before QMP connect")
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"timed out connecting to QMP socket {sock_path}")
                 time.sleep(0.05)
@@ -208,6 +210,8 @@ class SerialSession:
         prompt: bytes | None = b"micros# ",
     ) -> None:
         assert self.proc.stdin is not None
+        if len(cmd) >= 220:
+            raise ValueError(f"serial command exceeds canonical line budget ({len(cmd)} >= 220): {cmd!r}")
         start_pos = len(self.transcript)
         self.proc.stdin.write((cmd + "\r").encode("utf-8"))
         self.proc.stdin.flush()
@@ -255,7 +259,7 @@ def run_gate(args: argparse.Namespace) -> int:
         qmp: QmpClient | None = None
         sess = SerialSession(proc, deadline)
         try:
-            qmp = QmpClient(qmp_sock, deadline)
+            qmp = QmpClient(qmp_sock, deadline, proc=proc)
 
             boot_needles = tuple(args.marker) + ("MICROS_INIT_TEST_READY pid=1", "# ")
             sess.wait_substrings(boot_needles, 0)
@@ -379,10 +383,9 @@ def run_gate(args: argparse.Namespace) -> int:
                 '[ "$(/sbin/chvt)" = "2" ] && grep -q "active=2" /proc/vt && echo INPUT_ALT_F2_OK',
                 ("INPUT_ALT_F2_OK",),
             )
-            # Wait for fbd's VT redraw via deterministic fbctl stats check (vt_redraws >= 2 and vt=2).
+            # Wait deterministically until fbd observes vt=2 and flushes VT2 banner+glyphs before replying to stats.
             sess.send_cmd(
-                'while /sbin/fbctl stats | grep -q "vt_redraws=1 "; do :; done && '
-                '/sbin/fbctl stats | grep -q "vt=2 " && echo VT2_REDRAW_OK',
+                'while ! /sbin/fbctl stats | grep -q "vt=2 "; do :; done && echo VT2_REDRAW_OK',
                 ("VT2_REDRAW_OK",),
             )
             w2, h2, px2 = qmp.screendump(tmp / "shot2.ppm")
@@ -400,7 +403,7 @@ def run_gate(args: argparse.Namespace) -> int:
             if not vt2_glyph_lit:
                 raise AssertionError("shot2 VT2 row 1 has zero lit glyph pixels for echoed 'vt2'")
 
-            # 7. Non-root permission checks (chvt EPERM, fbctl fill PERM, /dev/vtm0 EPERM).
+            # 7. Non-root permission checks (chvt, fbctl fill/pixel, /dev/vtm0, /dev/fb0 O_RDONLY, /dev/input/event0 O_RDONLY).
             sess.send_cmd(
                 'useradd -m u1 && { su u1 -c "/sbin/chvt 3" 2>/dev/null && exit 1 || true; } && '
                 '[ "$(/sbin/chvt)" = "2" ] && echo PERM_VT_OK',
@@ -408,7 +411,17 @@ def run_gate(args: argparse.Namespace) -> int:
             )
             sess.send_cmd(
                 'su u1 -c "/sbin/fbctl fill 0 0 10 10 0xff0000" 2>&1 | grep -q "fill failed (-1)" && '
+                '{ su u1 -c "/sbin/fbctl pixel 10 10" 2>/dev/null && exit 1 || true; } && echo PERM_FB_SOCK_OK',
+                ("PERM_FB_SOCK_OK",),
+            )
+            sess.send_cmd(
                 '{ su u1 -c "cat /dev/vtm0" 2>/dev/null && exit 1 || true; } && '
+                '{ su u1 -c "dd if=/dev/fb0 bs=4 count=1" 2>/dev/null && exit 1 || true; } && '
+                'echo PERM_DEV1_OK',
+                ("PERM_DEV1_OK",),
+            )
+            sess.send_cmd(
+                '{ su u1 -c "dd if=/dev/input/event0 bs=24 count=1" 2>/dev/null && exit 1 || true; } && '
                 'userdel -r u1 && echo PERM_OK',
                 ("PERM_OK",),
             )
@@ -416,8 +429,8 @@ def run_gate(args: argparse.Namespace) -> int:
             # 8. Flicker-free SEF Live Update of /sbin/fbd (VRAM pixel preserved + lu_transfers=1) and /sbin/inputd!
             sess.send_cmd(
                 '/sbin/fbctl fill 40 40 40 40 0xdd5522 && rm -f /tmp/f.p && '
-                '/sbin/service update fb /sbin/fbd -b "$FB" -P /tmp/f.p -S /tmp/f.s | grep -q updates=1',
-                (),
+                '/sbin/service update fb /sbin/fbd -b "$FB" -P /tmp/f.p -S /tmp/f.s | grep -q updates=1 && echo FB_LU_CMD_OK',
+                ("FB_LU_CMD_OK",),
             )
             sess.send_cmd(
                 'while [ ! -f /tmp/f.p ]; do :; done && '
@@ -433,8 +446,8 @@ def run_gate(args: argparse.Namespace) -> int:
 
             sess.send_cmd(
                 'rm -f /tmp/i.p && '
-                '/sbin/service update input /sbin/inputd -P /tmp/i.p -S /tmp/i.s | grep -q updates=1',
-                (),
+                '/sbin/service update input /sbin/inputd -P /tmp/i.p -S /tmp/i.s | grep -q updates=1 && echo IN_LU_CMD_OK',
+                ("IN_LU_CMD_OK",),
             )
             sess.send_cmd(
                 'while [ ! -f /tmp/i.p ]; do :; done && '

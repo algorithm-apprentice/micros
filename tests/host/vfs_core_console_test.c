@@ -1281,13 +1281,35 @@ static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *con
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_PERM);
 
-        /* Root VT_ACTIVATE 2 succeeds and VT_GETSTATE reports active=2 */
+        /* Blocking VT_WAITACTIVE parks until VT_ACTIVATE switches to target VT! */
+        req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
+        req.source = usr_ep;
+        req.descriptor = ufd;
+        req.command = VFS_TTY_IOCTL_VT_WAITACTIVE;
+        req.grant_offset = 2U;
+        req.reply_token = 0x555U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && !action.active);
+
+        /* Root VT_ACTIVATE 2 succeeds, wakes blocking VT_WAITACTIVE, and VT_GETSTATE reports active=2 */
         req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
         req.descriptor = fd_tty0;
         req.command = VFS_TTY_IOCTL_VT_ACTIVATE;
         req.grant_offset = 2U;
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_OK);
+        {
+            size_t uslot = 0U;
+
+            for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+                if (context->state.processes[i].state == VFS_PROCESS_ACTIVE
+                    && context->state.processes[i].endpoint == usr_ep) {
+                    uslot = i;
+                    break;
+                }
+            }
+            EXPECT_TRUE(context->state.processes[uslot].waiter_kind == VFS_WAITER_NONE);
+        }
 
         g2 = vfs_test_fixture_add_application_grant(
             &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, sizeof(struct vt_stat)
@@ -1402,6 +1424,15 @@ static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *con
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_OK);
 
+        /* Non-root open of /dev/input/event0 must be denied (prevents keystroke sniffing) */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_ev0, sizeof(p_ev0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep; req.grant = g1; req.path_length = sizeof(p_ev0); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+
         g1 = vfs_test_fixture_add_application_grant(
             &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_ev0, sizeof(p_ev0)
         );
@@ -1474,6 +1505,33 @@ static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *con
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_OK);
 
+        /* Non-root O_RDONLY open of /dev/fb0 must be denied (prevents screen-scraping/BAR0 leak) */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, usr_ep, GRANT_PERMISSION_READ, p_fb0, sizeof(p_fb0)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.source = usr_ep; req.grant = g1; req.path_length = sizeof(p_fb0); req.open_flags = VFS_OPEN_READ;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_PERM);
+
+        /* Unrelated root process opening & closing /proc/fb_driver must NOT deregister active fbd */
+        {
+            uint32_t other_fd;
+
+            g1 = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_fdrv, sizeof(p_fdrv)
+            );
+            req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+            req.grant = g1; req.path_length = sizeof(p_fdrv); req.open_flags = VFS_OPEN_READ;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK);
+            other_fd = action.descriptor;
+            req = vfs_core_test_request(context, VFS_MESSAGE_CLOSE);
+            req.descriptor = other_fd;
+            EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                        && action.result == VFS_RESULT_OK && context->state.fb_dev.registered);
+        }
+
         /* Open /dev/fb0 and query FBIOGET_VSCREENINFO */
         g1 = vfs_test_fixture_add_application_grant(
             &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_fb0, sizeof(p_fb0)
@@ -1527,6 +1585,19 @@ static bool fb_input_multivt_devices_are_exact(struct vfs_core_test_context *con
         req.source = drv_ep; req.descriptor = fd_fb_drv; req.grant = g1; req.count = sizeof(reg);
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_OK && !context->state.fb_dev.req_active);
+
+        /* Write past smem_len returns NO_SPACE (ENOSPC), not 0-byte OK */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, px, 4U
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_MAP_IO);
+        req.descriptor = fd_fb0;
+        req.command = VFS_MAP_IO_PWRITE;
+        req.argument = VFS_MAP_IO_USER_FD;
+        req.grant = g1; req.count = 4U;
+        req.seek_offset = (int64_t)reg.fix.smem_len;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_NO_SPACE);
 
         /* Second write parked while driver closes /proc/fb_driver -> immediate EIO wake! */
         g1 = vfs_test_fixture_add_application_grant(

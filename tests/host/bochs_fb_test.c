@@ -127,6 +127,28 @@ static bool test_bochs_fb_modes_drawing_and_cells(void)
     CHECK(dev.var.bits_per_pixel == 16U && dev.fix.smem_len == 640U * 480U * 2U);
     bochs_fb_put_pixel(&dev, 5U, 5U, 0xff0000U);
     CHECK((bochs_fb_get_pixel(&dev, 5U, 5U) >> 16) == 0xffU);
+
+    /* Regression: warm-init rejects unsupported/oversized modes even if hardware regs match! */
+    mock.regs[BOCHS_DISPI_ENABLE] = BOCHS_DISPI_ENABLED | BOCHS_DISPI_LFB_ENABLED;
+    mock.regs[BOCHS_DISPI_XRES] = 1024U;
+    mock.regs[BOCHS_DISPI_YRES] = 768U;
+    mock.regs[BOCHS_DISPI_BPP] = 32U;
+    mock.regs[BOCHS_DISPI_VIRT_WIDTH] = 1024U;
+    CHECK(!bochs_fb_init(&dev, &ops, (uintptr_t)vram, 0x41000000U, sizeof(vram),
+                         0x78000000U, 0x1000U, 1024U, 768U, 32U));
+    /* Regression: warm-init with mismatched VIRT_WIDTH reprograms clean mode! */
+    mock.regs[BOCHS_DISPI_XRES] = 640U;
+    mock.regs[BOCHS_DISPI_YRES] = 400U;
+    mock.regs[BOCHS_DISPI_BPP] = 32U;
+    mock.regs[BOCHS_DISPI_VIRT_WIDTH] = 800U;
+    CHECK(bochs_fb_init(&dev, &ops, (uintptr_t)vram, 0x41000000U, sizeof(vram),
+                        0x78000000U, 0x1000U, 640U, 400U, 32U));
+    CHECK(mock.regs[BOCHS_DISPI_VIRT_WIDTH] == 640U);
+    /* Warm-init with exact matching state preserves VRAM without toggling ENABLE */
+    bochs_fb_put_pixel(&dev, 12U, 12U, 0x55aa33U);
+    CHECK(bochs_fb_init(&dev, &ops, (uintptr_t)vram, 0x41000000U, sizeof(vram),
+                        0x78000000U, 0x1000U, 640U, 400U, 32U));
+    CHECK(bochs_fb_get_pixel(&dev, 12U, 12U) == 0x55aa33U);
     return true;
 }
 

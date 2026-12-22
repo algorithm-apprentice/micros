@@ -1102,6 +1102,7 @@ struct vfs_fb_dev {
     bool registered;
     bool req_active;
     bool req_dispatched;
+    uint16_t driver_open_file_ref;
     uint16_t req_waiter_slot;
     uint32_t next_req_id;
     struct fb_fix_screeninfo fix;

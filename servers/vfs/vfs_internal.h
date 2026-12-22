@@ -804,6 +804,7 @@ enum vfs_core_error vfs_fb_input_cancel_waiter(
 
 enum vfs_core_error vfs_fb_input_on_close(
     struct vfs_state *state,
+    const struct vfs_open_file *slot_ptr,
     const struct vfs_open_file *closing,
     const struct vfs_io *io
 );

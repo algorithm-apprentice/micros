@@ -98,16 +98,51 @@ static void vt_out_append(struct vfs_vt *vt, const uint8_t *src, size_t len)
     }
 }
 
-static size_t vt_out_drain(struct vfs_vt *vt, uint8_t *dst, size_t max_len)
+static size_t vt_out_peek(const struct vfs_vt *vt, uint8_t *dst, size_t max_len)
 {
     size_t n = 0U;
+    uint16_t head = vt->out_head;
 
-    while (n < max_len && vt->out_count > 0U) {
-        dst[n++] = vt->out_buf[vt->out_head];
-        vt->out_head = (uint16_t)((vt->out_head + 1U) % VFS_VT_OUTPUT_CAPACITY);
-        --vt->out_count;
+    while (n < max_len && n < vt->out_count) {
+        dst[n++] = vt->out_buf[head];
+        head = (uint16_t)((head + 1U) % VFS_VT_OUTPUT_CAPACITY);
     }
     return n;
+}
+
+static void vt_out_consume(struct vfs_vt *vt, size_t count)
+{
+    if (count > vt->out_count) {
+        count = vt->out_count;
+    }
+    vt->out_head = (uint16_t)((vt->out_head + count) % VFS_VT_OUTPUT_CAPACITY);
+    vt->out_count = (uint16_t)(vt->out_count - count);
+}
+
+static size_t input_ring_peek(const struct vfs_input_dev *in, uint8_t *dst, size_t max_ev)
+{
+    size_t n_ev = 0U;
+    uint16_t head = in->head;
+
+    while (n_ev < max_ev && n_ev < in->count) {
+        vfs_copy_bytes(
+            dst + n_ev * sizeof(struct input_event),
+            &in->ring[head],
+            sizeof(struct input_event)
+        );
+        head = (uint16_t)((head + 1U) % VFS_INPUT_RING_CAP);
+        ++n_ev;
+    }
+    return n_ev;
+}
+
+static void input_ring_consume(struct vfs_input_dev *in, size_t count)
+{
+    if (count > in->count) {
+        count = in->count;
+    }
+    in->head = (uint16_t)((in->head + count) % VFS_INPUT_RING_CAP);
+    in->count = (uint16_t)(in->count - count);
 }
 
 static enum vfs_client_result dev_copy_to(
@@ -244,7 +279,7 @@ static enum vfs_core_error wake_vt_readers(
             continue;
         }
         w = &state->waiters[p].dev;
-        if (w->is_write != 0U) {
+        if (w->is_write != 0U || w->req_type == VFS_MESSAGE_TTY_IOCTL) {
             continue;
         }
         wvt = special_to_vt_num(state, w->special, &is_m);
@@ -260,7 +295,7 @@ static enum vfs_core_error wake_vt_readers(
                 break;
             }
             cap = w->count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : (size_t)w->count;
-            n = vt_out_drain(vt, state->client_page, cap);
+            n = vt_out_peek(vt, state->client_page, cap);
             cr = dev_copy(io, w->endpoint, w->grant, w->grant_offset,
                                  state->client_page, n, true);
             if (cr != VFS_CLIENT_OK) {
@@ -269,6 +304,7 @@ static enum vfs_core_error wake_vt_readers(
                 }
                 continue;
             }
+            vt_out_consume(vt, n);
             if (reply_waiter(state, p, VFS_RESULT_OK, n, io) != VFS_CORE_OK) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -304,6 +340,29 @@ static enum vfs_core_error wake_vt_readers(
     return vfs_poll_wake(state, io);
 }
 
+static enum vfs_core_error wake_vt_waitactive(
+    struct vfs_state *state,
+    uint8_t active_vt,
+    const struct vfs_io *io
+)
+{
+    for (size_t p = 0U; p < VFS_PROCESS_CAPACITY; ++p) {
+        struct vfs_dev_waiter *w;
+
+        if (state->processes[p].state != VFS_PROCESS_ACTIVE
+            || state->processes[p].waiter_kind != VFS_WAITER_DEV) {
+            continue;
+        }
+        w = &state->waiters[p].dev;
+        if (w->req_type == VFS_MESSAGE_TTY_IOCTL && w->fb_op == active_vt) {
+            if (reply_waiter(state, p, VFS_RESULT_OK, 0U, io) != VFS_CORE_OK) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+    }
+    return VFS_CORE_OK;
+}
+
 static enum vfs_core_error wake_input_readers(struct vfs_state *state, const struct vfs_io *io)
 {
     for (size_t p = 0U; p < VFS_PROCESS_CAPACITY && state->input_dev.count > 0U; ++p) {
@@ -330,18 +389,12 @@ static enum vfs_core_error wake_input_readers(struct vfs_state *state, const str
             }
             continue;
         }
-        while (n_ev < max_ev && state->input_dev.count > 0U) {
-            vfs_copy_bytes(
-                state->client_page + n_ev * sizeof(struct input_event),
-                &state->input_dev.ring[state->input_dev.head],
-                sizeof(struct input_event)
-            );
-            state->input_dev.head = (uint16_t)((state->input_dev.head + 1U) % VFS_INPUT_RING_CAP);
-            --state->input_dev.count;
-            ++n_ev;
-        }
+        n_ev = input_ring_peek(&state->input_dev, state->client_page, max_ev);
         cr = dev_copy(io, w->endpoint, w->grant, w->grant_offset,
                              state->client_page, n_ev * sizeof(struct input_event), true);
+        if (cr == VFS_CLIENT_OK) {
+            input_ring_consume(&state->input_dev, n_ev);
+        }
         if (reply_waiter(state, p, cr == VFS_CLIENT_OK ? VFS_RESULT_OK : VFS_RESULT_GRANT,
                          cr == VFS_CLIENT_OK ? n_ev * sizeof(struct input_event) : 0U, io)
             != VFS_CORE_OK) {
@@ -457,12 +510,12 @@ void vfs_fb_input_open(
             vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
             return;
         }
-        if (!state->fb_dev.registered) {
-            vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
+        if (!caller_is_host_root_admin(state, process_slot)) {
+            vfs_prepare_result(request, VFS_RESULT_PERM, action);
             return;
         }
-        if ((acc & VFS_ACCESS_WRITE) != 0U && !caller_is_host_root_admin(state, process_slot)) {
-            vfs_prepare_result(request, VFS_RESULT_PERM, action);
+        if (!state->fb_dev.registered) {
+            vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
             return;
         }
         if ((acc & (VFS_ACCESS_READ | VFS_ACCESS_WRITE)) == 0U) {
@@ -471,6 +524,10 @@ void vfs_fb_input_open(
     } else if (special == VFS_VIRT_DEV_INPUT0) {
         if (vfs_mount_is_nodev(state, 0U)) {
             vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
+            return;
+        }
+        if (!caller_is_host_root_admin(state, process_slot)) {
+            vfs_prepare_result(request, VFS_RESULT_PERM, action);
             return;
         }
         if ((flags & (VFS_OPEN_WRITE | VFS_OPEN_TRUNC)) != 0U) {
@@ -598,8 +655,13 @@ enum vfs_core_error vfs_fb_input_transfer(
             vfs_prepare_result(request, VFS_RESULT_IO, action);
             return VFS_CORE_OK;
         }
-        if (request->count == 0U || pos >= (uint64_t)smem) {
+        if (request->count == 0U) {
             vfs_prepare_result(request, VFS_RESULT_OK, action);
+            action->transferred_count = 0U;
+            return VFS_CORE_OK;
+        }
+        if (pos >= (uint64_t)smem) {
+            vfs_prepare_result(request, is_write ? VFS_RESULT_NO_SPACE : VFS_RESULT_OK, action);
             action->transferred_count = 0U;
             return VFS_CORE_OK;
         }
@@ -666,30 +728,39 @@ enum vfs_core_error vfs_fb_input_transfer(
             return VFS_CORE_OK;
         }
         {
-            struct fb_driver_resp resp;
+            const struct fb_driver_resp *resp =
+                (const struct fb_driver_resp *)(const void *)state->client_page;
+            uint16_t of_ref = (uint16_t)((size_t)(open_file - state->open_files) + 1U);
 
-            vfs_copy_bytes(&resp, state->client_page, sizeof(resp));
-            if (resp.op == FB_DRV_OP_REGISTER) {
+            if (resp->op == FB_DRV_OP_REGISTER) {
+                if (state->fb_dev.registered && state->fb_dev.driver_open_file_ref != of_ref) {
+                    if (fail_pending_fb_client(state, io) != VFS_CORE_OK) {
+                        return VFS_CORE_ERROR_INVARIANT;
+                    }
+                }
                 state->fb_dev.driver_ep = request->source;
+                state->fb_dev.driver_open_file_ref = of_ref;
                 state->fb_dev.registered = true;
-                vfs_copy_bytes(&state->fb_dev.fix, &resp.fix, sizeof(resp.fix));
-                vfs_copy_bytes(&state->fb_dev.var, &resp.var, sizeof(resp.var));
+                vfs_copy_bytes(&state->fb_dev.fix, &resp->fix, sizeof(resp->fix));
+                vfs_copy_bytes(&state->fb_dev.var, &resp->var, sizeof(resp->var));
                 vfs_prepare_result(request, VFS_RESULT_OK, action);
-                action->transferred_count = sizeof(resp);
+                action->transferred_count = sizeof(*resp);
                 return VFS_CORE_OK;
             }
             if (
                 state->fb_dev.req_active
                 && state->fb_dev.req_waiter_slot != 0U
-                && resp.req_id == state->fb_dev.req.req_id
+                && resp->req_id == state->fb_dev.req.req_id
             ) {
                 size_t wslot = (size_t)(state->fb_dev.req_waiter_slot - 1U);
-                enum vfs_result cli_res = resp.status == 0 ? VFS_RESULT_OK : VFS_RESULT_IO;
+                enum vfs_result cli_res = resp->status == 0
+                    ? VFS_RESULT_OK
+                    : (resp->status == -22 ? VFS_RESULT_MALFORMED : VFS_RESULT_IO);
                 size_t xfer = 0U;
 
-                if (resp.status == 0) {
-                    vfs_copy_bytes(&state->fb_dev.fix, &resp.fix, sizeof(resp.fix));
-                    vfs_copy_bytes(&state->fb_dev.var, &resp.var, sizeof(resp.var));
+                if (resp->status == 0) {
+                    vfs_copy_bytes(&state->fb_dev.fix, &resp->fix, sizeof(resp->fix));
+                    vfs_copy_bytes(&state->fb_dev.var, &resp->var, sizeof(resp->var));
                 }
                 state->fb_dev.req_active = false;
                 state->fb_dev.req_dispatched = false;
@@ -701,16 +772,22 @@ enum vfs_core_error vfs_fb_input_transfer(
 
                     if (cli_res == VFS_RESULT_OK) {
                         if (w->fb_op == FB_DRV_OP_READ) {
-                            xfer = resp.length <= FB_DRIVER_CHUNK_MAX && resp.length <= w->count
-                                ? (size_t)resp.length : 0U;
-                            if (xfer > 0U && dev_copy(io, w->endpoint, w->grant,
-                                                             w->grant_offset, resp.data, xfer, true)
-                                != VFS_CLIENT_OK) {
-                                cli_res = VFS_RESULT_GRANT;
+                            if (resp->length > FB_DRIVER_CHUNK_MAX || resp->length > w->count) {
+                                cli_res = VFS_RESULT_IO;
                                 xfer = 0U;
+                            } else {
+                                xfer = (size_t)resp->length;
+                                if (xfer > 0U && dev_copy(io, w->endpoint, w->grant,
+                                                                 w->grant_offset,
+                                                                 (void *)(uintptr_t)resp->data,
+                                                                 xfer, true)
+                                    != VFS_CLIENT_OK) {
+                                    cli_res = VFS_RESULT_GRANT;
+                                    xfer = 0U;
+                                }
                             }
                         } else if (w->fb_op == FB_DRV_OP_WRITE) {
-                            xfer = resp.length <= w->count ? (size_t)resp.length : (size_t)w->count;
+                            xfer = resp->length <= w->count ? (size_t)resp->length : (size_t)w->count;
                         }
                         if (cli_res == VFS_RESULT_OK && w->is_positional == 0U
                             && (w->fb_op == FB_DRV_OP_READ || w->fb_op == FB_DRV_OP_WRITE)
@@ -724,7 +801,7 @@ enum vfs_core_error vfs_fb_input_transfer(
                 }
             }
             vfs_prepare_result(request, VFS_RESULT_OK, action);
-            action->transferred_count = sizeof(resp);
+            action->transferred_count = sizeof(*resp);
             return VFS_CORE_OK;
         }
     }
@@ -749,21 +826,13 @@ enum vfs_core_error vfs_fb_input_transfer(
         if (max_ev > VFS_TRANSFER_MAX / sizeof(struct input_event)) {
             max_ev = VFS_TRANSFER_MAX / sizeof(struct input_event);
         }
-        while (n_ev < max_ev && state->input_dev.count > 0U) {
-            vfs_copy_bytes(
-                state->client_page + n_ev * sizeof(struct input_event),
-                &state->input_dev.ring[state->input_dev.head],
-                sizeof(struct input_event)
-            );
-            state->input_dev.head = (uint16_t)((state->input_dev.head + 1U) % VFS_INPUT_RING_CAP);
-            --state->input_dev.count;
-            ++n_ev;
-        }
+        n_ev = input_ring_peek(&state->input_dev, state->client_page, max_ev);
         if (dev_copy(io, request->source, request->grant, request->grant_offset,
                             state->client_page, n_ev * sizeof(struct input_event), true) != VFS_CLIENT_OK) {
             vfs_prepare_result(request, VFS_RESULT_GRANT, action);
             return VFS_CORE_OK;
         }
+        input_ring_consume(&state->input_dev, n_ev);
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         action->transferred_count = n_ev * sizeof(struct input_event);
         return VFS_CORE_OK;
@@ -926,13 +995,14 @@ enum vfs_core_error vfs_fb_input_transfer(
         }
         {
             size_t cap = request->count > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : (size_t)request->count;
-            size_t n = vt_out_drain(vt, state->client_page, cap);
+            size_t n = vt_out_peek(vt, state->client_page, cap);
 
             if (dev_copy(io, request->source, request->grant, request->grant_offset,
                                 state->client_page, n, true) != VFS_CLIENT_OK) {
                 vfs_prepare_result(request, VFS_RESULT_GRANT, action);
                 return VFS_CORE_OK;
             }
+            vt_out_consume(vt, n);
             vfs_prepare_result(request, VFS_RESULT_OK, action);
             action->transferred_count = n;
             return VFS_CORE_OK;
@@ -1097,6 +1167,11 @@ enum vfs_core_error vfs_fb_input_ioctl(
                 ++state->vt_generation;
             }
             vfs_prepare_result(request, VFS_RESULT_OK, action);
+            if (wake_vt_waitactive(state, (uint8_t)target, io) != VFS_CORE_OK
+                || wake_vt_readers(state, (uint8_t)target, false, io) != VFS_CORE_OK
+                || wake_vt_readers(state, (uint8_t)target, true, io) != VFS_CORE_OK) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
             return VFS_CORE_OK;
         }
         if (cmd == VFS_TTY_IOCTL_VT_WAITACTIVE) {
@@ -1106,11 +1181,18 @@ enum vfs_core_error vfs_fb_input_ioctl(
                 vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
                 return VFS_CORE_OK;
             }
-            vfs_prepare_result(request,
-                               target == (uint64_t)vt_current_active(state)
-                                   ? VFS_RESULT_OK : VFS_RESULT_AGAIN,
-                               action);
-            return VFS_CORE_OK;
+            if (target == (uint64_t)vt_current_active(state)) {
+                vfs_prepare_result(request, VFS_RESULT_OK, action);
+                return VFS_CORE_OK;
+            }
+            if ((file->open_flags & VFS_OPEN_NONBLOCK) != 0U) {
+                vfs_prepare_result(request, VFS_RESULT_AGAIN, action);
+                return VFS_CORE_OK;
+            }
+            return park_dev_waiter(
+                state, process_slot, file, request,
+                0U, (uint8_t)target, false, false, io, action
+            );
         }
         if (cmd == VFS_TTY_IOCTL_TCGETS) {
             if (request->count != sizeof(struct termios_wire) || request->grant == GRANT_NONE) {
@@ -1141,7 +1223,7 @@ enum vfs_core_error vfs_fb_input_ioctl(
             }
             tty_ldisc_set_termios(&vt->line, &tw, cmd == VFS_TTY_IOCTL_TCSETSF);
             vfs_prepare_result(request, VFS_RESULT_OK, action);
-            return VFS_CORE_OK;
+            return wake_vt_readers(state, vt_num, false, io);
         }
         if (cmd == VFS_TTY_IOCTL_TIOCGWINSZ) {
             if (request->count != sizeof(struct tty_winsize_wire) || request->grant == GRANT_NONE) {
@@ -1192,7 +1274,15 @@ enum vfs_core_error vfs_fb_input_ioctl(
             return VFS_CORE_OK;
         }
         if (cmd == VFS_TTY_IOCTL_TCFLSH) {
-            tty_ldisc_flush_input(&vt->line);
+            uint64_t sel = request->grant_offset;
+
+            if (sel == 0U || sel == 2U) {
+                tty_ldisc_flush_input(&vt->line);
+            }
+            if (sel == 1U || sel == 2U) {
+                vt->out_head = 0U;
+                vt->out_count = 0U;
+            }
             vfs_prepare_result(request, VFS_RESULT_OK, action);
             return VFS_CORE_OK;
         }
@@ -1271,16 +1361,23 @@ enum vfs_core_error vfs_fb_input_cancel_waiter(
 
 enum vfs_core_error vfs_fb_input_on_close(
     struct vfs_state *state,
+    const struct vfs_open_file *slot_ptr,
     const struct vfs_open_file *closing,
     const struct vfs_io *io
 )
 {
-    if (closing == NULL || closing->virt_subkind != VFS_VIRT_SUB_NONE) {
+    if (closing == NULL || slot_ptr == NULL || closing->virt_subkind != VFS_VIRT_SUB_NONE) {
         return VFS_CORE_OK;
     }
-    if (closing->special == VFS_VIRT_PROC_FB_DRIVER) {
+    if (
+        closing->special == VFS_VIRT_PROC_FB_DRIVER
+        && state->fb_dev.registered
+        && state->fb_dev.driver_open_file_ref != 0U
+        && (size_t)(slot_ptr - state->open_files) + 1U == (size_t)state->fb_dev.driver_open_file_ref
+    ) {
         state->fb_dev.registered = false;
         state->fb_dev.driver_ep = ENDPOINT_NONE;
+        state->fb_dev.driver_open_file_ref = 0U;
         return fail_pending_fb_client(state, io);
     }
     return VFS_CORE_OK;
@@ -1295,6 +1392,7 @@ enum vfs_core_error vfs_fb_input_on_process_exit(
     if (state->fb_dev.registered && state->fb_dev.driver_ep == exiting_ep) {
         state->fb_dev.registered = false;
         state->fb_dev.driver_ep = ENDPOINT_NONE;
+        state->fb_dev.driver_open_file_ref = 0U;
         if (fail_pending_fb_client(state, io) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }

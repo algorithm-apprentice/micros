@@ -181,12 +181,20 @@ bool bochs_fb_init(
     if (id < BOCHS_DISPI_ID0 || id > BOCHS_DISPI_ID5) {
         return false;
     }
+    if (!mode_supported(xres, yres, bpp, vram_len)) {
+        return false;
+    }
     dev->dispi_id = id;
     if (
-        (dispi_rd(dev, ops, BOCHS_DISPI_ENABLE) & BOCHS_DISPI_ENABLED) != 0U
+        (dispi_rd(dev, ops, BOCHS_DISPI_ENABLE) & (BOCHS_DISPI_ENABLED | BOCHS_DISPI_LFB_ENABLED))
+            == (BOCHS_DISPI_ENABLED | BOCHS_DISPI_LFB_ENABLED)
         && dispi_rd(dev, ops, BOCHS_DISPI_XRES) == (uint16_t)xres
         && dispi_rd(dev, ops, BOCHS_DISPI_YRES) == (uint16_t)yres
         && dispi_rd(dev, ops, BOCHS_DISPI_BPP) == (uint16_t)bpp
+        && dispi_rd(dev, ops, BOCHS_DISPI_VIRT_WIDTH) == (uint16_t)xres
+        && dispi_rd(dev, ops, BOCHS_DISPI_X_OFFSET) == 0U
+        && dispi_rd(dev, ops, BOCHS_DISPI_Y_OFFSET) == 0U
+        && dispi_rd(dev, ops, BOCHS_DISPI_BANK) == 0U
     ) {
         populate_screeninfo(dev, xres, yres, bpp);
         dev->initialized = true;

@@ -28,8 +28,8 @@ console, framebuffer, and input parity on RISC-V64 QEMU `virt`, `micros` needs:
 3. **Multi-VT Console (`/dev/tty0`, `/dev/tty1..tty4`, `/sbin/chvt`)**:
    - Four independent POSIX virtual terminals (`/dev/tty1..tty4`) plus
      `/dev/tty0` (active VT alias and `VT_GETSTATE` / `VT_ACTIVATE` /
-     `VT_WAITACTIVE` `ioctl`s), full `termios` / `tty_ldisc` / job control /
-     `poll()`, active-VT hardware keyboard routing from `/sbin/inputd`, and live
+     `VT_WAITACTIVE` `ioctl`s), full `termios` / `tty_ldisc` / `poll()`,
+     active-VT hardware keyboard routing from `/sbin/inputd`, and live
      `80x25` text-console rendering onto `bochs-display` BAR0 VRAM in `/sbin/fbd`.
 
 ## First-Principles Constraints
@@ -109,10 +109,10 @@ console, framebuffer, and input parity on RISC-V64 QEMU `virt`, `micros` needs:
   `virtio-keyboard-device`, and QEMU QMP socket:
   - `/sbin/pcid` BAR0+BAR2 delegation -> `/sbin/fbd` -> POSIX `/dev/fb0`
     `ioctl`/`pwrite`/`pread` + host-side QMP `screendump` PPM RGB pixel verification;
-  - `/sbin/inputd` -> real QMP `send-key` hardware interrupts -> POSIX
-    `/dev/input/event0` `struct input_event` + `EVIOCGNAME` + active `/dev/tty1`
-    input + `Alt+F2` hardware VT switch -> `/dev/tty2` input + QMP `screendump`
-    VT2 redraw verification;
+  - `/sbin/inputd` -> real QMP `send-key` hardware events drained from the
+    VirtIO-Input eventq -> POSIX `/dev/input/event0` `struct input_event` +
+    `EVIOCGNAME` + active `/dev/tty1` input + `Alt+F2` hardware VT switch ->
+    `/dev/tty2` input + QMP `screendump` VT2 redraw verification;
   - Non-root `chvt` permission rejection (`EPERM`), SEF Live Update of both
     `/sbin/fbd` and `/sbin/inputd` (`lu_transfers=1`), `e2fsck -fn` 0 errors,
     and exact `resources=baseline`.
