@@ -222,17 +222,23 @@ static bool test_ahci_init_rw_flush_and_bar5(void)
     CHECK(!ahci_read(&dev, &ops, MOCK_DISK_SECTORS, 1U, rx));
     CHECK(!ahci_write(&dev, &ops, 0U, AHCI_MAX_TRANSFER_SECTORS + 1U, tx));
 
-    /* Verify pcie_bdf_mmio32_slot produces disjoint 1 MiB slices across BDFs */
+    /* Verify pcie_bdf_mmio32_slot produces disjoint slices across BDFs */
     {
-        struct pcie_bus_info bi = {
+        struct pcie_bus_info bi_1g = {
             .mmio32_base = UINT64_C(0x40000000),
             .mmio32_size = UINT64_C(0x40000000),
+        };
+        struct pcie_bus_info bi_256m = {
+            .mmio32_base = UINT64_C(0x40000000),
+            .mmio32_size = UINT64_C(0x10000000),
         };
         struct pcie_device_info d1 = {.dev = 1U, .func = 0U};
         struct pcie_device_info d2 = {.dev = 2U, .func = 0U};
 
-        CHECK(pcie_bdf_mmio32_slot(&bi, &d1) == UINT64_C(0x40800000));
-        CHECK(pcie_bdf_mmio32_slot(&bi, &d2) == UINT64_C(0x41000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &d1) == UINT64_C(0x42000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_1g, &d2) == UINT64_C(0x44000000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &d1) == UINT64_C(0x40800000));
+        CHECK(pcie_bdf_mmio32_slot(&bi_256m, &d2) == UINT64_C(0x41000000));
     }
     return true;
 }

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-22
-- Context: Milestone 24.1 (MINIX 3 parity Phase 2 — Real PCIe Hardware Drivers)
+- Context: Milestone 24.1 (MINIX 3 parity Phase 2 - Real PCIe Hardware Drivers)
 
 ## Context
 
@@ -44,16 +44,18 @@ drivers for the three standard PCIe peripheral classes:
    - Generalize `lib/pcie/pcie.c` with `pcie_assign_bar_and_enable(..., bar_index, ...)`
      (supporting BAR0..BAR5, 32-bit and 64-bit, preserving valid warm-restart
      BAR addresses) and `pcie_bdf_mmio32_slot()` assigning each PCIe function
-     `(dev, func)` a deterministic disjoint 1 MiB slice inside FDT `mmio32`
-     when `mmio32_size >= 256 MiB`, preventing physical BAR overlap when `BLK`,
-     `NET`, and `/sbin/pcid`/`/sbin/xhcid` manage distinct PCIe devices
-     simultaneously.
+     `(dev, func)` a deterministic disjoint slice inside FDT `mmio32` (4 MiB per
+     `(dev, func)` / 32 MiB naturally aligned per `dev` when `mmio32_size >=
+     1 GiB`; 1 MiB per `(dev, func)` when `mmio32_size >= 256 MiB`), preventing
+     physical BAR overlap when `BLK`, `NET`, and `/sbin/pcid`/`/sbin/xhcid`
+     manage distinct PCIe devices simultaneously.
 3. **Crash DMA quiesce and freestanding invariants**:
    - Every BAR MMIO mapping registers a kernel crash-quiesce rule (`AHCI`:
-     `PxCMD = 0`; `e1000`: `RCTL = 0`; `xHCI`: `USBCMD = 0`) so hardware DMA
-     halts immediately if a driver crashes.
-   - All freestanding driver libraries (`lib/pcie/`, `lib/ahci/`, `lib/net_hw/`)
-     emit zero implicit RV64 memory libcalls (`tools/check_no_libcalls.py`).
+     `GHC = AE | HR`; `e1000`: `RCTL = 0`; `xHCI`: `USBCMD = 0`) so hardware
+     DMA halts immediately if a driver crashes.
+   - All freestanding driver libraries (`lib/pcie/`, `lib/ahci/`, `lib/net_hw/`,
+     `lib/xhci/`) emit zero implicit RV64 memory libcalls
+     (`tools/check_no_libcalls.py`).
 
 ## Decision
 

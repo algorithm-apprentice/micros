@@ -1145,6 +1145,11 @@
       "targets": ["test-qemu-nvme-ext2-root"]
     },
     {
+      "name": "test-qemu-ahci-ext2-root",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-ahci-ext2-root"]
+    },
+    {
       "name": "test-qemu-sifive-u-ext2-root",
       "configurePreset": "riscv64-os-full-test",
       "targets": ["test-qemu-sifive-u-ext2-root"]
@@ -2140,6 +2145,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-nvme-ext2-root" }
+      ]
+    },
+    {
+      "name": "test-qemu-ahci-ext2-root",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-ahci-ext2-root" }
       ]
     },
     {

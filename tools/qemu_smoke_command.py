@@ -43,9 +43,12 @@ def build_qemu_command(
     virtio_blk_drive=None,
     virtio_blk_extra=(),
     nvme_drive=None,
+    ahci_drive=None,
+    xhci_usb_drive=None,
     sd_drive=None,
     virtio_net=None,
     gem_net=None,
+    e1000_net=None,
     virtio_rng=False,
     virtio_9p=(),
     loader_files=(),
@@ -73,7 +76,7 @@ def build_qemu_command(
             "stdio",
         ]
     )
-    if virtio_net is None and gem_net is None:
+    if virtio_net is None and gem_net is None and e1000_net is None:
         command.extend(["-nic", "none"])
     command.extend(
         [
@@ -122,6 +125,30 @@ def build_qemu_command(
                 "nvme,drive=nvme0,serial=micros0",
             ]
         )
+    if ahci_drive is not None:
+        command.extend(
+            [
+                "-drive",
+                f"file={ahci_drive},if=none,format=raw,id=sata0",
+                "-device",
+                "ich9-ahci,id=ahci0",
+                "-device",
+                "ide-hd,drive=sata0,bus=ahci0.0",
+            ]
+        )
+    if xhci_usb_drive is not None:
+        command.extend(
+            [
+                "-device",
+                "qemu-xhci,id=xhci0",
+                "-device",
+                "usb-kbd,bus=xhci0.0",
+                "-drive",
+                f"file={xhci_usb_drive},if=none,format=raw,id=usbdisk0",
+                "-device",
+                "usb-storage,drive=usbdisk0,bus=xhci0.0",
+            ]
+        )
     if sd_drive is not None:
         command.extend(
             [
@@ -159,6 +186,22 @@ def build_qemu_command(
                 netdev,
                 "-net",
                 "nic,model=cadence_gem,macaddr=52:54:00:12:34:56,netdev=net0",
+            ]
+        )
+    if e1000_net is not None:
+        if e1000_net == "user":
+            netdev = "user,id=net0"
+        elif e1000_net.startswith("fd:"):
+            fd_str = e1000_net[3:]
+            netdev = f"dgram,id=net0,local.type=fd,local.str={fd_str}"
+        else:
+            raise ValueError(f"unsupported e1000_net spec: {e1000_net!r}")
+        command.extend(
+            [
+                "-netdev",
+                netdev,
+                "-device",
+                "e1000,netdev=net0,mac=52:54:00:12:34:56",
             ]
         )
     if virtio_rng:

@@ -349,6 +349,8 @@ def assemble_netbsd_os_tree(
         ("lspci.elf", "sbin/lspci", 0o755),
         ("mibd.elf", "sbin/mibd", 0o755),
         ("sysctl.elf", "sbin/sysctl", 0o755),
+        ("xhcid.elf", "sbin/xhcid", 0o755),
+        ("lsusb.elf", "sbin/lsusb", 0o755),
         ("ldso.elf", "lib/ld.so", 0o755),
         ("ps.elf", "bin/ps", 0o755),
     )

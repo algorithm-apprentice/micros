@@ -31,6 +31,8 @@ def _make_fake_inputs(base: Path) -> tuple[Path, Path, Path]:
         "lspci.elf",
         "mibd.elf",
         "sysctl.elf",
+        "xhcid.elf",
+        "lsusb.elf",
         "ldso.elf",
         "ps.elf",
         "nutils.elf",

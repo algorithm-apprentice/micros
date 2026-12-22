@@ -57,6 +57,21 @@ class QemuSmokeNetPeerTest(unittest.TestCase):
         self.assertNotIn("-nic", cmd_fd)
         self.assertIn("dgram,id=net0,local.type=fd,local.str=7", cmd_fd)
 
+        cmd_pcie = build_qemu_command(
+            qemu="qemu",
+            kernel="k.elf",
+            ahci_drive="sata.img",
+            e1000_net="fd:9",
+            xhci_usb_drive="usb.img",
+        )
+        self.assertNotIn("-nic", cmd_pcie)
+        self.assertIn("ich9-ahci,id=ahci0", cmd_pcie)
+        self.assertIn("ide-hd,drive=sata0,bus=ahci0.0", cmd_pcie)
+        self.assertIn("e1000,netdev=net0,mac=52:54:00:12:34:56", cmd_pcie)
+        self.assertIn("qemu-xhci,id=xhci0", cmd_pcie)
+        self.assertIn("usb-kbd,bus=xhci0.0", cmd_pcie)
+        self.assertIn("usb-storage,drive=usbdisk0,bus=xhci0.0", cmd_pcie)
+
     def test_peer_arp_dhcp_dns_udp_tcp_icmp_v4_and_v6(self) -> None:
         peer = VirtioNetPeer()
         peer.start()

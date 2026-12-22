@@ -90,6 +90,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-os-full-toolchain",
     "test-qemu-ext2-root",
     "test-qemu-nvme-ext2-root",
+    "test-qemu-ahci-ext2-root",
     "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-conformance",
@@ -1727,6 +1728,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-os-full-toolchain",
     "test-qemu-ext2-root",
     "test-qemu-nvme-ext2-root",
+    "test-qemu-ahci-ext2-root",
     "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-conformance",
@@ -2860,6 +2862,14 @@ GATE_INPUTS["test-qemu-ext2-root"] = GATE_INPUTS["test-qemu-os-full"] + (
 GATE_INPUTS["test-qemu-nvme-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
     "lib/pcie/",
     "lib/nvme/",
+)
+GATE_INPUTS["test-qemu-ahci-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
+    "lib/pcie/",
+    "lib/ahci/",
+    "lib/net_hw/",
+    "lib/xhci/",
+    "user/drivers/xhcid.c",
+    "user/lsusb/",
 )
 GATE_INPUTS["test-qemu-sifive-u-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
     "lib/spi/",

@@ -744,6 +744,23 @@ if(
                 user/sysctl/sysctl_main.c
             )
             target_compile_options(micros_sysctl PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_xhcid
+                xhcid
+                lib/application/sef_lu.c
+                lib/pcie/pcie.c
+                lib/pci_bus/pci_bus_core.c
+                lib/xhci/xhci.c
+                user/drivers/xhcid.c
+            )
+            target_compile_options(micros_xhcid PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_lsusb
+                lsusb
+                lib/xhci/xhci.c
+                user/lsusb/lsusb_main.c
+            )
+            target_compile_options(micros_lsusb PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(
                     micros_lu_fail_probe
@@ -1020,6 +1037,8 @@ if(
                     micros_lspci
                     micros_mibd
                     micros_sysctl
+                    micros_xhcid
+                    micros_lsusb
                     micros_ldso
                     micros_sysroot
                 )

@@ -171,11 +171,16 @@ uint64_t pcie_bdf_mmio32_slot(
     if (bus_info == NULL || dev == NULL) {
         return 0U;
     }
-    if (bus_info->mmio32_size < UINT64_C(0x10000000)) {
-        return bus_info->mmio32_base;
-    }
     slot_index = ((uint64_t)(dev->dev & 0x1fU) << 3) | (uint64_t)(dev->func & 0x7U);
-    return bus_info->mmio32_base + (slot_index << 20);
+    if (bus_info->mmio32_size >= UINT64_C(0x40000000)) {
+        /* 1 GiB+ aperture: 4 MiB per (dev, func) -> 32 MiB naturally aligned per dev. */
+        return bus_info->mmio32_base + (slot_index << 22);
+    }
+    if (bus_info->mmio32_size >= UINT64_C(0x10000000)) {
+        /* 256 MiB+ aperture: 1 MiB per (dev, func) -> 8 MiB per dev. */
+        return bus_info->mmio32_base + (slot_index << 20);
+    }
+    return bus_info->mmio32_base;
 }
 
 static void pcie_restore_bar(

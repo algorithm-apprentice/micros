@@ -108,6 +108,16 @@ def _add_execution_arguments(
         help="Optional raw disk image path attached as a QEMU PCIe nvme device",
     )
     parser.add_argument(
+        "--ahci-drive",
+        type=Path,
+        help="Optional raw disk image path attached as a QEMU PCIe ich9-ahci SATA disk",
+    )
+    parser.add_argument(
+        "--xhci-usb-drive",
+        type=Path,
+        help="Optional raw disk image path attached via QEMU qemu-xhci (usb-kbd + usb-storage)",
+    )
+    parser.add_argument(
         "--sd-drive",
         type=Path,
         help="Optional raw disk image path attached as a QEMU SD/SPI card (-drive if=sd)",
@@ -123,6 +133,12 @@ def _add_execution_arguments(
         choices=("peer", "user"),
         default=None,
         help="Optional QEMU cadence_gem backend (sifive_u): deterministic L2 peer or SLIRP user",
+    )
+    parser.add_argument(
+        "--e1000-net",
+        choices=("peer", "user"),
+        default=None,
+        help="Optional QEMU PCIe Intel e1000 backend: deterministic L2 peer or SLIRP user",
     )
     parser.add_argument(
         "--virtio-blk-extra",

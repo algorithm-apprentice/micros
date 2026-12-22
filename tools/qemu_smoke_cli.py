@@ -152,11 +152,19 @@ def main(argv=None):
         net_peer = None
         virtio_net_spec = None
         gem_net_spec = None
+        e1000_net_spec = None
         pass_fds = ()
         try:
             gem_net_arg = getattr(arguments, "gem_net", None)
-            if arguments.virtio_net is not None and gem_net_arg is not None:
-                print("--virtio-net and --gem-net are mutually exclusive", file=sys.stderr)
+            e1000_net_arg = getattr(arguments, "e1000_net", None)
+            selected_nets = sum(
+                x is not None for x in (arguments.virtio_net, gem_net_arg, e1000_net_arg)
+            )
+            if selected_nets > 1:
+                print(
+                    "--virtio-net, --gem-net, and --e1000-net are mutually exclusive",
+                    file=sys.stderr,
+                )
                 return 2
             if arguments.virtio_net == "peer":
                 net_peer = VirtioNetPeer()
@@ -172,6 +180,13 @@ def main(argv=None):
                 pass_fds = (net_peer.qemu_fd,)
             elif gem_net_arg == "user":
                 gem_net_spec = "user"
+            elif e1000_net_arg == "peer":
+                net_peer = VirtioNetPeer()
+                net_peer.start()
+                e1000_net_spec = f"fd:{net_peer.qemu_fd}"
+                pass_fds = (net_peer.qemu_fd,)
+            elif e1000_net_arg == "user":
+                e1000_net_spec = "user"
             cmd_kwargs = {
                 "qemu": arguments.qemu,
                 "kernel": str(arguments.kernel.resolve()),
@@ -185,12 +200,18 @@ def main(argv=None):
             }
             if getattr(arguments, "nvme_drive", None) is not None:
                 cmd_kwargs["nvme_drive"] = str(arguments.nvme_drive.resolve())
+            if getattr(arguments, "ahci_drive", None) is not None:
+                cmd_kwargs["ahci_drive"] = str(arguments.ahci_drive.resolve())
+            if getattr(arguments, "xhci_usb_drive", None) is not None:
+                cmd_kwargs["xhci_usb_drive"] = str(arguments.xhci_usb_drive.resolve())
             if getattr(arguments, "sd_drive", None) is not None:
                 cmd_kwargs["sd_drive"] = str(arguments.sd_drive.resolve())
             if virtio_net_spec is not None:
                 cmd_kwargs["virtio_net"] = virtio_net_spec
             if gem_net_spec is not None:
                 cmd_kwargs["gem_net"] = gem_net_spec
+            if e1000_net_spec is not None:
+                cmd_kwargs["e1000_net"] = e1000_net_spec
             if getattr(arguments, "virtio_blk_extra", None):
                 cmd_kwargs["virtio_blk_extra"] = tuple(
                     str(p.resolve()) for p in arguments.virtio_blk_extra

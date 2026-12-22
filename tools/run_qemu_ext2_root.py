@@ -50,7 +50,7 @@ def verify_host_ext2(disk: Path, expected_files: dict[str, bytes]) -> None:
 
 
 def _boot_commands(
-    boot_number: int, *, nvme: bool = False, sifive_u: bool = False
+    boot_number: int, *, nvme: bool = False, ahci: bool = False, sifive_u: bool = False
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
     if boot_number == 1:
         cmds: list[tuple[str, tuple[str, ...]]] = [
@@ -109,6 +109,54 @@ def _boot_commands(
                 "echo 'crash blk' > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && echo E2_NVME_BLK_CRASH_OK",
                 ("E2_NVME_BLK_CRASH_OK",),
             ))
+        if ahci:
+            # Verify simultaneous PCIe AHCI SATA + Intel e1000 GbE + xHCI USB 3.0 delegation & SEF Live Update (ADR-0271).
+            cmds.extend((
+                (
+                    "ifconfig eth0 | grep -q '52:54:00:12:34:56' && ifconfig eth0 | grep -q '10\\.0\\.2\\.16' && echo E1000_IF_OK",
+                    ("E1000_IF_OK",),
+                ),
+                (
+                    "ping -q -c 2 10.0.2.2 >/dev/null && ping -q -6 -c 2 fd00::2 >/dev/null && echo E1000_PING_OK",
+                    ("E1000_PING_OK",),
+                ),
+                (
+                    'host peer.micros.test | grep -q "10\\.0\\.2\\.2" && echo "hello-e1000" | nc 10.0.2.2 8080 && httpget http://10.0.2.2/hello',
+                    ("HELLO-E1000", "hello from micros"),
+                ),
+                (
+                    "echo 'crash blk' > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && echo AHCI_BLK_CRASH_OK",
+                    ("AHCI_BLK_CRASH_OK",),
+                ),
+                (
+                    'echo crash > /proc/net/ctl && /sbin/service status net | grep -q restarts=1/4 && ping -q -c 1 10.0.2.2 >/dev/null && echo "e1k-rec" | nc 10.0.2.2 8080 && echo E1000_CRASH_OK',
+                    ("E1K-REC", "E1000_CRASH_OK"),
+                ),
+                (
+                    'PB=$(awk \'/^pcie/{sub(/base=/,"",$4);sub(/size=/,"",$5);print $4":"$5}\' /proc/platform); /sbin/service up -r 2 -M $PB pci /sbin/pcid -P /tmp/p.p -S /tmp/p.s >/dev/null && while [ ! -f /tmp/p.p ]; do :; done && echo PCI_UP_OK',
+                    ("PCI_UP_OK",),
+                ),
+                (
+                    'XB=$(/sbin/lspci -n | awk \'/0c03:/{print $1; exit}\'); OUT=$(/sbin/lspci --enable-bar0 "$XB"); XM=$(echo "$OUT" | awk \'{sub(/bar0=/,"",$3);sub(/size=/,"",$4);print $3":"$4}\'); echo "$OUT" | grep -q "size=0x4000" && echo XHCI_BAR_OK',
+                    ("XHCI_BAR_OK",),
+                ),
+                (
+                    '/sbin/service up -r 2 -M $XM:0x40:0 -D 10 xhci /sbin/xhcid -b "$XB" -P /tmp/x.p -S /tmp/x.s >/dev/null && while [ ! -f /tmp/x.p ]; do :; done && /sbin/lspci -v | grep -q "Driver in use: xhcid" && echo XHCI_UP_OK',
+                    ("XHCI_UP_OK",),
+                ),
+                (
+                    '/sbin/lsusb -v | grep -q "46f4:0001" && /sbin/lsusb -v | grep -q "0627:0001" && ! su alice -c "/sbin/lsusb --rescan" 2>/dev/null && /sbin/lsusb --rescan | grep -q "2 device" && echo XHCI_ENUM_OK',
+                    ("XHCI_ENUM_OK",),
+                ),
+                (
+                    'rm -f /tmp/x.p; /sbin/service update xhci /sbin/xhcid -b "$XB" -P /tmp/x.p -S /tmp/x.s | grep -q updates=1 && while [ ! -f /tmp/x.p ]; do :; done && /sbin/lsusb --stats | grep -q lu_transfers=1 && echo XHCI_LU_OK',
+                    ("XHCI_LU_OK",),
+                ),
+                (
+                    '/sbin/service down xhci >/dev/null && /sbin/service down pci >/dev/null && rm -f /tmp/x.p /tmp/x.s /tmp/p.p /tmp/p.s /var/run/usb.sock /var/run/pci.sock && echo XHCI_DN_OK',
+                    ("XHCI_DN_OK",),
+                ),
+            ))
         if sifive_u:
             # Verify Cadence GEM (cdns,macb) Ethernet over PLIC IRQ 53 + live RS crash recovery of SPI-SD BLK and GEM NET.
             cmds.extend((
@@ -157,6 +205,11 @@ def _boot_commands(
             ("E2_B2_REC_OK",),
         ),
     ]
+    if ahci:
+        cmds2.append((
+            "ping -q -c 1 10.0.2.2 >/dev/null && echo E1000_B2_OK",
+            ("E1000_B2_OK",),
+        ))
     if sifive_u:
         cmds2.append((
             "ping -q -c 1 10.0.2.2 >/dev/null && echo GEM_B2_OK",
@@ -169,7 +222,9 @@ def _boot_commands(
     return tuple(cmds2)
 
 
-def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number: int) -> int:
+def run_boot(
+    args, disk: Path, extra_disk: Path, usb_disk: Path, share_dir: Path, *, boot_number: int
+) -> int:
     if args.nvme:
         argv = [
             "--qemu", args.qemu,
@@ -193,6 +248,30 @@ def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number
             "--virtio-net", "peer",
             "--virtio-rng",
             "--virtio-9p", f"hostshare:{share_dir}",
+            "--report-transcript",
+        ))
+    elif args.ahci:
+        argv = [
+            "--qemu", args.qemu,
+            "--kernel", str(args.kernel),
+            "--ahci-drive", str(disk),
+            "--xhci-usb-drive", str(usb_disk),
+            "--require-fdt-events",
+            "--require-fdt-reservations",
+            "--require-trap-ready",
+            "--require-frame-allocator-ready",
+            "--require-mmu-ready",
+            "--require-frame-ownership-ready",
+            "--require-objects-ready",
+            "--timeout", str(args.timeout),
+        ]
+        for marker in args.marker:
+            argv.extend(["--marker", marker])
+        argv.extend(["--marker", PASS])
+        argv.extend((
+            "--memory", "256M",
+            "--smp", "4",
+            "--e1000-net", "peer",
             "--report-transcript",
         ))
     elif args.sifive_u:
@@ -231,7 +310,9 @@ def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number
             "--report-transcript",
         ))
     argv.extend(("--exact-transcript-line", "MICROS_INIT_TEST_READY pid=1"))
-    for command, lines in _boot_commands(boot_number, nvme=args.nvme, sifive_u=args.sifive_u):
+    for command, lines in _boot_commands(
+        boot_number, nvme=args.nvme, ahci=args.ahci, sifive_u=args.sifive_u
+    ):
         if len(command.encode("ascii")) > 254:
             raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
         argv.extend((
@@ -250,12 +331,13 @@ def main(argv=None) -> int:
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--os-image", required=True, type=Path, help="Standalone NetBSD 10 native ext2 OS root image")
     parser.add_argument("--nvme", action="store_true", help="Attach root ext2 disk via PCIe NVMe instead of VirtIO-Blk")
+    parser.add_argument("--ahci", action="store_true", help="Boot zero-VirtIO PCIe full OS on QEMU virt (AHCI SATA + Intel e1000 + xHCI USB)")
     parser.add_argument("--sifive-u", action="store_true", help="Boot zero-VirtIO full OS on QEMU sifive_u (SPI-SD + Cadence GEM)")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
-    if args.nvme and args.sifive_u:
-        parser.error("--nvme and --sifive-u are mutually exclusive")
+    if sum(bool(x) for x in (args.nvme, args.ahci, args.sifive_u)) > 1:
+        parser.error("--nvme, --ahci, and --sifive-u are mutually exclusive")
 
     with tempfile.TemporaryDirectory(prefix="micros-ext2-root-") as tmp:
         root_tmp = Path(tmp)
@@ -270,6 +352,9 @@ def main(argv=None) -> int:
         extra_raw[510:512] = b"\x55\xaa"
         extra_disk.write_bytes(extra_raw)
 
+        usb_disk = root_tmp / "usb-storage.img"
+        usb_disk.write_bytes(b"\x00" * (256 * 1024))
+
         share_dir = root_tmp / "share9p"
         share_dir.mkdir(parents=True, exist_ok=True)
         (share_dir / "host_seed.txt").write_text("ext2-root-9p\n", encoding="utf-8")
@@ -280,13 +365,13 @@ def main(argv=None) -> int:
             "/persist/rec.txt": b"PRE_CRASH\nPOST_CRASH\n",
         }
 
-        status = run_boot(args, disk, extra_disk, share_dir, boot_number=1)
+        status = run_boot(args, disk, extra_disk, usb_disk, share_dir, boot_number=1)
         if status != 0:
             return status
         verify_host_ext2(disk, expected)
         print("# host ext2 verification (after Boot 1): PASS (e2fsck -fn 0 errors, debugfs 255-byte name verified)")
 
-        status = run_boot(args, disk, extra_disk, share_dir, boot_number=2)
+        status = run_boot(args, disk, extra_disk, usb_disk, share_dir, boot_number=2)
         if status != 0:
             return status
         verify_host_ext2(disk, expected)
