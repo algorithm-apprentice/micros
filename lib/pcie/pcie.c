@@ -348,7 +348,7 @@ bool pcie_assign_bar_and_enable(
         return false;
     }
     bar_size = (~full_mask) + 1U;
-    if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > UINT64_C(0x100000)) {
+    if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > UINT64_C(0x01000000)) {
         pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
         return false;
     }

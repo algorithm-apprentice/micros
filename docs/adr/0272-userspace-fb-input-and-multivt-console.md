@@ -20,7 +20,8 @@ console, framebuffer, and input parity on RISC-V64 QEMU `virt`, `micros` needs:
 2. **Hardware Input (`INPUT`, `/dev/input/event0`, `/sbin/inputd`)**:
    - Real QEMU VirtIO-MMIO `virtio-keyboard-device` (modern VirtIO v2, Device
      ID `18`), owned by a dynamic `RS`-supervised `/sbin/inputd` daemon receiving
-     `1` MMIO page (`0x70:0` crash quiesce) + `2` DMA pages + `1` PLIC IRQ,
+     `1` MMIO page (`0x70:0` crash quiesce) + `1` DMA page (`struct
+     virtio_input_dma` fits in 4 KiB),
      delivering standard Linux 24-byte `struct input_event` records (`EV_KEY`,
      `EV_SYN`) to `/dev/input/event0`, translating keycodes + `Alt+F1..F4` VT
      switch hotkeys, and supporting full SEF Live Update.
@@ -47,10 +48,12 @@ console, framebuffer, and input parity on RISC-V64 QEMU `virt`, `micros` needs:
      window (`mmio2_base`, `mmio2_length`, `quiesce2_offset`, `quiesce2_value`)
      and `/sbin/service up|update` with up to two `-M` flags so `RS` programs
      both BAR0 and BAR2 into `device_policy_spec.windows[0..1]`.
-   - Generalize `pcie_bdf_mmio32_bar_slot()` and `/sbin/pcid` / `/sbin/lspci
-     --enable-bar <bdf> <0..5>` so secondary BARs (`1..5`) receive disjoint
-     `16 KiB` slices in the unused top `128 MiB` (`[0x78000000, 0x80000000)`)
-     of the `1 GiB` FDT `mmio32` aperture.
+   - Generalize `pcie_bdf_mmio32_bar_slot()`, `pcie_assign_bar_and_enable()`
+     (allowing up to `16 MiB` BAR0 inside Bus 0's naturally 16 MiB-aligned
+     per-device slice), and `/sbin/pcid` / `/sbin/lspci --enable-bar <bdf>
+     <0..5>` so secondary BARs (`1..5`) receive disjoint `16 KiB` slices in the
+     unused top `128 MiB` (`[0x78000000, 0x80000000)`) of the `1 GiB` FDT
+     `mmio32` aperture.
 2. **Strictly acyclic IPC graph and bounded `VFS` resident budget (`<= 512` pages)**:
    - `VFS` never executes synchronous `CALL`s to dynamic user-space drivers:
      - `/dev/input/event0` uses a root-only `/proc/input_driver` write ring
@@ -62,9 +65,10 @@ console, framebuffer, and input parity on RISC-V64 QEMU `virt`, `micros` needs:
        `FBIOGET_VSCREENINFO` are served directly from VFS's cached screeninfo
        published by `/sbin/fbd`. Driver disconnect or crash wakes any parked
        client immediately with `EIO`.
-     - `/dev/tty1..tty4` reuse `VFS`'s existing `struct vfs_pty` engine (4 VT
-       slots alongside 4 `/dev/pts/0..3` slots, always openable on the slave
-       side even headless), paired with root-only VT master devices
+     - `/dev/tty1..tty4` use dedicated `struct vfs_vt` slots (`struct tty_ldisc`
+       + `1 KiB` output ring + `VFS_WAITER_DEV` in `servers/vfs/vfs_fb_input.c`,
+       always openable on the slave side even headless without altering
+       `vfs_pty.c` invariants), paired with root-only VT master devices
        `/dev/vtm0..vtm4` and `/proc/vt` (`active=<n> gen=<g>`). All `80x25`
        cell grids, ANSI parsing, and `8x16` font bitmaps live strictly in
        `/sbin/fbd` (zero font or pixel storage in `VFS`).

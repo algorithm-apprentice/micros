@@ -182,6 +182,16 @@ bool bochs_fb_init(
         return false;
     }
     dev->dispi_id = id;
+    if (
+        (dispi_rd(dev, ops, BOCHS_DISPI_ENABLE) & BOCHS_DISPI_ENABLED) != 0U
+        && dispi_rd(dev, ops, BOCHS_DISPI_XRES) == (uint16_t)xres
+        && dispi_rd(dev, ops, BOCHS_DISPI_YRES) == (uint16_t)yres
+        && dispi_rd(dev, ops, BOCHS_DISPI_BPP) == (uint16_t)bpp
+    ) {
+        populate_screeninfo(dev, xres, yres, bpp);
+        dev->initialized = true;
+        return true;
+    }
     if (!bochs_fb_set_mode(dev, ops, xres, yres, bpp)) {
         return false;
     }

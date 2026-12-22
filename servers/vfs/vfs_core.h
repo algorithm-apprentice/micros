@@ -1158,6 +1158,11 @@ struct vfs_state {
     uint32_t swap_pages;
     uint64_t swap_node;
     char swap_path[64];
+    uint8_t active_vt;
+    uint32_t vt_generation;
+    struct vfs_vt vts[VT_COUNT];
+    struct vfs_input_dev input_dev;
+    struct vfs_fb_dev fb_dev;
     enum vfs_page_owner client_page_owner;
     enum vfs_page_owner backend_page_owner;
     enum vfs_page_owner tty_page_owner;
@@ -1201,11 +1206,6 @@ struct vfs_state {
     struct vfs_9p_vol p9_vols[VFS_9P_CAPACITY];
     struct vfs_vfat_vol vfat_vols[VFS_VFAT_CAPACITY];
     struct vfs_ext2_vol ext2_vols[VFS_EXT2_CAPACITY];
-    uint8_t active_vt;
-    uint32_t vt_generation;
-    struct vfs_vt vts[VT_COUNT];
-    struct vfs_input_dev input_dev;
-    struct vfs_fb_dev fb_dev;
     _Alignas(4096) uint8_t client_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t tty_page[VFS_TRANSFER_MAX];
