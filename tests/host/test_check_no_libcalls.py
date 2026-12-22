@@ -59,8 +59,10 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "virtio").mkdir(parents=True)
             (root / "lib" / "pcie").mkdir(parents=True)
             (root / "lib" / "nvme").mkdir(parents=True)
+            (root / "lib" / "ahci").mkdir(parents=True)
             (root / "lib" / "spi").mkdir(parents=True)
             (root / "lib" / "net_hw").mkdir(parents=True)
+            (root / "lib" / "xhci").mkdir(parents=True)
             (root / "user" / "drivers").mkdir(parents=True)
             (root / "kernel" / "trap" / "trap.c").write_text("", encoding="ascii")
             (root / "servers" / "vfs" / "vfs_core.c").write_text("", encoding="ascii")
@@ -69,9 +71,12 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "virtio" / "virtio_rng.c").write_text("", encoding="ascii")
             (root / "lib" / "pcie" / "pcie.c").write_text("", encoding="ascii")
             (root / "lib" / "nvme" / "nvme.c").write_text("", encoding="ascii")
+            (root / "lib" / "ahci" / "ahci.c").write_text("", encoding="ascii")
             (root / "lib" / "spi" / "sd_spi.c").write_text("", encoding="ascii")
             (root / "lib" / "net_hw" / "cadence_gem.c").write_text("", encoding="ascii")
+            (root / "lib" / "xhci" / "xhci.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "virtio_rngd.c").write_text("", encoding="ascii")
+            (root / "user" / "drivers" / "xhcid.c").write_text("", encoding="ascii")
 
             k_obj = build / "CMakeFiles" / "micros.dir" / "kernel" / "trap" / "trap.c.obj"
             s_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "vfs_core.c.obj"
@@ -79,10 +84,13 @@ class CollectTargetObjectsTest(unittest.TestCase):
             v_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "virtio" / "virtio_blk.c.obj"
             pcie_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "pcie" / "pcie.c.obj"
             nvme_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "nvme" / "nvme.c.obj"
+            ahci_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "ahci" / "ahci.c.obj"
             spi_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "spi" / "sd_spi.c.obj"
             gem_obj = build / "CMakeFiles" / "micros_net_service.dir" / "lib" / "net_hw" / "cadence_gem.c.obj"
             rng_lib_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "lib" / "virtio" / "virtio_rng.c.obj"
             rng_hosted_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "user" / "drivers" / "virtio_rngd.c.obj"
+            xhci_lib_obj = build / "CMakeFiles" / "micros_xhcid.dir" / "lib" / "xhci" / "xhci.c.obj"
+            xhci_hosted_obj = build / "CMakeFiles" / "micros_xhcid.dir" / "user" / "drivers" / "xhcid.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
             app_obj = build / "CMakeFiles" / "micros_posix_net_utils.dir" / "user" / "posix_net_utils" / "u.c.obj"
             for path in (
@@ -92,10 +100,13 @@ class CollectTargetObjectsTest(unittest.TestCase):
                 v_obj,
                 pcie_obj,
                 nvme_obj,
+                ahci_obj,
                 spi_obj,
                 gem_obj,
                 rng_lib_obj,
                 rng_hosted_obj,
+                xhci_lib_obj,
+                xhci_hosted_obj,
                 stale_obj,
                 app_obj,
             ):
@@ -105,7 +116,19 @@ class CollectTargetObjectsTest(unittest.TestCase):
             found = check_no_libcalls.collect_target_objects(build, root)
             self.assertEqual(
                 found,
-                [k_obj, v_obj, pcie_obj, nvme_obj, spi_obj, gem_obj, s_obj, vm_obj, rng_lib_obj],
+                [
+                    k_obj,
+                    v_obj,
+                    pcie_obj,
+                    nvme_obj,
+                    ahci_obj,
+                    spi_obj,
+                    gem_obj,
+                    s_obj,
+                    vm_obj,
+                    rng_lib_obj,
+                    xhci_lib_obj,
+                ],
             )
 
 

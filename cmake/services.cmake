@@ -488,6 +488,7 @@ if(
             lib/virtio/virtio_blk.c
             lib/pcie/pcie.c
             lib/nvme/nvme.c
+            lib/ahci/ahci.c
             lib/spi/sifive_spi.c
             lib/spi/sd_spi.c
             servers/blk/blk_core.c
@@ -568,7 +569,9 @@ if(
             micros_net_service micros-net-service
             ${MICROS_NET_CORE_SOURCES}
             lib/virtio/virtio_net.c
+            lib/pcie/pcie.c
             lib/net_hw/cadence_gem.c
+            lib/net_hw/e1000.c
             servers/net/net_service.c
         )
         target_compile_options(micros_net_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)

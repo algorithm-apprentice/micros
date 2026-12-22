@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/ahci/ahci.h"
 #include "lib/nvme/nvme.h"
 #include "lib/pcie/pcie.h"
 #include "lib/spi/sd_spi.h"
@@ -35,17 +36,21 @@ enum blk_hw_kind {
     BLK_HW_VIRTIO = 1,
     BLK_HW_NVME = 2,
     BLK_HW_SD_SPI = 3,
+    BLK_HW_AHCI = 4,
 };
 
 union blk_dma_pool {
     struct virtio_blk_dma virtio;
     struct nvme_dma nvme;
+    struct ahci_dma ahci;
 };
 
 _Static_assert(
     NVME_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
-        && NVME_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
-    "NVMe DMA page count must fit blk_dma_region and pin batch"
+        && NVME_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX
+        && AHCI_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
+        && AHCI_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
+    "NVMe and AHCI DMA page counts must fit blk_dma_region and pin batch"
 );
 
 static struct blk_state blk_state;
@@ -55,12 +60,15 @@ static uint8_t blk_dma_raw[sizeof(union blk_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
 static enum blk_hw_kind blk_hw_kind;
 static struct virtio_blk_dma *blk_virtio_dma;
 static struct nvme_dma *blk_nvme_dma;
+static struct ahci_dma *blk_ahci_dma;
 static struct virtio_dma_region blk_dma_region;
 static struct virtio_mmio_ops blk_mmio_ops;
 static struct nvme_mmio_ops blk_nvme_ops;
+static struct ahci_mmio_ops blk_ahci_ops;
 static struct spi_mmio_ops blk_spi_ops;
 static struct virtio_blk_device blk_virtio_dev;
 static struct nvme_device blk_nvme_dev;
+static struct ahci_device blk_ahci_dev;
 static struct sd_spi_device blk_sd_dev;
 
 static void blk_svc_clear(void *dst, size_t len)
@@ -442,7 +450,7 @@ static bool blk_hw_probe_nvme(
         blk_pcie_ecam_close(&ecam_ctx);
         return false;
     }
-    mmio_cursor = bus_info.mmio32_base;
+    mmio_cursor = pcie_bdf_mmio32_slot(&bus_info, &nvme_pci);
     if (!pcie_assign_bar0_and_enable(&p_ops, &bus_info, &mmio_cursor, &nvme_pci, true)) {
         blk_pcie_ecam_close(&ecam_ctx);
         return false;
@@ -491,6 +499,116 @@ static bool blk_hw_probe_nvme(
     ) {
         blk_hw_kind = BLK_HW_NVME;
         *info_out = blk_nvme_dev.info;
+        return true;
+    }
+    (void)micros_runtime_device_mmio_unmap(bar_va);
+    (void)micros_runtime_device_dma_unpin(blk_dma_region.va_base, blk_dma_region.page_count);
+    return false;
+}
+
+static bool blk_hw_probe_ahci(
+    const struct device_slot_snapshot *snap,
+    struct blk_device_info *info_out
+)
+{
+    const struct device_slot_entry *ecam = NULL;
+    const struct device_slot_entry *mmio = NULL;
+    struct blk_pcie_ecam_ctx ecam_ctx;
+    struct pcie_ops p_ops;
+    struct pcie_bus_info bus_info;
+    struct pcie_device_info ahci_pci;
+    uint64_t mmio_cursor;
+    struct device_mmio_map_request req;
+    uint64_t bar_va = 0U;
+
+    for (uint32_t i = 0U; i < snap->slot_count; ++i) {
+        if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
+            ecam = &snap->slots[i];
+        } else if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
+            mmio = &snap->slots[i];
+        }
+    }
+    if (ecam == NULL || mmio == NULL) {
+        return false;
+    }
+
+    blk_svc_clear(&bus_info, sizeof(bus_info));
+    bus_info.ecam_base = ecam->physical_base;
+    bus_info.ecam_size = ecam->length;
+    bus_info.mmio32_base = mmio->physical_base;
+    bus_info.mmio32_size = mmio->length;
+    bus_info.bus_start = (uint8_t)(mmio->aux & 0xffU);
+    bus_info.bus_end = (uint8_t)((mmio->aux >> 8) & 0xffU);
+    bus_info.intx_irqs[0] = ecam->aux & 0xffU;
+    bus_info.intx_irqs[1] = (ecam->aux >> 8) & 0xffU;
+    bus_info.intx_irqs[2] = (ecam->aux >> 16) & 0xffU;
+    bus_info.intx_irqs[3] = (ecam->aux >> 24) & 0xffU;
+
+    blk_svc_clear(&ecam_ctx, sizeof(ecam_ctx));
+    ecam_ctx.ecam_base = bus_info.ecam_base;
+    ecam_ctx.ecam_size = bus_info.ecam_size;
+    ecam_ctx.bus_start = bus_info.bus_start;
+    p_ops = (struct pcie_ops){
+        .context = &ecam_ctx,
+        .cfg_read32 = blk_pcie_cfg_read32,
+        .cfg_write32 = blk_pcie_cfg_write32,
+    };
+
+    if (!pcie_find_class(
+            &p_ops, &bus_info,
+            PCIE_CLASS_MASS_STORAGE, PCIE_SUBCLASS_SATA, PCIE_PROGIF_AHCI,
+            &ahci_pci
+        )) {
+        blk_pcie_ecam_close(&ecam_ctx);
+        return false;
+    }
+    mmio_cursor = pcie_bdf_mmio32_slot(&bus_info, &ahci_pci);
+    if (!pcie_assign_bar_and_enable(&p_ops, &bus_info, &mmio_cursor, &ahci_pci, 5U, true)) {
+        blk_pcie_ecam_close(&ecam_ctx);
+        return false;
+    }
+    blk_pcie_ecam_close(&ecam_ctx);
+
+    /* Map AHCI ABAR (BAR5) with kernel crash quiesce asserting GHC.HR to halt DMA on crash. */
+    blk_svc_clear(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = ahci_pci.bar0_base;
+    req.length = ahci_pci.bar0_size;
+    req.quiesce_offset = AHCI_REG_GHC;
+    req.quiesce_value = AHCI_GHC_AE | AHCI_GHC_HR;
+    if (micros_runtime_device_mmio_map(&req, &bar_va) != SYSCALL_ABI_OK || bar_va == 0U) {
+        return false;
+    }
+
+    blk_ahci_dma = (struct ahci_dma *)virtio_align_page(blk_dma_raw);
+    blk_svc_clear(&blk_dma_region, sizeof(blk_dma_region));
+    blk_dma_region.va_base = (uintptr_t)blk_ahci_dma;
+    blk_dma_region.page_count = sizeof(*blk_ahci_dma) / VIRTIO_DMA_PAGE_SIZE;
+    if (
+        micros_runtime_device_dma_pin(
+            blk_dma_region.va_base, blk_dma_region.page_count, blk_dma_region.pas
+        ) != SYSCALL_ABI_OK
+    ) {
+        (void)micros_runtime_device_mmio_unmap(bar_va);
+        return false;
+    }
+
+    blk_ahci_ops = (struct ahci_mmio_ops){
+        .context = &blk_dma_region,
+        .read32 = virtio_user_mmio_read32,
+        .write32 = virtio_user_mmio_write32,
+        .fence = virtio_user_fence,
+        .virt_to_phys = virtio_user_virt_to_phys,
+        .now_ms = blk_nvme_now_ms,
+    };
+    if (
+        ahci_init(
+            &blk_ahci_dev, blk_ahci_dma, &blk_ahci_ops,
+            (uintptr_t)bar_va, (uint32_t)ahci_pci.bar0_size, ahci_pci.irq_source
+        )
+    ) {
+        blk_hw_kind = BLK_HW_AHCI;
+        *info_out = blk_ahci_dev.info;
         return true;
     }
     (void)micros_runtime_device_mmio_unmap(bar_va);
@@ -631,6 +749,9 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
     if (blk_hw_probe_nvme(&snap, info_out)) {
         return true;
     }
+    if (blk_hw_probe_ahci(&snap, info_out)) {
+        return true;
+    }
     return blk_hw_probe_sd_spi(&snap, info_out);
 }
 
@@ -651,6 +772,9 @@ static bool blk_backend_hw_read(
     }
     if (blk_hw_kind == BLK_HW_NVME) {
         return nvme_read(&blk_nvme_dev, &blk_nvme_ops, lba, sector_count, dst);
+    }
+    if (blk_hw_kind == BLK_HW_AHCI) {
+        return ahci_read(&blk_ahci_dev, &blk_ahci_ops, lba, sector_count, dst);
     }
     if (blk_hw_kind == BLK_HW_SD_SPI) {
         return sd_spi_read(&blk_sd_dev, &blk_spi_ops, lba, sector_count, dst);
@@ -687,6 +811,9 @@ static bool blk_backend_hw_write(
     if (blk_hw_kind == BLK_HW_NVME) {
         return nvme_write(&blk_nvme_dev, &blk_nvme_ops, lba, sector_count, src);
     }
+    if (blk_hw_kind == BLK_HW_AHCI) {
+        return ahci_write(&blk_ahci_dev, &blk_ahci_ops, lba, sector_count, src);
+    }
     if (blk_hw_kind == BLK_HW_SD_SPI) {
         return sd_spi_write(&blk_sd_dev, &blk_spi_ops, lba, sector_count, src);
     }
@@ -704,6 +831,9 @@ static bool blk_backend_hw_flush(void *context)
     (void)context;
     if (blk_hw_kind == BLK_HW_NVME) {
         return nvme_flush(&blk_nvme_dev, &blk_nvme_ops);
+    }
+    if (blk_hw_kind == BLK_HW_AHCI) {
+        return ahci_flush(&blk_ahci_dev, &blk_ahci_ops);
     }
     if (blk_hw_kind == BLK_HW_SD_SPI) {
         return sd_spi_flush(&blk_sd_dev, &blk_spi_ops);
@@ -740,14 +870,12 @@ void micros_service_main(void)
     ) {
         __builtin_trap();
     }
-    if (
-        MICROS_BLK_CONFIGURED_DS_SERVICE_ID != 0
-        && MICROS_BLK_CONFIGURED_DS_SERVICE_ID
-            <= micros_bootstrap_service_config.service_count
-    ) {
+#if MICROS_BLK_CONFIGURED_DS_SERVICE_ID != 0
+    if (MICROS_BLK_CONFIGURED_DS_SERVICE_ID <= micros_bootstrap_service_config.service_count) {
         ds_endpoint = micros_bootstrap_service_config
             .services[MICROS_BLK_CONFIGURED_DS_SERVICE_ID - 1].endpoint;
     }
+#endif
     if (!blk_svc_publish_ds(ds_endpoint)) {
         __builtin_trap();
     }

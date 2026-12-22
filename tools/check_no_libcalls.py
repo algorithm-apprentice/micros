@@ -13,9 +13,10 @@ FUNC_HEADER_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:")
 CALL_RELOC_RE = re.compile(r"\bR_RISCV_CALL(?:_PLT)?\s+([A-Za-z0-9_.$]+)\s*$")
 TARGET_SUBTREES = (
     ("micros.dir", ("arch", "kernel", "lib")),
-    ("micros_*_service.dir", ("servers", "lib/virtio", "lib/pcie", "lib/nvme", "lib/spi", "lib/net_hw")),
+    ("micros_*_service.dir", ("servers", "lib/virtio", "lib/pcie", "lib/nvme", "lib/ahci", "lib/spi", "lib/net_hw")),
     ("micros_vm_server.dir", ("servers", "lib/virtio")),
     ("micros_virtio_rngd.dir", ("lib/virtio",)),
+    ("micros_xhcid.dir", ("lib/xhci",)),
 )
 
 

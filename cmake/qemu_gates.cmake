@@ -937,6 +937,19 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
         USES_TERMINAL
     )
     add_custom_target(
+        test-qemu-ahci-ext2-root
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --os-image "${MICROS_NETBSD_OS_ROOT_IMAGE}"
+            --ahci
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros build-netbsd-os-image
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+    add_custom_target(
         test-qemu-sifive-u-ext2-root
         COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_ext2_root.py"

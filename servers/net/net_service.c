@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 #include "lib/net_hw/cadence_gem.h"
+#include "lib/net_hw/e1000.h"
+#include "lib/pcie/pcie.h"
 #include "lib/virtio/virtio_mmio_user.h"
 #include "lib/virtio/virtio_net.h"
 #include "micros/bootstrap.h"
@@ -45,17 +47,21 @@ enum net_hw_kind {
     NET_HW_NONE = 0,
     NET_HW_VIRTIO = 1,
     NET_HW_GEM = 2,
+    NET_HW_E1000 = 3,
 };
 
 union net_dma_pool {
     struct virtio_net_dma virtio;
     struct cadence_gem_dma gem;
+    struct e1000_dma e1000;
 };
 
 _Static_assert(
     CADENCE_GEM_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
-        && CADENCE_GEM_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
-    "Cadence GEM DMA page count must fit net_dma_region and pin batch"
+        && CADENCE_GEM_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX
+        && E1000_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
+        && E1000_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
+    "Cadence GEM and e1000 DMA page counts must fit net_dma_region and pin batch"
 );
 
 static uint8_t net_rx_frame_buf[NET_ETH_FRAME_MAX];
@@ -64,11 +70,14 @@ static uint8_t net_dma_raw[sizeof(union net_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
 static enum net_hw_kind net_hw_kind;
 static struct virtio_net_dma *net_virtio_dma;
 static struct cadence_gem_dma *net_gem_dma;
+static struct e1000_dma *net_e1000_dma;
 static struct virtio_dma_region net_dma_region;
 static struct virtio_mmio_ops net_mmio_ops;
 static struct cadence_gem_ops net_gem_ops;
+static struct e1000_ops net_e1000_ops;
 static struct virtio_net_device net_virtio_dev;
 static struct cadence_gem_device net_gem_dev;
+static struct e1000_device net_e1000_dev;
 
 static uint16_t net_bswap16(uint16_t v)
 {
@@ -181,6 +190,228 @@ static enum net_hw_probe_status net_hw_probe_gem(
     return saw_error ? NET_HW_PROBE_ERROR : NET_HW_PROBE_NONE;
 }
 
+struct net_pcie_ecam_ctx {
+    uint64_t ecam_base;
+    uint64_t ecam_size;
+    uint8_t bus_start;
+    uint64_t mapped_va;
+    uint64_t mapped_pa;
+};
+
+static void net_pcie_ecam_close(struct net_pcie_ecam_ctx *ctx)
+{
+    if (ctx->mapped_va != 0U) {
+        (void)micros_runtime_device_mmio_unmap(ctx->mapped_va);
+        ctx->mapped_va = 0U;
+        ctx->mapped_pa = 0U;
+    }
+}
+
+static bool net_pcie_ecam_map_bdf(
+    struct net_pcie_ecam_ctx *ctx,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func
+)
+{
+    uint64_t rel_bus;
+    uint64_t offset;
+    uint64_t page_pa;
+    struct device_mmio_map_request req;
+    uint64_t va = 0U;
+
+    if (bus < ctx->bus_start || dev >= PCIE_MAX_DEVICES || func >= PCIE_MAX_FUNCTIONS) {
+        return false;
+    }
+    rel_bus = (uint64_t)(bus - ctx->bus_start);
+    offset = (rel_bus << 20) | ((uint64_t)dev << 15) | ((uint64_t)func << 12);
+    if (offset >= ctx->ecam_size || ctx->ecam_size - offset < PCIE_CONFIG_PAGE_SIZE) {
+        return false;
+    }
+    page_pa = ctx->ecam_base + offset;
+    if (ctx->mapped_va != 0U && ctx->mapped_pa == page_pa) {
+        return true;
+    }
+    net_pcie_ecam_close(ctx);
+    net_zero(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = page_pa;
+    req.length = PCIE_CONFIG_PAGE_SIZE;
+    req.quiesce_offset = DEVICE_QUIESCE_NONE;
+    if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+        return false;
+    }
+    ctx->mapped_va = va;
+    ctx->mapped_pa = page_pa;
+    return true;
+}
+
+static uint32_t net_pcie_cfg_read32(
+    void *context,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func,
+    uint16_t reg
+)
+{
+    struct net_pcie_ecam_ctx *ctx = (struct net_pcie_ecam_ctx *)context;
+
+    if ((reg & 3U) != 0U || reg >= PCIE_CONFIG_PAGE_SIZE) {
+        return UINT32_C(0xffffffff);
+    }
+    if (!net_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
+        return UINT32_C(0xffffffff);
+    }
+    virtio_user_fence(NULL);
+    {
+        uint32_t v = virtio_user_mmio_read32(NULL, (uintptr_t)ctx->mapped_va, reg);
+
+        virtio_user_fence(NULL);
+        return v;
+    }
+}
+
+static void net_pcie_cfg_write32(
+    void *context,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func,
+    uint16_t reg,
+    uint32_t value
+)
+{
+    struct net_pcie_ecam_ctx *ctx = (struct net_pcie_ecam_ctx *)context;
+
+    if ((reg & 3U) != 0U || reg >= PCIE_CONFIG_PAGE_SIZE) {
+        return;
+    }
+    if (!net_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
+        return;
+    }
+    virtio_user_fence(NULL);
+    virtio_user_mmio_write32(NULL, (uintptr_t)ctx->mapped_va, reg, value);
+    virtio_user_fence(NULL);
+}
+
+static enum net_hw_probe_status net_hw_probe_e1000(
+    const struct device_slot_snapshot *snap,
+    struct net_device_info *info_out
+)
+{
+    const struct device_slot_entry *ecam = NULL;
+    const struct device_slot_entry *mmio = NULL;
+    struct net_pcie_ecam_ctx ecam_ctx;
+    struct pcie_ops p_ops;
+    struct pcie_bus_info bus_info;
+    struct pcie_device_info nic_pci;
+    uint64_t mmio_cursor;
+    struct device_mmio_map_request req;
+    uint64_t bar_va = 0U;
+
+    for (uint32_t i = 0U; i < snap->slot_count; ++i) {
+        if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
+            ecam = &snap->slots[i];
+        } else if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
+            mmio = &snap->slots[i];
+        }
+    }
+    if (ecam == NULL || mmio == NULL) {
+        return NET_HW_PROBE_NONE;
+    }
+
+    net_zero(&bus_info, sizeof(bus_info));
+    bus_info.ecam_base = ecam->physical_base;
+    bus_info.ecam_size = ecam->length;
+    bus_info.mmio32_base = mmio->physical_base;
+    bus_info.mmio32_size = mmio->length;
+    bus_info.bus_start = (uint8_t)(mmio->aux & 0xffU);
+    bus_info.bus_end = (uint8_t)((mmio->aux >> 8) & 0xffU);
+    bus_info.intx_irqs[0] = ecam->aux & 0xffU;
+    bus_info.intx_irqs[1] = (ecam->aux >> 8) & 0xffU;
+    bus_info.intx_irqs[2] = (ecam->aux >> 16) & 0xffU;
+    bus_info.intx_irqs[3] = (ecam->aux >> 24) & 0xffU;
+
+    net_zero(&ecam_ctx, sizeof(ecam_ctx));
+    ecam_ctx.ecam_base = bus_info.ecam_base;
+    ecam_ctx.ecam_size = bus_info.ecam_size;
+    ecam_ctx.bus_start = bus_info.bus_start;
+    p_ops = (struct pcie_ops){
+        .context = &ecam_ctx,
+        .cfg_read32 = net_pcie_cfg_read32,
+        .cfg_write32 = net_pcie_cfg_write32,
+    };
+
+    if (
+        !pcie_find_class(
+            &p_ops, &bus_info,
+            PCIE_CLASS_NETWORK, PCIE_SUBCLASS_ETHERNET, PCIE_PROGIF_ETHERNET,
+            &nic_pci
+        )
+        || nic_pci.vendor_id != E1000_VENDOR_INTEL
+    ) {
+        net_pcie_ecam_close(&ecam_ctx);
+        return NET_HW_PROBE_NONE;
+    }
+    mmio_cursor = pcie_bdf_mmio32_slot(&bus_info, &nic_pci);
+    if (!pcie_assign_bar0_and_enable(&p_ops, &bus_info, &mmio_cursor, &nic_pci, false)) {
+        net_pcie_ecam_close(&ecam_ctx);
+        return NET_HW_PROBE_ERROR;
+    }
+    net_pcie_ecam_close(&ecam_ctx);
+
+    if (nic_pci.bar0_size < E1000_MIN_BAR_SIZE) {
+        return NET_HW_PROBE_ERROR;
+    }
+    net_zero(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = nic_pci.bar0_base;
+    req.length = nic_pci.bar0_size;
+    /* CTRL.RST performs full 82540EM reset halting both RX & TX DMA and masking IMS. */
+    req.quiesce_offset = E1000_REG_CTRL;
+    req.quiesce_value = E1000_CTRL_RST;
+    if (micros_runtime_device_mmio_map(&req, &bar_va) != SYSCALL_ABI_OK || bar_va == 0U) {
+        return NET_HW_PROBE_ERROR;
+    }
+
+    net_e1000_dma = (struct e1000_dma *)virtio_align_page(net_dma_raw);
+    net_zero(&net_dma_region, sizeof(net_dma_region));
+    net_dma_region.va_base = (uintptr_t)net_e1000_dma;
+    net_dma_region.page_count = sizeof(*net_e1000_dma) / VIRTIO_DMA_PAGE_SIZE;
+    if (
+        micros_runtime_device_dma_pin(
+            net_dma_region.va_base, net_dma_region.page_count, net_dma_region.pas
+        ) != SYSCALL_ABI_OK
+    ) {
+        (void)micros_runtime_device_mmio_unmap(bar_va);
+        return NET_HW_PROBE_ERROR;
+    }
+
+    net_e1000_ops = (struct e1000_ops){
+        .context = &net_dma_region,
+        .read32 = virtio_user_mmio_read32,
+        .write32 = virtio_user_mmio_write32,
+        .fence = virtio_user_fence,
+        .virt_to_phys = virtio_user_virt_to_phys,
+    };
+    if (
+        e1000_init(
+            &net_e1000_dev,
+            net_e1000_dma,
+            &net_e1000_ops,
+            (uintptr_t)bar_va,
+            (uint32_t)nic_pci.bar0_size,
+            nic_pci.irq_source
+        )
+    ) {
+        net_hw_kind = NET_HW_E1000;
+        *info_out = net_e1000_dev.info;
+        return NET_HW_PROBE_FOUND;
+    }
+    (void)micros_runtime_device_mmio_unmap(bar_va);
+    (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
+    return NET_HW_PROBE_ERROR;
+}
+
 static bool net_hw_probe_and_init(struct net_device_info *info_out)
 {
     struct device_slot_snapshot snap;
@@ -276,6 +507,14 @@ static bool net_hw_probe_and_init(struct net_device_info *info_out)
     if (gem_status == NET_HW_PROBE_ERROR) {
         return false;
     }
+    enum net_hw_probe_status e1000_status = net_hw_probe_e1000(&snap, info_out);
+
+    if (e1000_status == NET_HW_PROBE_FOUND) {
+        return true;
+    }
+    if (e1000_status == NET_HW_PROBE_ERROR) {
+        return false;
+    }
     return !saw_error;
 }
 
@@ -284,6 +523,9 @@ static bool net_hw_tx_frame(void *ctx, const uint8_t *frame, size_t len)
     (void)ctx;
     if (net_hw_kind == NET_HW_GEM) {
         return cadence_gem_transmit(&net_gem_dev, &net_gem_ops, frame, len);
+    }
+    if (net_hw_kind == NET_HW_E1000) {
+        return e1000_transmit(&net_e1000_dev, &net_e1000_ops, frame, len);
     }
     return net_hw_kind == NET_HW_VIRTIO
         && virtio_net_transmit(&net_virtio_dev, &net_mmio_ops, frame, len);
@@ -427,6 +669,20 @@ static bool net_svc_drain_rx(void)
                 continue;
             }
             if (st != CADENCE_GEM_RX_OK) {
+                return false;
+            }
+        } else if (net_hw_kind == NET_HW_E1000) {
+            enum e1000_rx_status st = e1000_receive(
+                &net_e1000_dev, &net_e1000_ops, net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
+            );
+
+            if (st == E1000_RX_EMPTY) {
+                return false;
+            }
+            if (st == E1000_RX_TOO_LARGE || st == E1000_RX_DROPPED) {
+                continue;
+            }
+            if (st != E1000_RX_OK) {
                 return false;
             }
         } else {
@@ -778,7 +1034,7 @@ void micros_service_main(void)
     if (dev_info.irq_source != 0U) {
         (void)micros_runtime_irq_register(
             dev_info.irq_source,
-            IRQ_FLAG_EXCLUSIVE,
+            net_hw_kind == NET_HW_E1000 ? IRQ_FLAG_SHARED : IRQ_FLAG_EXCLUSIVE,
             UINT64_C(1) << KERNEL_EVENT_IRQ_SHIFT,
             &irq_hook
         );
@@ -844,10 +1100,14 @@ void micros_service_main(void)
                 if ((events & KERNEL_EVENT_IRQ_MASK) != 0U) {
                     if (net_hw_kind == NET_HW_GEM) {
                         cadence_gem_ack_irq(&net_gem_dev, &net_gem_ops);
+                    } else if (net_hw_kind == NET_HW_E1000) {
+                        e1000_ack_irq(&net_e1000_dev, &net_e1000_ops);
                     }
                     net_svc_drain_rx();
                     if (net_hw_kind == NET_HW_GEM) {
                         cadence_gem_ack_irq(&net_gem_dev, &net_gem_ops);
+                    } else if (net_hw_kind == NET_HW_E1000) {
+                        e1000_ack_irq(&net_e1000_dev, &net_e1000_ops);
                     }
                     if (irq_hook != IRQ_HOOK_NONE) {
                         (void)micros_runtime_irq_reenable(irq_hook);

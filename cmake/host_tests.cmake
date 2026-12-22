@@ -2165,6 +2165,22 @@ add_executable(
     tests/host/pcie_nvme_test.c
 )
 add_executable(
+    ahci_test
+    lib/pcie/pcie.c
+    lib/ahci/ahci.c
+    tests/host/ahci_test.c
+)
+add_executable(
+    e1000_test
+    lib/net_hw/e1000.c
+    tests/host/e1000_test.c
+)
+add_executable(
+    xhci_test
+    lib/xhci/xhci.c
+    tests/host/xhci_test.c
+)
+add_executable(
     goldfish_rtc_test
     lib/rtc/goldfish_rtc.c
     tests/host/goldfish_rtc_test.c
@@ -2477,6 +2493,9 @@ foreach(
         grant_ext_test
         blk_control_test
         pcie_nvme_test
+        ahci_test
+        e1000_test
+        xhci_test
         goldfish_rtc_test
         pci_bus_test
         mib_core_test
@@ -2576,6 +2595,9 @@ add_test(NAME ipc-filter COMMAND ipc_filter_test)
 add_test(NAME grant-ext COMMAND grant_ext_test)
 add_test(NAME blk-control COMMAND blk_control_test)
 add_test(NAME pcie-nvme COMMAND pcie_nvme_test)
+add_test(NAME ahci-core COMMAND ahci_test)
+add_test(NAME e1000-core COMMAND e1000_test)
+add_test(NAME xhci-core COMMAND xhci_test)
 add_test(NAME goldfish-rtc COMMAND goldfish_rtc_test)
 add_test(NAME pci-bus COMMAND pci_bus_test)
 add_test(NAME mib-core COMMAND mib_core_test)
@@ -2655,6 +2677,9 @@ add_dependencies(
     grant_ext_test
     blk_control_test
     pcie_nvme_test
+    ahci_test
+    e1000_test
+    xhci_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test
@@ -2733,6 +2758,9 @@ add_dependencies(
     grant_ext_test
     blk_control_test
     pcie_nvme_test
+    ahci_test
+    e1000_test
+    xhci_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test

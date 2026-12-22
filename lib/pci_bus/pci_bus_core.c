@@ -263,8 +263,17 @@ int32_t pci_bus_enable_bar0(
         return PCI_BUS_ERR_NOENT;
     }
     if (!slot->bar0_assigned) {
-        if (!pcie_assign_bar0_and_enable(ops, &st->bus_info, &st->mmio32_cursor, &slot->hw, false)) {
+        uint64_t slot_cursor = pcie_bdf_mmio32_slot(&st->bus_info, &slot->hw);
+        uint64_t *cursor_ptr = (st->bus_info.mmio32_size >= UINT64_C(0x10000000)
+                                && slot_cursor != 0U)
+            ? &slot_cursor
+            : &st->mmio32_cursor;
+
+        if (!pcie_assign_bar0_and_enable(ops, &st->bus_info, cursor_ptr, &slot->hw, false)) {
             return PCI_BUS_ERR_NODEV;
+        }
+        if (cursor_ptr == &slot_cursor && slot_cursor > st->mmio32_cursor) {
+            st->mmio32_cursor = slot_cursor;
         }
         slot->bar0_assigned = true;
     }
