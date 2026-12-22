@@ -65,6 +65,7 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "xhci").mkdir(parents=True)
             (root / "lib" / "fb").mkdir(parents=True)
             (root / "lib" / "fs").mkdir(parents=True)
+            (root / "lib" / "p9").mkdir(parents=True)
             (root / "user" / "drivers").mkdir(parents=True)
             (root / "kernel" / "trap" / "trap.c").write_text("", encoding="ascii")
             (root / "servers" / "vfs" / "vfs_core.c").write_text("", encoding="ascii")
@@ -72,6 +73,7 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "virtio" / "virtio_blk.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_rng.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_input.c").write_text("", encoding="ascii")
+            (root / "lib" / "virtio" / "virtio_9p.c").write_text("", encoding="ascii")
             (root / "lib" / "pcie" / "pcie.c").write_text("", encoding="ascii")
             (root / "lib" / "nvme" / "nvme.c").write_text("", encoding="ascii")
             (root / "lib" / "ahci" / "ahci.c").write_text("", encoding="ascii")
@@ -82,6 +84,9 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "lib" / "fs" / "iso9660.c").write_text("", encoding="ascii")
             (root / "lib" / "fs" / "memfs.c").write_text("", encoding="ascii")
             (root / "lib" / "fs" / "ext2_fs.c").write_text("", encoding="ascii")
+            (root / "lib" / "fs" / "vfat_fs.c").write_text("", encoding="ascii")
+            (root / "lib" / "fs" / "p9_fs.c").write_text("", encoding="ascii")
+            (root / "lib" / "p9" / "p9_wire.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "virtio_rngd.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "xhcid.c").write_text("", encoding="ascii")
 
@@ -103,6 +108,10 @@ class CollectTargetObjectsTest(unittest.TestCase):
             iso_lib_obj = build / "CMakeFiles" / "micros_iso9660d.dir" / "lib" / "fs" / "iso9660.c.obj"
             mem_lib_obj = build / "CMakeFiles" / "micros_memfsd.dir" / "lib" / "fs" / "memfs.c.obj"
             e2_lib_obj = build / "CMakeFiles" / "micros_ext2fsd.dir" / "lib" / "fs" / "ext2_fs.c.obj"
+            vfat_lib_obj = build / "CMakeFiles" / "micros_vfatd.dir" / "lib" / "fs" / "vfat_fs.c.obj"
+            p9_fs_obj = build / "CMakeFiles" / "micros_p9fsd.dir" / "lib" / "fs" / "p9_fs.c.obj"
+            p9_wire_obj = build / "CMakeFiles" / "micros_p9fsd.dir" / "lib" / "p9" / "p9_wire.c.obj"
+            p9_v9p_obj = build / "CMakeFiles" / "micros_p9fsd.dir" / "lib" / "virtio" / "virtio_9p.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
             app_obj = build / "CMakeFiles" / "micros_posix_net_utils.dir" / "user" / "posix_net_utils" / "u.c.obj"
             for path in (
@@ -124,6 +133,10 @@ class CollectTargetObjectsTest(unittest.TestCase):
                 iso_lib_obj,
                 mem_lib_obj,
                 e2_lib_obj,
+                vfat_lib_obj,
+                p9_fs_obj,
+                p9_wire_obj,
+                p9_v9p_obj,
                 stale_obj,
                 app_obj,
             ):
@@ -150,6 +163,10 @@ class CollectTargetObjectsTest(unittest.TestCase):
                     iso_lib_obj,
                     mem_lib_obj,
                     e2_lib_obj,
+                    vfat_lib_obj,
+                    p9_fs_obj,
+                    p9_wire_obj,
+                    p9_v9p_obj,
                 ],
             )
 

@@ -467,6 +467,8 @@ def assemble_netbsd_os_tree(
         ("iso9660d.elf", "sbin/iso9660d", 0o755),
         ("memfsd.elf", "sbin/memfsd", 0o755),
         ("ext2fsd.elf", "sbin/ext2fsd", 0o755),
+        ("vfatd.elf", "sbin/vfatd", 0o755),
+        ("p9fsd.elf", "sbin/p9fsd", 0o755),
         ("ldso.elf", "lib/ld.so", 0o755),
         ("ps.elf", "bin/ps", 0o755),
     )

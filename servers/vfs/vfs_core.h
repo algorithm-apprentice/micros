@@ -16,7 +16,16 @@
 #include "micros/container.h"
 #include "micros/endpoint.h"
 #include "micros/ext2.h"
+#ifndef MICROS_VFS_BUILTIN_SECONDARY_FS
+#ifdef MICROS_BUILD_FULL_OS
+#define MICROS_VFS_BUILTIN_SECONDARY_FS 0
+#else
+#define MICROS_VFS_BUILTIN_SECONDARY_FS 1
+#endif
+#endif
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 #include "micros/fat32.h"
+#endif
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/lockstat.h"
@@ -55,8 +64,8 @@ enum {
     VFS_MOUNT_CAPACITY = 16,
     VFS_TMPFS_CAPACITY = 4,
     VFS_TMPFS_INODE_CAPACITY = 128,
-    VFS_TMPFS_DIRENT_CAPACITY = 256,
-    VFS_TMPFS_BLOCK_CAPACITY = 128,
+    VFS_TMPFS_DIRENT_CAPACITY = 128,
+    VFS_TMPFS_BLOCK_CAPACITY = 32,
     VFS_TMPFS_DIRECT_BLOCKS = 32,
     VFS_TMPFS_DEFAULT_BYTES = 65536,
     VFS_UNVEIL_ENTRY_CAPACITY = 128,
@@ -1021,6 +1030,7 @@ struct vfs_part_dev {
     uint64_t sector_count;
 };
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 struct vfs_vfat_node {
     uint8_t in_use;
     uint8_t is_dir;
@@ -1100,6 +1110,7 @@ struct vfs_9p_vol {
     char tag[P9_MOUNT_TAG_BUF];
     struct vfs_9p_node nodes[VFS_9P_NODE_CAPACITY];
 };
+#endif
 
 enum {
     VFS_VT_OUTPUT_CAPACITY = 1024,
@@ -1136,8 +1147,8 @@ struct vfs_fb_dev {
 };
 
 enum {
-    VFS_USERFS_HANDLE_CAP = 24,
-    VFS_USERFS_CWD_CAP = 8,
+    VFS_USERFS_HANDLE_CAP = 32,
+    VFS_USERFS_CWD_CAP = 12,
 };
 
 struct vfs_userfs_slot {
@@ -1273,9 +1284,11 @@ struct vfs_state {
     struct vfs_vdisk_dev vdisks[VFS_VDISK_CAPACITY];
     struct vfs_part_dev parts[VFS_PART_CAPACITY];
     struct vfs_mfs_blk_vol mfs_vols[VFS_MFS_BLK_CAPACITY];
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
     struct vfs_9p_vol p9_vols[VFS_9P_CAPACITY];
     struct vfs_vfat_vol vfat_vols[VFS_VFAT_CAPACITY];
     struct vfs_ext2_vol ext2_vols[VFS_EXT2_CAPACITY];
+#endif
     uint8_t userfs_mount_mask;
     uint8_t userfs_pad[3];
     struct vfs_userfs_slot userfs_slots[USERFS_SLOT_MAX];

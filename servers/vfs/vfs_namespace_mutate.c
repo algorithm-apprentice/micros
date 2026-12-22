@@ -2361,12 +2361,14 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
                     vfs_tmpfs_destroy_instance(state, fs_slot);
                 } else if (was_kind == VFS_MOUNT_KIND_MFS_BLK) {
                     (void)vfs_mfs_blk_unmount(state, io, fs_slot);
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
                 } else if (was_kind == VFS_MOUNT_KIND_9P) {
                     (void)vfs_9p_unmount(state, io, fs_slot);
                 } else if (was_kind == VFS_MOUNT_KIND_VFAT) {
                     (void)vfs_vfat_unmount(state, io, fs_slot);
                 } else if (was_kind == VFS_MOUNT_KIND_EXT2) {
                     (void)vfs_ext2_unmount(state, io, fs_slot);
+#endif
                 } else if (was_kind == VFS_MOUNT_KIND_USERFS) {
                     (void)vfs_userfs_unbind_mount(state, fs_slot, io);
                 }

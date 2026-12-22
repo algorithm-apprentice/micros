@@ -690,7 +690,7 @@ enum p9_decode_status p9_decode_rgetattr(
         buf, len, P9_RGETATTR, expected_tag, ecode_out
     );
     uint32_t pos = P9_HEADER_SIZE;
-    struct p9_getattr attr;
+    struct p9_qid qid;
 
     if (st != P9_DECODE_OK) {
         return st;
@@ -698,40 +698,42 @@ enum p9_decode_status p9_decode_rgetattr(
     if (len != P9_HEADER_SIZE + 153U) {
         return P9_DECODE_MALFORMED;
     }
-    attr.valid = p9_get_u64(buf + pos);
     pos += 8U;
-    if (!p9_read_qid(buf, len, &pos, &attr.qid)) {
+    if (!p9_read_qid(buf, len, &pos, &qid)) {
         return P9_DECODE_MALFORMED;
     }
-    attr.mode = p9_get_u32(buf + pos);
-    pos += 4U;
-    attr.uid = p9_get_u32(buf + pos);
-    pos += 4U;
-    attr.gid = p9_get_u32(buf + pos);
-    pos += 4U;
-    attr.nlink = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.rdev = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.size = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.blksize = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.blocks = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.atime_sec = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.atime_nsec = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.mtime_sec = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.mtime_nsec = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.ctime_sec = p9_get_u64(buf + pos);
-    pos += 8U;
-    attr.ctime_nsec = p9_get_u64(buf + pos);
     if (out != NULL) {
-        *out = attr;
+        out->valid = p9_get_u64(buf + P9_HEADER_SIZE);
+        out->qid.type = qid.type;
+        out->qid.version = qid.version;
+        out->qid.path = qid.path;
+        out->mode = p9_get_u32(buf + pos);
+        pos += 4U;
+        out->uid = p9_get_u32(buf + pos);
+        pos += 4U;
+        out->gid = p9_get_u32(buf + pos);
+        pos += 4U;
+        out->nlink = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->rdev = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->size = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->blksize = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->blocks = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->atime_sec = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->atime_nsec = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->mtime_sec = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->mtime_nsec = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->ctime_sec = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->ctime_nsec = p9_get_u64(buf + pos);
     }
     return P9_DECODE_OK;
 }
@@ -745,7 +747,6 @@ enum p9_decode_status p9_decode_rstatfs(
         buf, len, P9_RSTATFS, expected_tag, ecode_out
     );
     uint32_t pos = P9_HEADER_SIZE;
-    struct p9_statfs sf;
 
     if (st != P9_DECODE_OK) {
         return st;
@@ -753,25 +754,24 @@ enum p9_decode_status p9_decode_rstatfs(
     if (len != P9_HEADER_SIZE + 60U) {
         return P9_DECODE_MALFORMED;
     }
-    sf.type = p9_get_u32(buf + pos);
-    pos += 4U;
-    sf.bsize = p9_get_u32(buf + pos);
-    pos += 4U;
-    sf.blocks = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.bfree = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.bavail = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.files = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.ffree = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.fsid = p9_get_u64(buf + pos);
-    pos += 8U;
-    sf.namelen = p9_get_u32(buf + pos);
     if (out != NULL) {
-        *out = sf;
+        out->type = p9_get_u32(buf + pos);
+        pos += 4U;
+        out->bsize = p9_get_u32(buf + pos);
+        pos += 4U;
+        out->blocks = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->bfree = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->bavail = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->files = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->ffree = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->fsid = p9_get_u64(buf + pos);
+        pos += 8U;
+        out->namelen = p9_get_u32(buf + pos);
     }
     return P9_DECODE_OK;
 }
@@ -851,7 +851,10 @@ bool p9_readdir_next(
 )
 {
     uint32_t pos;
-    struct p9_dirent_view ev;
+    struct p9_qid qid;
+    uint64_t offset;
+    uint8_t type;
+    uint16_t name_len;
 
     if (data == NULL || cursor == NULL || entry_out == NULL || *cursor >= data_len) {
         return false;
@@ -861,20 +864,25 @@ bool p9_readdir_next(
     if (24U > data_len - pos) {
         return false;
     }
-    if (!p9_read_qid(data, data_len, &pos, &ev.qid)) {
+    if (!p9_read_qid(data, data_len, &pos, &qid)) {
         return false;
     }
-    ev.offset = p9_get_u64(data + pos);
+    offset = p9_get_u64(data + pos);
     pos += 8U;
-    ev.type = data[pos++];
-    ev.name_len = p9_get_u16(data + pos);
+    type = data[pos++];
+    name_len = p9_get_u16(data + pos);
     pos += 2U;
-    if ((uint32_t)ev.name_len > data_len - pos) {
+    if ((uint32_t)name_len > data_len - pos) {
         return false;
     }
-    ev.name = data + pos;
-    pos += ev.name_len;
+    entry_out->qid.type = qid.type;
+    entry_out->qid.version = qid.version;
+    entry_out->qid.path = qid.path;
+    entry_out->offset = offset;
+    entry_out->type = type;
+    entry_out->name_len = name_len;
+    entry_out->name = data + pos;
+    pos += name_len;
     *cursor = pos;
-    *entry_out = ev;
     return true;
 }

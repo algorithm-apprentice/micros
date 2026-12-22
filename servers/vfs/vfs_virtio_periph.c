@@ -1,6 +1,15 @@
 #include "servers/vfs/vfs_virtio_periph.h"
 
+#ifndef MICROS_VFS_BUILTIN_SECONDARY_FS
+#ifdef MICROS_BUILD_FULL_OS
+#define MICROS_VFS_BUILTIN_SECONDARY_FS 0
+#else
+#define MICROS_VFS_BUILTIN_SECONDARY_FS 1
+#endif
+#endif
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 #include "lib/virtio/virtio_9p.h"
+#endif
 #include "lib/virtio/virtio_blk.h"
 #include "lib/virtio/virtio_mmio_user.h"
 #include "lib/virtio/virtio_rng.h"
@@ -9,6 +18,7 @@
 #include "micros/runtime.h"
 #include "micros/syscall_abi.h"
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 struct vfs_p9_dma_arena {
     struct virtio_9p_queue_pool queues;
     struct virtio_9p_bounce bounce;
@@ -18,10 +28,13 @@ _Static_assert(
     sizeof(struct vfs_p9_dma_arena) == 7U * 4096U,
     "vfs_p9_dma_arena must occupy exactly 7 DMA pages"
 );
+#endif
 
 struct vfs_periph_dma_storage {
     struct virtio_rng_dma rng;
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
     struct vfs_p9_dma_arena p9;
+#endif
     struct virtio_blk_dma blks[PLATFORM_MAX_BLK_DEVICES];
 };
 
@@ -34,9 +47,12 @@ static struct vfs_periph_dma_storage *vp_dma_storage(void)
     return (struct vfs_periph_dma_storage *)virtio_align_page(vfs_periph_dma_raw);
 }
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 static struct virtio_dma_region vfs_p9_dma_region;
 static struct virtio_mmio_ops vfs_p9_mmio_ops;
 static bool vfs_p9_dma_pinned;
+static struct virtio_9p_device vfs_p9_devs[PLATFORM_MAX_P9_DEVICES];
+#endif
 
 static struct virtio_dma_region vfs_blk_dma_regions[PLATFORM_MAX_BLK_DEVICES];
 static struct virtio_mmio_ops vfs_blk_mmio_ops[PLATFORM_MAX_BLK_DEVICES];
@@ -44,7 +60,6 @@ static struct virtio_blk_device vfs_blk_devs[PLATFORM_MAX_BLK_DEVICES];
 static uint64_t vfs_blk_phys_bases[PLATFORM_MAX_BLK_DEVICES];
 static uint32_t vfs_blk_count;
 
-static struct virtio_9p_device vfs_p9_devs[PLATFORM_MAX_P9_DEVICES];
 static uint32_t vfs_p9_count;
 
 enum {
@@ -103,6 +118,7 @@ static void vp_copy_str(char *dst, size_t cap, const char *src)
     }
 }
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 static bool vp_ensure_p9_dma_pinned(void)
 {
     struct vfs_p9_dma_arena *arena = &vp_dma_storage()->p9;
@@ -127,6 +143,57 @@ static bool vp_ensure_p9_dma_pinned(void)
     vfs_p9_dma_pinned = true;
     return true;
 }
+#else
+static uint8_t vp_p9_cfg_read8(uintptr_t va, uint32_t off)
+{
+    return virtio_user_mmio_read8(NULL, va, VIRTIO_MMIO_REG_CONFIG + off);
+}
+
+static void vp_probe_p9_tag_unclaimed(
+    uintptr_t va,
+    struct platform_virtio_slot_snapshot *ss
+)
+{
+    for (uint32_t attempt = 0U; attempt < 16U; ++attempt) {
+        uint32_t gen0 = virtio_user_mmio_read32(NULL, va, VIRTIO_MMIO_REG_CONFIG_GENERATION);
+        uint32_t tlen;
+        uint32_t gen1;
+        uint8_t raw[P9_MOUNT_TAG_BUF];
+        char tag[P9_MOUNT_TAG_BUF];
+
+        virtio_user_fence(NULL);
+        tlen = (uint32_t)vp_p9_cfg_read8(va, 0U) | ((uint32_t)vp_p9_cfg_read8(va, 1U) << 8);
+        if (tlen == 0U || tlen > P9_MOUNT_TAG_MAX) {
+            virtio_user_fence(NULL);
+            gen1 = virtio_user_mmio_read32(NULL, va, VIRTIO_MMIO_REG_CONFIG_GENERATION);
+            if (gen0 == gen1) {
+                return;
+            }
+            continue;
+        }
+        for (uint32_t i = 0U; i < tlen; ++i) {
+            raw[i] = vp_p9_cfg_read8(va, 2U + i);
+        }
+        virtio_user_fence(NULL);
+        gen1 = virtio_user_mmio_read32(NULL, va, VIRTIO_MMIO_REG_CONFIG_GENERATION);
+        if (gen0 != gen1) {
+            continue;
+        }
+        vp_clear(tag, sizeof(tag));
+        for (uint32_t i = 0U; i < tlen; ++i) {
+            uint8_t ch = raw[i];
+
+            if (ch < 0x20U || ch > 0x7eU || ch == (uint8_t)'/') {
+                return;
+            }
+            tag[i] = (char)ch;
+        }
+        ss->tag_len = tlen;
+        vp_copy_str(ss->tag, sizeof(ss->tag), tag);
+        return;
+    }
+}
+#endif
 
 static void vp_ensure_probed(void)
 {
@@ -200,6 +267,12 @@ static void vp_ensure_probed(void)
         version = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VERSION);
         dev_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_DEVICE_ID);
         vendor_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VENDOR_ID);
+#if !MICROS_VFS_BUILTIN_SECONDARY_FS
+        if (magic == VIRTIO_MMIO_MAGIC && version == VIRTIO_MMIO_VERSION_MODERN
+            && dev_id == VIRTIO_DEVICE_ID_9P) {
+            vp_probe_p9_tag_unclaimed((uintptr_t)va, ss);
+        }
+#endif
         (void)micros_runtime_device_mmio_unmap(va);
 
         if (magic != VIRTIO_MMIO_MAGIC) {
@@ -224,6 +297,7 @@ static void vp_ensure_probed(void)
             dev_id == VIRTIO_DEVICE_ID_9P
             && vfs_p9_count < PLATFORM_MAX_P9_DEVICES
         ) {
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
             uint32_t idx = vfs_p9_count;
 
             if (!vp_ensure_p9_dma_pinned()) {
@@ -254,6 +328,11 @@ static void vp_ensure_probed(void)
             } else {
                 (void)micros_runtime_device_mmio_unmap(va);
             }
+#else
+            /* Leave VirtIO-9p MMIO unclaimed so RS-supervised /sbin/p9fsd can claim
+             * exclusive MMIO + 7-page DMA ownership via DEVICE_CONTROL (ADR-0277). */
+            ++vfs_p9_count;
+#endif
         } else if (
             dev_id == VIRTIO_DEVICE_ID_BLOCK
             && vfs_blk_count < PLATFORM_MAX_BLK_DEVICES
@@ -493,6 +572,7 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
     return ok;
 }
 
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
 bool vfs_periph_p9_info(
     uint32_t device_index,
     struct p9_device_info *out
@@ -559,6 +639,7 @@ bool vfs_periph_p9_transact(
     *rx_len_out = got;
     return true;
 }
+#endif
 
 bool vfs_periph_blk_info(
     uint32_t device_index,

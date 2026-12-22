@@ -358,12 +358,14 @@ static enum vfs_core_error sync_regular_vnode(
                     (struct vfs_state *)state, io,
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 *result_out = vfs_9p_fsync((struct vfs_state *)state, io, vnode->node);
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT) {
                 *result_out = vfs_vfat_fsync((struct vfs_state *)state, io, vnode->node);
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
                 *result_out = vfs_ext2_fsync((struct vfs_state *)state, io, vnode->node);
+#endif
             }
         }
         return VFS_CORE_OK;

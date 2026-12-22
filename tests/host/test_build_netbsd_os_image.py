@@ -40,6 +40,8 @@ def _make_fake_inputs(base: Path) -> tuple[Path, Path, Path, Path]:
         "iso9660d.elf",
         "memfsd.elf",
         "ext2fsd.elf",
+        "vfatd.elf",
+        "p9fsd.elf",
         "ldso.elf",
         "ps.elf",
         "nutils.elf",

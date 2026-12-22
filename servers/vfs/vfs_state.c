@@ -2034,6 +2034,7 @@ static enum vfs_core_error validate_state_core(
                 state->mfs_vols,
                 sizeof(state->mfs_vols)
             )
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
             || !vfs_bytes_are_zero(
                 state->p9_vols,
                 sizeof(state->p9_vols)
@@ -2046,6 +2047,7 @@ static enum vfs_core_error validate_state_core(
                 state->ext2_vols,
                 sizeof(state->ext2_vols)
             )
+#endif
             || !vfs_bytes_are_zero(
                 state->vdisks,
                 sizeof(state->vdisks)
