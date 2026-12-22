@@ -17,6 +17,7 @@ enum {
     PCIE_REG_HEADER_TYPE = 0x0c,
     PCIE_REG_BAR0 = 0x10,
     PCIE_REG_BAR1 = 0x14,
+    PCIE_REG_BAR5 = 0x24,
     PCIE_REG_IRQ_LINE_PIN = 0x3c,
 
     /* Command register bits */
@@ -25,10 +26,20 @@ enum {
     PCIE_CMD_BUS_MASTER = 0x0004U,
     PCIE_CMD_INTX_DISABLE = 0x0400U,
 
-    /* NVMe class/subclass/prog-if */
+    /* Standard PCIe class/subclass/prog-if tuples */
     PCIE_CLASS_MASS_STORAGE = 0x01U,
+    PCIE_SUBCLASS_SATA = 0x06U,
+    PCIE_PROGIF_AHCI = 0x01U,
     PCIE_SUBCLASS_NVM = 0x08U,
     PCIE_PROGIF_NVME = 0x02U,
+
+    PCIE_CLASS_NETWORK = 0x02U,
+    PCIE_SUBCLASS_ETHERNET = 0x00U,
+    PCIE_PROGIF_ETHERNET = 0x00U,
+
+    PCIE_CLASS_SERIAL_BUS = 0x0cU,
+    PCIE_SUBCLASS_USB = 0x03U,
+    PCIE_PROGIF_XHCI = 0x30U,
 };
 
 struct pcie_ops {
@@ -85,6 +96,20 @@ bool pcie_find_class(
     uint8_t subclass,
     uint8_t prog_if,
     struct pcie_device_info *device_out
+);
+
+uint64_t pcie_bdf_mmio32_slot(
+    const struct pcie_bus_info *bus_info,
+    const struct pcie_device_info *dev
+);
+
+bool pcie_assign_bar_and_enable(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint64_t *mmio32_cursor,
+    struct pcie_device_info *dev,
+    uint8_t bar_index,
+    bool disable_intx
 );
 
 bool pcie_assign_bar0_and_enable(

@@ -488,6 +488,7 @@ if(
             lib/virtio/virtio_blk.c
             lib/pcie/pcie.c
             lib/nvme/nvme.c
+            lib/ahci/ahci.c
             lib/spi/sifive_spi.c
             lib/spi/sd_spi.c
             servers/blk/blk_core.c

@@ -161,32 +161,54 @@ bool pcie_find_class(
     return false;
 }
 
-static void pcie_restore_bar0(
+uint64_t pcie_bdf_mmio32_slot(
+    const struct pcie_bus_info *bus_info,
+    const struct pcie_device_info *dev
+)
+{
+    uint64_t slot_index;
+
+    if (bus_info == NULL || dev == NULL) {
+        return 0U;
+    }
+    if (bus_info->mmio32_size < UINT64_C(0x10000000)) {
+        return bus_info->mmio32_base;
+    }
+    slot_index = ((uint64_t)(dev->dev & 0x1fU) << 3) | (uint64_t)(dev->func & 0x7U);
+    return bus_info->mmio32_base + (slot_index << 20);
+}
+
+static void pcie_restore_bar(
     const struct pcie_ops *ops,
     const struct pcie_device_info *dev,
+    uint16_t bar_reg,
     bool is_64bit,
-    uint32_t orig_bar0,
-    uint32_t orig_bar1,
+    uint32_t orig_lo,
+    uint32_t orig_hi,
     uint32_t orig_cmd
 )
 {
-    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, orig_bar0);
+    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, bar_reg, orig_lo);
     if (is_64bit) {
-        ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, orig_bar1);
+        ops->cfg_write32(
+            ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(bar_reg + 4U), orig_hi
+        );
     }
     ops->cfg_write32(
         ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS, orig_cmd
     );
 }
 
-bool pcie_assign_bar0_and_enable(
+bool pcie_assign_bar_and_enable(
     const struct pcie_ops *ops,
     const struct pcie_bus_info *bus_info,
     uint64_t *mmio32_cursor,
     struct pcie_device_info *dev,
+    uint8_t bar_index,
     bool disable_intx
 )
 {
+    uint16_t bar_reg;
     uint32_t cmd_status;
     uint32_t orig_cmd;
     uint32_t orig_bar0;
@@ -208,17 +230,19 @@ bool pcie_assign_bar0_and_enable(
         || bus_info == NULL
         || dev == NULL
         || dev->header_type != 0x00U
+        || bar_index > 5U
         || bus_info->mmio32_base == 0U
         || bus_info->mmio32_size == 0U
         || bus_info->mmio32_size > UINT64_MAX - bus_info->mmio32_base
     ) {
         return false;
     }
+    bar_reg = (uint16_t)(PCIE_REG_BAR0 + (uint16_t)bar_index * 4U);
     aperture_end = bus_info->mmio32_base + bus_info->mmio32_size;
 
     cmd_status = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS);
     orig_cmd = cmd_status & 0xffffU;
-    orig_bar0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0);
+    orig_bar0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, bar_reg);
     /* Require Memory Space BAR (bit 0 == 0). */
     if ((orig_bar0 & 1U) != 0U) {
         return false;
@@ -228,8 +252,13 @@ bool pcie_assign_bar0_and_enable(
         return false;
     }
     is_64bit = (bar_type == 2U);
+    if (is_64bit && bar_index >= 5U) {
+        return false;
+    }
     if (is_64bit) {
-        orig_bar1 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1);
+        orig_bar1 = ops->cfg_read32(
+            ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(bar_reg + 4U)
+        );
     }
 
     /* Temporarily disable IO/MEM decoding and Bus Master DMA while probing BAR size. */
@@ -237,24 +266,28 @@ bool pcie_assign_bar0_and_enable(
         ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS,
         orig_cmd & ~(PCIE_CMD_IO_SPACE | PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER)
     );
-    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, 0xffffffffU);
+    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, bar_reg, 0xffffffffU);
     if (is_64bit) {
-        ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, 0xffffffffU);
+        ops->cfg_write32(
+            ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(bar_reg + 4U), 0xffffffffU
+        );
     }
-    mask0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0)
+    mask0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, bar_reg)
         & ~UINT32_C(0xf);
     if (is_64bit) {
-        mask1 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1);
+        mask1 = ops->cfg_read32(
+            ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(bar_reg + 4U)
+        );
     }
 
     full_mask = (uint64_t)mask0 | ((uint64_t)mask1 << 32);
     if (mask0 == 0U || full_mask == UINT64_MAX) {
-        pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+        pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
         return false;
     }
     bar_size = (~full_mask) + 1U;
     if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > UINT64_C(0x100000)) {
-        pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+        pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
         return false;
     }
 
@@ -270,7 +303,7 @@ bool pcie_assign_bar0_and_enable(
         && map_align <= aperture_end - orig_base
         && (orig_base & (map_align - 1U)) == 0U
     ) {
-        /* Warm restart (e.g. RS driver reincarnation): preserve existing valid BAR0 address. */
+        /* Warm restart (e.g. RS driver reincarnation): preserve existing valid BAR address. */
         assigned = orig_base;
     } else {
         uint64_t cursor = (mmio32_cursor != NULL && *mmio32_cursor >= bus_info->mmio32_base)
@@ -279,14 +312,14 @@ bool pcie_assign_bar0_and_enable(
         uint64_t rem = cursor & (map_align - 1U);
 
         if (cursor >= aperture_end) {
-            pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+            pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
             return false;
         }
         if (rem != 0U) {
             uint64_t add = map_align - rem;
 
             if (add > aperture_end - cursor) {
-                pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+                pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
                 return false;
             }
             cursor += add;
@@ -295,7 +328,7 @@ bool pcie_assign_bar0_and_enable(
             map_align > aperture_end - cursor
             || cursor > UINT64_C(0x100000000) - map_align
         ) {
-            pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+            pcie_restore_bar(ops, dev, bar_reg, is_64bit, orig_bar0, orig_bar1, orig_cmd);
             return false;
         }
         assigned = cursor;
@@ -305,11 +338,12 @@ bool pcie_assign_bar0_and_enable(
     }
 
     ops->cfg_write32(
-        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, (uint32_t)assigned
+        ops->context, dev->bus, dev->dev, dev->func, bar_reg, (uint32_t)assigned
     );
     if (is_64bit) {
         ops->cfg_write32(
-            ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, (uint32_t)(assigned >> 32)
+            ops->context, dev->bus, dev->dev, dev->func, (uint16_t)(bar_reg + 4U),
+            (uint32_t)(assigned >> 32)
         );
     }
     new_cmd = orig_cmd | PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER;
@@ -326,4 +360,15 @@ bool pcie_assign_bar0_and_enable(
     dev->bar0_size = map_align;
     dev->bar0_is_64bit = is_64bit;
     return true;
+}
+
+bool pcie_assign_bar0_and_enable(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint64_t *mmio32_cursor,
+    struct pcie_device_info *dev,
+    bool disable_intx
+)
+{
+    return pcie_assign_bar_and_enable(ops, bus_info, mmio32_cursor, dev, 0U, disable_intx);
 }
