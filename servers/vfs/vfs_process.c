@@ -107,6 +107,7 @@ static enum vfs_core_error release_process_owned_state(
     if (vfs_flock_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_poll_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_socket_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
+        || vfs_fb_input_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_pty_cancel(state, process_slot, io, false) != VFS_CORE_OK
         || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != VFS_CORE_OK
         || release_process_descriptors(
@@ -412,6 +413,9 @@ enum vfs_core_error vfs_process_exit(
             io->context, VFS_RNG_DRV_DETACH, request->child_endpoint, NULL, 0U, NULL
         );
     }
+    if (vfs_fb_input_on_process_exit(state, request->child_endpoint, io) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
     uint16_t controlling_pty = vfs_pty_for_session(state, request->semantic_pid);
 
     if (controlling_pty != 0 && state->processes[process_slot].sid == request->semantic_pid
@@ -560,6 +564,10 @@ enum vfs_core_error vfs_process_interrupt(
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_SOCKET) {
         if (vfs_socket_cancel_waiter(state, process_slot, io, true) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_DEV) {
+        if (vfs_fb_input_cancel_waiter(state, process_slot, io, true) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == VFS_WAITER_PIPE) {

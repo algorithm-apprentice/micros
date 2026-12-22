@@ -24,6 +24,8 @@ enum {
     FB_VISUAL_TRUECOLOR = 2,
 };
 
+#ifndef _MICROS_FB_SCREENINFO_DEFINED
+#define _MICROS_FB_SCREENINFO_DEFINED
 struct fb_bitfield {
     uint32_t offset;
     uint32_t length;
@@ -54,6 +56,7 @@ struct fb_var_screeninfo {
     struct fb_bitfield blue;
     struct fb_bitfield transp;
 };
+#endif
 
 /*
  * Acyclic VFS <-> /sbin/fbd bridge wire packets carried over /proc/fb_driver:

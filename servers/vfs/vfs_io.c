@@ -2643,6 +2643,20 @@ enum vfs_core_error vfs_io_handle_map_io(
                 }
                 return berr;
             }
+            if (
+                open_file->kind == VFS_OBJECT_VIRTUAL
+                && open_file->virt_subkind == VFS_VIRT_SUB_NONE
+                && open_file->special == VFS_VIRT_DEV_FB0
+            ) {
+                if (request->seek_offset < 0) {
+                    vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+                    return VFS_CORE_OK;
+                }
+                return vfs_fb_input_transfer(
+                    state, process_slot, open_file, is_write, true,
+                    (uint64_t)request->seek_offset, request, io, action
+                );
+            }
             if (open_file->kind != VFS_OBJECT_RAMFS) {
                 vfs_prepare_result(request, VFS_RESULT_NOT_SEEKABLE, action);
                 return VFS_CORE_OK;

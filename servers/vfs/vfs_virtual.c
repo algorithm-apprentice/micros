@@ -33,10 +33,11 @@ static bool vfs_virtual_cache_matches(
         && vfs_virtual_cached_proc_ep == ep;
 }
 
-void vfs_virtual_release(
+enum vfs_core_error vfs_virtual_release(
     struct vfs_state *state,
     const struct vfs_open_file *slot_ptr,
-    const struct vfs_open_file *closing
+    const struct vfs_open_file *closing,
+    const struct vfs_io *io
 )
 {
     if (slot_ptr != NULL && vfs_virtual_cached_owner == slot_ptr) {
@@ -46,6 +47,7 @@ void vfs_virtual_release(
     if (closing != NULL && vfs_blk_open_file_is_blkdev(closing)) {
         vfs_blk_on_close(state, closing->virt_subkind, closing->special);
     }
+    return vfs_fb_input_on_close(state, closing, io);
 }
 
 enum virt_walk_state {
@@ -53,6 +55,8 @@ enum virt_walk_state {
     VWS_DEV_DIR,
     VWS_DEV_PTS_DIR,
     VWS_DEV_MAPPER_DIR,
+    VWS_DEV_INPUT_DIR,
+    VWS_DEV_FB_INPUT_VT,
     VWS_DEV_LOOP,
     VWS_DEV_CRYPT,
     VWS_DEV_VDISK,
@@ -344,6 +348,9 @@ static uint16_t match_proc_static_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "platform")) return VFS_VIRT_PROC_PLATFORM;
     if (bytes_eq_lit(comp, clen, "rng_driver")) return VFS_VIRT_PROC_RNG_DRIVER;
     if (bytes_eq_lit(comp, clen, "service_ctl")) return VFS_VIRT_PROC_SERVICE_CTL;
+    if (bytes_eq_lit(comp, clen, "vt")) return VFS_VIRT_PROC_VT;
+    if (bytes_eq_lit(comp, clen, "fb_driver")) return VFS_VIRT_PROC_FB_DRIVER;
+    if (bytes_eq_lit(comp, clen, "input_driver")) return VFS_VIRT_PROC_INPUT_DRIVER;
     return 0;
 }
 
@@ -431,6 +438,10 @@ static bool resolve_anchor(
         }
         if (df->special == VFS_VIRT_DEV_MAPPER_DIR) {
             *st_out = VWS_DEV_MAPPER_DIR;
+            return true;
+        }
+        if (df->special == VFS_VIRT_DEV_INPUT_DIR) {
+            *st_out = VWS_DEV_INPUT_DIR;
             return true;
         }
         if (df->special == VFS_VIRT_PROC_DIR) {
@@ -552,6 +563,42 @@ static void parse_virtual_path(
             }
             if (bytes_eq_lit(comp, clen, "mapper")) {
                 st = VWS_DEV_MAPPER_DIR;
+                break;
+            }
+            if (bytes_eq_lit(comp, clen, "input")) {
+                st = VWS_DEV_INPUT_DIR;
+                break;
+            }
+            if (bytes_eq_lit(comp, clen, "fb0")) {
+                node_id = VFS_VIRT_DEV_FB0;
+                st = VWS_DEV_FB_INPUT_VT;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
+            }
+            if (clen == 4U && comp[0] == 't' && comp[1] == 't' && comp[2] == 'y'
+                && comp[3] >= '0' && comp[3] <= '4') {
+                node_id = (uint16_t)(VFS_VIRT_DEV_TTY0 + (comp[3] - '0'));
+                st = VWS_DEV_FB_INPUT_VT;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
+            }
+            if (clen == 4U && comp[0] == 'v' && comp[1] == 't' && comp[2] == 'm'
+                && comp[3] >= '0' && comp[3] <= '4') {
+                node_id = (uint16_t)(VFS_VIRT_DEV_VTM0 + (comp[3] - '0'));
+                st = VWS_DEV_FB_INPUT_VT;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
                 break;
             }
             if (clen == 5U && comp[0] == 'l' && comp[1] == 'o' && comp[2] == 'o' && comp[3] == 'p'
@@ -716,6 +763,28 @@ static void parse_virtual_path(
             out->is_virtual = true;
             out->error = VFS_RESULT_NOT_FOUND;
             return;
+        case VWS_DEV_INPUT_DIR:
+            if (bytes_eq_lit(comp, clen, ".")) {
+                break;
+            }
+            if (bytes_eq_lit(comp, clen, "..")) {
+                st = VWS_DEV_DIR;
+                break;
+            }
+            if (bytes_eq_lit(comp, clen, "event0")) {
+                node_id = VFS_VIRT_DEV_INPUT0;
+                st = VWS_DEV_FB_INPUT_VT;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
+            }
+            out->is_virtual = true;
+            out->error = VFS_RESULT_NOT_FOUND;
+            return;
+        case VWS_DEV_FB_INPUT_VT:
         case VWS_DEV_LOOP:
         case VWS_DEV_CRYPT:
         case VWS_DEV_VDISK:
@@ -1003,6 +1072,18 @@ static void parse_virtual_path(
         out->error = VFS_RESULT_OK;
         out->kind = VFS_OBJECT_VIRTUAL;
         out->special = VFS_VIRT_DEV_MAPPER_DIR;
+        return;
+    case VWS_DEV_INPUT_DIR:
+        out->is_virtual = true;
+        out->error = VFS_RESULT_OK;
+        out->kind = VFS_OBJECT_VIRTUAL;
+        out->special = VFS_VIRT_DEV_INPUT_DIR;
+        return;
+    case VWS_DEV_FB_INPUT_VT:
+        out->is_virtual = true;
+        out->error = VFS_RESULT_OK;
+        out->kind = VFS_OBJECT_VIRTUAL;
+        out->special = node_id;
         return;
     case VWS_DEV_LOOP:
         out->is_virtual = true;
@@ -1315,6 +1396,19 @@ bool vfs_virtual_canonicalize_path(
     case VFS_VIRT_DEV_DIR: lit = "/dev"; break;
     case VFS_VIRT_DEV_PTS_DIR: lit = "/dev/pts"; break;
     case VFS_VIRT_DEV_MAPPER_DIR: lit = "/dev/mapper"; break;
+    case VFS_VIRT_DEV_INPUT_DIR: lit = "/dev/input"; break;
+    case VFS_VIRT_DEV_FB0: lit = "/dev/fb0"; break;
+    case VFS_VIRT_DEV_INPUT0: lit = "/dev/input/event0"; break;
+    case VFS_VIRT_DEV_TTY0: lit = "/dev/tty0"; break;
+    case VFS_VIRT_DEV_TTY1: lit = "/dev/tty1"; break;
+    case VFS_VIRT_DEV_TTY2: lit = "/dev/tty2"; break;
+    case VFS_VIRT_DEV_TTY3: lit = "/dev/tty3"; break;
+    case VFS_VIRT_DEV_TTY4: lit = "/dev/tty4"; break;
+    case VFS_VIRT_DEV_VTM0: lit = "/dev/vtm0"; break;
+    case VFS_VIRT_DEV_VTM1: lit = "/dev/vtm1"; break;
+    case VFS_VIRT_DEV_VTM2: lit = "/dev/vtm2"; break;
+    case VFS_VIRT_DEV_VTM3: lit = "/dev/vtm3"; break;
+    case VFS_VIRT_DEV_VTM4: lit = "/dev/vtm4"; break;
     case VFS_VIRT_PROC_DIR: lit = "/proc"; break;
     case VFS_VIRT_PROC_SELF: lit = "/proc/self"; break;
     case VFS_VIRT_PROC_VERSION: lit = "/proc/version"; break;
@@ -1356,9 +1450,16 @@ bool vfs_virtual_canonicalize_path(
     case VFS_VIRT_PROC_PLATFORM: lit = "/proc/platform"; break;
     case VFS_VIRT_PROC_RNG_DRIVER: lit = "/proc/rng_driver"; break;
     case VFS_VIRT_PROC_SERVICE_CTL: lit = "/proc/service_ctl"; break;
+    case VFS_VIRT_PROC_VT: lit = "/proc/vt"; break;
+    case VFS_VIRT_PROC_FB_DRIVER: lit = "/proc/fb_driver"; break;
+    case VFS_VIRT_PROC_INPUT_DRIVER: lit = "/proc/input_driver"; break;
     default: return false;
     }
-    if (is_proc_out != NULL && vp.special >= VFS_VIRT_PROC_DIR) {
+    if (
+        is_proc_out != NULL
+        && vp.special >= VFS_VIRT_PROC_DIR
+        && !(vp.special >= VFS_VIRT_DEV_INPUT_DIR && vp.special <= VFS_VIRT_DEV_VTM4)
+    ) {
         *is_proc_out = true;
     }
     pos = vfs_virt_append_str(out, cap - 1U, 0U, lit);
@@ -1402,6 +1503,7 @@ bool vfs_virtual_path_is_dir(
         || vp.special == VFS_VIRT_DEV_DIR
         || vp.special == VFS_VIRT_DEV_PTS_DIR
         || vp.special == VFS_VIRT_DEV_MAPPER_DIR
+        || vp.special == VFS_VIRT_DEV_INPUT_DIR
         || vp.special == VFS_VIRT_PROC_DIR
         || vp.special == VFS_VIRT_PROC_NET_DIR
         || vp.special == VFS_VIRT_PROC_PERF_DIR
@@ -1424,6 +1526,7 @@ bool vfs_virtual_open_file_is_dir(const struct vfs_open_file *file)
     return file->special == VFS_VIRT_DEV_DIR
         || file->special == VFS_VIRT_DEV_PTS_DIR
         || file->special == VFS_VIRT_DEV_MAPPER_DIR
+        || file->special == VFS_VIRT_DEV_INPUT_DIR
         || file->special == VFS_VIRT_PROC_DIR
         || file->special == VFS_VIRT_PROC_NET_DIR
         || file->special == VFS_VIRT_PROC_PERF_DIR
@@ -1453,10 +1556,11 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
                 && (file->special == VFS_VIRT_DEV_DIR
                     || file->special == VFS_VIRT_DEV_PTS_DIR
                     || file->special == VFS_VIRT_DEV_MAPPER_DIR
+                    || file->special == VFS_VIRT_DEV_INPUT_DIR
                     || (file->special >= VFS_VIRT_PROC_DIR
                         && file->special <= VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= VFS_VIRT_PROC_SERVICES
-                        && file->special <= VFS_VIRT_PROC_SERVICE_CTL));
+                        && file->special <= VFS_VIRT_PROC_INPUT_DRIVER));
         } else if (file->virt_subkind == VFS_VIRT_SUB_LOOP) {
             id_ok = file->vnode == 0 && file->special < VFS_LOOP_CAPACITY;
         } else if (file->virt_subkind == VFS_VIRT_SUB_CRYPT) {
@@ -1482,7 +1586,10 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
         bool is_rw_sysctl = (file->virt_subkind == VFS_VIRT_SUB_NONE
             && (file->special == VFS_VIRT_PROC_SYS_ASLR
                 || file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM
-                || file->special == VFS_VIRT_PROC_RNG_DRIVER))
+                || file->special == VFS_VIRT_PROC_RNG_DRIVER
+                || (vfs_fb_input_is_special(file->special)
+                    && file->special != VFS_VIRT_PROC_VT
+                    && file->special != VFS_VIRT_DEV_INPUT0)))
             || vfs_blk_open_file_is_blkdev(file);
         bool access_ok = is_ctl
             ? ((file->access & VFS_ACCESS_WRITE) != 0U
@@ -1560,8 +1667,23 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         return RAMFS_MODE_REGULAR | UINT32_C(0400);
     }
     if (special == VFS_VIRT_DEV_DIR || special == VFS_VIRT_DEV_PTS_DIR
-        || special == VFS_VIRT_DEV_MAPPER_DIR) {
+        || special == VFS_VIRT_DEV_MAPPER_DIR || special == VFS_VIRT_DEV_INPUT_DIR) {
         return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+    }
+    if (special == VFS_VIRT_DEV_FB0) {
+        return VFS_MODE_CHAR | UINT32_C(0660);
+    }
+    if (special == VFS_VIRT_DEV_INPUT0) {
+        return VFS_MODE_CHAR | UINT32_C(0644);
+    }
+    if (special >= VFS_VIRT_DEV_TTY0 && special <= VFS_VIRT_DEV_TTY4) {
+        return VFS_MODE_CHAR | UINT32_C(0666);
+    }
+    if (special >= VFS_VIRT_DEV_VTM0 && special <= VFS_VIRT_DEV_VTM4) {
+        return VFS_MODE_CHAR | UINT32_C(0600);
+    }
+    if (special == VFS_VIRT_PROC_FB_DRIVER || special == VFS_VIRT_PROC_INPUT_DRIVER) {
+        return RAMFS_MODE_REGULAR | UINT32_C(0600);
     }
     if (special == VFS_VIRT_PROC_SELF) {
         return VFS_MODE_SYMLINK | UINT32_C(0777);
@@ -1808,6 +1930,7 @@ void vfs_virtual_open(
             && (vp.special == VFS_VIRT_DEV_DIR
                 || vp.special == VFS_VIRT_DEV_PTS_DIR
                 || vp.special == VFS_VIRT_DEV_MAPPER_DIR
+                || vp.special == VFS_VIRT_DEV_INPUT_DIR
                 || vp.special == VFS_VIRT_PROC_DIR
                 || vp.special == VFS_VIRT_PROC_NET_DIR
                 || vp.special == VFS_VIRT_PROC_PERF_DIR
@@ -1839,6 +1962,13 @@ void vfs_virtual_open(
             vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
             return;
         }
+    }
+    if (vp.virt_subkind == VFS_VIRT_SUB_NONE && vfs_fb_input_is_special(vp.special)) {
+        vfs_fb_input_open(
+            state, process_slot, descriptor, open_file_slot, vp.special,
+            virtual_mode(vp.kind, vp.virt_subkind, vp.special), request, action
+        );
+        return;
     }
     if (vp.virt_subkind == VFS_VIRT_SUB_NONE
         && vp.special == VFS_VIRT_PROC_RNG_DRIVER) {
@@ -2042,6 +2172,9 @@ void vfs_virtual_path_metadata(
                         || vp.special == VFS_VIRT_PROC_PERF_CTL
                         || vp.special == VFS_VIRT_PROC_PERF_SAMPLES
                         || vp.special == VFS_VIRT_PROC_RNG_DRIVER
+                        || vp.special == VFS_VIRT_PROC_FB_DRIVER
+                        || vp.special == VFS_VIRT_PROC_INPUT_DRIVER
+                        || (vp.special >= VFS_VIRT_DEV_VTM0 && vp.special <= VFS_VIRT_DEV_VTM4)
                         || vp.special == VFS_VIRT_PROC_SERVICE_CTL
                         || ((vp.special == VFS_VIRT_PROC_SYS_ASLR
                              || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM)
@@ -2083,6 +2216,10 @@ void vfs_virtual_path_metadata(
                      && (vp.special == VFS_VIRT_PROC_NET_CTL
                          || vp.special == VFS_VIRT_PROC_PERF_CTL
                          || vp.special == VFS_VIRT_PROC_RNG_DRIVER
+                         || vp.special == VFS_VIRT_PROC_FB_DRIVER
+                         || vp.special == VFS_VIRT_PROC_INPUT_DRIVER
+                         || vp.special == VFS_VIRT_DEV_FB0
+                         || (vp.special >= VFS_VIRT_DEV_TTY0 && vp.special <= VFS_VIRT_DEV_VTM4)
                          || vp.special == VFS_VIRT_PROC_SERVICE_CTL
                          || vp.special == VFS_VIRT_PROC_SYS_ASLR
                          || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM)))
@@ -2135,6 +2272,8 @@ void vfs_virtual_path_metadata(
                 && vp.special != VFS_VIRT_DEV_DIR
                 && vp.special != VFS_VIRT_DEV_PTS_DIR
                 && vp.special != VFS_VIRT_DEV_MAPPER_DIR
+                && vp.special != VFS_VIRT_DEV_INPUT_DIR
+                && !(vfs_fb_input_is_special(vp.special) && vp.special != VFS_VIRT_PROC_VT)
                 && vp.special != VFS_VIRT_PROC_DIR
                 && vp.special != VFS_VIRT_PROC_NET_DIR
                 && vp.special != VFS_VIRT_PROC_PERF_DIR
@@ -2291,7 +2430,10 @@ enum vfs_result vfs_virtual_seek(
         && (file->special == VFS_VIRT_PROC_PERF_SAMPLES
             || file->special == VFS_VIRT_PROC_PERF_CTL
             || file->special == VFS_VIRT_PROC_NET_CTL
-            || file->special == VFS_VIRT_PROC_SERVICE_CTL)
+            || file->special == VFS_VIRT_PROC_SERVICE_CTL
+            || (vfs_fb_input_is_special(file->special)
+                && file->special != VFS_VIRT_DEV_FB0
+                && file->special != VFS_VIRT_PROC_VT))
     ) {
         return VFS_RESULT_NOT_SEEKABLE;
     }
@@ -2301,6 +2443,10 @@ enum vfs_result vfs_virtual_seek(
     case VFS_SEEK_SET: base = 0; break;
     case VFS_SEEK_CUR: base = (int64_t)file->position; break;
     case VFS_SEEK_END: {
+        if (file->virt_subkind == VFS_VIRT_SUB_NONE && file->special == VFS_VIRT_DEV_FB0) {
+            base = (int64_t)state->fb_dev.fix.smem_len;
+            break;
+        }
         if (vfs_blk_open_file_is_blkdev(file)) {
             base = (int64_t)vfs_blk_dev_size_bytes_ex(
                 state, virt_subkind_to_blk_kind(file->virt_subkind), (uint8_t)file->special
@@ -2368,6 +2514,13 @@ static bool get_virtual_dirent(
         {"ptmx", VFS_MODE_CHAR | UINT32_C(0666), 0}, /* filled with ptmx_ino */
         {"pts", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000002)},
         {"mapper", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000003)},
+        {"input", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000039)},
+        {"fb0", VFS_MODE_CHAR | UINT32_C(0660), (UINT64_C(1) << 32) | UINT64_C(0x7f00003a)},
+        {"tty0", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003c)},
+        {"tty1", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003d)},
+        {"tty2", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003e)},
+        {"tty3", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f00003f)},
+        {"tty4", VFS_MODE_CHAR | UINT32_C(0666), (UINT64_C(1) << 32) | UINT64_C(0x7f000040)},
         {"stdin", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001006)},
         {"stdout", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001007)},
         {"stderr", VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001008)},
@@ -2394,6 +2547,7 @@ static bool get_virtual_dirent(
         {"lockstat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000030)},
         {"blk", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000031)},
         {"platform", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000036)},
+        {"vt", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000046)},
         {"perf", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
         {"sys", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
     };
@@ -2602,6 +2756,27 @@ static bool get_virtual_dirent(
                 }
                 ++seen;
             }
+        }
+        return false;
+    }
+    if (file->special == VFS_VIRT_DEV_INPUT_DIR) {
+        if (index == 0) {
+            *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000039);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *name_len_out = vfs_virt_append_str(name_out, 24, 0, ".");
+            return true;
+        }
+        if (index == 1) {
+            *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000001);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *name_len_out = vfs_virt_append_str(name_out, 24, 0, "..");
+            return true;
+        }
+        if (index == 2) {
+            *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f00003b);
+            *mode_out = VFS_MODE_CHAR | UINT32_C(0644);
+            *name_len_out = vfs_virt_append_str(name_out, 24, 0, "event0");
+            return true;
         }
         return false;
     }
@@ -2913,6 +3088,17 @@ enum vfs_core_error vfs_virtual_transfer(
                 return VFS_CORE_OK;
             }
             return vfs_blk_handle_rw(state, open_file, is_write, false, 0U, request, io, action);
+        }
+        if (
+            open_file->virt_subkind == VFS_VIRT_SUB_NONE
+            && vfs_fb_input_is_special(open_file->special)
+            && open_file->special != VFS_VIRT_PROC_VT
+        ) {
+            return vfs_fb_input_transfer(
+                state, process_slot, open_file,
+                request->type == VFS_MESSAGE_WRITE, false, 0U,
+                request, io, action
+            );
         }
         if (request->type == VFS_MESSAGE_WRITE) {
             if (

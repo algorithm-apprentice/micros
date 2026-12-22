@@ -444,6 +444,7 @@ static const char *platform_virtio_id_str(uint32_t device_id)
     case 2U: return "blk";
     case 4U: return "rng";
     case 9U: return "9p";
+    case 18U: return "input";
     default: return "unknown";
     }
 }
@@ -878,6 +879,9 @@ size_t vfs_proc_sys_format_file(
     }
     if (special == VFS_VIRT_PROC_PLATFORM) {
         return format_proc_platform(io, buf, cap);
+    }
+    if (special == VFS_VIRT_PROC_VT) {
+        return vfs_fb_input_format_proc_vt(state, buf, cap);
     }
     if (special == VFS_VIRT_PROC_LOCKSTAT) {
         static const char *const domain_names[LOCK_DOMAIN_COUNT] = {

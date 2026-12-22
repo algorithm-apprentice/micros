@@ -98,6 +98,8 @@ enum {
     KEY_DOWN = 108,
 };
 
+#ifndef _MICROS_INPUT_EVENT_DEFINED
+#define _MICROS_INPUT_EVENT_DEFINED
 /* Standard 64-bit Linux struct input_event (24 bytes) */
 struct input_event {
     int64_t tv_sec;
@@ -106,6 +108,7 @@ struct input_event {
     uint16_t code;
     int32_t value;
 };
+#endif
 
 /* Packet written by /sbin/inputd to /proc/input_driver */
 enum input_driver_msg_kind {

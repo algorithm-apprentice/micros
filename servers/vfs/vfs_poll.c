@@ -62,7 +62,6 @@ static bool poll_evaluate_process(
         switch ((enum vfs_object_kind)file->kind) {
         case VFS_OBJECT_RAMFS:
         case VFS_OBJECT_CHARDEV:
-        case VFS_OBJECT_VIRTUAL:
             if ((want_in & bit) != 0) {
                 out->got_in |= bit;
             }
@@ -70,6 +69,19 @@ static bool poll_evaluate_process(
                 out->got_out |= bit;
             }
             break;
+        case VFS_OBJECT_VIRTUAL: {
+            bool in_r = true;
+            bool out_r = true;
+
+            vfs_fb_input_poll_ready(state, file, &in_r, &out_r);
+            if (in_r && (want_in & bit) != 0) {
+                out->got_in |= bit;
+            }
+            if (out_r && (want_out & bit) != 0) {
+                out->got_out |= bit;
+            }
+            break;
+        }
         case VFS_OBJECT_PIPE: {
             const struct vfs_pipe *pipe = &state->pipes[file->pipe - 1];
 

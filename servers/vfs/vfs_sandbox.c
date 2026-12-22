@@ -413,7 +413,12 @@ bool vfs_sandbox_check_request(
         need = SANDBOX_PLEDGE_STDIO;
         break;
     case VFS_MESSAGE_TTY_IOCTL:
-        need = SANDBOX_PLEDGE_TTY;
+        if (request->command == VFS_TTY_IOCTL_VT_ACTIVATE
+            || request->command == VFS_TTY_IOCTL_FB_PUT_VAR) {
+            need = SANDBOX_PLEDGE_ADMIN;
+        } else {
+            need = SANDBOX_PLEDGE_TTY;
+        }
         break;
     case VFS_MESSAGE_CHROOT:
     case VFS_MESSAGE_MOUNT:

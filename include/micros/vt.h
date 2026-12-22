@@ -17,11 +17,14 @@ enum {
 #define VT_ACTIVATE 0x5606UL
 #define VT_WAITACTIVE 0x5607UL
 
+#ifndef _MICROS_VT_STAT_DEFINED
+#define _MICROS_VT_STAT_DEFINED
 struct vt_stat {
     uint16_t v_active;
     uint16_t v_signal;
     uint16_t v_state;
 };
+#endif
 
 _Static_assert(sizeof(struct vt_stat) == 6U, "vt_stat ABI");
 
