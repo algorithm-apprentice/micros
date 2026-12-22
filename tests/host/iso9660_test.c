@@ -139,6 +139,38 @@ static void build_test_iso(struct mem_iso *m)
         off += emit_iso_rec(root_sec + off, 0U, 0U, 0x00U,
                             (const uint8_t *)"LATEST.LNK;1", 12U, su, sl);
     }
+    /* Rock Ridge directory symlink: NM="sublnk" + PX(0120777) + SL("subdir") */
+    {
+        uint8_t su[96];
+        size_t sl = 0U;
+
+        su[sl++] = 'N'; su[sl++] = 'M'; su[sl++] = 11U; su[sl++] = 1U; su[sl++] = 0U;
+        memcpy(su + sl, "sublnk", 6U); sl += 6U;
+        su[sl++] = 'P'; su[sl++] = 'X'; su[sl++] = 36U; su[sl++] = 1U;
+        w32_both(su + sl, RAMFS_MODE_SYMLINK | UINT32_C(0777)); sl += 8U;
+        w32_both(su + sl, 1U); sl += 8U; w32_both(su + sl, 0U); sl += 8U; w32_both(su + sl, 0U); sl += 8U;
+        su[sl++] = 'S'; su[sl++] = 'L'; su[sl++] = 13U; su[sl++] = 1U; su[sl++] = 0U;
+        su[sl++] = 0U; su[sl++] = 6U;
+        memcpy(su + sl, "subdir", 6U); sl += 6U;
+        off += emit_iso_rec(root_sec + off, 0U, 0U, 0x00U,
+                            (const uint8_t *)"SUBLNK;1", 8U, su, sl);
+    }
+    /* Self-looping symlink: NM="loop.lnk" + PX(0120777) + SL("loop.lnk") */
+    {
+        uint8_t su[96];
+        size_t sl = 0U;
+
+        su[sl++] = 'N'; su[sl++] = 'M'; su[sl++] = 13U; su[sl++] = 1U; su[sl++] = 0U;
+        memcpy(su + sl, "loop.lnk", 8U); sl += 8U;
+        su[sl++] = 'P'; su[sl++] = 'X'; su[sl++] = 36U; su[sl++] = 1U;
+        w32_both(su + sl, RAMFS_MODE_SYMLINK | UINT32_C(0777)); sl += 8U;
+        w32_both(su + sl, 1U); sl += 8U; w32_both(su + sl, 0U); sl += 8U; w32_both(su + sl, 0U); sl += 8U;
+        su[sl++] = 'S'; su[sl++] = 'L'; su[sl++] = 15U; su[sl++] = 1U; su[sl++] = 0U;
+        su[sl++] = 0U; su[sl++] = 8U;
+        memcpy(su + sl, "loop.lnk", 8U); sl += 8U;
+        off += emit_iso_rec(root_sec + off, 0U, 0U, 0x00U,
+                            (const uint8_t *)"LOOP.LNK;1", 10U, su, sl);
+    }
 
     /* Subdir (sector 19): ".", "..", and Rock Ridge long mixed-case file "LongRockRidgeName.txt" */
     off = 0U;
@@ -212,7 +244,7 @@ static bool test_iso9660_core(void)
               && memcmp(resp.data, "Rock Ridge Long File Content 42\n", 32U) == 0);
     }
 
-    /* Rock Ridge symlink READLINK */
+    /* Rock Ridge symlink READLINK, STAT (nofollow vs follow), OPEN+READ, intermediate symlink, and ELOOP */
     memset(&req, 0, sizeof(req));
     req.op = USERFS_OP_READLINK;
     strcpy(req.path, "/latest.lnk");
@@ -220,13 +252,72 @@ static bool test_iso9660_core(void)
     CHECK(resp.status == USERFS_OK && resp.length == 10U
           && memcmp(resp.data, "readme.txt", 10U) == 0);
 
-    /* GETDENTS on root directory returns ".", "..", "readme.txt", "subdir", "latest.lnk" */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT;
+    req.flags = USERFS_FLAG_NOFOLLOW;
+    strcpy(req.path, "/latest.lnk");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK
+          && (resp.mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK);
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT;
+    strcpy(req.path, "/latest.lnk");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK
+          && (resp.mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR
+          && resp.size == 30U);
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN;
+    req.open_flags = USERFS_OPEN_READ;
+    strcpy(req.path, "/latest.lnk");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK
+          && (resp.mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR
+          && resp.size == 30U);
+    {
+        uint64_t lnk_target_nid = resp.node_id;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_READ;
+        req.node_id = lnk_target_nid;
+        req.length = 64U;
+        iso9660_handle_request(&fs, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.length == 30U
+              && memcmp(resp.data, "Hello from ECMA-119 ISO 9660!\n", 30U) == 0);
+    }
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN;
+    req.open_flags = USERFS_OPEN_READ;
+    req.flags = USERFS_FLAG_NOFOLLOW;
+    strcpy(req.path, "/latest.lnk");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_LOOP);
+
+    /* Intermediate directory symlink */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN;
+    req.open_flags = USERFS_OPEN_READ;
+    strcpy(req.path, "/sublnk/LongRockRidgeName.txt");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.size == 32U);
+
+    /* Symlink cycle returns USERFS_ERR_LOOP */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT;
+    strcpy(req.path, "/loop.lnk");
+    iso9660_handle_request(&fs, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_LOOP);
+
+    /* GETDENTS on root directory returns 7 entries (including sublnk + loop.lnk) */
     memset(&req, 0, sizeof(req));
     req.op = USERFS_OP_GETDENTS;
     req.node_id = ISO9660_ROOT_NODE_ID;
     req.length = USERFS_DATA_MAX;
     iso9660_handle_request(&fs, &io, &req, &resp);
-    CHECK(resp.status == USERFS_OK && resp.length == 5U * sizeof(struct userfs_dirent));
+    CHECK(resp.status == USERFS_OK && resp.length == 7U * sizeof(struct userfs_dirent));
 
     /* Mutating ops return EROFS */
     memset(&req, 0, sizeof(req));
@@ -238,7 +329,8 @@ static bool test_iso9660_core(void)
     memset(&req, 0, sizeof(req));
     req.op = USERFS_OP_STATVFS;
     iso9660_handle_request(&fs, &io, &req, &resp);
-    CHECK(resp.status == USERFS_OK && resp.f_bsize == 2048U && resp.f_blocks == 24U);
+    CHECK(resp.status == USERFS_OK && resp.f_bsize == 2048U && resp.f_blocks == 24U
+          && resp.f_namemax == USERFS_DIRENT_NAME_MAX - 1U);
     return true;
 }
 

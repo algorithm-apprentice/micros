@@ -1767,6 +1767,17 @@ static bool userfs_bridge_and_mount_lifecycle_are_exact(
         EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
                     && action.result == VFS_RESULT_OK);
 
+        /* Same /proc/fs_driver fd cannot bind a second distinct tag */
+        strcpy(reg.tag, "mem1");
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, drv_ep, GRANT_PERMISSION_READ, (const uint8_t *)&reg, sizeof(reg)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
+        req.source = drv_ep; req.descriptor = fd_drv; req.grant = g1; req.count = sizeof(reg);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.result == VFS_RESULT_BUSY);
+        strcpy(reg.tag, "mem0");
+
         /* Second driver cannot steal connected ("memfs", "mem0") */
         g1 = vfs_test_fixture_add_application_grant(
             &context->fixture, drv2_ep, GRANT_PERMISSION_READ, p_fsdrv, sizeof(p_fsdrv)
@@ -2059,6 +2070,31 @@ static bool userfs_bridge_and_mount_lifecycle_are_exact(
                     && context->fixture.async_replies[0].transferred_count == 24U);
         const uint8_t *db = vfs_test_fixture_application_bytes(&context->fixture, g1);
         EXPECT_TRUE(db[10] == 8U && strcmp((const char *)(db + 11U), "hello.txt") == 0);
+
+        /* Non-POSIX GETDENTS > VFS_TRANSFER_MAX must be rejected with MALFORMED (no VFS crash) */
+        req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
+        req.descriptor = fd_dir; req.flags = 0U; req.grant = g1; req.count = 4352U;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.active && action.result == VFS_RESULT_MALFORMED);
+
+        /* OPEN with conflicting VFS_OPEN_READ | VFS_OPEN_EXEC rejected with MALFORMED */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_file, sizeof(p_file)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_OPEN);
+        req.grant = g1; req.path_length = sizeof(p_file);
+        req.open_flags = VFS_OPEN_READ | VFS_OPEN_EXEC;
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.active && action.result == VFS_RESULT_MALFORMED);
+
+        /* chroot onto USERFS mount rejected with NOT_SUPPORTED */
+        g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ, p_mnt, sizeof(p_mnt)
+        );
+        req = vfs_core_test_request(context, VFS_MESSAGE_CHROOT);
+        req.grant = g1; req.path_length = sizeof(p_mnt);
+        EXPECT_TRUE(vfs_handle_request(&context->state, &req, &context->fixture.io, &action) == VFS_CORE_OK
+                    && action.active && action.result == VFS_RESULT_NOT_SUPPORTED);
 
         /* FCHDIR into /mnt, then CHDIR ".." escapes back to root mount 0 */
         {

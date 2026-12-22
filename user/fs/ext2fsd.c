@@ -133,20 +133,19 @@ int main(int argc, char **argv)
             (void)sef_lu_commit(false, 22U);
             return 22;
         }
-        drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, readonly, &g_resp);
+        drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, g_e2.readonly, &g_resp);
         listen_fd = ufs_bind_ctl_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
             if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
-            e2d_close_image(readonly);
+            e2d_close_image(g_e2.readonly);
             (void)sef_lu_commit(false, 23U);
             return 23;
         }
         if (!sef_lu_commit(true, 0U)) {
             (void)close(drv_fd);
             (void)close(listen_fd);
-            (void)unlink(sock_path);
-            e2d_close_image(readonly);
+            e2d_close_image(g_e2.readonly);
             return 24;
         }
     } else {
@@ -154,12 +153,12 @@ int main(int argc, char **argv)
             (void)fprintf(stderr, "ext2fsd: failed to mount %s\n", img_path);
             return 10;
         }
-        drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, readonly, &g_resp);
+        drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, g_e2.readonly, &g_resp);
         listen_fd = ufs_bind_ctl_socket(sock_path);
         if (drv_fd < 0 || listen_fd < 0) {
             if (drv_fd >= 0) (void)close(drv_fd);
             if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
-            e2d_close_image(readonly);
+            e2d_close_image(g_e2.readonly);
             return 11;
         }
     }
@@ -181,7 +180,7 @@ int main(int argc, char **argv)
                 listen_fd = -1;
             }
             (void)unlink(sock_path);
-            e2d_close_image(readonly);
+            e2d_close_image(g_e2.readonly);
 
             ok = sef_lu_handoff(&st, sizeof(st), USERFS_LU_VERSION, &outcome);
             if (ok && outcome == SEF_LU_COMMITTED) {
@@ -193,12 +192,12 @@ int main(int argc, char **argv)
             if (!e2d_open_image(img_path, readonly, &io)) {
                 return 12;
             }
-            drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, readonly, &g_resp);
+            drv_fd = ufs_open_and_register(fs_type, tag, EXT2_ROOT_INO, g_e2.readonly, &g_resp);
             listen_fd = ufs_bind_ctl_socket(sock_path);
             if (drv_fd < 0 || listen_fd < 0) {
                 if (drv_fd >= 0) (void)close(drv_fd);
                 if (listen_fd >= 0) { (void)close(listen_fd); (void)unlink(sock_path); }
-                e2d_close_image(readonly);
+                e2d_close_image(g_e2.readonly);
                 return 13;
             }
             state_written = ufs_write_statefile(statefile, fs_type, tag, &st);
@@ -228,7 +227,7 @@ int main(int argc, char **argv)
             int cfd = accept(listen_fd, NULL, NULL);
 
             if (cfd >= 0) {
-                ufs_serve_ctl_client(cfd, fs_type, tag, readonly, &st);
+                ufs_serve_ctl_client(cfd, fs_type, tag, g_e2.readonly, &st);
                 (void)close(cfd);
             }
         }

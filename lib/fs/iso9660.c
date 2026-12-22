@@ -134,7 +134,7 @@ static bool iso_parse_record(
 
             if ((nflags & 0x06U) == 0U) {
                 has_nm = true;
-                for (size_t i = 0U; i < plen && nm_len < USERFS_DIRENT_NAME_MAX; ++i) {
+                for (size_t i = 0U; i < plen && nm_len + 1U < USERFS_DIRENT_NAME_MAX; ++i) {
                     uint8_t ch = rec[su_off + 5U + i];
 
                     if (ch == 0U || ch == '/') {
@@ -163,6 +163,7 @@ static bool iso_parse_record(
         } else if (s0 == 'S' && s1 == 'L' && slen >= 5U) {
             size_t pos = su_off + 5U;
             size_t end = su_off + (size_t)slen;
+            bool prev_cont = false;
 
             while (pos + 2U <= end) {
                 uint8_t cflags = rec[pos];
@@ -178,8 +179,10 @@ static bool iso_parse_record(
                     if (sl_len + 1U < USERFS_PATH_MAX) {
                         fs->sl_buf[sl_len++] = '/';
                     }
+                    prev_cont = false;
                 } else {
-                    if (sl_len > 0U && fs->sl_buf[sl_len - 1U] != '/' && sl_len + 1U < USERFS_PATH_MAX) {
+                    if (!prev_cont && sl_len > 0U && fs->sl_buf[sl_len - 1U] != '/'
+                        && sl_len + 1U < USERFS_PATH_MAX) {
                         fs->sl_buf[sl_len++] = '/';
                     }
                     if ((cflags & 0x02U) != 0U) {
@@ -196,6 +199,7 @@ static bool iso_parse_record(
                             fs->sl_buf[sl_len++] = (char)rec[pos + i];
                         }
                     }
+                    prev_cont = (cflags & 0x01U) != 0U;
                 }
                 pos += (size_t)clen;
             }
@@ -235,7 +239,7 @@ static bool iso_parse_record(
         if (len > 0U && rec[33U + len - 1U] == '.') {
             --len;
         }
-        for (size_t i = 0U; i < len && o < USERFS_DIRENT_NAME_MAX; ++i) {
+        for (size_t i = 0U; i < len && o + 1U < USERFS_DIRENT_NAME_MAX; ++i) {
             uint8_t ch = rec[33U + i];
 
             if (ch >= 'A' && ch <= 'Z') {
@@ -329,6 +333,9 @@ static int32_t iso_lookup_child(
             }
             in_sec += (uint32_t)rlen;
         }
+        if (sec_off > UINT32_MAX - fs->block_size) {
+            break;
+        }
         off = sec_off + fs->block_size;
     }
     return USERFS_ERR_NOENT;
@@ -342,50 +349,96 @@ static int32_t iso_resolve_path(
     struct iso_entry *out
 )
 {
+    struct iso_entry root;
     struct iso_entry cur;
+    struct iso_entry parent;
     size_t i = 0U;
+    size_t plen = 0U;
+    unsigned sym_depth = 0U;
 
-    if (!iso_load_node(fs, io, ISO9660_ROOT_NODE_ID, &cur)) {
+    if (!iso_load_node(fs, io, ISO9660_ROOT_NODE_ID, &root)) {
         return USERFS_ERR_IO;
     }
+    iso_copy(&cur, &root, sizeof(cur));
+    iso_copy(&parent, &root, sizeof(parent));
     if (path == NULL || path[0] == '\0') {
         iso_copy(out, &cur, sizeof(*out));
         return USERFS_OK;
     }
-    while (path[i] != '\0') {
+    while (plen + 1U < USERFS_PATH_MAX && path[plen] != '\0') {
+        fs->walk_buf0[plen] = path[plen];
+        ++plen;
+    }
+    if (path[plen] != '\0') {
+        return USERFS_ERR_RANGE;
+    }
+    fs->walk_buf0[plen] = '\0';
+
+    while (fs->walk_buf0[i] != '\0') {
         size_t start;
         size_t clen;
         int32_t rc;
 
-        while (path[i] == '/') {
+        while (fs->walk_buf0[i] == '/') {
             ++i;
         }
-        if (path[i] == '\0') {
+        if (fs->walk_buf0[i] == '\0') {
             break;
         }
         start = i;
-        while (path[i] != '\0' && path[i] != '/') {
+        while (fs->walk_buf0[i] != '\0' && fs->walk_buf0[i] != '/') {
             ++i;
         }
         clen = i - start;
-        if (clen == 1U && path[start] == '.') {
+        if (clen == 1U && fs->walk_buf0[start] == '.') {
             continue;
         }
-        rc = iso_lookup_child(fs, io, &cur, path + start, clen, &cur);
+        iso_copy(&parent, &cur, sizeof(parent));
+        rc = iso_lookup_child(fs, io, &parent, fs->walk_buf0 + start, clen, &cur);
         if (rc != USERFS_OK) {
             return rc;
         }
-        /* Intermediate symlink not followed inside static ISO walk -> report ELOOP unless final */
         if (cur.is_symlink) {
             size_t rest = i;
 
-            while (path[rest] == '/') {
+            while (fs->walk_buf0[rest] == '/') {
                 ++rest;
             }
-            if (path[rest] != '\0' || !nofollow) {
-                if (path[rest] != '\0') {
-                    return USERFS_ERR_NOTDIR;
+            if (fs->walk_buf0[rest] != '\0' || !nofollow) {
+                size_t tlen = (size_t)cur.sl_len;
+                size_t rlen = 0U;
+                size_t npos = 0U;
+
+                if (++sym_depth > 8U) {
+                    return USERFS_ERR_LOOP;
                 }
+                if (tlen == 0U || tlen >= USERFS_PATH_MAX) {
+                    return USERFS_ERR_NOENT;
+                }
+                while (fs->walk_buf0[rest + rlen] != '\0') {
+                    ++rlen;
+                }
+                if (tlen + (rlen > 0U ? (1U + rlen) : 0U) >= USERFS_PATH_MAX) {
+                    return USERFS_ERR_RANGE;
+                }
+                iso_copy(fs->walk_buf1, fs->sl_buf, tlen);
+                npos = tlen;
+                if (rlen > 0U) {
+                    if (npos == 0U || fs->walk_buf1[npos - 1U] != '/') {
+                        fs->walk_buf1[npos++] = '/';
+                    }
+                    iso_copy(fs->walk_buf1 + npos, fs->walk_buf0 + rest, rlen);
+                    npos += rlen;
+                }
+                fs->walk_buf1[npos] = '\0';
+                iso_copy(fs->walk_buf0, fs->walk_buf1, npos + 1U);
+                if (fs->walk_buf0[0] == '/') {
+                    iso_copy(&cur, &root, sizeof(cur));
+                } else {
+                    iso_copy(&cur, &parent, sizeof(cur));
+                }
+                iso_copy(&parent, &cur, sizeof(parent));
+                i = 0U;
             }
         }
     }
@@ -495,8 +548,7 @@ void iso9660_handle_request(
             resp->status = rc;
             return;
         }
-        if ((req->flags & USERFS_FLAG_NOFOLLOW) != 0U
-            && (ent.mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK) {
+        if (ent.is_symlink) {
             resp->status = USERFS_ERR_LOOP;
             return;
         }
@@ -518,6 +570,10 @@ void iso9660_handle_request(
         }
         if (ent.is_dir) {
             resp->status = USERFS_ERR_ISDIR;
+            return;
+        }
+        if (ent.is_symlink) {
+            resp->status = USERFS_ERR_INVAL;
             return;
         }
         if (req->offset >= (uint64_t)ent.data_len || req->length == 0U) {
@@ -598,7 +654,15 @@ void iso9660_handle_request(
                 }
                 in_sec += (uint32_t)rlen;
             }
-            cursor = (in_sec >= chunk) ? (sec_off + fs->block_size) : (sec_off + in_sec);
+            if (in_sec >= chunk) {
+                if (sec_off > UINT32_MAX - fs->block_size) {
+                    cursor = ent.data_len;
+                    break;
+                }
+                cursor = sec_off + fs->block_size;
+            } else {
+                cursor = sec_off + in_sec;
+            }
         }
         resp->length = out_off;
         resp->next_cursor = cursor;
@@ -632,7 +696,7 @@ void iso9660_handle_request(
         resp->f_bavail = 0U;
         resp->f_files = 1024U;
         resp->f_ffree = 0U;
-        resp->f_namemax = USERFS_DIRENT_NAME_MAX;
+        resp->f_namemax = USERFS_DIRENT_NAME_MAX - 1U;
         resp->status = USERFS_OK;
         return;
 

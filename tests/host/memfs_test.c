@@ -122,6 +122,84 @@ static bool test_memfs_crud_and_sef_serialization(void)
     /* Corrupt serialization rejected */
     ser[0] ^= 0xffU;
     CHECK(!memfs_deserialize(&fs2, ser, ser_len));
+
+    /* Non-root DAC enforcement: unprivileged uid=1000 cannot create/truncate/chmod/unlink root files */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.uid = 1000U; req.gid = 1000U;
+    req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_CREATE; req.mode = 0644U;
+    strcpy(req.path, "/evil.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_OPEN; req.uid = 1000U; req.gid = 1000U;
+    req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_TRUNC;
+    strcpy(req.path, "/work/note.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_ACCESS);
+    /* Verify file was NOT truncated */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_STAT; strcpy(req.path, "/work/note.txt");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.size > 0U);
+
+    /* SETATTR with USERFS_FLAG_NOFOLLOW + ATIME must NOT wipe mode bits */
+    {
+        uint32_t saved_mode = resp.mode;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_SETATTR;
+        req.flags = USERFS_FLAG_NOFOLLOW | USERFS_SETATTR_ATIME;
+        req.atime_sec = 1700001234;
+        strcpy(req.path, "/work/note.txt");
+        memfs_handle_request(&fs, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.mode == saved_mode);
+    }
+
+    /* RENAME cycle rejected & empty-dir replacement decrements parent nlink */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/work/nested");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_RENAME; strcpy(req.path, "/work"); strcpy(req.path2, "/work/nested/work");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_INVAL);
+
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/work/d1");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/work/d2");
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    {
+        uint32_t before_nlink;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/work");
+        memfs_handle_request(&fs, &req, &resp);
+        before_nlink = resp.nlink;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_RENAME; strcpy(req.path, "/work/d1"); strcpy(req.path2, "/work/d2");
+        memfs_handle_request(&fs, &req, &resp);
+        CHECK(resp.status == USERFS_OK);
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/work");
+        memfs_handle_request(&fs, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.nlink == before_nlink - 1U);
+    }
+
+    /* Zero-length WRITE at high offset does not corrupt size */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_WRITE; req.node_id = f_nid; req.offset = 999999U; req.length = 0U;
+    memfs_handle_request(&fs, &req, &resp);
+    CHECK(resp.status == USERFS_OK && resp.size < 16384U);
+
     return true;
 }
 

@@ -240,12 +240,36 @@ class SerialSession:
                     f"rc={self.proc.poll()}"
                 )
 
+    def wait_lines_and_prompt(
+        self,
+        expected_lines: tuple[str, ...],
+        start_pos: int,
+        prompt: bytes | None = b"micros# ",
+    ) -> int:
+        targets = [ln.encode("utf-8") for ln in expected_lines]
+        while True:
+            seg = bytes(self.transcript[start_pos:])
+            raw_lines = seg.split(b"\n")
+            complete_lines = [ln.rstrip(b"\r") for ln in raw_lines[:-1]]
+            tail_line = raw_lines[-1].rstrip(b"\r")
+            if all(t in complete_lines for t in targets):
+                if prompt is None or tail_line.endswith(prompt):
+                    return len(self.transcript)
+            if not self._read_more():
+                missing = [t.decode() for t in targets if t not in complete_lines]
+                if prompt is not None and not tail_line.endswith(prompt):
+                    missing.append(prompt.decode())
+                raise RuntimeError(
+                    f"QEMU exited before expected lines/prompt {missing}; "
+                    f"rc={self.proc.poll()}"
+                )
+
     def send_cmd(
         self,
         line: str,
         expect: tuple[str, ...],
         *,
-        prompt: str | None = "micros# ",
+        prompt: bytes | None = b"micros# ",
     ) -> str:
         # Canonical serial TTY line buffer is 256 B; keep every command < 220 B.
         assert len(line.encode("utf-8")) < 220, f"command exceeds 220 B limit: {len(line)}: {line}"
@@ -253,8 +277,7 @@ class SerialSession:
         start = len(self.transcript)
         self.proc.stdin.write((line + "\r").encode("utf-8"))
         self.proc.stdin.flush()
-        needles = expect + ((prompt,) if prompt is not None else ())
-        self.wait_substrings(needles, start)
+        self.wait_lines_and_prompt(expect, start, prompt=prompt)
         return self.transcript[start:].decode("utf-8", errors="replace")
 
 
@@ -479,11 +502,22 @@ def run_gate(args: argparse.Namespace) -> int:
                 ("E2_POST_CRASH_OK",),
             )
 
-            # 10. Non-root EPERM enforcement on /proc/fs_driver.
+            # 10. Non-root EPERM/EACCES enforcement on /proc/fs_driver and root-owned USERFS files.
             sess.send_cmd(
                 'useradd -m u1 && { su u1 -c "cat /proc/fs_driver" 2>/dev/null && exit 1 || true; } && '
-                'userdel -r u1 && echo PERM_FSDRV_OK',
+                'echo PERM_FSDRV_OK',
                 ("PERM_FSDRV_OK",),
+            )
+            sess.send_cmd(
+                '{ su u1 -c "echo bad > /mnt/ext2/seed.txt" 2>/dev/null && exit 1 || true; } && '
+                '{ su u1 -c "chmod 777 /mnt/ext2/seed.txt" 2>/dev/null && exit 1 || true; } && '
+                'grep -q "^ext2-seed-v1$" /mnt/ext2/seed.txt && echo DAC_E2_OK',
+                ("DAC_E2_OK",),
+            )
+            sess.send_cmd(
+                '{ su u1 -c "rm -f /mnt/mem/keep.txt" 2>/dev/null && exit 1 || true; } && '
+                'grep -q "^memfs-v1$" /mnt/mem/keep.txt && userdel -r u1 && echo DAC_MEM_OK',
+                ("DAC_MEM_OK",),
             )
 
             # 11. Clean unmount, service teardown, cleanup, exit -> resources=baseline!

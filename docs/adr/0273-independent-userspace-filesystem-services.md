@@ -99,10 +99,10 @@ filesystems (such as ECMA-119 ISO 9660) directly into `VFS` would exhaust the
   `micros_iso9660d`, `micros_memfsd`, and `micros_ext2fsd`.
 - Real 4-hart QEMU E2E gate (`test-qemu-userfs`):
   - Simultaneous `/sbin/iso9660d` (`/mnt/iso`), `/sbin/memfsd` (`/mnt/mem`),
-    and `/sbin/ext2fsd` (`/mnt/e2`) mounted via standard `/bin/mount`;
+    and `/sbin/ext2fsd` (`/mnt/ext2`) mounted via standard `/bin/mount`;
   - Real ECMA-119 + Rock Ridge `.iso` read/readdir/symlink/`EROFS` checks;
   - Full read/write/mkdir/rename/symlink/hardlink/chmod/truncate/cd/pwd/df/tar
-    workloads on `/mnt/mem` and `/mnt/e2`;
+    workloads on `/mnt/mem` and `/mnt/ext2`;
   - Non-root `EPERM` on `/proc/fs_driver` and `mount`, `EXDEV` cross-mount
     `mv`, and `unveil` isolation;
   - Zero-downtime SEF Live Update (`lu_transfers=1`) of all three daemons

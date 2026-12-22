@@ -246,13 +246,65 @@ static inline int ufs_bind_ctl_socket(const char *sock_path)
         (void)close(fd);
         return -1;
     }
-    (void)chmod(sock_path, 0666);
+    (void)chmod(sock_path, 0600);
     if (listen(fd, 4) != 0) {
         (void)close(fd);
         (void)unlink(sock_path);
         return -1;
     }
     return fd;
+}
+
+static inline bool ufs_read_bounded(int fd, void *buf, size_t len, int timeout_ms)
+{
+    uint8_t *p = (uint8_t *)buf;
+    size_t off = 0U;
+
+    while (off < len) {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        int pr;
+        ssize_t n;
+
+        if (sef_lu_requested()) {
+            return false;
+        }
+        pr = poll(&pfd, 1U, timeout_ms);
+        if (pr <= 0 || (pfd.revents & POLLIN) == 0) {
+            return false;
+        }
+        n = read(fd, p + off, len - off);
+        if (n <= 0) {
+            return false;
+        }
+        off += (size_t)n;
+    }
+    return true;
+}
+
+static inline bool ufs_write_bounded(int fd, const void *buf, size_t len, int timeout_ms)
+{
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t off = 0U;
+
+    while (off < len) {
+        struct pollfd pfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+        int pr;
+        ssize_t n;
+
+        if (sef_lu_requested()) {
+            return false;
+        }
+        pr = poll(&pfd, 1U, timeout_ms);
+        if (pr <= 0 || (pfd.revents & POLLOUT) == 0) {
+            return false;
+        }
+        n = write(fd, p + off, len - off);
+        if (n <= 0) {
+            return false;
+        }
+        off += (size_t)n;
+    }
+    return true;
 }
 
 static inline void ufs_serve_ctl_client(
@@ -265,9 +317,13 @@ static inline void ufs_serve_ctl_client(
 {
     struct userfs_sock_req req;
     struct userfs_sock_resp resp;
+    int fl = fcntl(cfd, F_GETFL, 0);
 
+    if (fl >= 0) {
+        (void)fcntl(cfd, F_SETFL, fl | O_NONBLOCK);
+    }
     memset(&req, 0, sizeof(req));
-    if (!ufs_read_full(cfd, &req, sizeof(req))) {
+    if (!ufs_read_bounded(cfd, &req, sizeof(req), 50)) {
         return;
     }
     memset(&resp, 0, sizeof(resp));
@@ -286,7 +342,7 @@ static inline void ufs_serve_ctl_client(
         strncpy(resp.fs_type, fs_type, sizeof(resp.fs_type) - 1U);
         strncpy(resp.tag, tag, sizeof(resp.tag) - 1U);
     }
-    (void)ufs_write_full(cfd, &resp, sizeof(resp));
+    (void)ufs_write_bounded(cfd, &resp, sizeof(resp), 50);
 }
 
 #endif

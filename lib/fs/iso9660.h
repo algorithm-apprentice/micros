@@ -38,6 +38,8 @@ struct iso9660_fs {
     uint8_t rec_buf[256];
     char name_buf[USERFS_DIRENT_NAME_MAX + 1U];
     char sl_buf[USERFS_PATH_MAX];
+    char walk_buf0[USERFS_PATH_MAX];
+    char walk_buf1[USERFS_PATH_MAX];
 };
 
 bool iso9660_mount(

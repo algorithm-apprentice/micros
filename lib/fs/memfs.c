@@ -44,6 +44,52 @@ static bool mf_is_symlink(const struct memfs_node *n)
     return (n->mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK;
 }
 
+static bool mf_is_dot_or_dotdot(const char *s, size_t len)
+{
+    return (len == 1U && s[0] == '.')
+        || (len == 2U && s[0] == '.' && s[1] == '.');
+}
+
+static bool mf_perm_ok(uint32_t uid, uint32_t gid, const struct memfs_node *n, uint32_t want)
+{
+    uint32_t bits;
+
+    if (uid == 0U || want == 0U) {
+        return true;
+    }
+    if (uid == n->uid) {
+        bits = (n->mode >> 6) & 7U;
+    } else if (gid == n->gid) {
+        bits = (n->mode >> 3) & 7U;
+    } else {
+        bits = n->mode & 7U;
+    }
+    return (bits & want) == want;
+}
+
+static bool mf_sticky_ok(uint32_t uid, const struct memfs_node *dir, const struct memfs_node *child)
+{
+    if (uid == 0U || (dir->mode & UINT32_C(01000)) == 0U) {
+        return true;
+    }
+    return uid == dir->uid || uid == child->uid;
+}
+
+static bool mf_is_ancestor(const struct memfs_state *fs, uint32_t anc, uint32_t cur)
+{
+    for (unsigned step = 0U; step <= MEMFS_NODE_CAP; ++step) {
+        if (cur == anc) {
+            return true;
+        }
+        if (cur == MEMFS_ROOT_NODE_ID || cur < 1U || cur > MEMFS_NODE_CAP
+            || !fs->nodes[cur - 1U].used) {
+            return false;
+        }
+        cur = fs->nodes[cur - 1U].parent_id;
+    }
+    return true;
+}
+
 static uint16_t mf_alloc_block(struct memfs_state *fs)
 {
     for (size_t i = 0U; i < MEMFS_BLOCK_CAP; ++i) {
@@ -235,8 +281,12 @@ static int32_t mf_write_node_bytes(
     if (node_id < 1U || node_id > MEMFS_NODE_CAP || !fs->nodes[node_id - 1U].used) {
         return USERFS_ERR_NOENT;
     }
+    if (len == 0U) {
+        *put_out = 0U;
+        return USERFS_OK;
+    }
     n = &fs->nodes[node_id - 1U];
-    if (offset >= max_file && len > 0U) {
+    if (offset >= max_file) {
         return USERFS_ERR_NOSPC;
     }
     if ((uint64_t)len > max_file - offset) {
@@ -284,6 +334,9 @@ static int32_t mf_truncate_node(struct memfs_state *fs, uint32_t node_id, uint64
     if (mf_is_dir(n)) {
         return USERFS_ERR_ISDIR;
     }
+    if (mf_is_symlink(n)) {
+        return USERFS_ERR_INVAL;
+    }
     if (new_size > max_file) {
         return USERFS_ERR_NOSPC;
     }
@@ -310,6 +363,8 @@ static int32_t mf_truncate_node(struct memfs_state *fs, uint32_t node_id, uint64
 static int32_t mf_resolve_parent(
     struct memfs_state *fs,
     const char *path,
+    uint32_t uid,
+    uint32_t gid,
     uint32_t *parent_out,
     const char **leaf_out,
     size_t *leaf_len_out
@@ -345,6 +400,9 @@ static int32_t mf_resolve_parent(
             if (!mf_is_dir(&fs->nodes[cur - 1U])) {
                 return USERFS_ERR_NOTDIR;
             }
+            if (!mf_perm_ok(uid, gid, &fs->nodes[cur - 1U], 1U)) {
+                return USERFS_ERR_ACCESS;
+            }
             if (last_len == 1U && path[last_start] == '.') {
                 /* stay */
             } else if (last_len == 2U && path[last_start] == '.' && path[last_start + 1U] == '.') {
@@ -372,6 +430,9 @@ static int32_t mf_resolve_parent(
     }
     if (!mf_is_dir(&fs->nodes[cur - 1U])) {
         return USERFS_ERR_NOTDIR;
+    }
+    if (!mf_perm_ok(uid, gid, &fs->nodes[cur - 1U], 1U)) {
+        return USERFS_ERR_ACCESS;
     }
     if (last_len >= USERFS_DIRENT_NAME_MAX) {
         return USERFS_ERR_RANGE;
@@ -447,14 +508,18 @@ static int32_t mf_follow_node(
 static int32_t mf_resolve_path(
     struct memfs_state *fs,
     const char *path,
+    uint32_t uid,
+    uint32_t gid,
+    bool follow_final,
     uint32_t *node_out
 )
 {
     uint32_t parent = MEMFS_ROOT_NODE_ID;
     const char *leaf = NULL;
     size_t leaf_len = 0U;
-    int32_t rc = mf_resolve_parent(fs, path, &parent, &leaf, &leaf_len);
+    int32_t rc = mf_resolve_parent(fs, path, uid, gid, &parent, &leaf, &leaf_len);
     struct memfs_dirent *d;
+    uint32_t nid;
 
     if (rc != USERFS_OK) {
         return rc;
@@ -471,7 +536,14 @@ static int32_t mf_resolve_path(
     if (d == NULL) {
         return USERFS_ERR_NOENT;
     }
-    *node_out = d->child_id;
+    nid = d->child_id;
+    if (follow_final && mf_is_symlink(&fs->nodes[nid - 1U])) {
+        rc = mf_follow_node(fs, parent, nid, &nid);
+        if (rc != USERFS_OK) {
+            return rc;
+        }
+    }
+    *node_out = nid;
     return USERFS_OK;
 }
 
@@ -522,25 +594,8 @@ void memfs_handle_request(
 
     switch ((enum userfs_op)req->op) {
     case USERFS_OP_STAT:
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
-        if (rc == USERFS_OK) {
-            if (leaf_len == 0U || (leaf_len == 1U && leaf[0] == '.')) {
-                nid = pid;
-            } else if (leaf_len == 2U && leaf[0] == '.' && leaf[1] == '.') {
-                nid = fs->nodes[pid - 1U].parent_id;
-            } else {
-                struct memfs_dirent *d = mf_find_dirent(fs, pid, leaf, leaf_len);
-
-                if (d == NULL) {
-                    rc = USERFS_ERR_NOENT;
-                } else {
-                    nid = d->child_id;
-                    if ((req->flags & USERFS_FLAG_NOFOLLOW) == 0U && mf_is_symlink(&fs->nodes[nid - 1U])) {
-                        rc = mf_follow_node(fs, pid, nid, &nid);
-                    }
-                }
-            }
-        }
+        rc = mf_resolve_path(fs, req->path, req->uid, req->gid,
+                             (req->flags & USERFS_FLAG_NOFOLLOW) == 0U, &nid);
         resp->status = rc;
         if (rc == USERFS_OK) {
             mf_fill_stat(fs, nid, resp);
@@ -564,7 +619,7 @@ void memfs_handle_request(
         bool want_trunc = (req->open_flags & USERFS_OPEN_TRUNC) != 0U;
         bool created = false;
 
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
@@ -587,6 +642,10 @@ void memfs_handle_request(
 
                 if (!want_creat) {
                     resp->status = USERFS_ERR_NOENT;
+                    return;
+                }
+                if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+                    resp->status = USERFS_ERR_ACCESS;
                     return;
                 }
                 fmode = RAMFS_MODE_REGULAR | (req->mode & RAMFS_MODE_PERMISSIONS);
@@ -619,7 +678,15 @@ void memfs_handle_request(
             return;
         }
         if (want_trunc && !mf_is_dir(&fs->nodes[nid - 1U])) {
-            (void)mf_truncate_node(fs, nid, 0U);
+            if (!created && !mf_perm_ok(req->uid, req->gid, &fs->nodes[nid - 1U], 2U)) {
+                resp->status = USERFS_ERR_ACCESS;
+                return;
+            }
+            rc = mf_truncate_node(fs, nid, 0U);
+            if (rc != USERFS_OK) {
+                resp->status = rc;
+                return;
+            }
         }
         mf_fill_stat(fs, nid, resp);
         if (created) {
@@ -670,19 +737,28 @@ void memfs_handle_request(
     }
 
     case USERFS_OP_GETDENTS: {
-        uint32_t cur = (uint32_t)req->offset;
+        uint32_t cur;
         uint32_t max_b = req->length <= USERFS_DATA_MAX ? req->length : USERFS_DATA_MAX;
         uint32_t out_off = 0U;
-        uint32_t did = (uint32_t)req->node_id;
+        uint32_t did;
 
-        if (did < 1U || did > MEMFS_NODE_CAP || !fs->nodes[did - 1U].used) {
+        if (req->node_id < 1U || req->node_id > MEMFS_NODE_CAP
+            || !fs->nodes[req->node_id - 1U].used) {
             resp->status = USERFS_ERR_NOENT;
             return;
         }
+        did = (uint32_t)req->node_id;
         if (!mf_is_dir(&fs->nodes[did - 1U])) {
             resp->status = USERFS_ERR_NOTDIR;
             return;
         }
+        if (req->offset >= (uint64_t)(MEMFS_DIRENT_CAP + 2U)) {
+            resp->length = 0U;
+            resp->next_cursor = MEMFS_DIRENT_CAP + 2U;
+            resp->status = USERFS_OK;
+            return;
+        }
+        cur = (uint32_t)req->offset;
         while (cur < MEMFS_DIRENT_CAP + 2U && out_off + sizeof(struct userfs_dirent) <= max_b) {
             struct userfs_dirent de;
 
@@ -732,13 +808,18 @@ void memfs_handle_request(
     }
 
     case USERFS_OP_MKDIR:
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (leaf_len == 0U || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
+        if (leaf_len == 0U || mf_is_dot_or_dotdot(leaf, leaf_len)
+            || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
             resp->status = USERFS_ERR_EXIST;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         nid = mf_alloc_node(fs, RAMFS_MODE_DIRECTORY | (req->mode & RAMFS_MODE_PERMISSIONS),
@@ -760,13 +841,17 @@ void memfs_handle_request(
     case USERFS_OP_UNLINK: {
         struct memfs_dirent *d;
 
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (leaf_len == 0U) {
+        if (leaf_len == 0U || mf_is_dot_or_dotdot(leaf, leaf_len)) {
             resp->status = USERFS_ERR_ISDIR;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         d = mf_find_dirent(fs, pid, leaf, leaf_len);
@@ -776,6 +861,10 @@ void memfs_handle_request(
         }
         if (mf_is_dir(&fs->nodes[d->child_id - 1U])) {
             resp->status = USERFS_ERR_ISDIR;
+            return;
+        }
+        if (!mf_sticky_ok(req->uid, &fs->nodes[pid - 1U], &fs->nodes[d->child_id - 1U])) {
+            resp->status = USERFS_ERR_PERM;
             return;
         }
         nid = d->child_id;
@@ -788,13 +877,17 @@ void memfs_handle_request(
     case USERFS_OP_RMDIR: {
         struct memfs_dirent *d;
 
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (leaf_len == 0U) {
+        if (leaf_len == 0U || mf_is_dot_or_dotdot(leaf, leaf_len)) {
             resp->status = USERFS_ERR_INVAL;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         d = mf_find_dirent(fs, pid, leaf, leaf_len);
@@ -805,6 +898,10 @@ void memfs_handle_request(
         nid = d->child_id;
         if (!mf_is_dir(&fs->nodes[nid - 1U])) {
             resp->status = USERFS_ERR_NOTDIR;
+            return;
+        }
+        if (!mf_sticky_ok(req->uid, &fs->nodes[pid - 1U], &fs->nodes[nid - 1U])) {
+            resp->status = USERFS_ERR_PERM;
             return;
         }
         if (!mf_dir_is_empty(fs, nid)) {
@@ -827,18 +924,24 @@ void memfs_handle_request(
         struct memfs_dirent *od;
         struct memfs_dirent *nd;
 
-        rc = mf_resolve_parent(fs, req->path, &opid, &oleaf, &olen);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &opid, &oleaf, &olen);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        rc = mf_resolve_parent(fs, req->path2, &npid, &nleaf, &nlen);
+        rc = mf_resolve_parent(fs, req->path2, req->uid, req->gid, &npid, &nleaf, &nlen);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (olen == 0U || nlen == 0U) {
+        if (olen == 0U || nlen == 0U
+            || mf_is_dot_or_dotdot(oleaf, olen) || mf_is_dot_or_dotdot(nleaf, nlen)) {
             resp->status = USERFS_ERR_INVAL;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[opid - 1U], 3U)
+            || !mf_perm_ok(req->uid, req->gid, &fs->nodes[npid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         od = mf_find_dirent(fs, opid, oleaf, olen);
@@ -846,10 +949,22 @@ void memfs_handle_request(
             resp->status = USERFS_ERR_NOENT;
             return;
         }
+        if (!mf_sticky_ok(req->uid, &fs->nodes[opid - 1U], &fs->nodes[od->child_id - 1U])) {
+            resp->status = USERFS_ERR_PERM;
+            return;
+        }
+        if (mf_is_dir(&fs->nodes[od->child_id - 1U]) && mf_is_ancestor(fs, od->child_id, npid)) {
+            resp->status = USERFS_ERR_INVAL;
+            return;
+        }
         nd = mf_find_dirent(fs, npid, nleaf, nlen);
         if (nd != NULL) {
-            if (nd == od) {
+            if (nd == od || nd->child_id == od->child_id) {
                 resp->status = USERFS_OK;
+                return;
+            }
+            if (!mf_sticky_ok(req->uid, &fs->nodes[npid - 1U], &fs->nodes[nd->child_id - 1U])) {
+                resp->status = USERFS_ERR_PERM;
                 return;
             }
             if (mf_is_dir(&fs->nodes[nd->child_id - 1U])) {
@@ -867,8 +982,12 @@ void memfs_handle_request(
             }
             {
                 uint32_t old_dst = nd->child_id;
+                bool dst_was_dir = mf_is_dir(&fs->nodes[old_dst - 1U]);
 
                 mf_zero(nd, sizeof(*nd));
+                if (dst_was_dir && fs->nodes[npid - 1U].nlink > 2U) {
+                    --fs->nodes[npid - 1U].nlink;
+                }
                 mf_release_node(fs, old_dst);
             }
         }
@@ -898,13 +1017,18 @@ void memfs_handle_request(
             resp->status = USERFS_ERR_INVAL;
             return;
         }
-        rc = mf_resolve_parent(fs, req->path, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (leaf_len == 0U || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
+        if (leaf_len == 0U || mf_is_dot_or_dotdot(leaf, leaf_len)
+            || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
             resp->status = USERFS_ERR_EXIST;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         nid = mf_alloc_node(fs, RAMFS_MODE_SYMLINK | UINT32_C(0777), req->uid, req->gid, pid);
@@ -926,7 +1050,7 @@ void memfs_handle_request(
     case USERFS_OP_READLINK: {
         uint32_t got = 0U;
 
-        rc = mf_resolve_path(fs, req->path, &nid);
+        rc = mf_resolve_path(fs, req->path, req->uid, req->gid, false, &nid);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
@@ -942,7 +1066,7 @@ void memfs_handle_request(
     }
 
     case USERFS_OP_LINK:
-        rc = mf_resolve_path(fs, req->path, &nid);
+        rc = mf_resolve_path(fs, req->path, req->uid, req->gid, false, &nid);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
@@ -951,13 +1075,18 @@ void memfs_handle_request(
             resp->status = USERFS_ERR_PERM;
             return;
         }
-        rc = mf_resolve_parent(fs, req->path2, &pid, &leaf, &leaf_len);
+        rc = mf_resolve_parent(fs, req->path2, req->uid, req->gid, &pid, &leaf, &leaf_len);
         if (rc != USERFS_OK) {
             resp->status = rc;
             return;
         }
-        if (leaf_len == 0U || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
+        if (leaf_len == 0U || mf_is_dot_or_dotdot(leaf, leaf_len)
+            || mf_find_dirent(fs, pid, leaf, leaf_len) != NULL) {
             resp->status = USERFS_ERR_EXIST;
+            return;
+        }
+        if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[pid - 1U], 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
             return;
         }
         if (!mf_add_dirent(fs, pid, nid, leaf, leaf_len)) {
@@ -970,11 +1099,19 @@ void memfs_handle_request(
 
     case USERFS_OP_TRUNCATE:
         if (req->node_id != 0U) {
+            if (req->node_id > MEMFS_NODE_CAP || !fs->nodes[req->node_id - 1U].used) {
+                resp->status = USERFS_ERR_NOENT;
+                return;
+            }
             nid = (uint32_t)req->node_id;
         } else {
-            rc = mf_resolve_path(fs, req->path, &nid);
+            rc = mf_resolve_path(fs, req->path, req->uid, req->gid, true, &nid);
             if (rc != USERFS_OK) {
                 resp->status = rc;
+                return;
+            }
+            if (!mf_perm_ok(req->uid, req->gid, &fs->nodes[nid - 1U], 2U)) {
+                resp->status = USERFS_ERR_ACCESS;
                 return;
             }
         }
@@ -988,21 +1125,41 @@ void memfs_handle_request(
         struct memfs_node *n;
 
         if (req->node_id != 0U) {
-            nid = (uint32_t)req->node_id;
-            if (nid < 1U || nid > MEMFS_NODE_CAP || !fs->nodes[nid - 1U].used) {
+            if (req->node_id > MEMFS_NODE_CAP || !fs->nodes[req->node_id - 1U].used) {
                 resp->status = USERFS_ERR_NOENT;
                 return;
             }
+            nid = (uint32_t)req->node_id;
         } else {
-            rc = mf_resolve_path(fs, req->path, &nid);
+            rc = mf_resolve_path(fs, req->path, req->uid, req->gid,
+                                 (req->flags & USERFS_FLAG_NOFOLLOW) == 0U, &nid);
             if (rc != USERFS_OK) {
                 resp->status = rc;
                 return;
             }
         }
         n = &fs->nodes[nid - 1U];
+        if ((req->flags & (USERFS_SETATTR_UID | USERFS_SETATTR_GID)) == 0U) {
+            if ((req->flags & USERFS_SETATTR_MODE) != 0U) {
+                if (req->uid != 0U && req->uid != n->uid) {
+                    resp->status = USERFS_ERR_PERM;
+                    return;
+                }
+            }
+            if ((req->flags & (USERFS_SETATTR_ATIME | USERFS_SETATTR_MTIME)) != 0U) {
+                if (req->uid != 0U && req->uid != n->uid) {
+                    resp->status = USERFS_ERR_PERM;
+                    return;
+                }
+            }
+        }
         if ((req->flags & USERFS_SETATTR_MODE) != 0U) {
-            n->mode = (n->mode & RAMFS_MODE_TYPE_MASK) | (req->mode & RAMFS_MODE_PERMISSIONS);
+            uint32_t perms = req->mode & RAMFS_MODE_PERMISSIONS;
+
+            if (req->uid != 0U && req->gid != n->gid) {
+                perms &= ~UINT32_C(02000);
+            }
+            n->mode = (n->mode & RAMFS_MODE_TYPE_MASK) | perms;
         }
         if ((req->flags & USERFS_SETATTR_UID) != 0U) {
             n->uid = req->uid;
@@ -1173,6 +1330,7 @@ bool memfs_deserialize(
         mf_copy(&sn, buf + pos, sizeof(sn));
         pos += sizeof(sn);
         if (sn.id < 1U || sn.id > MEMFS_NODE_CAP || fs->nodes[sn.id - 1U].used
+            || sn.parent_id < 1U || sn.parent_id > MEMFS_NODE_CAP
             || sn.size > MEMFS_MAX_BLOCKS_PER_FILE * MEMFS_BLOCK_SIZE
             || pos + sn.size > len) {
             return false;
@@ -1209,9 +1367,11 @@ bool memfs_deserialize(
         pos += sizeof(sd);
         if (sd.parent_id < 1U || sd.parent_id > MEMFS_NODE_CAP
             || sd.child_id < 1U || sd.child_id > MEMFS_NODE_CAP
-            || !fs->nodes[sd.parent_id - 1U].used || !fs->nodes[sd.child_id - 1U].used
+            || !fs->nodes[sd.parent_id - 1U].used || !mf_is_dir(&fs->nodes[sd.parent_id - 1U])
+            || !fs->nodes[sd.child_id - 1U].used
             || sd.name_len == 0U || sd.name_len >= USERFS_DIRENT_NAME_MAX
-            || pos + sd.name_len > len) {
+            || pos + sd.name_len > len
+            || mf_is_dot_or_dotdot((const char *)(buf + pos), sd.name_len)) {
             return false;
         }
         if (!mf_add_dirent(fs, sd.parent_id, sd.child_id, (const char *)(buf + pos), sd.name_len)) {
@@ -1220,8 +1380,20 @@ bool memfs_deserialize(
         pos += sd.name_len;
     }
 
-    if (!fs->nodes[MEMFS_ROOT_NODE_ID - 1U].used || pos != len) {
+    if (!fs->nodes[MEMFS_ROOT_NODE_ID - 1U].used
+        || !mf_is_dir(&fs->nodes[MEMFS_ROOT_NODE_ID - 1U])
+        || pos != len) {
         return false;
+    }
+    for (size_t i = 0U; i < MEMFS_NODE_CAP; ++i) {
+        if (fs->nodes[i].used) {
+            uint32_t pid = fs->nodes[i].parent_id;
+
+            if (pid < 1U || pid > MEMFS_NODE_CAP || !fs->nodes[pid - 1U].used
+                || !mf_is_dir(&fs->nodes[pid - 1U])) {
+                return false;
+            }
+        }
     }
     fs->initialized = true;
     return true;

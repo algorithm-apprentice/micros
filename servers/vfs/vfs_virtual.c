@@ -2452,6 +2452,7 @@ enum vfs_result vfs_virtual_seek(
             || file->special == VFS_VIRT_PROC_PERF_CTL
             || file->special == VFS_VIRT_PROC_NET_CTL
             || file->special == VFS_VIRT_PROC_SERVICE_CTL
+            || file->special == VFS_VIRT_PROC_FS_DRIVER
             || (vfs_fb_input_is_special(file->special)
                 && file->special != VFS_VIRT_DEV_FB0
                 && file->special != VFS_VIRT_PROC_VT))

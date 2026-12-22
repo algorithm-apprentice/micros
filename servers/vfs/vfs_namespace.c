@@ -1553,6 +1553,14 @@ static enum vfs_core_error change_process_dir_vnode(
         );
         return VFS_CORE_OK;
     }
+    if (is_chroot && target_mid < VFS_MOUNT_CAPACITY
+        && state->mounts[target_mid].kind == VFS_MOUNT_KIND_USERFS) {
+        if (vfs_putnode(state, io, response.node, 1) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
+        return VFS_CORE_OK;
+    }
     if (
         !vfs_cred_check_permission(
             process, response.mode,

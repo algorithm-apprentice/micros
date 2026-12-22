@@ -178,6 +178,123 @@ static bool test_ext2_fs_full_lifecycle(void)
     ext2_fs_handle_request(&fs2, &io, &req, &resp);
     CHECK(resp.status == USERFS_OK);
 
+    /* Same-parent dir-over-dir RENAME flushes decremented links_count to disk, and cycle RENAME fails */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/r1");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/r1/child");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_RENAME; strcpy(req.path, "/r1"); strcpy(req.path2, "/r1/child/r1");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_INVAL);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_RMDIR; strcpy(req.path, "/r1/child");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_MKDIR; req.mode = 0755U; strcpy(req.path, "/r2");
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_OK);
+    {
+        uint32_t root_nlink_before;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        root_nlink_before = resp.nlink;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_RENAME; strcpy(req.path, "/r1"); strcpy(req.path2, "/r2");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK);
+
+        /* Remount fresh to prove decremented root links_count was flushed to disk */
+        CHECK(ext2_fs_mount(&fs2, &io, sizeof(disk.bytes), false));
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.nlink == root_nlink_before - 1U);
+    }
+
+    /* Non-root DAC prevents O_TRUNC on root-owned file, and NOFOLLOW+MTIME preserves mode */
+    {
+        uint32_t orig_mode;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/moved.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.size == 11U);
+        orig_mode = resp.mode;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_OPEN; req.uid = 1000U; req.gid = 1000U;
+        req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_TRUNC;
+        strcpy(req.path, "/moved.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_ERR_ACCESS);
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_STAT; strcpy(req.path, "/moved.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.size == 11U);
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_SETATTR;
+        req.flags = USERFS_FLAG_NOFOLLOW | USERFS_SETATTR_MTIME;
+        req.mtime_sec = 1700005678;
+        strcpy(req.path, "/moved.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && resp.mode == orig_mode);
+    }
+
+    /* Partial indirect-block truncate frees indirect entries cleanly with zero block leaks */
+    {
+        uint32_t free_before = fs2.sb.free_blocks_count;
+        uint64_t big_ino;
+
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_OPEN; req.open_flags = USERFS_OPEN_WRITE | USERFS_OPEN_CREATE;
+        req.mode = 0644U; strcpy(req.path, "/ind_trunc.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK);
+        big_ino = resp.node_id;
+
+        /* Write blocks 0..15 (12 direct + 4 indirect blocks @ 1024 B) */
+        for (uint32_t b = 0U; b < 16U; ++b) {
+            memset(&req, 0, sizeof(req));
+            req.op = USERFS_OP_WRITE; req.node_id = big_ino;
+            req.offset = (uint64_t)b * 1024U; req.length = 1024U;
+            memset(req.data, (int)(0x40U + b), 1024U);
+            ext2_fs_handle_request(&fs2, &io, &req, &resp);
+            CHECK(resp.status == USERFS_OK);
+        }
+        /* Truncate to 14 blocks (14336 B -> frees 2 indirect data blocks while keeping IND block) */
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_TRUNCATE; req.node_id = big_ino; req.offset = 14U * 1024U;
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK);
+        /* Truncate to 0 and unlink -> exact baseline free_blocks_count restored */
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_TRUNCATE; req.node_id = big_ino; req.offset = 0U;
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK);
+        memset(&req, 0, sizeof(req));
+        req.op = USERFS_OP_UNLINK; strcpy(req.path, "/ind_trunc.bin");
+        ext2_fs_handle_request(&fs2, &io, &req, &resp);
+        CHECK(resp.status == USERFS_OK && fs2.sb.free_blocks_count == free_before);
+    }
+
+    /* High-offset write rejected with ERANGE instead of wrapping 32-bit block index */
+    memset(&req, 0, sizeof(req));
+    req.op = USERFS_OP_WRITE; req.node_id = f_ino;
+    req.offset = UINT64_C(0x10000000000); req.length = 4U;
+    ext2_fs_handle_request(&fs2, &io, &req, &resp);
+    CHECK(resp.status == USERFS_ERR_RANGE);
+
     /* Read-only mount rejects writes with EROFS */
     CHECK(ext2_fs_mount(&fs2, &io, sizeof(disk.bytes), true));
     memset(&req, 0, sizeof(req));

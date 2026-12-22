@@ -117,7 +117,6 @@ int main(int argc, char **argv)
         if (!sef_lu_commit(true, 0U)) {
             (void)close(drv_fd);
             (void)close(listen_fd);
-            (void)unlink(sock_path);
             iso_close_image();
             return 24;
         }
