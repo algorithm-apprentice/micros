@@ -1155,6 +1155,11 @@
       "targets": ["test-qemu-fb-input-vt"]
     },
     {
+      "name": "test-qemu-userfs",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-userfs"]
+    },
+    {
       "name": "test-qemu-sifive-u-ext2-root",
       "configurePreset": "riscv64-os-full-test",
       "targets": ["test-qemu-sifive-u-ext2-root"]
@@ -2164,6 +2169,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full-test" },
         { "type": "build", "name": "test-qemu-fb-input-vt" }
+      ]
+    },
+    {
+      "name": "test-qemu-userfs",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-userfs" }
       ]
     },
     {

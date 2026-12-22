@@ -549,6 +549,13 @@ static enum vfs_core_error dispatch_application_request(
     struct vfs_result_action *action
 )
 {
+    if (state->userfs_mount_mask != 0U) {
+        enum vfs_core_error ufs_err = VFS_CORE_OK;
+
+        if (vfs_userfs_try_handle_request(state, process_slot, request, io, action, &ufs_err)) {
+            return ufs_err;
+        }
+    }
     switch (request->type) {
     case VFS_MESSAGE_OPEN:
         return vfs_namespace_handle_open(

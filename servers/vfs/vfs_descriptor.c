@@ -468,6 +468,7 @@ static enum vfs_result fchdir_file(
         process->working_directory_vnode = file->vnode;
     }
     process->cwd_mount_id = (uint8_t)file->mount_id;
+    vfs_userfs_clear_proc_cwd(state, process_slot);
     return VFS_RESULT_OK;
 }
 

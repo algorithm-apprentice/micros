@@ -420,7 +420,8 @@ uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
         if (mid > 0U && mid < VFS_MOUNT_CAPACITY) {
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
+                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2
+                || state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
                 return MFS_FILE_SIZE_MAX;
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
@@ -451,7 +452,8 @@ uint64_t vfs_node_directory_end(const struct vfs_state *state, uint64_t node)
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
+                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2
+                || state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
                 return UINT64_C(0xffffffff);
             }
         }
@@ -643,7 +645,7 @@ static enum vfs_core_error validate_processes(
                 VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->waiter_kind > VFS_WAITER_DEV
+            || process->waiter_kind > VFS_WAITER_USERFS
             || (process->bg_ttin_pending != (process->waiter_kind == VFS_WAITER_BG_JOB))
             || process->ngroups > PM_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
@@ -792,7 +794,9 @@ static enum vfs_core_error validate_open_file_shape(
             (open_file->access & VFS_ACCESS_EXEC) != 0
             && (
                 open_file->access != VFS_ACCESS_EXEC
-                || open_file->kind != VFS_OBJECT_RAMFS
+                || (open_file->kind != VFS_OBJECT_RAMFS
+                    && !(open_file->kind == VFS_OBJECT_VIRTUAL
+                         && open_file->virt_subkind == VFS_VIRT_SUB_USERFS))
                 || (open_file->open_flags
                     & (VFS_OPEN_CREATE | VFS_OPEN_TRUNC)) != 0
             )

@@ -2192,6 +2192,22 @@ add_executable(
     tests/host/virtio_input_test.c
 )
 add_executable(
+    iso9660_test
+    lib/fs/iso9660.c
+    tests/host/iso9660_test.c
+)
+add_executable(
+    memfs_test
+    lib/fs/memfs.c
+    tests/host/memfs_test.c
+)
+add_executable(
+    ext2fs_test
+    lib/fs/ext2.c
+    lib/fs/ext2_fs.c
+    tests/host/ext2fs_test.c
+)
+add_executable(
     goldfish_rtc_test
     lib/rtc/goldfish_rtc.c
     tests/host/goldfish_rtc_test.c
@@ -2509,6 +2525,9 @@ foreach(
         xhci_test
         bochs_fb_test
         virtio_input_test
+        iso9660_test
+        memfs_test
+        ext2fs_test
         goldfish_rtc_test
         pci_bus_test
         mib_core_test
@@ -2613,6 +2632,9 @@ add_test(NAME e1000-core COMMAND e1000_test)
 add_test(NAME xhci-core COMMAND xhci_test)
 add_test(NAME bochs-fb COMMAND bochs_fb_test)
 add_test(NAME virtio-input COMMAND virtio_input_test)
+add_test(NAME iso9660-core COMMAND iso9660_test)
+add_test(NAME memfs-core COMMAND memfs_test)
+add_test(NAME ext2fs-core COMMAND ext2fs_test)
 add_test(NAME goldfish-rtc COMMAND goldfish_rtc_test)
 add_test(NAME pci-bus COMMAND pci_bus_test)
 add_test(NAME mib-core COMMAND mib_core_test)
@@ -2697,6 +2719,9 @@ add_dependencies(
     xhci_test
     bochs_fb_test
     virtio_input_test
+    iso9660_test
+    memfs_test
+    ext2fs_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test
@@ -2780,6 +2805,9 @@ add_dependencies(
     xhci_test
     bochs_fb_test
     virtio_input_test
+    iso9660_test
+    memfs_test
+    ext2fs_test
     goldfish_rtc_test
     pci_bus_test
     mib_core_test

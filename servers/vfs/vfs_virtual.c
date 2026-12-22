@@ -47,7 +47,10 @@ enum vfs_core_error vfs_virtual_release(
     if (closing != NULL && vfs_blk_open_file_is_blkdev(closing)) {
         vfs_blk_on_close(state, closing->virt_subkind, closing->special);
     }
-    return vfs_fb_input_on_close(state, slot_ptr, closing, io);
+    if (vfs_fb_input_on_close(state, slot_ptr, closing, io) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    return vfs_userfs_on_close(state, slot_ptr, closing, io);
 }
 
 enum virt_walk_state {
@@ -351,6 +354,7 @@ static uint16_t match_proc_static_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "vt")) return VFS_VIRT_PROC_VT;
     if (bytes_eq_lit(comp, clen, "fb_driver")) return VFS_VIRT_PROC_FB_DRIVER;
     if (bytes_eq_lit(comp, clen, "input_driver")) return VFS_VIRT_PROC_INPUT_DRIVER;
+    if (bytes_eq_lit(comp, clen, "fs_driver")) return VFS_VIRT_PROC_FS_DRIVER;
     return 0;
 }
 
@@ -1453,6 +1457,7 @@ bool vfs_virtual_canonicalize_path(
     case VFS_VIRT_PROC_VT: lit = "/proc/vt"; break;
     case VFS_VIRT_PROC_FB_DRIVER: lit = "/proc/fb_driver"; break;
     case VFS_VIRT_PROC_INPUT_DRIVER: lit = "/proc/input_driver"; break;
+    case VFS_VIRT_PROC_FS_DRIVER: lit = "/proc/fs_driver"; break;
     default: return false;
     }
     if (
@@ -1560,7 +1565,7 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
                     || (file->special >= VFS_VIRT_PROC_DIR
                         && file->special <= VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= VFS_VIRT_PROC_SERVICES
-                        && file->special <= VFS_VIRT_PROC_INPUT_DRIVER));
+                        && file->special <= VFS_VIRT_PROC_FS_DRIVER));
         } else if (file->virt_subkind == VFS_VIRT_SUB_LOOP) {
             id_ok = file->vnode == 0 && file->special < VFS_LOOP_CAPACITY;
         } else if (file->virt_subkind == VFS_VIRT_SUB_CRYPT) {
@@ -1569,6 +1574,8 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
             id_ok = file->vnode == 0 && file->special < VFS_VDISK_CAPACITY;
         } else if (file->virt_subkind == VFS_VIRT_SUB_PART) {
             id_ok = file->vnode == 0 && file->special < VFS_PART_CAPACITY;
+        } else if (file->virt_subkind == VFS_VIRT_SUB_USERFS) {
+            id_ok = file->vnode == 0 && file->special < VFS_USERFS_HANDLE_CAP;
         } else if (
             file->virt_subkind == VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == VFS_VIRT_SUB_PID_STATUS
@@ -1587,16 +1594,18 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
             && (file->special == VFS_VIRT_PROC_SYS_ASLR
                 || file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM
                 || file->special == VFS_VIRT_PROC_RNG_DRIVER
+                || file->special == VFS_VIRT_PROC_FS_DRIVER
                 || (vfs_fb_input_is_special(file->special)
                     && file->special != VFS_VIRT_PROC_VT
                     && file->special != VFS_VIRT_DEV_INPUT0)))
-            || vfs_blk_open_file_is_blkdev(file);
+            || vfs_blk_open_file_is_blkdev(file)
+            || file->virt_subkind == VFS_VIRT_SUB_USERFS;
         bool access_ok = is_ctl
             ? ((file->access & VFS_ACCESS_WRITE) != 0U
                && (file->access & ~VFS_ACCESS_DEFINED_MASK) == 0U
                && (file->open_flags & ~VFS_STATUS_SETTABLE_MASK) == file->access)
             : is_rw_sysctl
-                ? ((file->access & (VFS_ACCESS_READ | VFS_ACCESS_WRITE)) != 0U
+                ? ((file->access & VFS_ACCESS_DEFINED_MASK) != 0U
                    && (file->access & ~VFS_ACCESS_DEFINED_MASK) == 0U
                    && (file->open_flags & ~VFS_STATUS_SETTABLE_MASK) == file->access)
                 : (file->access == VFS_ACCESS_READ
@@ -1682,7 +1691,8 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
     if (special >= VFS_VIRT_DEV_VTM0 && special <= VFS_VIRT_DEV_VTM4) {
         return VFS_MODE_CHAR | UINT32_C(0600);
     }
-    if (special == VFS_VIRT_PROC_FB_DRIVER || special == VFS_VIRT_PROC_INPUT_DRIVER) {
+    if (special == VFS_VIRT_PROC_FB_DRIVER || special == VFS_VIRT_PROC_INPUT_DRIVER
+        || special == VFS_VIRT_PROC_FS_DRIVER) {
         return RAMFS_MODE_REGULAR | UINT32_C(0600);
     }
     if (special == VFS_VIRT_PROC_SELF) {
@@ -1963,6 +1973,13 @@ void vfs_virtual_open(
             return;
         }
     }
+    if (vp.virt_subkind == VFS_VIRT_SUB_NONE && vp.special == VFS_VIRT_PROC_FS_DRIVER) {
+        vfs_userfs_driver_open(
+            state, process_slot, descriptor, open_file_slot,
+            virtual_mode(vp.kind, vp.virt_subkind, vp.special), request, action
+        );
+        return;
+    }
     if (vp.virt_subkind == VFS_VIRT_SUB_NONE && vfs_fb_input_is_special(vp.special)) {
         vfs_fb_input_open(
             state, process_slot, descriptor, open_file_slot, vp.special,
@@ -2176,6 +2193,7 @@ void vfs_virtual_path_metadata(
                         || vp.special == VFS_VIRT_DEV_INPUT0
                         || vp.special == VFS_VIRT_PROC_FB_DRIVER
                         || vp.special == VFS_VIRT_PROC_INPUT_DRIVER
+                        || vp.special == VFS_VIRT_PROC_FS_DRIVER
                         || (vp.special >= VFS_VIRT_DEV_VTM0 && vp.special <= VFS_VIRT_DEV_VTM4)
                         || vp.special == VFS_VIRT_PROC_SERVICE_CTL
                         || ((vp.special == VFS_VIRT_PROC_SYS_ASLR
@@ -2220,6 +2238,7 @@ void vfs_virtual_path_metadata(
                          || vp.special == VFS_VIRT_PROC_RNG_DRIVER
                          || vp.special == VFS_VIRT_PROC_FB_DRIVER
                          || vp.special == VFS_VIRT_PROC_INPUT_DRIVER
+                         || vp.special == VFS_VIRT_PROC_FS_DRIVER
                          || vp.special == VFS_VIRT_DEV_FB0
                          || (vp.special >= VFS_VIRT_DEV_TTY0 && vp.special <= VFS_VIRT_DEV_VTM4)
                          || vp.special == VFS_VIRT_PROC_SERVICE_CTL
@@ -2433,6 +2452,7 @@ enum vfs_result vfs_virtual_seek(
             || file->special == VFS_VIRT_PROC_PERF_CTL
             || file->special == VFS_VIRT_PROC_NET_CTL
             || file->special == VFS_VIRT_PROC_SERVICE_CTL
+            || file->special == VFS_VIRT_PROC_FS_DRIVER
             || (vfs_fb_input_is_special(file->special)
                 && file->special != VFS_VIRT_DEV_FB0
                 && file->special != VFS_VIRT_PROC_VT))
@@ -3090,6 +3110,13 @@ enum vfs_core_error vfs_virtual_transfer(
                 return VFS_CORE_OK;
             }
             return vfs_blk_handle_rw(state, open_file, is_write, false, 0U, request, io, action);
+        }
+        if (open_file->virt_subkind == VFS_VIRT_SUB_NONE
+            && open_file->special == VFS_VIRT_PROC_FS_DRIVER) {
+            return vfs_userfs_driver_transfer(
+                state, process_slot, open_file,
+                request->type == VFS_MESSAGE_WRITE, request, io, action
+            );
         }
         if (
             open_file->virt_subkind == VFS_VIRT_SUB_NONE

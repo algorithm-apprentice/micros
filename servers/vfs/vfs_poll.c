@@ -73,7 +73,11 @@ static bool poll_evaluate_process(
             bool in_r = true;
             bool out_r = true;
 
-            vfs_fb_input_poll_ready(state, file, &in_r, &out_r);
+            if (file->virt_subkind == VFS_VIRT_SUB_NONE && file->special == VFS_VIRT_PROC_FS_DRIVER) {
+                vfs_userfs_poll_ready(state, file, &in_r, &out_r);
+            } else {
+                vfs_fb_input_poll_ready(state, file, &in_r, &out_r);
+            }
             if (in_r && (want_in & bit) != 0) {
                 out->got_in |= bit;
             }

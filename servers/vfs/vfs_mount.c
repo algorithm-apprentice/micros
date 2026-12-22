@@ -1,5 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
+union vfs_fs_scratch vfs_fs_scratch_arena;
+
 static bool mount_str_eq(const char *a, const char *b)
 {
     size_t i = 0U;
@@ -112,6 +114,27 @@ enum vfs_backend_status vfs_backend_call(
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
                 return vfs_ext2_call(state, io, req, resp);
             }
+            if (state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
+                vfs_zero_bytes(resp, sizeof(*resp));
+                if (req->operation == VFS_RAMFS_PUTNODE) {
+                    resp->result = RAMFS_RESULT_OK;
+                } else if (
+                    req->operation == VFS_RAMFS_LOOKUP
+                    && req->start == state->mounts[mid].root_node
+                    && req->length == 2U
+                    && req->path != NULL
+                    && req->path[0] == '.'
+                    && req->path[1] == '\0'
+                ) {
+                    resp->result = RAMFS_RESULT_OK;
+                    resp->node = state->mounts[mid].root_node;
+                    resp->mode = RAMFS_MODE_DIRECTORY
+                        | (vfs_mount_is_readonly(state, mid) ? UINT32_C(0555) : UINT32_C(0755));
+                } else {
+                    resp->result = RAMFS_RESULT_NOT_FOUND;
+                }
+                return VFS_BACKEND_OK;
+            }
         }
         return vfs_tmpfs_call(state, req, resp);
     }
@@ -160,6 +183,10 @@ void vfs_mount_init_root(struct vfs_state *state, uint64_t root_node)
     vfs_zero_bytes(state->p9_vols, sizeof(state->p9_vols));
     vfs_zero_bytes(state->vfat_vols, sizeof(state->vfat_vols));
     vfs_zero_bytes(state->ext2_vols, sizeof(state->ext2_vols));
+    state->userfs_mount_mask = 0U;
+    vfs_zero_bytes(state->userfs_slots, sizeof(state->userfs_slots));
+    vfs_zero_bytes(state->userfs_handles, sizeof(state->userfs_handles));
+    vfs_zero_bytes(state->userfs_cwds, sizeof(state->userfs_cwds));
     vfs_zero_bytes(state->container, sizeof(state->container));
     vfs_zero_bytes(state->uts_hostnames, sizeof(state->uts_hostnames));
     vfs_zero_bytes(state->cgroups, sizeof(state->cgroups));
@@ -473,7 +500,8 @@ static bool mount_is_busy(const struct vfs_state *state, uint8_t mount_id)
             return true;
         }
     }
-    if (vfs_blk_mount_has_pinned(state, mount_id)) {
+    if (vfs_blk_mount_has_pinned(state, mount_id)
+        || vfs_userfs_mount_is_busy(state, mount_id)) {
         return true;
     }
     return false;
@@ -527,6 +555,9 @@ static bool mount_has_active_writers(const struct vfs_state *state, uint8_t moun
                 return true;
             }
         }
+    }
+    if (vfs_userfs_mount_has_writers(state, mount_id)) {
+        return true;
     }
     return false;
 }
@@ -588,7 +619,8 @@ bool vfs_mount_state_is_valid(const struct vfs_state *state)
              && m->kind != VFS_MOUNT_KIND_MFS_BLK
              && m->kind != VFS_MOUNT_KIND_9P
              && m->kind != VFS_MOUNT_KIND_VFAT
-             && m->kind != VFS_MOUNT_KIND_EXT2)
+             && m->kind != VFS_MOUNT_KIND_EXT2
+             && m->kind != VFS_MOUNT_KIND_USERFS)
             || m->parent_mount_id >= VFS_MOUNT_CAPACITY
             || state->mounts[m->parent_mount_id].kind == VFS_MOUNT_KIND_FREE
             || (m->ns_mask & (uint8_t)~state->mnt_ns_used_mask) != 0U
@@ -639,6 +671,14 @@ bool vfs_mount_state_is_valid(const struct vfs_state *state)
                 m->tmpfs_slot >= VFS_EXT2_CAPACITY
                 || state->ext2_vols[m->tmpfs_slot].in_use == 0U
                 || state->ext2_vols[m->tmpfs_slot].mount_id != i
+            ) {
+                return false;
+            }
+        } else if (m->kind == VFS_MOUNT_KIND_USERFS) {
+            if (
+                m->tmpfs_slot >= USERFS_SLOT_MAX
+                || state->userfs_slots[m->tmpfs_slot].in_use == 0U
+                || state->userfs_slots[m->tmpfs_slot].mount_id != i
             ) {
                 return false;
             }
@@ -754,6 +794,9 @@ size_t vfs_mount_format_proc_mounts(
             fstype = "vfat";
         } else if (m->kind == VFS_MOUNT_KIND_EXT2) {
             fstype = "ext2";
+        } else if (m->kind == VFS_MOUNT_KIND_USERFS && m->tmpfs_slot < USERFS_SLOT_MAX) {
+            fstype = state->userfs_slots[m->tmpfs_slot].fs_type[0] != '\0'
+                ? state->userfs_slots[m->tmpfs_slot].fs_type : "userfs";
         } else if (vfs_node_is_tmpfs(m->root_node)) {
             uint8_t rmid = vfs_tmpfs_node_mount_id(m->root_node);
             if (rmid < VFS_MOUNT_CAPACITY
@@ -1155,9 +1198,24 @@ enum vfs_core_error vfs_mount_handle_mount(
                 vfs_prepare_result(request, rres, action);
                 return VFS_CORE_OK;
             }
+        } else if (m->kind == VFS_MOUNT_KIND_USERFS) {
+            if ((sec_flags & VFS_MOUNT_RDONLY) == 0U
+                && m->tmpfs_slot < USERFS_SLOT_MAX
+                && state->userfs_slots[m->tmpfs_slot].readonly != 0U) {
+                vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
+                return VFS_CORE_OK;
+            }
         }
         m->flags = sec_flags;
         vfs_prepare_result(request, VFS_RESULT_OK, action);
+        return VFS_CORE_OK;
+    }
+
+    if (state->mounts[target_mid].kind == VFS_MOUNT_KIND_USERFS) {
+        if (vfs_putnode(state, io, target_resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
         return VFS_CORE_OK;
     }
 
@@ -1207,12 +1265,18 @@ enum vfs_core_error vfs_mount_handle_mount(
             }
             return error;
         }
-        if (!vfs_mode_is_directory(source_resp.mode)) {
+        if (!vfs_mode_is_directory(source_resp.mode)
+            || state->mounts[source_mid].kind == VFS_MOUNT_KIND_USERFS) {
             if (vfs_putnode(state, io, source_resp.node, 1U) != VFS_CORE_OK
                 || vfs_putnode(state, io, target_resp.node, 1U) != VFS_CORE_OK) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
-            vfs_prepare_result(request, VFS_RESULT_NOT_DIRECTORY, action);
+            vfs_prepare_result(
+                request,
+                !vfs_mode_is_directory(source_resp.mode)
+                    ? VFS_RESULT_NOT_DIRECTORY : VFS_RESULT_NOT_SUPPORTED,
+                action
+            );
             return VFS_CORE_OK;
         }
         size_t mp_vslot = 0U;
@@ -1244,6 +1308,57 @@ enum vfs_core_error vfs_mount_handle_mount(
         ++state->dynamic_mount_count;
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
+    }
+
+    /* Check registered dynamic user-space filesystem servers first (ADR-0273)
+     * so RS-supervised servers like /sbin/ext2fsd can serve -t ext2 <tag>
+     * while unregistered block paths fall through to built-in mounts. */
+    {
+        uint8_t ufs_slot = 0U;
+        bool ufs_ro = false;
+
+        if (wire.source_len > 0U
+            && vfs_userfs_find_registered_for_mount(state, wire.fstype, wire.source, &ufs_slot, &ufs_ro)) {
+            uint64_t root_node = VFS_TMPFS_NODE_TAG
+                | ((uint64_t)(new_mid & 0xfU) << 48)
+                | (state->userfs_slots[ufs_slot].root_node_id & UINT64_C(0x0000ffffffffffff));
+            struct vfs_mount *m = &state->mounts[new_mid];
+            struct vfs_ramfs_response rt_resp;
+            size_t mp_vslot = 0U;
+            size_t rt_vslot = 0U;
+
+            if (ufs_ro && (sec_flags & VFS_MOUNT_RDONLY) == 0U) {
+                sec_flags |= VFS_MOUNT_RDONLY;
+            }
+            vfs_zero_bytes(m, sizeof(*m));
+            m->kind = VFS_MOUNT_KIND_USERFS;
+            m->parent_mount_id = target_mid;
+            m->tmpfs_slot = ufs_slot;
+            m->flags = sec_flags;
+            m->mountpoint_node = target_resp.node;
+            m->root_node = root_node;
+            mount_copy_str(m->source, sizeof(m->source), wire.source);
+            mount_copy_str(m->target, sizeof(m->target), canon_target);
+            vfs_userfs_bind_mount(state, ufs_slot, new_mid);
+
+            vfs_zero_bytes(&rt_resp, sizeof(rt_resp));
+            rt_resp.result = RAMFS_RESULT_OK;
+            rt_resp.node = root_node;
+            rt_resp.mode = RAMFS_MODE_DIRECTORY | (ufs_ro ? UINT32_C(0555) : UINT32_C(0755));
+            if (vfs_namespace_integrate_vnode(state, &target_resp, vslot_mp, io, &mp_vslot) != VFS_CORE_OK
+                || vfs_namespace_integrate_vnode(state, &rt_resp, vslot_rt, io, &rt_vslot) != VFS_CORE_OK) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            m->mountpoint_vnode = (uint16_t)(mp_vslot + 1U);
+            m->root_vnode = (uint16_t)(rt_vslot + 1U);
+            m->ns_mask = (uint8_t)(UINT8_C(1) << state->container[process_slot].mnt_ns);
+            if (target_crossed_symlink || target_mid != 0U) {
+                state->indirect_mount_mask |= (uint16_t)(UINT16_C(1) << new_mid);
+            }
+            ++state->dynamic_mount_count;
+            vfs_prepare_result(request, VFS_RESULT_OK, action);
+            return VFS_CORE_OK;
+        }
     }
 
     if (mount_str_eq(wire.fstype, "tmpfs")) {
@@ -1666,7 +1781,12 @@ enum vfs_core_error vfs_mount_handle_umount(
 
                     if (of->state == VFS_OPEN_FILE_ACTIVE
                         && ((of->kind == VFS_OBJECT_RAMFS && of->mount_id == target_mid)
-                            || (of->kind == VFS_OBJECT_PIPE && of->pipe_mount_id == target_mid))) {
+                            || (of->kind == VFS_OBJECT_PIPE && of->pipe_mount_id == target_mid)
+                            || (of->kind == VFS_OBJECT_VIRTUAL
+                                && of->virt_subkind == VFS_VIRT_SUB_USERFS
+                                && of->special < VFS_USERFS_HANDLE_CAP
+                                && state->userfs_handles[of->special].in_use != 0U
+                                && state->userfs_handles[of->special].mount_id == target_mid))) {
                         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                         return VFS_CORE_OK;
                     }
@@ -1705,6 +1825,10 @@ enum vfs_core_error vfs_mount_handle_umount(
         (void)vfs_vfat_unmount(state, io, fs_slot);
     } else if (was_kind == VFS_MOUNT_KIND_EXT2) {
         (void)vfs_ext2_unmount(state, io, fs_slot);
+    } else if (was_kind == VFS_MOUNT_KIND_USERFS) {
+        if (vfs_userfs_unbind_mount(state, fs_slot, io) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << target_mid);
@@ -2200,6 +2324,10 @@ static enum vfs_core_error destroy_single_mount(
         (void)vfs_vfat_unmount(state, io, fs_slot);
     } else if (was_kind == VFS_MOUNT_KIND_EXT2) {
         (void)vfs_ext2_unmount(state, io, fs_slot);
+    } else if (was_kind == VFS_MOUNT_KIND_USERFS) {
+        if (vfs_userfs_unbind_mount(state, fs_slot, io) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << mid);

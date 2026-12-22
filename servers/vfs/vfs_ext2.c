@@ -12,17 +12,17 @@ enum {
     VFS_EXT2_DIR_SIZE_MAX = 256U * 4096U,
 };
 
-static uint8_t e2_blk0[EXT2_MAX_BLOCK_SIZE];
-static uint8_t e2_blk1[EXT2_MAX_BLOCK_SIZE];
-static uint8_t e2_blk2[EXT2_MAX_BLOCK_SIZE];
-static uint8_t e2_blk3[EXT2_MAX_BLOCK_SIZE];
-static uint8_t e2_ind_free_buf[EXT2_MAX_BLOCK_SIZE];
-static uint8_t e2_sb_buf[EXT2_SUPER_SIZE];
-static struct ext2_inode e2_ino_main;
-static struct ext2_inode e2_ino_aux0;
-static struct ext2_inode e2_ino_aux1;
-static struct ext2_inode e2_ino_aux2;
-static char e2_name_tmp[VFS_NAME_MAX + 1U];
+#define e2_blk0         (vfs_fs_scratch_arena.ext2.blk0)
+#define e2_blk1         (vfs_fs_scratch_arena.ext2.blk1)
+#define e2_blk2         (vfs_fs_scratch_arena.ext2.blk2)
+#define e2_blk3         (vfs_fs_scratch_arena.ext2.blk3)
+#define e2_ind_free_buf (vfs_fs_scratch_arena.ext2.ind_free_buf)
+#define e2_sb_buf       (vfs_fs_scratch_arena.ext2.sb_buf)
+#define e2_ino_main     (vfs_fs_scratch_arena.ext2.ino_main)
+#define e2_ino_aux0     (vfs_fs_scratch_arena.ext2.ino_aux0)
+#define e2_ino_aux1     (vfs_fs_scratch_arena.ext2.ino_aux1)
+#define e2_ino_aux2     (vfs_fs_scratch_arena.ext2.ino_aux2)
+#define e2_name_tmp     (vfs_fs_scratch_arena.ext2.name_tmp)
 
 static uint16_t e2v_r16(const uint8_t *p)
 {

@@ -288,3 +288,4 @@ to make the project appear more consistent than it was.
 | [0270](0270-independent-mib-pci-services-and-goldfish-rtc.md) | Independent `MIB` (`sysctl`) and `PCI` bus services and `goldfish-rtc` hardware wall clock | Accepted |
 | [0271](0271-pcie-ahci-e1000-and-xhci-userspace-drivers.md) | Pure user-space PCIe `AHCI` (SATA), `Intel e1000` (GbE), and `xHCI` (USB 3.0) drivers | Accepted |
 | [0272](0272-userspace-fb-input-and-multivt-console.md) | Pure user-space framebuffer (`FB`), input (`INPUT`), and multi-VT console | Accepted |
+| [0273](0273-independent-userspace-filesystem-services.md) | Independent `RS`-supervised user-space filesystem services decoupled from monolithic `VFS` (`/proc/fs_driver`, `iso9660d`, `memfsd`, `ext2fsd`) | Accepted |

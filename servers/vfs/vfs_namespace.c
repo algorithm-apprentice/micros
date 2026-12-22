@@ -1553,6 +1553,14 @@ static enum vfs_core_error change_process_dir_vnode(
         );
         return VFS_CORE_OK;
     }
+    if (is_chroot && target_mid < VFS_MOUNT_CAPACITY
+        && state->mounts[target_mid].kind == VFS_MOUNT_KIND_USERFS) {
+        if (vfs_putnode(state, io, response.node, 1) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
+        return VFS_CORE_OK;
+    }
     if (
         !vfs_cred_check_permission(
             process, response.mode,
@@ -1611,6 +1619,7 @@ static enum vfs_core_error change_process_dir_vnode(
             process->root_mount_id = target_mid;
         } else {
             process->cwd_mount_id = target_mid;
+            vfs_userfs_clear_proc_cwd(state, process_slot);
         }
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
@@ -1641,6 +1650,7 @@ static enum vfs_core_error change_process_dir_vnode(
     } else {
         process->working_directory_vnode = (uint16_t)(vnode_slot + 1);
         process->cwd_mount_id = target_mid;
+        vfs_userfs_clear_proc_cwd(state, process_slot);
     }
     vfs_prepare_result(request, VFS_RESULT_OK, action);
     return VFS_CORE_OK;

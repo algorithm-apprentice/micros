@@ -269,6 +269,7 @@ set(
     servers/vfs/vfs_proc_sys.c
     servers/vfs/vfs_dev_csprng.c
     servers/vfs/vfs_fb_input.c
+    servers/vfs/vfs_userfs.c
     servers/vfs/vfs_net_ctl.c
     servers/vfs/vfs_perf_ctl.c
     servers/vfs/vfs_pty.c

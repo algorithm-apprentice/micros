@@ -92,6 +92,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-nvme-ext2-root",
     "test-qemu-ahci-ext2-root",
     "test-qemu-fb-input-vt",
+    "test-qemu-userfs",
     "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-conformance",
@@ -1731,6 +1732,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-nvme-ext2-root",
     "test-qemu-ahci-ext2-root",
     "test-qemu-fb-input-vt",
+    "test-qemu-userfs",
     "test-qemu-sifive-u-ext2-root",
     "test-qemu-posix-libc",
     "test-qemu-posix-conformance",
@@ -2883,6 +2885,12 @@ GATE_INPUTS["test-qemu-fb-input-vt"] = GATE_INPUTS["test-qemu-ext2-root"] + (
     "user/chvt/",
     "tests/qemu/fb_input_probe.c",
     "tools/run_qemu_fb_input_vt.py",
+)
+GATE_INPUTS["test-qemu-userfs"] = GATE_INPUTS["test-qemu-ext2-root"] + (
+    "include/micros/userfs.h",
+    "lib/fs/",
+    "user/fs/",
+    "tools/run_qemu_userfs.py",
 )
 GATE_INPUTS["test-qemu-sifive-u-ext2-root"] = GATE_INPUTS["test-qemu-ext2-root"] + (
     "lib/spi/",

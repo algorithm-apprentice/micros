@@ -589,6 +589,19 @@ static enum vfs_core_error lookup_path_walk(
     if (use_backend_page && state->backend_page_owner != VFS_PAGE_FREE) {
         return VFS_CORE_ERROR_INVARIANT;
     }
+    if (path[0] != '/' && state->userfs_mount_mask != 0U) {
+        static uint8_t ufs_esc_path[USERFS_PATH_MAX];
+        uint32_t ufs_esc_len = 0U;
+
+        if (vfs_userfs_rewrite_escaped_relpath(
+                state, pslot, has_dirfd, dirfd, path,
+                ufs_esc_path, sizeof(ufs_esc_path), &ufs_esc_len
+            )) {
+            path = ufs_esc_path;
+            path_length = ufs_esc_len;
+            has_dirfd = false;
+        }
+    }
     root = &state->vnodes[process->root_vnode - 1];
     if (path[0] == '/') {
         start = root;
