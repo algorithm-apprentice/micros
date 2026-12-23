@@ -23,6 +23,7 @@ enum vm_control_command {
     VM_CONTROL_SYNC_SANDBOX = 10,
     VM_CONTROL_SYNC_CGROUP = 11,
     VM_CONTROL_UPDATE_BLK = 12,
+    VM_CONTROL_COW_BREAK = 13,
 };
 
 enum vm_control_result {

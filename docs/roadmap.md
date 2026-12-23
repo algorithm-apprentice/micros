@@ -1003,7 +1003,26 @@ Status: **Complete** (**M27.1** delivered per [ADR-0277](adr/0277-vfs-decoupling
 
 - `vfatfs-core`, `p9fs-core`, `vfs-core` (including `userfs_multi_inflight_async_engine_is_exact`), `vfs-storage-fs`, `vfs-9p-platform`, `check_no_libcalls.py`, `test-qemu-storage`, `test-qemu-virtio-periph`, and 4-hart `test-qemu-userfs` (all 5 simultaneous `RS`-supervised FS daemons `iso9660d` + `memfsd` + `ext2fsd` + `vfatd` + `p9fsd`, 4-hart parallel `O_APPEND`/RW stress with zero `EBUSY`, open-fd SEF Live Update and `kill -9` `RS` reincarnation, host FAT32 + host 9P + `e2fsck -fn` 0-error verification, `resources=baseline`) all pass.
 
-Tracked in [v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21), [Milestone 22](#milestone-22-standalone-bootable-netbsd-10-ext2-os-and-stage-2-retirement), [Milestone 23](#milestone-23-minix-3-parity-phase-1-rs-live-update-mibpci-services-and-goldfish-rtc), [Milestone 24](#milestone-24-minix-3-parity-phase-2-pcie-drivers-fbinputvt-and-fs-services), [Milestone 25](#milestone-25-minix-3-parity-phase-3-netbsd-terminfo-curses-nvi-tools-and-package-management), [Milestone 26](#milestone-26-modern-riscv64-hardware-architecture-sv48-zicbom-aia-and-msi-x), and [Milestone 27](#milestone-27-decoupled-vfs-and-generic-multi-inflight-async-vfs).
+### Milestone 28: unified `VM` page cache and cross-process read-only ELF `.text` sharing
+
+Status: **Complete** ([ADR-0279](adr/0279-unified-vm-page-cache-and-shared-elf-text.md)).
+
+#### Deliverables
+
+- **Persistent Unified `VM` Page Cache & Swapless Clock Reclaim**:
+  - Extended `VM`'s `vm_shared_object` (`64 -> 128` objects) and `vm_object_page` (`4096` pages, `16 MiB` unified cache with O(1) `owner_obj` and `CLOCK_REF` in existing 16-byte layout) to persist clean file-backed pages across `munmap`/`exit`;
+  - Added pure-mechanism `VM`-only kernel primitives (`VM_DYNAMIC_PCACHE_{LOAD,READ,OVERWRITE}` and `FRAME_OWNER_VM_SHARED_RW` COW split) and strictly acyclic `VFS -> VM` `VM_MESSAGE_PCACHE` (`READ`, `INSERT`, `UPDATE_SLICE`, `INVALIDATE`, `DROP_CLEAN`) + `VM_POPULATE_TRY_CACHE`;
+  - Added 2-pass Clock clean-cache reclamation (`reclaim_one_pcache_page`, `reclaim_one_pcache_object`) ahead of anonymous swap-out so clean page cache frames reclaim deterministically even without swap.
+- **Cross-Process Shared Read-Only ELF `.text`/`.rodata` & `PTRACE` COW Break**:
+  - Attached file-backed `MAP_PRIVATE` mappings (`lib/posix/posix_mman.c`) and non-writable page-aligned ELF `PT_LOAD` segments (`lib/posix/posix_dlfcn.c`) to the unified `VM` page cache with hardware read-only/R+X PTEs and transparent store-fault COW split;
+  - Added `PM -> VM` `VM_CONTROL_COW_BREAK` + `VM_DYNAMIC_COW_PTRACE_MAPPED` so `PTRACE_POKETEXT`/`PTRACE_POKEDATA` splits shared `.text`/COW pages per tracee while preserving W^X and unmodified `.text` in sibling processes;
+  - Added `/proc/sys/vm/drop_caches`, `Cached:` in `/proc/meminfo`, `nr_pcache_pages` / `pcache_*` in `/proc/vmstat`, and clean shutdown `VM_PCACHE_OP_DROP_CLEAN` for deterministic `resources=baseline`.
+
+#### Exit criteria
+
+- `vm-region`, `vm-dynamic`, `vm-swap`, `vfs-core`, `pm-coordinator`, `check_no_libcalls.py`, `test-qemu-ptrace-coredump`, and 4-hart `test-qemu-pagecache` (verifying `read()`/`write()`/`MAP_SHARED` coherence, `truncate`/`unlink` invalidation, cross-process shared ELF `.text` physical frames, `PTRACE_POKETEXT` COW isolation across concurrent instances, swapless Clock clean-cache reclamation, `e2fsck -fn` 0 errors, and `resources=baseline`) all pass.
+
+Tracked in [v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21), [Milestone 22](#milestone-22-standalone-bootable-netbsd-10-ext2-os-and-stage-2-retirement), [Milestone 23](#milestone-23-minix-3-parity-phase-1-rs-live-update-mibpci-services-and-goldfish-rtc), [Milestone 24](#milestone-24-minix-3-parity-phase-2-pcie-drivers-fbinputvt-and-fs-services), [Milestone 25](#milestone-25-minix-3-parity-phase-3-netbsd-terminfo-curses-nvi-tools-and-package-management), [Milestone 26](#milestone-26-modern-riscv64-hardware-architecture-sv48-zicbom-aia-and-msi-x), [Milestone 27](#milestone-27-decoupled-vfs-and-generic-multi-inflight-async-vfs), and [Milestone 28](#milestone-28-unified-vm-page-cache-and-cross-process-read-only-elf-text-sharing).
 Physical RISC-V hardware and board-specific drivers remain outside the core
 QEMU `virt` POSIX conformance prerequisite ([ADR-0081](adr/0081-complete-posix-compatible-system-goal.md)).
 

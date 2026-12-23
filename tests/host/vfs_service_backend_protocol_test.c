@@ -492,6 +492,28 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         EXPECT_TRUE(vfs_service_build_result(&sock_res, &built)
                     == VFS_SERVICE_ERROR_INVARIANT);
     }
+    {
+        struct ipc_message built;
+        struct vfs_result_action map_auth_res = {
+            .active = true,
+            .request_type = VFS_MESSAGE_MAP_IO,
+            .reply_token = 82,
+            .result = VFS_RESULT_OK,
+            .descriptor = 0,
+            .mode = VFS_ACCESS_READ,
+            .transferred_count = 4096,
+            .position = 0,
+        };
+        /* Non-pcacheable MAP_PRIVATE auth returns backing_key == 0 (ramfs/tmpfs/vfat/9p). */
+        EXPECT_TRUE(vfs_service_build_result(&map_auth_res, &built) == VFS_SERVICE_OK);
+        /* Authorized shared or pcacheable backing_key carries a canonical VFS node id. */
+        map_auth_res.position = UINT64_C(0x0000000100000042);
+        EXPECT_TRUE(vfs_service_build_result(&map_auth_res, &built) == VFS_SERVICE_OK);
+        /* Nonzero position without upper-32-bit node generation remains malformed. */
+        map_auth_res.position = 1;
+        EXPECT_TRUE(vfs_service_build_result(&map_auth_res, &built)
+                    == VFS_SERVICE_ERROR_INVARIANT);
+    }
     return true;
 }
 

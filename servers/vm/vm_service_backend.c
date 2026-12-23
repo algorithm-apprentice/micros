@@ -185,6 +185,22 @@ static enum vm_service_error vm_backend_sync_cgroup_noop(
     return VM_SERVICE_OK;
 }
 
+static enum vm_service_error vm_backend_cow_break_noop(
+    void *context, endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    enum vm_control_result *result
+)
+{
+    (void)context;
+    (void)target_endpoint;
+    (void)virtual_address;
+    if (result == NULL) {
+        return VM_SERVICE_ERROR_ARGUMENT;
+    }
+    *result = VM_CONTROL_RESULT_STATE;
+    return VM_SERVICE_OK;
+}
+
 const struct vm_service_backend *vm_service_runtime_backend(void)
 {
     static const struct vm_service_backend backend = {
@@ -203,6 +219,7 @@ const struct vm_service_backend *vm_service_runtime_backend(void)
         .sync_rlimit = vm_backend_sync_rlimit_noop,
         .sync_sandbox = vm_backend_sync_sandbox_noop,
         .sync_cgroup = vm_backend_sync_cgroup_noop,
+        .cow_break = vm_backend_cow_break_noop,
     };
 
     return &backend;

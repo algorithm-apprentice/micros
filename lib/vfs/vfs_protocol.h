@@ -172,7 +172,7 @@ static inline bool vfs_success_fields_are_valid(
             return descriptor < VFS_MAP_PIN_CAPACITY
                 && (mode & ~VFS_ACCESS_DEFINED_MASK) == 0
                 && count <= MFS_FILE_SIZE_MAX
-                && (position >> 32) != 0;
+                && (position == 0 || (position >> 32) != 0);
         }
         return descriptor == 0 && count <= VFS_TRANSFER_MAX && position == 0;
     case VFS_MESSAGE_SOCKET:

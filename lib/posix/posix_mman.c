@@ -433,6 +433,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     uint32_t access = auth_res.mode;
     uint64_t file_size = auth_res.count;
     uint64_t backing_key = auth_res.position;
+    bool use_pcache = is_shared || (backing_key != 0U);
 
     vm_flags = is_shared ? VM_MAP_SHARED : VM_MAP_PRIVATE;
     if (is_fixed) {
@@ -445,7 +446,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
     err = app_mmap_backing(
         (uint64_t)(uintptr_t)addr, aligned, vm_prot, vm_flags,
-        is_shared ? backing_key : 0, is_shared ? ((uint64_t)offset / 4096U) : 0, &res
+        use_pcache ? backing_key : 0, use_pcache ? ((uint64_t)offset / 4096U) : 0, &res
     );
     if (err != APP_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         struct app_vfs_result ures = {0};
@@ -460,12 +461,13 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
 
     /* Populate file pages overlapping [offset, file_size) without disturbing fd seek offset.
-     * MAP_SHARED pages are populated directly by VFS -> VM (VFS-authenticated authentic bytes). */
+     * Both MAP_SHARED and pcacheable MAP_PRIVATE pages attach directly through VFS -> VM
+     * unified page cache (zero disk I/O on cache hit, COW on MAP_PRIVATE store fault). */
     if ((uint64_t)offset < file_size) {
         bool pop_ok = true;
         int pop_errno = ENOMEM;
 
-        if (is_shared) {
+        if (use_pcache) {
             for (size_t off_in_map = 0; off_in_map < aligned; off_in_map += 4096U) {
                 uint64_t page_foff = (uint64_t)offset + off_in_map;
                 struct app_vfs_result pres = {0};

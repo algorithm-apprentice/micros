@@ -66,11 +66,25 @@ static bool target_thread_allows_vm_mutation(
     struct thread_handle thread_handle,
     uint16_t slot,
     endpoint_t endpoint,
-    bool allow_exec_teardown
+    bool allow_exec_teardown,
+    bool allow_stopped_target
 )
 {
     uint32_t flags = thread->runtime_flags
         & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
+
+    if (allow_stopped_target) {
+        if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) != 0U) {
+            return true;
+        }
+        if (
+            flags == (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)
+            && vm->faults[slot].state == VM_FAULT_STATE_PM_CLAIMED
+            && vm->faults[slot].endpoint == endpoint
+        ) {
+            return true;
+        }
+    }
 
     if (
         flags == THREAD_RTS_IPC_REPLY
@@ -114,12 +128,13 @@ static bool target_thread_allows_vm_mutation(
     return false;
 }
 
-static bool resolve_active_target(
+static bool resolve_active_target_ex(
     const struct vm_handoff_state *vm,
     const struct endpoint_registry *registry,
     const struct kernel_objects *objects,
     endpoint_t endpoint_value,
     bool allow_exec_teardown,
+    bool allow_stopped_target,
     struct process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
@@ -149,7 +164,8 @@ static bool resolve_active_target(
             thread_resolve(objects, threads[i], &thread) == KERNEL_OBJECT_OK
             && vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             && target_thread_allows_vm_mutation(
-                   vm, thread, threads[i], endpoint->owner.slot, endpoint_value, allow_exec_teardown
+                   vm, thread, threads[i], endpoint->owner.slot, endpoint_value,
+                   allow_exec_teardown, allow_stopped_target
                )
         ) {
             allowed = true;
@@ -172,6 +188,22 @@ static bool resolve_active_target(
     *process_out = endpoint->owner;
     *mapping_out = mapping;
     return true;
+}
+
+static bool resolve_active_target(
+    const struct vm_handoff_state *vm,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    endpoint_t endpoint_value,
+    bool allow_exec_teardown,
+    struct process_handle *process_out,
+    struct vm_kernel_mapping_record **mapping_out
+)
+{
+    return resolve_active_target_ex(
+        vm, registry, objects, endpoint_value, allow_exec_teardown, false,
+        process_out, mapping_out
+    );
 }
 
 /* Caller MUST hold LOCK_DOMAIN_GRANT (rank 3) and LOCK_DOMAIN_IPC (rank 4). */
@@ -1041,9 +1073,6 @@ static enum syscall_abi_result do_unmap_page(
     ) {
         bool is_cow = owner.kind == FRAME_OWNER_VM_SHARED;
 
-        if (!is_cow && owner.generation < 2) {
-            return SYSCALL_ABI_STATE;
-        }
         if (flags == VM_DYNAMIC_UNMAP_HIDDEN) {
             if (
                 mapping->shared_hidden_count == 0
@@ -1523,15 +1552,16 @@ static enum syscall_abi_result do_cow_split(
     if (
         !dynamic_va_is_valid(va)
         || !prot_to_sv39(new_prot, &sv39_perms)
-        || (new_prot & VM_PROT_WRITE) == 0
+        || (flags != VM_DYNAMIC_COW_PTRACE_MAPPED && (new_prot & VM_PROT_WRITE) == 0)
         || (flags != VM_DYNAMIC_COW_FROM_MAPPED
-            && flags != VM_DYNAMIC_COW_FROM_HIDDEN)
+            && flags != VM_DYNAMIC_COW_FROM_HIDDEN
+            && flags != VM_DYNAMIC_COW_PTRACE_MAPPED)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || sv39_make_leaf_pte(new_pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
         return SYSCALL_ABI_STATE;
     }
-    from_mapped = flags == VM_DYNAMIC_COW_FROM_MAPPED;
+    from_mapped = (flags == VM_DYNAMIC_COW_FROM_MAPPED || flags == VM_DYNAMIC_COW_PTRACE_MAPPED);
     if (from_mapped) {
         struct sv39_decoded_pte current;
         if (
@@ -2701,8 +2731,11 @@ enum syscall_return vm_dynamic_syscall_handle(
             || args->a4 == 0 || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 > UINT32_MAX || args->a6 > UINT32_MAX) {
             result = SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
-                                          false, &target_process, &mapping)) {
+        } else if (!resolve_active_target_ex(
+                       vm, registry, context->objects, (endpoint_t)args->a1,
+                       false, args->a6 == VM_DYNAMIC_COW_PTRACE_MAPPED,
+                       &target_process, &mapping
+                   )) {
             result = SYSCALL_ABI_STATE;
         } else {
             result = do_cow_split(
@@ -2728,7 +2761,7 @@ enum syscall_return vm_dynamic_syscall_handle(
             || frame_ownership_lookup(ownership, args->a1, &owner) != FRAME_OWNERSHIP_OK
             || owner.kind != FRAME_OWNER_VM_SHARED_RW
             || owner.slot != 0
-            || owner.generation != 1
+            || owner.generation == 0
             || owner.reserved != 0
             || frame_ownership_runtime_shared_release_preflight(args->a1, &frame_index)
                 != FRAME_OWNERSHIP_OK
@@ -2769,6 +2802,112 @@ enum syscall_return vm_dynamic_syscall_handle(
                 result = SYSCALL_ABI_OK;
             }
             smp_domain_lock_release(LOCK_DOMAIN_MM);
+        }
+        break;
+    }
+    case VM_DYNAMIC_PCACHE_LOAD: {
+        struct vm_fixed_object_plan source_plan;
+        enum vm_fixed_object_error obj_err;
+        uint64_t frame_index = 0U;
+
+        if (args->a1 == 0 || (args->a1 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a2 == 0
+            || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (user_address_space_active_root() != vm->root_physical_address) {
+            result = SYSCALL_ABI_STATE;
+        } else {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            obj_err = vm_handoff_syscall_prepare_fixed_object(
+                vm->process, args->a2, SV39_PAGE_SIZE, SV39_PERMISSION_READ, &source_plan
+            );
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            if (obj_err != VM_FIXED_OBJECT_OK) {
+                result = SYSCALL_ABI_MEMORY_FAULT;
+            } else if (frame_ownership_runtime_shared_rw_create_preflight(args->a1, &frame_index)
+                       != FRAME_OWNERSHIP_OK) {
+                result = SYSCALL_ABI_STATE;
+            } else {
+                vm_handoff_syscall_read_fixed_object_prevalidated(
+                    &source_plan, phys_to_virt(args->a1)
+                );
+                smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+                frame_ownership_runtime_pcache_create_commit(frame_index);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
+                result = SYSCALL_ABI_OK;
+            }
+        }
+        break;
+    }
+    case VM_DYNAMIC_PCACHE_READ: {
+        const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
+        struct frame_owner owner;
+        struct vm_fixed_object_plan dst_plan;
+        enum vm_fixed_object_error obj_err;
+
+        if (args->a1 == 0 || (args->a1 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a2 == 0
+            || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (
+            ownership == NULL
+            || user_address_space_active_root() != vm->root_physical_address
+            || frame_ownership_lookup(ownership, args->a1, &owner) != FRAME_OWNERSHIP_OK
+            || (owner.kind != FRAME_OWNER_VM_SHARED && owner.kind != FRAME_OWNER_VM_SHARED_RW)
+            || owner.slot != 0
+            || owner.generation == 0
+            || owner.reserved != 0
+        ) {
+            result = SYSCALL_ABI_STATE;
+        } else {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            obj_err = vm_handoff_syscall_prepare_fixed_object(
+                vm->process, args->a2, SV39_PAGE_SIZE, SV39_PERMISSION_WRITE, &dst_plan
+            );
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            if (obj_err != VM_FIXED_OBJECT_OK) {
+                result = SYSCALL_ABI_MEMORY_FAULT;
+            } else {
+                vm_handoff_syscall_write_fixed_object_prevalidated(
+                    &dst_plan, phys_to_virt_const(args->a1)
+                );
+                result = SYSCALL_ABI_OK;
+            }
+        }
+        break;
+    }
+    case VM_DYNAMIC_PCACHE_OVERWRITE: {
+        const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
+        struct frame_owner owner;
+        struct vm_fixed_object_plan source_plan;
+        enum vm_fixed_object_error obj_err;
+
+        if (args->a1 == 0 || (args->a1 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a2 == 0
+            || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (
+            ownership == NULL
+            || user_address_space_active_root() != vm->root_physical_address
+            || frame_ownership_lookup(ownership, args->a1, &owner) != FRAME_OWNERSHIP_OK
+            || owner.kind != FRAME_OWNER_VM_SHARED_RW
+            || owner.slot != 0
+            || owner.generation == 0
+            || owner.reserved != 0
+        ) {
+            result = SYSCALL_ABI_STATE;
+        } else {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            obj_err = vm_handoff_syscall_prepare_fixed_object(
+                vm->process, args->a2, SV39_PAGE_SIZE, SV39_PERMISSION_READ, &source_plan
+            );
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            if (obj_err != VM_FIXED_OBJECT_OK) {
+                result = SYSCALL_ABI_MEMORY_FAULT;
+            } else {
+                vm_handoff_syscall_read_fixed_object_prevalidated(
+                    &source_plan, phys_to_virt(args->a1)
+                );
+                riscv_publish_instructions();
+                result = SYSCALL_ABI_OK;
+            }
         }
         break;
     }

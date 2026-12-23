@@ -850,6 +850,87 @@ static bool rt_copy_from_grant_bytes(
             == SYSCALL_ABI_OK;
 }
 
+static enum syscall_abi_result rt_pcache_load(void *context, uint64_t physical_address)
+{
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        VM_DYNAMIC_PCACHE_LOAD, physical_address, (uintptr_t)vm_populate_page,
+        0, 0, 0, 0, SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+    if (result == SYSCALL_ABI_OK) {
+        uint64_t frame = 0;
+
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = VM_LOCAL_FRAME_PROCESS_WIRED;
+        ++state->dynamic_wired_count;
+    }
+    return (enum syscall_abi_result)result;
+}
+
+static enum syscall_abi_result rt_pcache_read(void *context, uint64_t physical_address)
+{
+    (void)context;
+    return (enum syscall_abi_result)micros_runtime_raw_syscall(
+        VM_DYNAMIC_PCACHE_READ, physical_address, (uintptr_t)vm_populate_page,
+        0, 0, 0, 0, SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum syscall_abi_result rt_pcache_overwrite(void *context, uint64_t physical_address)
+{
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        VM_DYNAMIC_PCACHE_OVERWRITE, physical_address, (uintptr_t)vm_populate_page,
+        0, 0, 0, 0, SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    (void)context;
+    vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+    return (enum syscall_abi_result)result;
+}
+
+static bool rt_copy_scratch_to_grant(void *context, endpoint_t endpoint, uint32_t grant)
+{
+    bool ok;
+
+    (void)context;
+    ok = micros_runtime_grant_copy_to(
+        endpoint, grant, 0, (uintptr_t)vm_populate_page, sizeof(vm_populate_page)
+    ) == SYSCALL_ABI_OK;
+    vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+    return ok;
+}
+
+static bool rt_patch_scratch_from_grant(
+    void *context,
+    endpoint_t endpoint,
+    uint32_t grant,
+    uint32_t offset_in_page,
+    uint32_t length
+)
+{
+    (void)context;
+    if (length == 0U || offset_in_page >= sizeof(vm_populate_page)
+        || length > sizeof(vm_populate_page) - offset_in_page) {
+        return false;
+    }
+    if (grant == 0U) {
+        vm_core_zero_bytes(vm_populate_page + offset_in_page, length);
+        return true;
+    }
+    if (micros_runtime_grant_copy_from(
+            endpoint, grant, 0, (uintptr_t)(vm_populate_page + offset_in_page), length
+        ) != SYSCALL_ABI_OK) {
+        vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+        return false;
+    }
+    return true;
+}
+
 static const struct vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -883,6 +964,11 @@ static const struct vm_dynamic_backend runtime_backend = {
     .swap_write_block = rt_swap_write_block,
     .swap_read_block = rt_swap_read_block,
     .copy_from_grant_bytes = rt_copy_from_grant_bytes,
+    .pcache_load = rt_pcache_load,
+    .pcache_read = rt_pcache_read,
+    .pcache_overwrite = rt_pcache_overwrite,
+    .copy_scratch_to_grant = rt_copy_scratch_to_grant,
+    .patch_scratch_from_grant = rt_patch_scratch_from_grant,
 };
 
 void vm_dynamic_runtime_init(void)
@@ -948,10 +1034,29 @@ bool vm_dynamic_runtime_release_exit(
     if (service == NULL || slot >= PROCESS_CAPACITY) {
         return false;
     }
-    return vm_dynamic_release_process_exit(
-        &vm_region_store, &runtime_backend, service, (uint16_t)slot,
-        exit_token, load_token, mapping_generation
-    );
+    if (!vm_dynamic_release_process_exit(
+            &vm_region_store, &runtime_backend, service, (uint16_t)slot,
+            exit_token, load_token, mapping_generation
+        )) {
+        return false;
+    }
+    /* When the last active application process releases its VM mappings, drop clean
+     * unmapped page cache frames so resources=baseline holds even without QUIESCE. */
+    {
+        bool any_other_active = false;
+
+        for (size_t i = 0U; i < VM_MAPPING_RECORD_CAPACITY; ++i) {
+            if (i != slot
+                && service->state->mapping_records[i].phase == VM_MAPPING_RECORD_ACTIVE) {
+                any_other_active = true;
+                break;
+            }
+        }
+        if (!any_other_active) {
+            (void)vm_dynamic_drop_clean_pcache(&vm_region_store, &runtime_backend, service);
+        }
+    }
+    return true;
 }
 
 bool vm_dynamic_runtime_release_exec(
@@ -1186,4 +1291,41 @@ void vm_dynamic_runtime_reset_rlimit(uint64_t load_token)
         (void)vm_dynamic_set_sandbox(&vm_region_store, (uint16_t)slot, 0U, 0U);
         (void)vm_dynamic_cgroup_attach(&vm_region_store, (uint16_t)slot, 0U);
     }
+}
+
+enum vm_service_error vm_dynamic_runtime_cow_break(
+    struct vm_service *service,
+    endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    enum vm_control_result *result_out
+)
+{
+    size_t slot;
+    const struct vm_mapping_record *record;
+
+    if (result_out == NULL) {
+        return VM_SERVICE_ERROR_ARGUMENT;
+    }
+    if (service == NULL) {
+        *result_out = VM_CONTROL_RESULT_STATE;
+        return VM_SERVICE_OK;
+    }
+    slot = application_slot(target_endpoint);
+    if (slot >= VM_MAPPING_RECORD_CAPACITY) {
+        *result_out = VM_CONTROL_RESULT_STATE;
+        return VM_SERVICE_OK;
+    }
+    record = &service->state->mapping_records[slot];
+    if (
+        record->phase != VM_MAPPING_RECORD_ACTIVE
+        || record->process_generation != (target_endpoint >> ENDPOINT_SLOT_BITS)
+    ) {
+        *result_out = VM_CONTROL_RESULT_STATE;
+        return VM_SERVICE_OK;
+    }
+    *result_out = vm_dynamic_cow_break(
+        &vm_region_store, &runtime_backend, service,
+        target_endpoint, (uint16_t)slot, virtual_address
+    ) ? VM_CONTROL_RESULT_OK : VM_CONTROL_RESULT_STATE;
+    return VM_SERVICE_OK;
 }

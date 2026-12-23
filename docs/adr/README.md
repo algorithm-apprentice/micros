@@ -294,3 +294,4 @@ to make the project appear more consistent than it was.
 | [0276](0276-riscv-aia-aplic-imsic-and-pcie-msix.md) | RISC-V `AIA` (`APLIC` + `IMSIC`) per-hart direct MSI interrupt controller and PCIe `MSI-X` | Accepted |
 | [0277](0277-vfs-decoupling-and-userspace-vfat-9p-services.md) | `VFS` secondary-filesystem decoupling, wired budget reclamation, and pure user-space `/sbin/vfatd` & `/sbin/p9fsd` | Accepted |
 | [0278](0278-generic-multi-inflight-per-mount-async-vfs.md) | Generic multi-inflight per-mount async `VFS` transaction engine (`max_inflight <= 4`, FIFO barrier ordering, pipelined `memfsd`) | Accepted |
+| [0279](0279-unified-vm-page-cache-and-shared-elf-text.md) | Unified `VM` page cache, swapless Clock clean-cache reclaim, cross-process shared ELF `.text`/`.rodata`, and `PM -> VM` `PTRACE_POKETEXT` COW break | Accepted |

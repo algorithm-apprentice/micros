@@ -274,6 +274,16 @@ static size_t format_proc_vmstat(
     pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->clock_minor_faults : 0U);
     pos = vfs_virt_append_str(buf, cap, pos, "\noom_kill ");
     pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->oom_kills : 0U);
+    pos = vfs_virt_append_str(buf, cap, pos, "\nnr_pcache_pages ");
+    pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->pcache_pages : 0U);
+    pos = vfs_virt_append_str(buf, cap, pos, "\npcache_hits ");
+    pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->pcache_hits : 0U);
+    pos = vfs_virt_append_str(buf, cap, pos, "\npcache_misses ");
+    pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->pcache_misses : 0U);
+    pos = vfs_virt_append_str(buf, cap, pos, "\npcache_reclaims ");
+    pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->pcache_reclaims : 0U);
+    pos = vfs_virt_append_str(buf, cap, pos, "\npcache_invalidations ");
+    pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->pcache_invalidations : 0U);
     pos = vfs_virt_append_str(buf, cap, pos, "\n");
     return pos;
 }
@@ -981,6 +991,10 @@ size_t vfs_proc_sys_format_file(
         pos = vfs_virt_append_str(buf, cap, pos, "\n");
         return pos;
     }
+    if (special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES) {
+        pos = vfs_virt_append_str(buf, cap, pos, "0\n");
+        return pos;
+    }
     if (special == VFS_VIRT_PROC_SWAPS) {
         pos = vfs_virt_append_str(buf, cap, pos, "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n");
         if (state->swap_active) {
@@ -1096,6 +1110,8 @@ size_t vfs_proc_sys_format_file(
                 pos = vfs_virt_append_u64(buf, cap, pos, swap_free * 4U);
                 pos = vfs_virt_append_str(buf, cap, pos, " kB\nMlocked:\t");
                 pos = vfs_virt_append_u64(buf, cap, pos, v->mlocked_pages * 4U);
+                pos = vfs_virt_append_str(buf, cap, pos, " kB\nCached:\t");
+                pos = vfs_virt_append_u64(buf, cap, pos, v->pcache_pages * 4U);
                 pos = vfs_virt_append_str(buf, cap, pos, " kB\n");
             }
         }
@@ -1629,6 +1645,71 @@ enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
     if (result == VFS_RESULT_OK) {
         action->transferred_count = request->count;
     }
+    return VFS_CORE_OK;
+}
+
+enum vfs_core_error vfs_proc_sys_handle_vm_drop_caches_write(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+)
+{
+    char buf[16];
+    enum vfs_result result = VFS_RESULT_OK;
+    size_t start = 0U;
+    size_t end = 0U;
+
+    if (state->processes[process_slot].euid != 0U
+        || vfs_process_is_chrooted(state, process_slot)) {
+        vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
+        return VFS_CORE_OK;
+    }
+    if (request->count == 0U || request->count > sizeof(buf)) {
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+        return VFS_CORE_OK;
+    }
+    if (io == NULL || io->client_copy == NULL) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result)
+        != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (result != VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return VFS_CORE_OK;
+    }
+    enum vfs_client_result cr = io->client_copy(
+        io->context, VFS_CLIENT_FROM_APPLICATION,
+        request->source, request->grant, request->grant_offset, (uint8_t *)buf, request->count
+    );
+    if (cr == VFS_CLIENT_INVARIANT) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (cr != VFS_CLIENT_OK) {
+        vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        return VFS_CORE_OK;
+    }
+    end = request->count;
+    while (start < end && (buf[start] == ' ' || buf[start] == '\t'
+                           || buf[start] == '\r' || buf[start] == '\n')) {
+        ++start;
+    }
+    while (end > start && (buf[end - 1U] == ' ' || buf[end - 1U] == '\t'
+                           || buf[end - 1U] == '\r' || buf[end - 1U] == '\n')) {
+        --end;
+    }
+    if (end != start + 1U || buf[start] < '0' || buf[start] > '3') {
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+        return VFS_CORE_OK;
+    }
+    if (buf[start] != '0') {
+        vfs_pcache_drop_clean(state, io);
+    }
+    vfs_prepare_result(request, VFS_RESULT_OK, action);
+    action->transferred_count = request->count;
     return VFS_CORE_OK;
 }
 

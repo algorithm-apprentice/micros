@@ -285,6 +285,15 @@ static enum vfs_core_error call_regular_read_backend(
     return VFS_CORE_OK;
 }
 
+static enum vfs_core_error vfs_pcache_insert_page(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t page_index,
+    uint8_t *page_buf,
+    uint32_t valid_bytes
+);
+
 static enum vfs_core_error commit_regular_read(
     struct vfs_state *state,
     struct vfs_open_file *open_file,
@@ -321,6 +330,19 @@ static enum vfs_core_error commit_regular_read(
         if (copy_result != VFS_CLIENT_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
+        if ((open_file->position & (VFS_TRANSFER_MAX - 1U)) == 0U
+            && (response->count == VFS_TRANSFER_MAX
+                || open_file->position + response->count
+                    >= state->vnodes[open_file->vnode - 1].size)) {
+            if (vfs_pcache_insert_page(
+                    state, io, state->vnodes[open_file->vnode - 1].node,
+                    open_file->position / VFS_TRANSFER_MAX,
+                    state->backend_page, response->count
+                ) != VFS_CORE_OK) {
+                state->backend_page_owner = VFS_PAGE_FREE;
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
     }
     state->backend_page_owner = VFS_PAGE_FREE;
     open_file->position = response->position;
@@ -328,6 +350,438 @@ static enum vfs_core_error commit_regular_read(
     action->transferred_count = response->count;
     action->position = response->position;
     return VFS_CORE_OK;
+}
+
+bool vfs_node_is_pcacheable(const struct vfs_state *state, uint64_t node)
+{
+    return state != NULL
+        && state->mfs_root
+        && node != 0U
+        && !vfs_node_is_tmpfs(node);
+}
+
+static enum vfs_core_error vfs_pcache_read_one_page_locked(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t page_index,
+    bool *hit_out
+)
+{
+    grant_t vm_grant = GRANT_NONE;
+    enum vfs_result gres = VFS_RESULT_OK;
+    int32_t vm_res = VM_USER_RESULT_STATE;
+    bool ok;
+
+    *hit_out = false;
+    if (vfs_create_backend_grant(
+            state, io, state->vm_endpoint, state->backend_page, VFS_TRANSFER_MAX,
+            GRANT_PERMISSION_WRITE, &vm_grant, &gres
+        ) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (gres != VFS_RESULT_OK) {
+        return VFS_CORE_OK;
+    }
+    ok = io->vm_pcache(
+        io->context, VM_PCACHE_OP_READ, vm_grant, 0U, node, page_index, &vm_res
+    );
+    if (vfs_revoke_backend_grant(io, vm_grant) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (ok && vm_res == VM_USER_RESULT_OK) {
+        *hit_out = true;
+    }
+    return VFS_CORE_OK;
+}
+
+static enum vfs_core_error vfs_pcache_fetch_missing_page_locked(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t page_index,
+    uint64_t file_size,
+    enum vfs_result *io_res_out
+)
+{
+    struct vfs_ramfs_request rreq;
+    struct vfs_ramfs_response rresp;
+    grant_t mfs_grant = GRANT_NONE;
+    enum vfs_result gres = VFS_RESULT_OK;
+    uint64_t page_off = page_index * VFS_TRANSFER_MAX;
+    uint32_t want = file_size - page_off < VFS_TRANSFER_MAX
+        ? (uint32_t)(file_size - page_off)
+        : VFS_TRANSFER_MAX;
+    bool called;
+
+    *io_res_out = VFS_RESULT_OK;
+    vfs_zero_bytes(&rreq, sizeof(rreq));
+    rreq.operation = VFS_RAMFS_READ;
+    rreq.node = node;
+    rreq.file_offset = page_off;
+    rreq.count = want;
+    rreq.file_size = file_size;
+    vfs_zero_bytes(&rresp, sizeof(rresp));
+    vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+    if (vfs_create_backend_grant(
+            state, io, state->ramfs_endpoint, state->backend_page, want,
+            GRANT_PERMISSION_WRITE, &mfs_grant, &gres
+        ) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (gres != VFS_RESULT_OK) {
+        *io_res_out = gres;
+        return VFS_CORE_OK;
+    }
+    rreq.grant = mfs_grant;
+    called = vfs_backend_call(state, io, &rreq, &rresp) == VFS_BACKEND_OK;
+    if (vfs_revoke_backend_grant(io, mfs_grant) != VFS_CORE_OK || !called) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (rresp.result != RAMFS_RESULT_OK) {
+        if (!map_read_failure(&rresp)) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        *io_res_out = VFS_RESULT_IO;
+        return VFS_CORE_OK;
+    }
+    if (rresp.count != want) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    return vfs_pcache_insert_page(state, io, node, page_index, state->backend_page, rresp.count);
+}
+
+static enum vfs_core_error vfs_pcache_try_read_to_app(
+    struct vfs_state *state,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t file_offset,
+    uint64_t file_size,
+    uint32_t *hit_count_out,
+    bool *handled_out,
+    enum vfs_result *result_out
+)
+{
+    uint32_t to_read;
+    uint64_t p0;
+    uint32_t off0;
+    uint32_t c0;
+    uint32_t c1;
+    enum vfs_result val_res = VFS_RESULT_OK;
+    bool hit0 = false;
+    bool hit1 = false;
+    enum vfs_core_error err;
+
+    *hit_count_out = 0U;
+    *handled_out = false;
+    *result_out = VFS_RESULT_OK;
+    if (io == NULL || io->client_copy == NULL) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (
+        io->vm_pcache == NULL
+        || !vfs_node_is_pcacheable(state, node)
+        || state->backend_page_owner != VFS_PAGE_FREE
+        || request->count == 0U
+        || file_offset >= file_size
+    ) {
+        return VFS_CORE_OK;
+    }
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_WRITE, &val_res)
+        != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (val_res != VFS_RESULT_OK) {
+        *handled_out = true;
+        *result_out = val_res;
+        return VFS_CORE_OK;
+    }
+    to_read = file_size - file_offset < (uint64_t)request->count
+        ? (uint32_t)(file_size - file_offset)
+        : request->count;
+    if (to_read == 0U) {
+        return VFS_CORE_OK;
+    }
+    p0 = file_offset / VFS_TRANSFER_MAX;
+    off0 = (uint32_t)(file_offset & (VFS_TRANSFER_MAX - 1U));
+    c0 = VFS_TRANSFER_MAX - off0;
+    if (c0 > to_read) {
+        c0 = to_read;
+    }
+    c1 = to_read - c0;
+
+    state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
+    err = vfs_pcache_read_one_page_locked(state, io, node, p0, &hit0);
+    if (err != VFS_CORE_OK) {
+        vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+        state->backend_page_owner = VFS_PAGE_FREE;
+        return err;
+    }
+    if (hit0) {
+        enum vfs_client_result cr = io->client_copy(
+            io->context, VFS_CLIENT_TO_APPLICATION,
+            request->source, request->grant, request->grant_offset,
+            state->backend_page + off0, c0
+        );
+        if (cr == VFS_CLIENT_REJECTED) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            *handled_out = true;
+            *result_out = VFS_RESULT_GRANT;
+            return VFS_CORE_OK;
+        }
+        if (cr != VFS_CLIENT_OK) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    if (c1 == 0U) {
+        vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+        state->backend_page_owner = VFS_PAGE_FREE;
+        if (hit0) {
+            *hit_count_out = c0;
+            *handled_out = true;
+        }
+        return VFS_CORE_OK;
+    }
+
+    /* Cross-page read: check p0 + 1 as well so dirty MAP_SHARED pages on either side
+     * are always served coherently without short reads or stale disk bytes. */
+    err = vfs_pcache_read_one_page_locked(state, io, node, p0 + 1U, &hit1);
+    if (err != VFS_CORE_OK) {
+        vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+        state->backend_page_owner = VFS_PAGE_FREE;
+        return err;
+    }
+    if (!hit0 && !hit1) {
+        vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+        state->backend_page_owner = VFS_PAGE_FREE;
+        return VFS_CORE_OK;
+    }
+    if (hit1) {
+        enum vfs_client_result cr = io->client_copy(
+            io->context, VFS_CLIENT_TO_APPLICATION,
+            request->source, request->grant, request->grant_offset + c0,
+            state->backend_page, c1
+        );
+        if (cr == VFS_CLIENT_REJECTED) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            *handled_out = true;
+            *result_out = VFS_RESULT_GRANT;
+            return VFS_CORE_OK;
+        }
+        if (cr != VFS_CLIENT_OK) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    if (!hit0 || !hit1) {
+        uint64_t miss_page = hit0 ? (p0 + 1U) : p0;
+        uint32_t src_off = hit0 ? 0U : off0;
+        uint32_t dst_off = hit0 ? c0 : 0U;
+        uint32_t slice = hit0 ? c1 : c0;
+        enum vfs_result io_res = VFS_RESULT_OK;
+
+        /* Drain any in-flight async MFS ops with backend_page_owner FREE before synchronous fetch. */
+        vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+        state->backend_page_owner = VFS_PAGE_FREE;
+        err = vfs_io_drain_mfs_if_needed(state, io);
+        if (err != VFS_CORE_OK) {
+            return err;
+        }
+        if (state->backend_page_owner != VFS_PAGE_FREE) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
+        err = vfs_pcache_fetch_missing_page_locked(
+            state, io, node, miss_page, file_size, &io_res
+        );
+        if (err != VFS_CORE_OK) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            return err;
+        }
+        if (io_res != VFS_RESULT_OK) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            *handled_out = true;
+            *result_out = io_res;
+            return VFS_CORE_OK;
+        }
+        enum vfs_client_result cr = io->client_copy(
+            io->context, VFS_CLIENT_TO_APPLICATION,
+            request->source, request->grant, request->grant_offset + dst_off,
+            state->backend_page + src_off, slice
+        );
+        if (cr == VFS_CLIENT_REJECTED) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            *handled_out = true;
+            *result_out = VFS_RESULT_GRANT;
+            return VFS_CORE_OK;
+        }
+        if (cr != VFS_CLIENT_OK) {
+            vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+            state->backend_page_owner = VFS_PAGE_FREE;
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
+    state->backend_page_owner = VFS_PAGE_FREE;
+    *hit_count_out = to_read;
+    *handled_out = true;
+    return VFS_CORE_OK;
+}
+
+static enum vfs_core_error vfs_pcache_insert_page(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t page_index,
+    uint8_t *page_buf,
+    uint32_t valid_bytes
+)
+{
+    grant_t vm_grant = GRANT_NONE;
+    enum vfs_result gres = VFS_RESULT_OK;
+    int32_t vm_res = VM_USER_RESULT_STATE;
+
+    if (io == NULL || io->vm_pcache == NULL || !vfs_node_is_pcacheable(state, node)
+        || valid_bytes > VFS_TRANSFER_MAX) {
+        return VFS_CORE_OK;
+    }
+    if (valid_bytes < VFS_TRANSFER_MAX) {
+        vfs_zero_bytes(page_buf + valid_bytes, VFS_TRANSFER_MAX - valid_bytes);
+    }
+    if (vfs_create_backend_grant(
+            state, io, state->vm_endpoint, page_buf, VFS_TRANSFER_MAX,
+            GRANT_PERMISSION_READ, &vm_grant, &gres
+        ) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (gres != VFS_RESULT_OK) {
+        return VFS_CORE_OK;
+    }
+    (void)io->vm_pcache(
+        io->context, VM_PCACHE_OP_INSERT, vm_grant, 0U, node, page_index, &vm_res
+    );
+    return vfs_revoke_backend_grant(io, vm_grant);
+}
+
+static enum vfs_core_error vfs_pcache_update_bytes(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t file_offset,
+    uint8_t *buf,
+    uint32_t count
+)
+{
+    uint32_t done = 0U;
+
+    if (io == NULL || io->vm_pcache == NULL || !vfs_node_is_pcacheable(state, node)
+        || count == 0U || count > VFS_TRANSFER_MAX) {
+        return VFS_CORE_OK;
+    }
+    while (done < count) {
+        uint64_t pos = file_offset + (uint64_t)done;
+        uint32_t off_in_page = (uint32_t)(pos & (VFS_TRANSFER_MAX - 1U));
+        uint32_t chunk = VFS_TRANSFER_MAX - off_in_page;
+        grant_t vm_grant = GRANT_NONE;
+        enum vfs_result gres = VFS_RESULT_OK;
+        int32_t vm_res = VM_USER_RESULT_STATE;
+
+        if (chunk > count - done) {
+            chunk = count - done;
+        }
+        if (vfs_create_backend_grant(
+                state, io, state->vm_endpoint, buf + done, chunk,
+                GRANT_PERMISSION_READ, &vm_grant, &gres
+            ) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        if (gres != VFS_RESULT_OK) {
+            /* Fallback: invalidate the page so stale bytes can never persist if grant table full. */
+            (void)io->vm_pcache(
+                io->context, VM_PCACHE_OP_INVALIDATE, 0U, 0U,
+                node, pos / VFS_TRANSFER_MAX, &vm_res
+            );
+            done += chunk;
+            continue;
+        }
+        (void)io->vm_pcache(
+            io->context, VM_PCACHE_OP_UPDATE_SLICE, vm_grant,
+            (off_in_page << 16) | chunk, node, pos / VFS_TRANSFER_MAX, &vm_res
+        );
+        if (vfs_revoke_backend_grant(io, vm_grant) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        done += chunk;
+    }
+    return VFS_CORE_OK;
+}
+
+void vfs_pcache_invalidate(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t start_page_index
+)
+{
+    int32_t vm_res = VM_USER_RESULT_STATE;
+
+    if (io == NULL || io->vm_pcache == NULL || !vfs_node_is_pcacheable(state, node)) {
+        return;
+    }
+    (void)io->vm_pcache(
+        io->context, VM_PCACHE_OP_INVALIDATE, 0U, 0U, node, start_page_index, &vm_res
+    );
+}
+
+void vfs_pcache_on_truncate(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t new_size
+)
+{
+    uint64_t drop_from;
+    int32_t vm_res = VM_USER_RESULT_STATE;
+
+    if (io == NULL || io->vm_pcache == NULL || !vfs_node_is_pcacheable(state, node)) {
+        return;
+    }
+    drop_from = (new_size + (VFS_TRANSFER_MAX - 1U)) / VFS_TRANSFER_MAX;
+    (void)io->vm_pcache(
+        io->context, VM_PCACHE_OP_INVALIDATE, 0U, 0U, node, drop_from, &vm_res
+    );
+    if ((new_size & (VFS_TRANSFER_MAX - 1U)) != 0U) {
+        uint32_t off = (uint32_t)(new_size & (VFS_TRANSFER_MAX - 1U));
+        uint32_t len = VFS_TRANSFER_MAX - off;
+
+        (void)io->vm_pcache(
+            io->context, VM_PCACHE_OP_UPDATE_SLICE, 0U, (off << 16) | len,
+            node, new_size / VFS_TRANSFER_MAX, &vm_res
+        );
+    }
+}
+
+void vfs_pcache_drop_clean(
+    struct vfs_state *state,
+    const struct vfs_io *io
+)
+{
+    int32_t vm_res = VM_USER_RESULT_STATE;
+
+    (void)state;
+    if (io == NULL || io->vm_pcache == NULL) {
+        return;
+    }
+    (void)io->vm_pcache(io->context, VM_PCACHE_OP_DROP_CLEAN, 0U, 0U, 0U, 0U, &vm_res);
 }
 
 static enum vfs_core_error sync_regular_vnode(
@@ -929,6 +1383,19 @@ enum vfs_core_error vfs_handle_mfs_async_result(
                 pending.endpoint, pending.application_grant, pending.application_offset,
                 state->async_pages[pending.async_buf_slot], resp_copy.count
             );
+            if (copy_result == VFS_CLIENT_OK
+                && (pending.file_offset & (VFS_TRANSFER_MAX - 1U)) == 0U
+                && (resp_copy.count == VFS_TRANSFER_MAX
+                    || pending.file_offset + resp_copy.count >= vnode->size)) {
+                if (vfs_pcache_insert_page(
+                        state, io, vnode->node,
+                        pending.file_offset / VFS_TRANSFER_MAX,
+                        state->async_pages[pending.async_buf_slot], resp_copy.count
+                    ) != VFS_CORE_OK) {
+                    mfs_release_async_buf(state, pending.async_buf_slot);
+                    return VFS_CORE_ERROR_INVARIANT;
+                }
+            }
             mfs_release_async_buf(state, pending.async_buf_slot);
             if (copy_result == VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(&req, VFS_RESULT_GRANT, action);
@@ -952,12 +1419,13 @@ enum vfs_core_error vfs_handle_mfs_async_result(
         uint64_t expected_position;
         uint64_t expected_size;
 
-        mfs_release_async_buf(state, pending.async_buf_slot);
         if (request_type != MFS_MESSAGE_WRITE) {
+            mfs_release_async_buf(state, pending.async_buf_slot);
             return VFS_CORE_ERROR_INVARIANT;
         }
         req.type = VFS_MESSAGE_WRITE;
         if (response->result != RAMFS_RESULT_OK) {
+            mfs_release_async_buf(state, pending.async_buf_slot);
             if (!map_write_result(response, &mapped)) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -968,6 +1436,7 @@ enum vfs_core_error vfs_handle_mfs_async_result(
             response->count != pending.count
             || UINT64_MAX - pending.file_offset < pending.count
         ) {
+            mfs_release_async_buf(state, pending.async_buf_slot);
             return VFS_CORE_ERROR_INVARIANT;
         }
         expected_position = pending.file_offset + pending.count;
@@ -976,8 +1445,17 @@ enum vfs_core_error vfs_handle_mfs_async_result(
             (response->file_size != 0U && response->file_size != expected_size)
             || expected_size > io_node_file_size_limit(state, vnode->node)
         ) {
+            mfs_release_async_buf(state, pending.async_buf_slot);
             return VFS_CORE_ERROR_INVARIANT;
         }
+        if (vfs_pcache_update_bytes(
+                state, io, vnode->node, pending.file_offset,
+                state->async_pages[pending.async_buf_slot], pending.count
+            ) != VFS_CORE_OK) {
+            mfs_release_async_buf(state, pending.async_buf_slot);
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        mfs_release_async_buf(state, pending.async_buf_slot);
         vnode->size = expected_size;
         open_file->position = expected_position;
         vfs_prepare_result(&req, VFS_RESULT_OK, action);
@@ -1168,6 +1646,30 @@ enum vfs_core_error vfs_io_handle_regular_read(
         if (!vfs_vnode_has_pending_mfs(state, open_file->vnode)) {
             vfs_prepare_result(request, VFS_RESULT_OK, action);
             action->position = open_file->position;
+            return VFS_CORE_OK;
+        }
+    }
+    if (!vfs_vnode_has_pending_mfs(state, open_file->vnode)) {
+        uint32_t hit_count = 0U;
+        bool pc_handled = false;
+        enum vfs_result pc_res = VFS_RESULT_OK;
+
+        error = vfs_pcache_try_read_to_app(
+            state, request, io, vnode->node, open_file->position, vnode->size,
+            &hit_count, &pc_handled, &pc_res
+        );
+        if (error != VFS_CORE_OK) {
+            return error;
+        }
+        if (pc_handled) {
+            if (pc_res == VFS_RESULT_OK) {
+                open_file->position += (uint64_t)hit_count;
+                vfs_prepare_result(request, VFS_RESULT_OK, action);
+                action->transferred_count = hit_count;
+                action->position = open_file->position;
+            } else {
+                vfs_prepare_result(request, pc_res, action);
+            }
             return VFS_CORE_OK;
         }
     }
@@ -1371,8 +1873,8 @@ enum vfs_core_error vfs_io_handle_regular_write(
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    state->backend_page_owner = VFS_PAGE_FREE;
     if (response.result != RAMFS_RESULT_OK) {
+        state->backend_page_owner = VFS_PAGE_FREE;
         if (!map_write_result(&response, &result)) {
             return VFS_CORE_ERROR_INVARIANT;
         }
@@ -1382,6 +1884,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
     if (
         UINT64_MAX - write_offset < write_count
     ) {
+        state->backend_page_owner = VFS_PAGE_FREE;
         return VFS_CORE_ERROR_INVARIANT;
     }
     expected_position = write_offset + write_count;
@@ -1397,8 +1900,16 @@ enum vfs_core_error vfs_io_handle_regular_write(
         || (vfs_node_is_9p(state, vnode->node) && response.file_size < expected_position)
         || response.file_size > io_node_file_size_limit(state, vnode->node)
     ) {
+        state->backend_page_owner = VFS_PAGE_FREE;
         return VFS_CORE_ERROR_INVARIANT;
     }
+    if (vfs_pcache_update_bytes(
+            state, io, vnode->node, write_offset, state->backend_page, write_count
+        ) != VFS_CORE_OK) {
+        state->backend_page_owner = VFS_PAGE_FREE;
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    state->backend_page_owner = VFS_PAGE_FREE;
     vnode->size = response.file_size;
     open_file->position = response.position;
     if ((open_file->open_flags & (VFS_OPEN_SYNC | VFS_OPEN_DSYNC)) != 0) {
@@ -2292,6 +2803,26 @@ static enum vfs_core_error map_io_pread(
     if (state->backend_page_owner != VFS_PAGE_FREE || io == NULL || io->client_copy == NULL) {
         return VFS_CORE_ERROR_INVARIANT;
     }
+    {
+        uint32_t hit_count = 0U;
+        bool pc_handled = false;
+        enum vfs_result pc_res = VFS_RESULT_OK;
+
+        error = vfs_pcache_try_read_to_app(
+            state, request, io, vnode->node, offset, vnode->size,
+            &hit_count, &pc_handled, &pc_res
+        );
+        if (error != VFS_CORE_OK) {
+            return error;
+        }
+        if (pc_handled) {
+            vfs_prepare_result(request, pc_res, action);
+            if (pc_res == VFS_RESULT_OK) {
+                action->transferred_count = hit_count;
+            }
+            return VFS_CORE_OK;
+        }
+    }
     error = prepare_regular_read_transfer(state, request, io, &ramfs_req, &grant, &result, action);
     if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
         return error;
@@ -2338,6 +2869,16 @@ static enum vfs_core_error map_io_pread(
         }
         if (copy_res != VFS_CLIENT_OK) {
             return VFS_CORE_ERROR_INVARIANT;
+        }
+        if ((offset & (VFS_TRANSFER_MAX - 1U)) == 0U
+            && (response.count == VFS_TRANSFER_MAX || offset + response.count >= vnode->size)) {
+            if (vfs_pcache_insert_page(
+                    state, io, vnode->node, offset / VFS_TRANSFER_MAX,
+                    state->backend_page, response.count
+                ) != VFS_CORE_OK) {
+                state->backend_page_owner = VFS_PAGE_FREE;
+                return VFS_CORE_ERROR_INVARIANT;
+            }
         }
     }
     state->backend_page_owner = VFS_PAGE_FREE;
@@ -2437,14 +2978,21 @@ static enum vfs_core_error map_io_pwrite(
             || !called) {
             return VFS_CORE_ERROR_INVARIANT;
         }
-        state->backend_page_owner = VFS_PAGE_FREE;
         if (response.result != RAMFS_RESULT_OK) {
+            state->backend_page_owner = VFS_PAGE_FREE;
             if (!map_write_result(&response, &result)) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
             vfs_prepare_result(request, result, action);
             return VFS_CORE_OK;
         }
+        if (vfs_pcache_update_bytes(
+                state, io, vnode->node, write_offset, state->backend_page, write_count
+            ) != VFS_CORE_OK) {
+            state->backend_page_owner = VFS_PAGE_FREE;
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        state->backend_page_owner = VFS_PAGE_FREE;
         uint64_t expected_pos = write_offset + write_count;
         uint64_t expected_size = vnode->size < expected_pos ? expected_pos : vnode->size;
         if (
@@ -2541,14 +3089,33 @@ enum vfs_core_error vfs_io_handle_map_io(
             vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
             return VFS_CORE_OK;
         }
-        if ((request->argument & VFS_MAP_IO_AUTH_SHARED) != 0) {
+        bool is_shared_auth = (request->argument & VFS_MAP_IO_AUTH_SHARED) != 0U;
+        bool cacheable = vfs_node_is_pcacheable(state, vnode->node);
+        bool pcache_priv_auth = !is_shared_auth && cacheable
+            && io != NULL && io->vm_authorize_shared != NULL;
+        uint64_t out_backing_key = 0U;
+
+        if (is_shared_auth) {
             uint32_t max_prot = VM_PROT_READ
                 | (noexec_mount ? 0U : VM_PROT_EXEC)
                 | ((open_file->access & VFS_ACCESS_WRITE) != 0 ? VM_PROT_WRITE : 0);
+            uint32_t auth_flags = VM_AUTH_ALLOW_SHARED | (cacheable ? VM_AUTH_CACHED : 0U);
             if (io == NULL || io->vm_authorize_shared == NULL
-                || !io->vm_authorize_shared(io->context, request->source, vnode->node, max_prot)) {
+                || !io->vm_authorize_shared(
+                       io->context, request->source, vnode->node, max_prot, auth_flags
+                   )) {
                 vfs_prepare_result(request, VFS_RESULT_STATE, action);
                 return VFS_CORE_OK;
+            }
+            out_backing_key = vnode->node;
+        } else if (pcache_priv_auth) {
+            /* MAP_PRIVATE COW on a pcacheable file allows PROT_WRITE even on O_RDONLY fd,
+             * but explicitly omits VM_AUTH_ALLOW_SHARED so VM rejects MAP_SHARED redemption! */
+            uint32_t max_prot = VM_PROT_READ | VM_PROT_WRITE | (noexec_mount ? 0U : VM_PROT_EXEC);
+            if (io->vm_authorize_shared(
+                    io->context, request->source, vnode->node, max_prot, VM_AUTH_CACHED
+                )) {
+                out_backing_key = vnode->node;
             }
         }
         process->map_pins[pin_id] = (uint16_t)(open_file->vnode
@@ -2559,7 +3126,7 @@ enum vfs_core_error vfs_io_handle_map_io(
         action->descriptor = pin_id;
         action->mode = open_file->access;
         action->transferred_count = vnode->size;
-        action->position = vnode->node;
+        action->position = out_backing_key;
         return VFS_CORE_OK;
     }
     if (request->command == VFS_MAP_IO_UNPIN) {
@@ -2757,6 +3324,20 @@ enum vfs_core_error vfs_io_handle_map_io(
             (process->map_pins[request->descriptor] & VFS_MAP_PIN_VNODE_MASK) - 1
         ];
         uint64_t offset = (uint64_t)request->seek_offset;
+
+        /* Fast-path: attach directly from VM unified page cache with zero MFS/BLK I/O! */
+        if ((request->argument & VFS_MAP_IO_POPULATE_OVERWRITE) == 0U
+            && vfs_node_is_pcacheable(state, vnode->node)) {
+            int32_t try_res = VM_USER_RESULT_STATE;
+
+            if (io->vm_populate_shared(
+                    io->context, request->source, request->grant_offset, 0U,
+                    VM_POPULATE_TRY_CACHE, vnode->node, offset / VFS_TRANSFER_MAX, &try_res
+                ) && try_res == VM_USER_RESULT_OK) {
+                vfs_prepare_result(request, VFS_RESULT_OK, action);
+                return VFS_CORE_OK;
+            }
+        }
 
         vfs_zero_bytes(state->backend_page, VFS_TRANSFER_MAX);
         state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;

@@ -228,6 +228,7 @@ jobs:
             cmake --build build/riscv64-os-full-test --target test-qemu-ahci-ext2-root
             cmake --build build/riscv64-os-full-test --target test-qemu-fb-input-vt
             cmake --build build/riscv64-os-full-test --target test-qemu-userfs
+            cmake --build build/riscv64-os-full-test --target test-qemu-pagecache
           fi
           if [ "${{ matrix.suite }}" = "net" ]; then
             cmake --build build/riscv64-os-full-test --target test-qemu-ext2-root

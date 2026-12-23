@@ -732,6 +732,41 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
             backend_context, target->endpoint, mode, request.time_val0,
             &word, (uint32_t)sizeof(word)
         );
+        if (write && status == SYSCALL_ABI_MEMORY_FAULT
+            && request.time_val0 <= UINT64_MAX - (sizeof(word) - 1U)) {
+            uint64_t page0 = request.time_val0 & ~(uint64_t)4095U;
+            uint64_t page1 = (request.time_val0 + sizeof(word) - 1U) & ~(uint64_t)4095U;
+            bool split_any = false;
+
+            if (page0 != 0U) {
+                uint64_t vm_args[5] = { (uint64_t)target->endpoint, page0, 0, 0, 0 };
+                struct pm_coordinator_control_result vm_res;
+
+                if (pm_coordinator_vm_exchange(
+                        coordinator, backend, backend_context,
+                        VM_CONTROL_COW_BREAK, vm_args, &vm_res
+                    ) == PM_COORDINATOR_OK && vm_res.result == VM_CONTROL_RESULT_OK) {
+                    split_any = true;
+                }
+            }
+            if (page1 != 0U && page1 != page0) {
+                uint64_t vm_args[5] = { (uint64_t)target->endpoint, page1, 0, 0, 0 };
+                struct pm_coordinator_control_result vm_res;
+
+                if (pm_coordinator_vm_exchange(
+                        coordinator, backend, backend_context,
+                        VM_CONTROL_COW_BREAK, vm_args, &vm_res
+                    ) == PM_COORDINATOR_OK && vm_res.result == VM_CONTROL_RESULT_OK) {
+                    split_any = true;
+                }
+            }
+            if (split_any) {
+                status = backend->trace_mem(
+                    backend_context, target->endpoint, mode, request.time_val0,
+                    &word, (uint32_t)sizeof(word)
+                );
+            }
+        }
         if (status == SYSCALL_ABI_OK) {
             ptrace_build_reply(PM_RESULT_OK, write ? 0 : word, &response->message);
             return PM_COORDINATOR_OK;

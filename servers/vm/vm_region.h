@@ -16,7 +16,7 @@ enum {
     VM_RESIDENT_PAGE_CAPACITY = 49152,
     VM_RESIDENT_PAGE_BITMAP_WORDS = VM_RESIDENT_PAGE_CAPACITY / 64,
     VM_DYNAMIC_TABLE_CAPACITY = 2048,
-    VM_SHARED_OBJECT_CAPACITY = 64,
+    VM_SHARED_OBJECT_CAPACITY = 128,
     VM_OBJECT_PAGE_CAPACITY = 4096,
     VM_NODE_NONE = UINT16_MAX,
     VM_SWAP_SLOT_NONE = UINT16_MAX,
@@ -47,6 +47,8 @@ struct vm_phys_block {
     uint32_t flags;
 };
 
+#define VM_OBJ_FLAG_CACHED UINT8_C(0x01)
+
 struct vm_shared_object {
     uint64_t backing_key;
     uint32_t ref_count;
@@ -54,8 +56,12 @@ struct vm_shared_object {
     uint16_t page_root;
     uint16_t next_free;
     uint8_t in_use;
-    uint8_t reserved[3];
+    uint8_t flags;
+    uint8_t reserved[2];
 };
+
+#define VM_OBJ_PAGE_IN_USE UINT8_C(0x01)
+#define VM_OBJ_PAGE_CLOCK_REF UINT8_C(0x02)
 
 struct vm_object_page {
     uint32_t page_index;
@@ -63,10 +69,15 @@ struct vm_object_page {
     uint16_t left;
     uint16_t right;
     uint16_t parent;
+    uint16_t owner_obj;
     int8_t height;
     uint8_t in_use;
-    uint8_t reserved[2];
 };
+
+_Static_assert(
+    sizeof(struct vm_object_page) == 16,
+    "VM object_page size grew unexpectedly"
+);
 
 #define VM_PAGE_FLAG_IN_USE UINT8_C(0x01)
 #define VM_PAGE_FLAG_CLOCK_REF UINT8_C(0x02)
@@ -124,7 +135,8 @@ struct vm_process_dynamic {
     uint8_t aslr_initialized;
     uint32_t sandbox_promises;
     uint8_t cgroup_id;
-    uint8_t reserved_cg[7];
+    uint8_t shared_auth_flags;
+    uint8_t reserved_cg[6];
 };
 
 struct vm_region_store {
@@ -164,10 +176,15 @@ struct vm_region_store {
     uint64_t stat_clock_minor_faults;
     uint64_t stat_mlocked_pages;
     uint64_t stat_oom_kills;
+    uint64_t stat_pcache_hits;
+    uint64_t stat_pcache_misses;
+    uint64_t stat_pcache_reclaims;
+    uint64_t stat_pcache_invalidations;
     bool swap_active;
     bool swap_staging_active;
     uint16_t swap_alloc_cursor;
     uint16_t clock_cursor;
+    uint16_t pcache_clock_cursor;
     uint32_t swap_total_slots;
     uint32_t swap_used_slots;
     uint32_t swap_staging_total;
@@ -249,6 +266,24 @@ bool vm_shared_object_acquire(
     uint16_t *obj_out
 );
 
+bool vm_shared_object_acquire_ex(
+    struct vm_region_store *store,
+    uint64_t backing_key,
+    bool cached,
+    uint16_t *obj_out
+);
+
+bool vm_shared_object_acquire_cached(
+    struct vm_region_store *store,
+    uint64_t backing_key,
+    uint16_t *obj_out
+);
+
+void vm_shared_object_free_if_empty(
+    struct vm_region_store *store,
+    uint16_t obj_id
+);
+
 bool vm_shared_object_retain(
     struct vm_region_store *store,
     uint16_t obj_id
@@ -277,15 +312,39 @@ bool vm_object_page_insert(
     uint16_t phys_block
 );
 
+bool vm_object_page_insert_pcache(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t page_index,
+    uint64_t physical_address,
+    uint16_t *block_out
+);
+
 bool vm_object_page_remove(
     struct vm_region_store *store,
     uint16_t obj_id,
     uint32_t page_index
 );
 
+bool vm_object_page_remove_ex(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t page_index,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+);
+
 bool vm_object_page_pop_first(
     struct vm_region_store *store,
     uint16_t obj_id,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+);
+
+bool vm_object_page_pop_ge(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t min_page_index,
     uint64_t *freed_physical_out,
     bool *phys_block_freed_out
 );

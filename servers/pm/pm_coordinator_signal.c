@@ -1184,9 +1184,18 @@ static enum pm_coordinator_error handle_kill(
                 return PM_COORDINATOR_OK;
             }
             if (caller_included) {
-                bool consumed = false;
+                bool will_stop = pm_coordinator_self_post_will_stop(
+                    coordinator->table, caller.slot, request->signal_number
+                );
 
-                if (pm_coordinator_self_post_will_stop(coordinator->table, caller.slot, request->signal_number)) {
+                err = pm_coordinator_post_signal_info(
+                    coordinator, backend, backend_context, caller, request->signal_number,
+                    KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
+                );
+                if (err != PM_COORDINATOR_OK) {
+                    return err;
+                }
+                if (will_stop && !died) {
                     struct ipc_message ok_reply;
                     micros_runtime_result_t rep_status;
 
@@ -1202,16 +1211,12 @@ static enum pm_coordinator_error handle_kill(
                     if (rep_status != SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
                         return PM_COORDINATOR_ERROR_INVARIANT;
                     }
-                    consumed = true;
+                    pm_coordinator_no_reply_response(
+                        PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+                    );
+                    return PM_COORDINATOR_OK;
                 }
-                err = pm_coordinator_post_signal_info(
-                    coordinator, backend, backend_context, caller, request->signal_number,
-                    KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
-                );
-                if (err != PM_COORDINATOR_OK) {
-                    return err;
-                }
-                if (consumed || died) {
+                if (died) {
                     pm_coordinator_no_reply_response(
                         PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
                     );
@@ -1272,24 +1277,28 @@ static enum pm_coordinator_error handle_kill(
             struct ipc_message ok_reply;
             micros_runtime_result_t rep_status;
 
-            if (
-                pm_build_result(
-                    PM_MESSAGE_KILL, PM_RESULT_OK,
-                    0, PM_EXIT_NONE, 0, &ok_reply
-                ) != PM_MODEL_OK
-            ) {
-                return PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
-            if (rep_status != SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
-                return PM_COORDINATOR_ERROR_INVARIANT;
-            }
+            /* Stop caller BEFORE delivering the IPC reply so peer SMP harts cannot
+             * race past raise(SIGSTOP) before THREAD_RTS_SIGNAL_STOP is committed. */
             err = pm_coordinator_post_signal_info(
                 coordinator, backend, backend_context, caller, request->signal_number,
                 KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
+            }
+            if (!died) {
+                if (
+                    pm_build_result(
+                        PM_MESSAGE_KILL, PM_RESULT_OK,
+                        0, PM_EXIT_NONE, 0, &ok_reply
+                    ) != PM_MODEL_OK
+                ) {
+                    return PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
+                if (rep_status != SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+                    return PM_COORDINATOR_ERROR_INVARIANT;
+                }
             }
             pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
             return PM_COORDINATOR_OK;
@@ -1549,18 +1558,6 @@ static enum pm_coordinator_error handle_sigqueue(
                     0, PM_EXIT_NONE, 0, response
                 );
             }
-            if (
-                pm_build_result(
-                    PM_MESSAGE_SIGQUEUE, PM_RESULT_OK,
-                    0, PM_EXIT_NONE, 0, &ok_reply
-                ) != PM_MODEL_OK
-            ) {
-                return PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
-            if (rep_status != SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
-                return PM_COORDINATOR_ERROR_INVARIANT;
-            }
             err = pm_coordinator_post_signal_info(
                 coordinator, backend, backend_context, caller,
                 request->signal_number, request->exit_code,
@@ -1569,6 +1566,20 @@ static enum pm_coordinator_error handle_sigqueue(
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;
+            }
+            if (!died) {
+                if (
+                    pm_build_result(
+                        PM_MESSAGE_SIGQUEUE, PM_RESULT_OK,
+                        0, PM_EXIT_NONE, 0, &ok_reply
+                    ) != PM_MODEL_OK
+                ) {
+                    return PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
+                if (rep_status != SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+                    return PM_COORDINATOR_ERROR_INVARIANT;
+                }
             }
             pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
             return PM_COORDINATOR_OK;

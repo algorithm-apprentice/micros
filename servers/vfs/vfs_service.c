@@ -586,9 +586,8 @@ static enum vfs_backend_grant_result backend_grant_create(
         || (
             endpoint == runtime->endpoints.vm
             && (
-                permission != GRANT_PERMISSION_READ
-                || length
-                    > SPAWN_APP_EXECUTABLE_SIZE_MAX
+                (permission == GRANT_PERMISSION_READ && length > SPAWN_APP_EXECUTABLE_SIZE_MAX)
+                || (permission == GRANT_PERMISSION_WRITE && length > VFS_TRANSFER_MAX)
             )
         )
         || (
@@ -896,7 +895,8 @@ static bool vm_authorize_shared(
     void *context,
     endpoint_t caller,
     uint64_t backing_key,
-    uint32_t max_prot
+    uint32_t max_prot,
+    uint32_t auth_flags
 )
 {
     const struct vfs_service_runtime *runtime = context;
@@ -909,6 +909,7 @@ static bool vm_authorize_shared(
     for (size_t i = 0; i < 4; ++i) {
         message.payload[4 + i] = (uint8_t)(caller >> (i * 8));
         message.payload[16 + i] = (uint8_t)(max_prot >> (i * 8));
+        message.payload[20 + i] = (uint8_t)(auth_flags >> (i * 8));
     }
     for (size_t i = 0; i < 8; ++i) {
         message.payload[8 + i] = (uint8_t)(backing_key >> (i * 8));
@@ -942,6 +943,34 @@ static bool vm_populate_shared(
         message.payload[8 + i] = (uint8_t)(virtual_address >> (i * 8));
         message.payload[24 + i] = (uint8_t)(backing_key >> (i * 8));
         message.payload[32 + i] = (uint8_t)(file_page_index >> (i * 8));
+    }
+    return vfs_call_vm_user(runtime, &message, vm_result);
+}
+
+static bool vm_pcache(
+    void *context,
+    uint32_t op,
+    grant_t grant,
+    uint32_t slice_desc,
+    uint64_t backing_key,
+    uint64_t page_index,
+    int32_t *vm_result
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    struct ipc_message message;
+
+    runtime_clear_bytes(&message, sizeof(message));
+    message.type = VM_MESSAGE_PCACHE;
+    message.payload[0] = (uint8_t)VM_DYNAMIC_PROTOCOL_VERSION;
+    for (size_t i = 0; i < 4; ++i) {
+        message.payload[4 + i] = (uint8_t)(op >> (i * 8));
+        message.payload[8 + i] = (uint8_t)(grant >> (i * 8));
+        message.payload[12 + i] = (uint8_t)(slice_desc >> (i * 8));
+    }
+    for (size_t i = 0; i < 8; ++i) {
+        message.payload[16 + i] = (uint8_t)(backing_key >> (i * 8));
+        message.payload[24 + i] = (uint8_t)(page_index >> (i * 8));
     }
     return vfs_call_vm_user(runtime, &message, vm_result);
 }
@@ -1454,6 +1483,11 @@ static bool vfs_recover_mfs(
         }
     }
 
+    {
+        int32_t drop_res = 0;
+
+        (void)vm_pcache(runtime, VM_PCACHE_OP_DROP_CLEAN, 0U, 0U, 0U, 0U, &drop_res);
+    }
     runtime->recovering_mfs = false;
     return true;
 }
@@ -2755,6 +2789,7 @@ void micros_service_main(void)
         .reply_application = reply_application,
         .vm_authorize_shared = vm_authorize_shared,
         .vm_populate_shared = vm_populate_shared,
+        .vm_pcache = vm_pcache,
         .net_call = net_call,
         .net_refresh_endpoint = net_refresh_endpoint,
         .query_control_plane = query_control_plane,

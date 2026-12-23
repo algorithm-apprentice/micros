@@ -132,6 +132,7 @@ static inline bool vm_table_key_is_valid(uint32_t table_key)
     )
 
 #define VM_POPULATE_OVERWRITE UINT32_C(0x00000001)
+#define VM_POPULATE_TRY_CACHE UINT32_C(0x00000002)
 
 #define VM_MCL_CURRENT UINT32_C(0x00000001)
 #define VM_MCL_FUTURE UINT32_C(0x00000002)
@@ -159,6 +160,7 @@ static inline bool vm_table_key_is_valid(uint32_t table_key)
 
 #define VM_DYNAMIC_COW_FROM_MAPPED UINT32_C(0)
 #define VM_DYNAMIC_COW_FROM_HIDDEN UINT32_C(1)
+#define VM_DYNAMIC_COW_PTRACE_MAPPED UINT32_C(2)
 
 #define VM_MESSAGE_MMAP UINT32_C(0x00050010)
 #define VM_MESSAGE_MUNMAP UINT32_C(0x00050011)
@@ -175,6 +177,13 @@ static inline bool vm_table_key_is_valid(uint32_t table_key)
 #define VM_MESSAGE_QUERY_MAPS UINT32_C(0x0005001c)
 #define VM_MESSAGE_ASLR_CTL UINT32_C(0x0005001d)
 #define VM_MESSAGE_SWAP_CTL UINT32_C(0x0005001e)
+#define VM_MESSAGE_PCACHE UINT32_C(0x0005001f)
+
+#define VM_PCACHE_OP_READ UINT32_C(1)
+#define VM_PCACHE_OP_INSERT UINT32_C(2)
+#define VM_PCACHE_OP_UPDATE_SLICE UINT32_C(3)
+#define VM_PCACHE_OP_INVALIDATE UINT32_C(4)
+#define VM_PCACHE_OP_DROP_CLEAN UINT32_C(5)
 
 #define VM_ASLR_CTL_GET UINT32_C(0)
 #define VM_ASLR_CTL_SET UINT32_C(1)
@@ -239,6 +248,9 @@ enum vm_dynamic_kernel_command {
     VM_DYNAMIC_RELEASE_SHARED_FRAME = 14,
     VM_DYNAMIC_READ_ENTROPY = 15,
     VM_DYNAMIC_EVICT_PAGE = 16,
+    VM_DYNAMIC_PCACHE_LOAD = 17,
+    VM_DYNAMIC_PCACHE_READ = 18,
+    VM_DYNAMIC_PCACHE_OVERWRITE = 19,
 };
 
 enum vm_user_result {
@@ -385,10 +397,24 @@ void vm_user_encode_msync_check(
     struct ipc_message *message
 );
 
+enum {
+    VM_AUTH_ALLOW_SHARED = UINT32_C(1) << 0,
+    VM_AUTH_CACHED       = UINT32_C(1) << 1,
+    VM_AUTH_DEFINED_MASK = VM_AUTH_ALLOW_SHARED | VM_AUTH_CACHED,
+};
+
 void vm_user_encode_authorize_shared(
     endpoint_t caller_endpoint,
     uint64_t backing_key,
     uint32_t max_prot,
+    struct ipc_message *message
+);
+
+void vm_user_encode_authorize_shared_ex(
+    endpoint_t caller_endpoint,
+    uint64_t backing_key,
+    uint32_t max_prot,
+    uint32_t auth_flags,
     struct ipc_message *message
 );
 
@@ -438,6 +464,15 @@ void vm_user_encode_swap_ctl_chunk(
     uint32_t byte_length,
     uint32_t start_slot,
     uint32_t total_slots,
+    struct ipc_message *message
+);
+
+void vm_user_encode_pcache(
+    uint32_t op,
+    uint32_t grant,
+    uint32_t slice_desc,
+    uint64_t backing_key,
+    uint64_t page_index,
     struct ipc_message *message
 );
 

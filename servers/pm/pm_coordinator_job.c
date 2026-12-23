@@ -285,12 +285,18 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
     }
     if (caller_matched) {
         bool died = false;
-
-        if (
-            caller_reply_token != 0
+        bool will_stop = caller_reply_token != 0
             && caller_reply_msg != NULL
-            && pm_coordinator_self_post_will_stop(table, caller_handle.slot, signo)
-        ) {
+            && pm_coordinator_self_post_will_stop(table, caller_handle.slot, signo);
+
+        err = pm_coordinator_post_signal_info(
+            coordinator, backend, backend_context, caller_handle, signo,
+            KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, &orphan_witness
+        );
+        if (err != PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (will_stop && !died) {
             micros_runtime_result_t rep_status =
                 backend->reply(backend_context, caller_reply_token, caller_reply_msg);
 
@@ -300,13 +306,6 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
             if (caller_reply_consumed != NULL) {
                 *caller_reply_consumed = true;
             }
-        }
-        err = pm_coordinator_post_signal_info(
-            coordinator, backend, backend_context, caller_handle, signo,
-            KSI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, &orphan_witness
-        );
-        if (err != PM_COORDINATOR_OK) {
-            return err;
         }
         if (died && caller_reply_consumed != NULL) {
             *caller_reply_consumed = true;

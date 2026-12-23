@@ -4338,6 +4338,566 @@ static void test_ext2_root_edge_cases(void)
     }
 }
 
+struct mock_pcache_entry {
+    bool valid;
+    uint64_t key;
+    uint64_t page_idx;
+    uint8_t data[VFS_TRANSFER_MAX];
+};
+
+struct mock_pcache_state {
+    struct vfs_mfs mount;
+    endpoint_t vm_ep;
+    struct mock_pcache_entry entries[16];
+    uint32_t mfs_exchanges;
+    uint32_t read_hits;
+    uint32_t read_misses;
+    uint32_t inserts;
+    uint32_t updates;
+    uint32_t invalidates;
+    uint32_t drop_cleans;
+    uint32_t auth_calls;
+    uint32_t try_cache_hits;
+};
+
+static struct mock_pcache_state g_pcache_state;
+
+static enum vfs_backend_grant_result pcache_grant_create(
+    void *context, endpoint_t grantee, uint8_t *data, size_t length,
+    uint32_t direction, grant_t *grant
+)
+{
+    struct mock_pcache_state *ps = context;
+
+    CHECK(grantee == endpoint || grantee == ps->vm_ep);
+    for (uint32_t g = 1; g < MFS_TEST_GRANTS; ++g) {
+        if (real_mfs_disk.grants[g].bytes == NULL) {
+            real_mfs_disk.grants[g] = (struct mfs_test_grant){data, length, direction};
+            *grant = g;
+            return VFS_BACKEND_GRANT_OK;
+        }
+    }
+    return VFS_BACKEND_GRANT_CAPACITY;
+}
+
+static micros_runtime_result_t pcache_mfs_exchange(
+    endpoint_t peer, struct ipc_message *message
+)
+{
+    ++g_pcache_state.mfs_exchanges;
+    return real_mfs_exchange(peer, message);
+}
+
+static bool mock_pcache_rpc(
+    void *context, uint32_t op, grant_t grant, uint32_t slice_desc,
+    uint64_t backing_key, uint64_t page_index, int32_t *vm_result
+)
+{
+    struct mock_pcache_state *ps = context;
+
+    if (op == VM_PCACHE_OP_DROP_CLEAN) {
+        ++ps->drop_cleans;
+        memset(ps->entries, 0, sizeof(ps->entries));
+        *vm_result = VM_USER_RESULT_OK;
+        return true;
+    }
+    if (op == VM_PCACHE_OP_INVALIDATE) {
+        ++ps->invalidates;
+        for (size_t i = 0; i < 16U; ++i) {
+            if (ps->entries[i].valid && ps->entries[i].key == backing_key
+                && ps->entries[i].page_idx >= page_index) {
+                ps->entries[i].valid = false;
+            }
+        }
+        *vm_result = VM_USER_RESULT_OK;
+        return true;
+    }
+    if (op == VM_PCACHE_OP_READ) {
+        for (size_t i = 0; i < 16U; ++i) {
+            if (ps->entries[i].valid && ps->entries[i].key == backing_key
+                && ps->entries[i].page_idx == page_index) {
+                CHECK(grant >= 1 && grant < MFS_TEST_GRANTS
+                      && real_mfs_disk.grants[grant].bytes != NULL
+                      && real_mfs_disk.grants[grant].length == VFS_TRANSFER_MAX);
+                memcpy(real_mfs_disk.grants[grant].bytes, ps->entries[i].data, VFS_TRANSFER_MAX);
+                ++ps->read_hits;
+                *vm_result = VM_USER_RESULT_OK;
+                return true;
+            }
+        }
+        ++ps->read_misses;
+        *vm_result = VM_USER_RESULT_NOT_MAPPED;
+        return true;
+    }
+    if (op == VM_PCACHE_OP_INSERT) {
+        CHECK(grant >= 1 && grant < MFS_TEST_GRANTS
+              && real_mfs_disk.grants[grant].bytes != NULL
+              && real_mfs_disk.grants[grant].length == VFS_TRANSFER_MAX);
+        size_t slot = 16U;
+        for (size_t i = 0; i < 16U; ++i) {
+            if (ps->entries[i].valid && ps->entries[i].key == backing_key
+                && ps->entries[i].page_idx == page_index) {
+                slot = i;
+                break;
+            }
+            if (!ps->entries[i].valid && slot == 16U) {
+                slot = i;
+            }
+        }
+        CHECK(slot < 16U);
+        ps->entries[slot].valid = true;
+        ps->entries[slot].key = backing_key;
+        ps->entries[slot].page_idx = page_index;
+        memcpy(ps->entries[slot].data, real_mfs_disk.grants[grant].bytes, VFS_TRANSFER_MAX);
+        ++ps->inserts;
+        *vm_result = VM_USER_RESULT_OK;
+        return true;
+    }
+    if (op == VM_PCACHE_OP_UPDATE_SLICE) {
+        uint32_t off = slice_desc >> 16;
+        uint32_t len = slice_desc & 0xffffU;
+
+        ++ps->updates;
+        for (size_t i = 0; i < 16U; ++i) {
+            if (ps->entries[i].valid && ps->entries[i].key == backing_key
+                && ps->entries[i].page_idx == page_index) {
+                if (grant == 0U) {
+                    memset(ps->entries[i].data + off, 0, len);
+                } else {
+                    CHECK(grant >= 1 && grant < MFS_TEST_GRANTS
+                          && real_mfs_disk.grants[grant].bytes != NULL
+                          && real_mfs_disk.grants[grant].length >= len);
+                    memcpy(ps->entries[i].data + off, real_mfs_disk.grants[grant].bytes, len);
+                }
+            }
+        }
+        *vm_result = VM_USER_RESULT_OK;
+        return true;
+    }
+    *vm_result = VM_USER_RESULT_MALFORMED;
+    return true;
+}
+
+static bool mock_pcache_authorize(
+    void *context, endpoint_t caller, uint64_t backing_key,
+    uint32_t max_prot, uint32_t auth_flags
+)
+{
+    struct mock_pcache_state *ps = context;
+
+    (void)caller;
+    CHECK(backing_key != 0U && (max_prot & VM_PROT_READ) != 0U
+          && (auth_flags & VM_AUTH_CACHED) != 0U
+          && (auth_flags & VM_AUTH_ALLOW_SHARED) == 0U);
+    ++ps->auth_calls;
+    return true;
+}
+
+static bool mock_pcache_populate(
+    void *context, endpoint_t caller, uint64_t va, grant_t grant,
+    uint32_t flags, uint64_t backing_key, uint64_t file_page_index, int32_t *vm_result
+)
+{
+    struct mock_pcache_state *ps = context;
+
+    (void)caller;
+    (void)va;
+    (void)grant;
+    if ((flags & VM_POPULATE_TRY_CACHE) != 0U) {
+        for (size_t i = 0; i < 16U; ++i) {
+            if (ps->entries[i].valid && ps->entries[i].key == backing_key
+                && ps->entries[i].page_idx == file_page_index) {
+                ++ps->try_cache_hits;
+                *vm_result = VM_USER_RESULT_OK;
+                return true;
+            }
+        }
+        *vm_result = VM_USER_RESULT_NOT_MAPPED;
+        return true;
+    }
+    *vm_result = VM_USER_RESULT_OK;
+    return true;
+}
+
+static bool mock_pcache_vm_stats(void *context, struct vm_stats_snapshot *out)
+{
+    struct mock_pcache_state *ps = context;
+    uint32_t cached = 0U;
+
+    for (size_t i = 0; i < 16U; ++i) {
+        if (ps->entries[i].valid) {
+            ++cached;
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    out->version = VM_STATS_VERSION;
+    out->size = VM_STATS_SNAPSHOT_SIZE;
+    out->total_frames = 32768U;
+    out->free_frames = 30000U;
+    out->pcache_pages = cached;
+    out->pcache_hits = ps->read_hits;
+    out->pcache_misses = ps->read_misses;
+    out->pcache_reclaims = ps->drop_cleans;
+    out->pcache_invalidations = ps->invalidates;
+    return true;
+}
+
+static void test_vfs_mfs_unified_page_cache(void)
+{
+    static struct vfs_state vstate;
+    struct vfs_result_action action;
+    struct vfs_control_result_action cact;
+    enum vfs_trusted_result attached;
+    const endpoint_t pm_ep = (endpoint_t)0x20001U;
+    const endpoint_t vm_ep = (endpoint_t)0x30001U;
+    const endpoint_t app = (endpoint_t)0x50001U;
+    struct vfs_io vio = {
+        .backend_grant_create = pcache_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = real_client_copy,
+        .tty_call = real_tty_call,
+        .reply_application = real_async_reply,
+        .query_vm_stats = mock_pcache_vm_stats,
+        .vm_authorize_shared = mock_pcache_authorize,
+        .vm_populate_shared = mock_pcache_populate,
+        .vm_pcache = mock_pcache_rpc,
+    };
+
+    memset(&g_pcache_state, 0, sizeof(g_pcache_state));
+    g_pcache_state.vm_ep = vm_ep;
+    g_pcache_state.mount = (struct vfs_mfs){
+        .endpoint = endpoint,
+        .io = &vio,
+        .exchange = pcache_mfs_exchange,
+    };
+    vio.context = &g_pcache_state;
+    vio.ramfs_call = quiesce_mfs_ramfs;
+
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct ipc_message req = mfs_test_request(MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct ipc_message rep;
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+    }
+    CHECK(vfs_state_initialize(&vstate, 0x10001U, vm_ep, pm_ep, endpoint, 0x40001U) == VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(vfs_mount(&vstate, &vio) == VFS_CORE_OK);
+    CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
+          && attached == VFS_TRUSTED_OK);
+
+    /* 1. Create /cached, write 16 bytes, seek 0, READ miss (inserts page), seek 0, READ hit (0 MFS calls!) */
+    uint32_t fd = 0U;
+    memcpy(real_client_buf, "/cached", 8U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7001U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644U, .grant = 1U, .path_length = 8U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+        fd = action.descriptor;
+    }
+    memcpy(real_client_buf, "UNIFIED-PCACHE!!", 16U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7002U, .descriptor = fd, .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 16U);
+    }
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7003U, .descriptor = fd, .command = VFS_SEEK_SET,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+    }
+    memset(real_client_buf, 0, 32U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7004U, .descriptor = fd, .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 16U
+              && memcmp(real_client_buf, "UNIFIED-PCACHE!!", 16U) == 0
+              && g_pcache_state.read_misses == 1U && g_pcache_state.inserts == 1U);
+    }
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7005U, .descriptor = fd, .command = VFS_SEEK_SET,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+    }
+    uint32_t mfs_before_hit = g_pcache_state.mfs_exchanges;
+    memset(real_client_buf, 0, 32U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7006U, .descriptor = fd, .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 16U
+              && memcmp(real_client_buf, "UNIFIED-PCACHE!!", 16U) == 0
+              && g_pcache_state.read_hits == 1U
+              && g_pcache_state.mfs_exchanges == mfs_before_hit);
+    }
+
+    /* 2. PWRITE partial slice updates cache coherently -> PREAD hits with 0 MFS calls! */
+    memcpy(real_client_buf, "M28!", 4U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7007U, .descriptor = fd,
+            .command = VFS_MAP_IO_PWRITE, .argument = VFS_MAP_IO_USER_FD,
+            .seek_offset = 8, .grant = 1U, .count = 4U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 4U
+              && g_pcache_state.updates >= 1U);
+    }
+    mfs_before_hit = g_pcache_state.mfs_exchanges;
+    memset(real_client_buf, 0, 32U);
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7008U, .descriptor = fd,
+            .command = VFS_MAP_IO_PREAD, .argument = VFS_MAP_IO_USER_FD,
+            .seek_offset = 0, .grant = 1U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 16U
+              && memcmp(real_client_buf, "UNIFIED-M28!HE!!", 16U) == 0
+              && g_pcache_state.read_hits == 2U
+              && g_pcache_state.mfs_exchanges == mfs_before_hit);
+    }
+
+    /* 3. MAP_PRIVATE AUTH_PIN authorizes backing key & POPULATE hits VM_POPULATE_TRY_CACHE with 0 MFS calls! */
+    uint32_t pin_id = 0U;
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7009U, .descriptor = fd,
+            .command = VFS_MAP_IO_AUTH_PIN, .argument = 0U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.position != 0U
+              && g_pcache_state.auth_calls == 1U);
+        pin_id = action.descriptor;
+    }
+    mfs_before_hit = g_pcache_state.mfs_exchanges;
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7010U, .descriptor = pin_id,
+            .command = VFS_MAP_IO_POPULATE, .argument = 0U,
+            .seek_offset = 0, .grant_offset = 0x20000000U,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK
+              && g_pcache_state.try_cache_hits == 1U
+              && g_pcache_state.mfs_exchanges == mfs_before_hit);
+    }
+    {
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7011U, .descriptor = pin_id,
+            .command = VFS_MAP_IO_UNPIN,
+        };
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+    }
+
+    /* 4. /proc/meminfo ("Cached:\t4 kB"), /proc/vmstat ("nr_pcache_pages 1"), and /proc/sys/vm/drop_caches! */
+    {
+        const char *paths[2] = {"/proc/meminfo", "/proc/vmstat"};
+        const char *needles[2] = {"Cached:\t4 kB\n", "nr_pcache_pages 1\npcache_hits 2\n"};
+
+        for (size_t i = 0U; i < 2U; ++i) {
+            size_t plen = strlen(paths[i]) + 1U;
+            memcpy(real_client_buf, paths[i], plen);
+            struct vfs_request oreq = {
+                .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 7020U + i * 3U,
+                .open_flags = VFS_OPEN_READ, .grant = 1U, .path_length = (uint32_t)plen,
+            };
+            CHECK(vfs_handle_request(&vstate, &oreq, &vio, &action) == VFS_CORE_OK
+                  && action.result == VFS_RESULT_OK);
+            uint32_t pfd = action.descriptor;
+            memset(real_client_buf, 0, sizeof(real_client_buf));
+            struct vfs_request rreq = {
+                .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 7021U + i * 3U,
+                .descriptor = pfd, .grant = 1U, .count = 2048U,
+            };
+            CHECK(vfs_handle_request(&vstate, &rreq, &vio, &action) == VFS_CORE_OK
+                  && action.result == VFS_RESULT_OK
+                  && strstr((const char *)real_client_buf, needles[i]) != NULL);
+            struct vfs_request creq = {
+                .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 7022U + i * 3U, .descriptor = pfd,
+            };
+            CHECK(vfs_handle_request(&vstate, &creq, &vio, &action) == VFS_CORE_OK
+                  && action.result == VFS_RESULT_OK);
+        }
+
+        const char *dp = "/proc/sys/vm/drop_caches";
+        size_t dlen = strlen(dp) + 1U;
+        memcpy(real_client_buf, dp, dlen);
+        struct vfs_request oreq = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7030U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE,
+            .grant = 1U, .path_length = (uint32_t)dlen,
+        };
+        CHECK(vfs_handle_request(&vstate, &oreq, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+        uint32_t dfd = action.descriptor;
+        memcpy(real_client_buf, "3\n", 2U);
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7031U, .descriptor = dfd, .grant = 1U, .count = 2U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && g_pcache_state.drop_cleans == 1U);
+        struct vfs_request creq = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7032U, .descriptor = dfd,
+        };
+        CHECK(vfs_handle_request(&vstate, &creq, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+    }
+
+    /* 4b. Cross-page PREAD coherence across hit+miss (page 0 cached, page 1 cold) & hit+hit! */
+    {
+        /* Extend /cached to 4608 bytes (pages 0 and 1) using 512-byte real_client_buf chunks. */
+        memset(real_client_buf, 'A', 512U);
+        for (uint32_t off = 0U; off < 4096U; off += 512U) {
+            struct vfs_request w0 = {
+                .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 7035U + off / 512U, .descriptor = fd,
+                .command = VFS_MAP_IO_PWRITE, .argument = VFS_MAP_IO_USER_FD,
+                .seek_offset = (int64_t)off, .grant = 1U, .count = 512U,
+            };
+            CHECK(vfs_handle_request(&vstate, &w0, &vio, &action) == VFS_CORE_OK
+                  && action.result == VFS_RESULT_OK);
+        }
+        memset(real_client_buf, 'B', 512U);
+        struct vfs_request w1 = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 70360U, .descriptor = fd,
+            .command = VFS_MAP_IO_PWRITE, .argument = VFS_MAP_IO_USER_FD,
+            .seek_offset = 4096, .grant = 1U, .count = 512U,
+        };
+        CHECK(vfs_handle_request(&vstate, &w1, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+        /* Seed ONLY page 0 in mock VM cache with tail byte [4095] = 'Z' (simulating dirty MAP_SHARED!). */
+        {
+            uint64_t cnode = vstate.vnodes[
+                vstate.open_files[vstate.processes[app & ((1U << ENDPOINT_SLOT_BITS) - 1U)].descriptors[fd] - 1].vnode - 1
+            ].node;
+            memset(g_pcache_state.entries, 0, sizeof(g_pcache_state.entries));
+            g_pcache_state.entries[0].valid = true;
+            g_pcache_state.entries[0].key = cnode;
+            g_pcache_state.entries[0].page_idx = 0U;
+            memset(g_pcache_state.entries[0].data, 'A', VFS_TRANSFER_MAX);
+            g_pcache_state.entries[0].data[4095] = 'Z';
+        }
+        /* Cross-page PREAD [4092..4100) (hit on page 0 + miss on page 1) must return "AAAZBBBB" with no short read! */
+        memset(real_client_buf, 0, 16U);
+        struct vfs_request rx = {
+            .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7038U, .descriptor = fd,
+            .command = VFS_MAP_IO_PREAD, .argument = VFS_MAP_IO_USER_FD,
+            .seek_offset = 4092, .grant = 1U, .count = 8U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rx, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK && action.transferred_count == 8U
+              && memcmp(real_client_buf, "AAAZBBBB", 8U) == 0);
+    }
+
+    /* 5. FTRUNCATE + UNLINK invalidate cache (closed unlink invalidates; open unlink preserves live coherence),
+     *    and exiting the last app drops clean cache! */
+    {
+        /* Create /open_ul, keep it open, unlink it -> must NOT invalidate while vnode is open! */
+        memcpy(real_client_buf, "/open_ul", 9U);
+        struct vfs_request oo = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 70390U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644U, .grant = 1U, .path_length = 9U,
+        };
+        CHECK(vfs_handle_request(&vstate, &oo, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+        uint32_t ofd = action.descriptor;
+        uint32_t inv_open_before = g_pcache_state.invalidates;
+        memcpy(real_client_buf, "/open_ul", 9U);
+        struct vfs_request ou = {
+            .type = VFS_MESSAGE_UNLINK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 70391U, .grant = 1U, .path_length = 9U,
+        };
+        CHECK(vfs_handle_request(&vstate, &ou, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK
+              && g_pcache_state.invalidates == inv_open_before);
+        struct vfs_request oc = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 70392U, .descriptor = ofd,
+        };
+        CHECK(vfs_handle_request(&vstate, &oc, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+
+        struct vfs_request req = {
+            .type = VFS_MESSAGE_FTRUNCATE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7040U, .descriptor = fd, .seek_offset = 4,
+        };
+        uint32_t inv_before = g_pcache_state.invalidates;
+        CHECK(vfs_handle_request(&vstate, &req, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK
+              && g_pcache_state.invalidates == inv_before + 1U);
+
+        struct vfs_request creq = {
+            .type = VFS_MESSAGE_CLOSE, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7041U, .descriptor = fd,
+        };
+        CHECK(vfs_handle_request(&vstate, &creq, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK);
+
+        memcpy(real_client_buf, "/cached", 8U);
+        struct vfs_request ureq = {
+            .type = VFS_MESSAGE_UNLINK, .version = VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 7042U, .grant = 1U, .path_length = 8U,
+        };
+        inv_before = g_pcache_state.invalidates;
+        CHECK(vfs_handle_request(&vstate, &ureq, &vio, &action) == VFS_CORE_OK
+              && action.result == VFS_RESULT_OK
+              && g_pcache_state.invalidates == inv_before + 1U);
+
+        struct vfs_control_request ectrl = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_EXIT_PROCESS,
+            .source = pm_ep,
+            .reply_token = 7043U,
+            .lifecycle_token = 7043U,
+            .semantic_pid = 1U,
+            .child_endpoint = app,
+        };
+        uint32_t drops_before = g_pcache_state.drop_cleans;
+        CHECK(vfs_handle_control(&vstate, &ectrl, &vio, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK
+              && g_pcache_state.drop_cleans == drops_before + 1U);
+    }
+    CHECK(vfs_state_validate(&vstate) == VFS_CORE_OK);
+}
+
 int main(void)
 {
     test_lookup();
@@ -4356,5 +4916,6 @@ int main(void)
     test_ext2_root_full_lifecycle();
     test_ext2_root_1k_blocks();
     test_ext2_root_edge_cases();
+    test_vfs_mfs_unified_page_cache();
     return EXIT_SUCCESS;
 }

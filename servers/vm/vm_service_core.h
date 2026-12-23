@@ -79,6 +79,11 @@ struct vm_service_backend {
         enum vm_control_result *result,
         uint64_t outputs[4]
     );
+    enum vm_service_error (*cow_break)(
+        void *context, endpoint_t target_endpoint,
+        uint64_t virtual_address,
+        enum vm_control_result *result
+    );
 };
 
 enum vm_service_error vm_service_initialize(

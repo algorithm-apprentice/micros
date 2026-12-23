@@ -68,4 +68,11 @@ void vm_dynamic_runtime_reset_rlimit(
     uint64_t load_token
 );
 
+enum vm_service_error vm_dynamic_runtime_cow_break(
+    struct vm_service *service,
+    endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    enum vm_control_result *result_out
+);
+
 #endif

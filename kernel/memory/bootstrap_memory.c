@@ -1434,11 +1434,12 @@ enum frame_ownership_error frame_ownership_runtime_shared_split_preflight(
         return result;
     }
     if (
-        old_owner.kind != FRAME_OWNER_VM_SHARED
+        (old_owner.kind != FRAME_OWNER_VM_SHARED
+         && old_owner.kind != FRAME_OWNER_VM_SHARED_RW)
         || old_owner.slot != 0
         || old_owner.generation == 0
         || old_owner.reserved != 0
-        || ownership->owner_counts[FRAME_OWNER_VM_SHARED] == 0
+        || ownership->owner_counts[old_owner.kind] == 0
     ) {
         return FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
     }
@@ -1489,11 +1490,13 @@ void frame_ownership_runtime_shared_split_commit(
 
     require_vm_ownership_commit("vm-shared-split");
     if (old_index == new_index) {
+        uint8_t old_kind = ownership->owners[old_index].kind;
+
         ownership->owners[old_index] = (struct frame_owner){
             target.generation, target.slot, FRAME_OWNER_VM_WIRED, 0,
         };
         frame_ownership_index_insert_prevalidated(ownership, old_index);
-        --ownership->owner_counts[FRAME_OWNER_VM_SHARED];
+        --ownership->owner_counts[old_kind];
         ++ownership->owner_counts[FRAME_OWNER_VM_WIRED];
     } else {
         --ownership->owners[old_index].generation;
@@ -1552,6 +1555,22 @@ void frame_ownership_runtime_shared_rw_create_commit(uint64_t index)
     /* Initial generation = 2: one reference for the VM shared object + one for the initial mapping. */
     ownership->owners[index] = (struct frame_owner){
         2, 0, FRAME_OWNER_VM_SHARED_RW, 0,
+    };
+    ownership->handoff_targets[index] = FRAME_HANDOFF_NONE;
+    --ownership->allocator->free_frame_count;
+    ++ownership->owned_frame_count;
+    ++ownership->owner_counts[FRAME_OWNER_VM_SHARED_RW];
+}
+
+void frame_ownership_runtime_pcache_create_commit(uint64_t index)
+{
+    struct frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-pcache-create");
+    frame_ownership_allocator_mark_allocated(ownership->allocator, index);
+    /* Initial generation = 1: sole reference held by the VM unified page cache (unmapped). */
+    ownership->owners[index] = (struct frame_owner){
+        1, 0, FRAME_OWNER_VM_SHARED_RW, 0,
     };
     ownership->handoff_targets[index] = FRAME_HANDOFF_NONE;
     --ownership->allocator->free_frame_count;

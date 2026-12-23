@@ -168,10 +168,11 @@ void vm_user_encode_msync_check(
     write_u64_le(&message->payload[16], length);
 }
 
-void vm_user_encode_authorize_shared(
+void vm_user_encode_authorize_shared_ex(
     endpoint_t caller_endpoint,
     uint64_t backing_key,
     uint32_t max_prot,
+    uint32_t auth_flags,
     struct ipc_message *message
 )
 {
@@ -181,6 +182,19 @@ void vm_user_encode_authorize_shared(
     write_u32_le(&message->payload[4], caller_endpoint);
     write_u64_le(&message->payload[8], backing_key);
     write_u32_le(&message->payload[16], max_prot);
+    write_u32_le(&message->payload[20], auth_flags);
+}
+
+void vm_user_encode_authorize_shared(
+    endpoint_t caller_endpoint,
+    uint64_t backing_key,
+    uint32_t max_prot,
+    struct ipc_message *message
+)
+{
+    vm_user_encode_authorize_shared_ex(
+        caller_endpoint, backing_key, max_prot, VM_AUTH_ALLOW_SHARED, message
+    );
 }
 
 void vm_user_encode_mlock(
@@ -290,6 +304,25 @@ void vm_user_encode_swap_ctl_chunk(
     write_u32_le(&message->payload[20], total_slots);
 }
 
+void vm_user_encode_pcache(
+    uint32_t op,
+    uint32_t grant,
+    uint32_t slice_desc,
+    uint64_t backing_key,
+    uint64_t page_index,
+    struct ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = VM_MESSAGE_PCACHE;
+    write_u32_le(&message->payload[0], VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], op);
+    write_u32_le(&message->payload[8], grant);
+    write_u32_le(&message->payload[12], slice_desc);
+    write_u64_le(&message->payload[16], backing_key);
+    write_u64_le(&message->payload[24], page_index);
+}
+
 enum vm_user_result vm_user_decode_request(
     const struct ipc_message *message,
     struct vm_user_request *request
@@ -317,6 +350,7 @@ enum vm_user_result vm_user_decode_request(
         && message->type != VM_MESSAGE_QUERY_MAPS
         && message->type != VM_MESSAGE_ASLR_CTL
         && message->type != VM_MESSAGE_SWAP_CTL
+        && message->type != VM_MESSAGE_PCACHE
     ) {
         return VM_USER_RESULT_BAD_TYPE;
     }
@@ -337,7 +371,8 @@ enum vm_user_result vm_user_decode_request(
         request->reserved = read_u32_le(&message->payload[4]);
         request->backing_key = read_u64_le(&message->payload[8]);
         request->prot = read_u32_le(&message->payload[16]);
-        zero_start = 20;
+        request->flags = read_u32_le(&message->payload[20]);
+        zero_start = 24;
     } else if (message->type == VM_MESSAGE_QUERY_STATS) {
         request->reserved = read_u32_le(&message->payload[4]);
         request->prot = read_u32_le(&message->payload[8]);
@@ -362,6 +397,13 @@ enum vm_user_result vm_user_decode_request(
         } else {
             zero_start = 16;
         }
+    } else if (message->type == VM_MESSAGE_PCACHE) {
+        request->flags = read_u32_le(&message->payload[4]);
+        request->reserved = read_u32_le(&message->payload[8]);
+        request->prot = read_u32_le(&message->payload[12]);
+        request->backing_key = read_u64_le(&message->payload[16]);
+        request->object_page_offset = read_u64_le(&message->payload[24]);
+        zero_start = 32;
     } else {
         if (read_u32_le(&message->payload[4]) != 0) {
             return VM_USER_RESULT_MALFORMED;

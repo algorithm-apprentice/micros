@@ -269,6 +269,20 @@ static bool page_block_is_shared_rw(
         && (store->phys_blocks[block].flags & VM_PHYS_BLOCK_SHARED_RW) != 0;
 }
 
+static bool page_is_cow_for_region(
+    const struct vm_region_store *store,
+    uint16_t reg,
+    uint16_t page_node
+)
+{
+    if (page_block_is_cow(store, page_node)) {
+        return true;
+    }
+    return reg != VM_NODE_NONE
+        && (store->regions[reg].flags & VM_MAP_PRIVATE) != 0U
+        && page_block_is_shared_rw(store, page_node);
+}
+
 static bool remove_region_and_drain_object(
     struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
@@ -280,19 +294,26 @@ static bool remove_region_and_drain_object(
     uint16_t sobj = store->regions[reg].shared_object;
 
     if (sobj != VM_NODE_NONE && store->shared_objects[sobj].ref_count == 1) {
-        while (store->shared_objects[sobj].page_root != VM_NODE_NONE) {
-            uint64_t freed_pa = 0;
-            bool block_freed = false;
+        bool keep_cached = store->shared_objects[sobj].backing_key != 0U
+            && (store->shared_objects[sobj].flags & VM_OBJ_FLAG_CACHED) != 0U;
 
-            if (!vm_object_page_pop_first(store, sobj, &freed_pa, &block_freed)) {
-                return false;
-            }
-            if (block_freed && freed_pa != 0) {
-                if (backend->release_shared_frame == NULL
-                    || backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
+        if (!keep_cached) {
+            while (store->shared_objects[sobj].page_root != VM_NODE_NONE) {
+                uint64_t freed_pa = 0;
+                bool block_freed = false;
+
+                if (!vm_object_page_pop_first(store, sobj, &freed_pa, &block_freed)) {
                     return false;
                 }
-                backend->free_frame(context, freed_pa);
+                if (freed_pa != 0) {
+                    if (backend->release_shared_frame == NULL
+                        || backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
+                        return false;
+                    }
+                    if (block_freed) {
+                        backend->free_frame(context, freed_pa);
+                    }
+                }
             }
         }
     }
@@ -539,6 +560,116 @@ static bool memory_pressure_active(
     return false;
 }
 
+/* 2-pass Clock reclaim over clean unmapped (ref_count == 1) unified page cache frames.
+ * Operates with zero disk I/O even when swap is disabled. */
+static bool reclaim_one_pcache_page(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context,
+    uint64_t avoid_key,
+    uint32_t avoid_page_idx
+)
+{
+    if (store->used_object_pages == 0U || backend->release_shared_frame == NULL) {
+        return false;
+    }
+    for (size_t step = 0U; step < (size_t)VM_OBJECT_PAGE_CAPACITY * 2U; ++step) {
+        uint16_t idx = store->pcache_clock_cursor;
+        struct vm_object_page *op = &store->object_pages[idx];
+        uint16_t obj_id;
+        struct vm_shared_object *obj;
+        uint16_t blk;
+
+        store->pcache_clock_cursor = (uint16_t)((idx + 1U) % VM_OBJECT_PAGE_CAPACITY);
+        if ((op->in_use & VM_OBJ_PAGE_IN_USE) == 0U) {
+            continue;
+        }
+        obj_id = op->owner_obj;
+        if (obj_id >= VM_SHARED_OBJECT_CAPACITY || !store->shared_objects[obj_id].in_use) {
+            continue;
+        }
+        obj = &store->shared_objects[obj_id];
+        if ((obj->flags & VM_OBJ_FLAG_CACHED) == 0U || obj->backing_key == 0U) {
+            continue;
+        }
+        if (avoid_key != 0U && obj->backing_key == avoid_key && op->page_index == avoid_page_idx) {
+            continue;
+        }
+        blk = op->phys_block;
+        if (blk >= VM_PHYS_BLOCK_CAPACITY || store->phys_blocks[blk].ref_count != 1U) {
+            continue;
+        }
+        ++store->stat_clock_scans;
+        if ((op->in_use & VM_OBJ_PAGE_CLOCK_REF) != 0U) {
+            op->in_use &= (uint8_t)~VM_OBJ_PAGE_CLOCK_REF;
+            continue;
+        }
+        {
+            uint32_t p_idx = op->page_index;
+            uint64_t freed_pa = 0U;
+            bool block_freed = false;
+
+            if (!vm_object_page_remove_ex(store, obj_id, p_idx, &freed_pa, &block_freed)) {
+                return false;
+            }
+            if (block_freed && freed_pa != 0U) {
+                if (backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
+                    return false;
+                }
+                backend->free_frame(context, freed_pa);
+            }
+            vm_shared_object_free_if_empty(store, obj_id);
+            ++store->stat_pcache_reclaims;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool reclaim_one_pcache_object(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context,
+    uint64_t avoid_key
+)
+{
+    if (backend->release_shared_frame == NULL) {
+        return false;
+    }
+    for (uint16_t i = 0U; i < VM_SHARED_OBJECT_CAPACITY; ++i) {
+        struct vm_shared_object *obj = &store->shared_objects[i];
+
+        if (
+            !obj->in_use
+            || obj->ref_count != 0U
+            || (obj->flags & VM_OBJ_FLAG_CACHED) == 0U
+            || (avoid_key != 0U && obj->backing_key == avoid_key)
+        ) {
+            continue;
+        }
+        while (obj->page_root != VM_NODE_NONE) {
+            uint64_t freed_pa = 0U;
+            bool block_freed = false;
+
+            if (!vm_object_page_pop_first(store, i, &freed_pa, &block_freed)) {
+                return false;
+            }
+            if (freed_pa != 0U) {
+                if (backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
+                    return false;
+                }
+                if (block_freed) {
+                    backend->free_frame(context, freed_pa);
+                    ++store->stat_pcache_reclaims;
+                }
+            }
+        }
+        vm_shared_object_free_if_empty(store, i);
+        return true;
+    }
+    return false;
+}
+
 static void ensure_reclaim_budget(
     struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
@@ -553,8 +684,20 @@ static void ensure_reclaim_budget(
         || (backend->has_free_frames != NULL
             && !backend->has_free_frames(context, need_frames + VM_FREE_FRAME_LOW_WATERMARK));
     size_t budget = 0U;
-    size_t max_budget = hard_pressure ? 32U : 2U;
+    size_t max_budget = hard_pressure ? 32U : 4U;
 
+    /* Phase 1: Zero-I/O Clock reclaim of clean unmapped page cache frames (works without swap). */
+    while (
+        budget < max_budget
+        && memory_pressure_active(store, backend, context, need_frames, need_blocks)
+    ) {
+        if (!reclaim_one_pcache_page(store, backend, context, 0U, 0U)) {
+            break;
+        }
+        ++budget;
+    }
+
+    /* Phase 2: Anonymous swap-out Clock reclaim if still under pressure and swap is active. */
     while (
         store->swap_active
         && budget < max_budget
@@ -658,7 +801,7 @@ static bool materialize_page(
         uint16_t block_idx = store->pages[existing].phys_block;
         uint64_t pa = store->phys_blocks[block_idx].physical_address;
         bool was_mapped = store->pages[existing].mapped != 0;
-        bool is_cow = page_block_is_cow(store, existing);
+        bool is_cow = page_is_cow_for_region(store, reg, existing);
 
         if (is_cow && is_write_fault) {
             uint32_t cow_flags = was_mapped
@@ -758,21 +901,23 @@ static bool materialize_page(
     }
 
     if (reg != VM_NODE_NONE && store->regions[reg].shared_object != VM_NODE_NONE) {
-        uint8_t cg = store->processes[slot].cgroup_id;
-        if (cg < CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
-            && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
-            if (oom_out != NULL) {
-                ++store->cgroup_oom_kills[cg];
-                *oom_out = true;
-            }
-            return false;
-        }
+        bool is_priv_obj = (store->regions[reg].flags & VM_MAP_PRIVATE) != 0U;
+        uint32_t attach_prot = is_priv_obj ? (prot & ~VM_PROT_WRITE) : prot;
         uint16_t obj_id = store->regions[reg].shared_object;
         uint32_t page_idx = store->regions[reg].object_page_offset
             + (uint32_t)((page_va - store->regions[reg].base) / VM_DYNAMIC_PAGE_SIZE);
         uint16_t op = vm_object_page_find(store, obj_id, page_idx);
 
-        if (op != VM_NODE_NONE) {
+        if (op != VM_NODE_NONE && attach_prot != VM_PROT_NONE) {
+            uint8_t cg = store->processes[slot].cgroup_id;
+            if (cg < CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+                && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
+                if (oom_out != NULL) {
+                    ++store->cgroup_oom_kills[cg];
+                    *oom_out = true;
+                }
+                return false;
+            }
             uint16_t block_idx = store->object_pages[op].phys_block;
             uint64_t pa = store->phys_blocks[block_idx].physical_address;
 
@@ -793,91 +938,108 @@ static bool materialize_page(
                 return false;
             }
             if (backend->map_page(
-                context, endpoint, page_va, pa, prot, VM_DYNAMIC_MAP_SHARED_ATTACH
+                context, endpoint, page_va, pa, attach_prot, VM_DYNAMIC_MAP_SHARED_ATTACH
             ) != SYSCALL_ABI_OK) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
                 }
                 return false;
             }
-            if (!vm_page_insert_shared(store, slot, page_va, block_idx, prot, true, NULL)) {
+            if (!vm_page_insert_shared(store, slot, page_va, block_idx, attach_prot, true, NULL)) {
                 (void)backend->unmap_page(context, endpoint, page_va, pa, VM_DYNAMIC_UNMAP_MAPPED);
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
                 }
                 return false;
             }
+            store->object_pages[op].in_use |= VM_OBJ_PAGE_CLOCK_REF;
+            ++store->tables[tbl].leaf_count;
+            ++store->stat_shared_fault_pages;
+            ++store->stat_pcache_hits;
+            return true;
+        }
+        /* For MAP_PRIVATE past-EOF (page not in cache), fall through to allocate a private zero page. */
+        if (!is_priv_obj) {
+            uint8_t cg = store->processes[slot].cgroup_id;
+            if (cg < CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+                && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
+                if (oom_out != NULL) {
+                    ++store->cgroup_oom_kills[cg];
+                    *oom_out = true;
+                }
+                return false;
+            }
+            ensure_reclaim_budget(store, backend, context, slot, page_va, need_frames, 1U);
+            if (vm_object_page_free_count(store) == 0U) {
+                (void)reclaim_one_pcache_page(store, backend, context, 0U, 0U);
+            }
+            if (
+                vm_page_free_count(store) == 0
+                || vm_block_free_count(store) == 0
+                || vm_object_page_free_count(store) == 0
+            ) {
+                if (oom_out != NULL) {
+                    *oom_out = true;
+                }
+                return false;
+            }
+            uint64_t data_pa = 0;
+            uint16_t block_idx = VM_NODE_NONE;
+
+            if (!backend->alloc_frame(context, &data_pa)) {
+                if (oom_out != NULL) {
+                    *oom_out = true;
+                }
+                return false;
+            }
+            if (!ensure_l0_table(store, backend, context, endpoint, slot, l0_key, &tbl, &table_created)) {
+                backend->free_frame(context, data_pa);
+                if (oom_out != NULL) {
+                    *oom_out = true;
+                }
+                return false;
+            }
+            if (backend->map_page(
+                context, endpoint, page_va, data_pa, prot, VM_DYNAMIC_MAP_SHARED_NEW
+            ) != SYSCALL_ABI_OK) {
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
+                }
+                backend->free_frame(context, data_pa);
+                return false;
+            }
+            if (!vm_page_insert_shared_rw(
+                store, slot, page_va, data_pa, prot, true, NULL, &block_idx
+            )) {
+                (void)backend->unmap_page(context, endpoint, page_va, data_pa, VM_DYNAMIC_UNMAP_MAPPED);
+                if (backend->release_shared_frame != NULL) {
+                    (void)backend->release_shared_frame(context, data_pa);
+                }
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
+                }
+                backend->free_frame(context, data_pa);
+                return false;
+            }
+            if (!vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
+                uint16_t p_node = vm_page_find(store, slot, page_va);
+                (void)backend->unmap_page(context, endpoint, page_va, data_pa, VM_DYNAMIC_UNMAP_MAPPED);
+                if (backend->release_shared_frame != NULL) {
+                    (void)backend->release_shared_frame(context, data_pa);
+                }
+                if (p_node != VM_NODE_NONE) {
+                    (void)vm_page_remove(store, slot, p_node, NULL, NULL);
+                }
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
+                }
+                backend->free_frame(context, data_pa);
+                return false;
+            }
             ++store->tables[tbl].leaf_count;
             ++store->stat_shared_fault_pages;
             return true;
         }
-        ensure_reclaim_budget(store, backend, context, slot, page_va, need_frames, 1U);
-        if (
-            vm_page_free_count(store) == 0
-            || vm_block_free_count(store) == 0
-            || vm_object_page_free_count(store) == 0
-        ) {
-            if (oom_out != NULL) {
-                *oom_out = true;
-            }
-            return false;
-        }
-        uint64_t data_pa = 0;
-        uint16_t block_idx = VM_NODE_NONE;
-
-        if (!backend->alloc_frame(context, &data_pa)) {
-            if (oom_out != NULL) {
-                *oom_out = true;
-            }
-            return false;
-        }
-        if (!ensure_l0_table(store, backend, context, endpoint, slot, l0_key, &tbl, &table_created)) {
-            backend->free_frame(context, data_pa);
-            if (oom_out != NULL) {
-                *oom_out = true;
-            }
-            return false;
-        }
-        if (backend->map_page(
-            context, endpoint, page_va, data_pa, prot, VM_DYNAMIC_MAP_SHARED_NEW
-        ) != SYSCALL_ABI_OK) {
-            if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
-            }
-            backend->free_frame(context, data_pa);
-            return false;
-        }
-        if (!vm_page_insert_shared_rw(
-            store, slot, page_va, data_pa, prot, true, NULL, &block_idx
-        )) {
-            (void)backend->unmap_page(context, endpoint, page_va, data_pa, VM_DYNAMIC_UNMAP_MAPPED);
-            if (backend->release_shared_frame != NULL) {
-                (void)backend->release_shared_frame(context, data_pa);
-            }
-            if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
-            }
-            backend->free_frame(context, data_pa);
-            return false;
-        }
-        if (!vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
-            uint16_t p_node = vm_page_find(store, slot, page_va);
-            (void)backend->unmap_page(context, endpoint, page_va, data_pa, VM_DYNAMIC_UNMAP_MAPPED);
-            if (backend->release_shared_frame != NULL) {
-                (void)backend->release_shared_frame(context, data_pa);
-            }
-            if (p_node != VM_NODE_NONE) {
-                (void)vm_page_remove(store, slot, p_node, NULL, NULL);
-            }
-            if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
-            }
-            backend->free_frame(context, data_pa);
-            return false;
-        }
-        ++store->tables[tbl].leaf_count;
-        ++store->stat_shared_fault_pages;
-        return true;
     }
 
     {
@@ -1026,6 +1188,9 @@ static enum vm_user_result handle_mmap(
     bool is_anon;
     bool is_fixed;
     bool is_replace;
+    bool has_file_backing;
+    bool uses_shared_obj;
+    bool want_cached = false;
 
     if ((req->flags & ~VM_MAP_DEFINED_MASK) != 0) {
         return VM_USER_RESULT_MALFORMED;
@@ -1035,13 +1200,15 @@ static enum vm_user_result handle_mmap(
     is_anon = (req->flags & VM_MAP_ANONYMOUS) != 0;
     is_fixed = (req->flags & VM_MAP_FIXED) != 0;
     is_replace = (req->flags & VM_MAP_FIXED_REPLACE) != 0;
+    has_file_backing = !is_anon && req->backing_key != 0U;
+    uses_shared_obj = is_shared || has_file_backing;
     if (is_priv == is_shared || (is_replace && !is_fixed)) {
         return VM_USER_RESULT_MALFORMED;
     }
     if (is_anon && (req->backing_key != 0 || req->object_page_offset != 0)) {
         return VM_USER_RESULT_MALFORMED;
     }
-    if (is_priv && !is_anon && req->backing_key != 0) {
+    if (!has_file_backing && req->object_page_offset != 0U) {
         return VM_USER_RESULT_MALFORMED;
     }
     if (is_shared && !is_anon && req->backing_key == 0) {
@@ -1067,7 +1234,7 @@ static enum vm_user_result handle_mmap(
         return VM_USER_RESULT_RANGE;
     }
     pages = (uint32_t)(req->length / VM_DYNAMIC_PAGE_SIZE);
-    if (is_shared && !is_anon) {
+    if (has_file_backing) {
         if (req->object_page_offset > (uint64_t)(UINT32_MAX - pages)) {
             return VM_USER_RESULT_RANGE;
         }
@@ -1124,20 +1291,27 @@ static enum vm_user_result handle_mmap(
         end = base + req->length;
     }
 
-    /* Validate VFS shared authorization before mutating any existing mapping! */
-    if (is_shared && !is_anon) {
+    /* Validate VFS shared/page-cache authorization before mutating any existing mapping! */
+    if (has_file_backing) {
         struct vm_process_dynamic *proc = &store->processes[slot];
+        uint8_t auth_flags;
 
         if (!proc->shared_auth_active || proc->shared_auth_key != req->backing_key) {
             return VM_USER_RESULT_ACCESS;
         }
         max_prot = proc->shared_auth_max_prot;
+        auth_flags = proc->shared_auth_flags;
         proc->shared_auth_active = 0;
         proc->shared_auth_key = 0;
         proc->shared_auth_max_prot = 0;
+        proc->shared_auth_flags = 0;
+        if (is_shared && (auth_flags & VM_AUTH_ALLOW_SHARED) == 0U) {
+            return VM_USER_RESULT_ACCESS;
+        }
         if ((req->prot & ~max_prot) != 0) {
             return VM_USER_RESULT_ACCESS;
         }
+        want_cached = (auth_flags & VM_AUTH_CACHED) != 0U;
     }
 
     /* Enforce per-process RLIMIT_AS and RLIMIT_DATA before mutating any existing mapping. */
@@ -1206,10 +1380,13 @@ static enum vm_user_result handle_mmap(
         return VM_USER_RESULT_NO_SPACE;
     }
 
-    if (is_shared) {
+    if (uses_shared_obj) {
         uint16_t existing_obj = is_anon
             ? VM_NODE_NONE
             : vm_shared_object_find_by_key(store, req->backing_key);
+        if (existing_obj == VM_NODE_NONE && vm_shared_object_free_count(store) == 0) {
+            (void)reclaim_one_pcache_object(store, backend, context, req->backing_key);
+        }
         if (existing_obj == VM_NODE_NONE && vm_shared_object_free_count(store) == 0) {
             return VM_USER_RESULT_NO_SPACE;
         }
@@ -1230,8 +1407,10 @@ static enum vm_user_result handle_mmap(
         }
     }
 
-    if (is_shared) {
-        if (!vm_shared_object_acquire(store, is_anon ? 0 : req->backing_key, &shared_obj)) {
+    if (uses_shared_obj) {
+        if (!vm_shared_object_acquire_ex(
+                store, is_anon ? 0 : req->backing_key, !is_anon && want_cached, &shared_obj
+            )) {
             return VM_USER_RESULT_NO_SPACE;
         }
     }
@@ -1438,11 +1617,12 @@ static enum vm_user_result handle_mprotect(
 
     while (p != VM_NODE_NONE && store->pages[p].virtual_address < end) {
         if (store->pages[p].mapped == 1) {
-            bool is_cow = page_block_is_cow(store, p);
+            uint64_t va = store->pages[p].virtual_address;
+            uint16_t preg = vm_region_find_containing(store, slot, va);
+            bool is_cow = page_is_cow_for_region(store, preg, p);
             uint32_t target_prot = (req->prot == VM_PROT_NONE || !is_cow)
                 ? req->prot : (req->prot & ~VM_PROT_WRITE);
             if (store->pages[p].prot != target_prot) {
-                uint64_t va = store->pages[p].virtual_address;
                 uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
                 if (backend->protect_page(context, endpoint, va, pa, target_prot) != SYSCALL_ABI_OK) {
                     failed_va = va;
@@ -1479,7 +1659,7 @@ static enum vm_user_result handle_mprotect(
             } else if (store->pages[rb].mapped == 1) {
                 uint16_t reg = vm_region_find_containing(store, slot, va);
                 if (reg != VM_NODE_NONE) {
-                    bool is_cow = page_block_is_cow(store, rb);
+                    bool is_cow = page_is_cow_for_region(store, reg, rb);
                     uint32_t orig_prot = is_cow
                         ? (store->regions[reg].prot & ~VM_PROT_WRITE)
                         : store->regions[reg].prot;
@@ -1556,21 +1736,28 @@ static enum vm_user_result handle_populate_page(
     uint64_t va = req->address;
     uint32_t grant = req->reserved;
     bool overwrite = (req->flags & VM_POPULATE_OVERWRITE) != 0;
+    bool try_cache = (req->flags & VM_POPULATE_TRY_CACHE) != 0;
     endpoint_t target_ep = from_vfs ? (endpoint_t)req->prot : grant_source;
     uint16_t slot = 0;
     uint16_t reg;
     uint16_t existing;
     uint32_t prot;
+    uint32_t eff_prot;
     bool mapped;
+    bool is_priv_obj;
     uint16_t obj_id;
     uint32_t l0_key;
     uint16_t tbl = VM_NODE_NONE;
     bool table_created = false;
 
-    if ((req->flags & ~VM_POPULATE_OVERWRITE) != 0 || grant == 0) {
+    if ((req->flags & ~(VM_POPULATE_OVERWRITE | VM_POPULATE_TRY_CACHE)) != 0
+        || (try_cache && overwrite)
+        || (!try_cache && grant == 0)
+        || (try_cache && grant != 0)) {
         return VM_USER_RESULT_MALFORMED;
     }
-    if (!from_vfs && (req->prot != 0 || req->backing_key != 0 || req->object_page_offset != 0)) {
+    if (!from_vfs && (req->prot != 0 || req->backing_key != 0 || req->object_page_offset != 0
+                      || try_cache)) {
         return VM_USER_RESULT_MALFORMED;
     }
     if (from_vfs && (req->prot == 0 || req->backing_key == 0)) {
@@ -1593,11 +1780,13 @@ static enum vm_user_result handle_populate_page(
         return VM_USER_RESULT_NOT_MAPPED;
     }
     prot = store->regions[reg].prot;
-    mapped = prot != VM_PROT_NONE;
     obj_id = store->regions[reg].shared_object;
-    /* Authority boundary: MAP_SHARED file pages may ONLY be populated or overwritten by VFS
-     * for the exact matching (backing_key, file_page_index); applications may only populate
-     * their own MAP_PRIVATE regions without overwrite. */
+    is_priv_obj = obj_id != VM_NODE_NONE && (store->regions[reg].flags & VM_MAP_PRIVATE) != 0U;
+    eff_prot = is_priv_obj ? (prot & ~VM_PROT_WRITE) : prot;
+    mapped = eff_prot != VM_PROT_NONE;
+    /* Authority boundary: file-backed shared/cached object pages may ONLY be populated
+     * or overwritten by VFS for the exact matching (backing_key, file_page_index);
+     * applications may only populate their own unbacked MAP_PRIVATE regions without overwrite. */
     if (obj_id != VM_NODE_NONE) {
         uint64_t expected_idx = (uint64_t)store->regions[reg].object_page_offset
             + ((va - store->regions[reg].base) / VM_DYNAMIC_PAGE_SIZE);
@@ -1609,7 +1798,7 @@ static enum vm_user_result handle_populate_page(
             return VM_USER_RESULT_ACCESS;
         }
     } else {
-        if (from_vfs || overwrite) {
+        if (from_vfs || overwrite || try_cache) {
             return VM_USER_RESULT_ACCESS;
         }
     }
@@ -1676,14 +1865,14 @@ static enum vm_user_result handle_populate_page(
                 return VM_USER_RESULT_ACCESS;
             }
             if (backend->map_page(
-                context, target_ep, va, pa, prot, VM_DYNAMIC_MAP_SHARED_ATTACH
+                context, target_ep, va, pa, eff_prot, VM_DYNAMIC_MAP_SHARED_ATTACH
             ) != SYSCALL_ABI_OK) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, target_ep, slot, l0_key);
                 }
                 return VM_USER_RESULT_STATE;
             }
-            if (!vm_page_insert_shared(store, slot, va, block_idx, prot, mapped, NULL)) {
+            if (!vm_page_insert_shared(store, slot, va, block_idx, eff_prot, mapped, NULL)) {
                 (void)backend->unmap_page(
                     context, target_ep, va, pa,
                     mapped ? VM_DYNAMIC_UNMAP_MAPPED : VM_DYNAMIC_UNMAP_HIDDEN
@@ -1698,12 +1887,18 @@ static enum vm_user_result handle_populate_page(
             }
             if (overwrite) {
                 if (backend->load_page(
-                    context, target_ep, va, pa, prot, VM_DYNAMIC_MAP_OVERWRITE_SHARED
+                    context, target_ep, va, pa, eff_prot, VM_DYNAMIC_MAP_OVERWRITE_SHARED
                 ) != SYSCALL_ABI_OK) {
                     return VM_USER_RESULT_STATE;
                 }
             }
+            store->object_pages[op].in_use |= VM_OBJ_PAGE_CLOCK_REF;
+            ++store->stat_pcache_hits;
             return VM_USER_RESULT_OK;
+        }
+        if (try_cache) {
+            ++store->stat_pcache_misses;
+            return VM_USER_RESULT_NOT_MAPPED;
         }
 
         ensure_reclaim_budget(
@@ -1711,6 +1906,9 @@ static enum vm_user_result handle_populate_page(
             1U + (mapped ? tables_needed_for_va(store, slot, va) : 0U),
             1U
         );
+        if (vm_object_page_free_count(store) == 0U) {
+            (void)reclaim_one_pcache_page(store, backend, context, req->backing_key, page_idx);
+        }
         if (
             vm_page_free_count(store) == 0
             || vm_block_free_count(store) == 0
@@ -1737,7 +1935,7 @@ static enum vm_user_result handle_populate_page(
             return VM_USER_RESULT_ACCESS;
         }
         if (backend->load_page(
-            context, target_ep, va, data_pa, prot, VM_DYNAMIC_MAP_LOAD_SHARED
+            context, target_ep, va, data_pa, eff_prot, VM_DYNAMIC_MAP_LOAD_SHARED
         ) != SYSCALL_ABI_OK) {
             if (table_created) {
                 release_empty_l0_table(store, backend, context, target_ep, slot, l0_key);
@@ -1746,7 +1944,7 @@ static enum vm_user_result handle_populate_page(
             return VM_USER_RESULT_STATE;
         }
         if (!vm_page_insert_shared_rw(
-            store, slot, va, data_pa, prot, mapped, NULL, &block_idx
+            store, slot, va, data_pa, eff_prot, mapped, NULL, &block_idx
         )) {
             (void)backend->unmap_page(
                 context, target_ep, va, data_pa,
@@ -1896,9 +2094,9 @@ static enum vm_user_result lock_dynamic_range(
             write_split = false;
         } else if (store->pages[existing].mapped == 0) {
             need_materialize = true;
-            write_split = page_block_is_cow(store, existing)
+            write_split = page_is_cow_for_region(store, reg, existing)
                 && (prot & VM_PROT_WRITE) != 0;
-        } else if (page_block_is_cow(store, existing) && (prot & VM_PROT_WRITE) != 0) {
+        } else if (page_is_cow_for_region(store, reg, existing) && (prot & VM_PROT_WRITE) != 0) {
             need_materialize = true;
             write_split = true;
         } else {
@@ -1908,6 +2106,22 @@ static enum vm_user_result lock_dynamic_range(
             need_materialize
             && !materialize_page(
                 store, backend, context, endpoint, slot, reg, va, prot, write_split, NULL, NULL
+            )
+        ) {
+            for (uint16_t n = 0U; n < VM_RESIDENT_PAGE_CAPACITY; ++n) {
+                if ((newly_locked[n / 64U] & (UINT64_C(1) << (n % 64U))) != 0U) {
+                    vm_page_set_mlocked(store, n, false);
+                }
+            }
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        existing = vm_page_find(store, slot, va);
+        if (
+            existing != VM_NODE_NONE
+            && (prot & VM_PROT_WRITE) != 0U
+            && page_is_cow_for_region(store, reg, existing)
+            && !materialize_page(
+                store, backend, context, endpoint, slot, reg, va, prot, true, NULL, NULL
             )
         ) {
             for (uint16_t n = 0U; n < VM_RESIDENT_PAGE_CAPACITY; ++n) {
@@ -2067,6 +2281,7 @@ static enum vm_user_result handle_authorize_shared(
         req->backing_key == 0
         || (req->prot & ~VM_PROT_DEFINED_MASK) != 0
         || (req->prot & VM_PROT_READ) == 0
+        || (req->flags & ~VM_AUTH_DEFINED_MASK) != 0
     ) {
         return VM_USER_RESULT_MALFORMED;
     }
@@ -2075,6 +2290,7 @@ static enum vm_user_result handle_authorize_shared(
     }
     store->processes[target_slot].shared_auth_key = req->backing_key;
     store->processes[target_slot].shared_auth_max_prot = (uint8_t)req->prot;
+    store->processes[target_slot].shared_auth_flags = (uint8_t)req->flags;
     store->processes[target_slot].shared_auth_active = 1;
     return VM_USER_RESULT_OK;
 }
@@ -2143,6 +2359,21 @@ static enum vm_user_result handle_query_stats(
     snap.clock_minor_faults = store->stat_clock_minor_faults;
     snap.mlocked_pages = store->stat_mlocked_pages;
     snap.oom_kills = store->stat_oom_kills;
+    {
+        uint64_t cached_pages = 0U;
+
+        for (uint16_t i = 0U; i < VM_SHARED_OBJECT_CAPACITY; ++i) {
+            if (store->shared_objects[i].in_use
+                && (store->shared_objects[i].flags & VM_OBJ_FLAG_CACHED) != 0U) {
+                cached_pages += store->shared_objects[i].page_count;
+            }
+        }
+        snap.pcache_pages = cached_pages;
+    }
+    snap.pcache_hits = store->stat_pcache_hits;
+    snap.pcache_misses = store->stat_pcache_misses;
+    snap.pcache_reclaims = store->stat_pcache_reclaims;
+    snap.pcache_invalidations = store->stat_pcache_invalidations;
     if (!backend->copy_to_grant(context, source, req->reserved, &snap, sizeof(snap))) {
         return VM_USER_RESULT_ACCESS;
     }
@@ -2656,6 +2887,251 @@ static enum vm_user_result handle_swap_ctl(
     return VM_USER_RESULT_MALFORMED;
 }
 
+bool vm_dynamic_drop_clean_pcache(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context
+)
+{
+    if (store == NULL || backend == NULL || backend->release_shared_frame == NULL) {
+        return false;
+    }
+    for (uint16_t i = 0U; i < VM_OBJECT_PAGE_CAPACITY; ++i) {
+        const struct vm_object_page *p = &store->object_pages[i];
+
+        if ((p->in_use & VM_OBJ_PAGE_IN_USE) == 0U) {
+            continue;
+        }
+        uint16_t obj_id = p->owner_obj;
+        uint16_t blk = p->phys_block;
+        if (
+            obj_id >= VM_SHARED_OBJECT_CAPACITY
+            || !store->shared_objects[obj_id].in_use
+            || (store->shared_objects[obj_id].flags & VM_OBJ_FLAG_CACHED) == 0U
+            || blk >= VM_PHYS_BLOCK_CAPACITY
+            || store->phys_blocks[blk].ref_count != 1U
+        ) {
+            continue;
+        }
+        uint64_t freed_pa = 0U;
+        bool block_freed = false;
+        if (vm_object_page_remove_ex(store, obj_id, p->page_index, &freed_pa, &block_freed)) {
+            if (freed_pa != 0U) {
+                if (backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
+                    return false;
+                }
+                if (block_freed) {
+                    backend->free_frame(context, freed_pa);
+                }
+            }
+            vm_shared_object_free_if_empty(store, obj_id);
+            ++store->stat_pcache_reclaims;
+        }
+    }
+    return true;
+}
+
+static enum vm_user_result handle_pcache(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context,
+    endpoint_t source,
+    const struct vm_user_request *req
+)
+{
+    uint32_t op = req->flags;
+    uint32_t grant = req->reserved;
+    uint32_t slice_desc = req->prot;
+    uint64_t key = req->backing_key;
+    uint64_t page_idx64 = req->object_page_offset;
+
+    if (backend->is_vfs_endpoint == NULL || !backend->is_vfs_endpoint(context, source)) {
+        return VM_USER_RESULT_CALLER;
+    }
+    if (op == VM_PCACHE_OP_DROP_CLEAN) {
+        if (grant != 0U || slice_desc != 0U || key != 0U || page_idx64 != 0U) {
+            return VM_USER_RESULT_MALFORMED;
+        }
+        return vm_dynamic_drop_clean_pcache(store, backend, context)
+            ? VM_USER_RESULT_OK : VM_USER_RESULT_STATE;
+    }
+
+    if (key == 0U || page_idx64 > UINT32_MAX) {
+        return VM_USER_RESULT_MALFORMED;
+    }
+    uint32_t page_idx = (uint32_t)page_idx64;
+
+    if (op == VM_PCACHE_OP_INVALIDATE) {
+        uint16_t obj_id;
+
+        if (grant != 0U || slice_desc != 0U) {
+            return VM_USER_RESULT_MALFORMED;
+        }
+        if (backend->release_shared_frame == NULL) {
+            return VM_USER_RESULT_STATE;
+        }
+        obj_id = vm_shared_object_find_by_key(store, key);
+        if (obj_id == VM_NODE_NONE) {
+            return VM_USER_RESULT_OK;
+        }
+        for (;;) {
+            uint64_t popped_pa = 0U;
+            bool block_freed = false;
+
+            if (!vm_object_page_pop_ge(store, obj_id, page_idx, &popped_pa, &block_freed)) {
+                break;
+            }
+            if (popped_pa != 0U) {
+                /* Always release the vm_object_page's 1 kernel FRAME_OWNER_VM_SHARED_RW ref
+                 * so kernel owner.generation stays strictly equal to phys_block.ref_count even
+                 * when live process PTEs still map this page. */
+                if (backend->release_shared_frame(context, popped_pa) != SYSCALL_ABI_OK) {
+                    return VM_USER_RESULT_STATE;
+                }
+                if (block_freed) {
+                    backend->free_frame(context, popped_pa);
+                }
+            }
+            ++store->stat_pcache_invalidations;
+        }
+        vm_shared_object_free_if_empty(store, obj_id);
+        return VM_USER_RESULT_OK;
+    }
+
+    if (op == VM_PCACHE_OP_READ) {
+        uint16_t obj_id;
+        uint16_t op_node;
+        uint64_t pa;
+
+        if (grant == 0U || slice_desc != 0U) {
+            return VM_USER_RESULT_MALFORMED;
+        }
+        if (backend->pcache_read == NULL || backend->copy_scratch_to_grant == NULL) {
+            return VM_USER_RESULT_STATE;
+        }
+        obj_id = vm_shared_object_find_by_key(store, key);
+        op_node = obj_id != VM_NODE_NONE ? vm_object_page_find(store, obj_id, page_idx) : VM_NODE_NONE;
+        if (op_node == VM_NODE_NONE) {
+            ++store->stat_pcache_misses;
+            return VM_USER_RESULT_NOT_MAPPED;
+        }
+        pa = store->phys_blocks[store->object_pages[op_node].phys_block].physical_address;
+        if (backend->pcache_read(context, pa) != SYSCALL_ABI_OK) {
+            return VM_USER_RESULT_STATE;
+        }
+        if (!backend->copy_scratch_to_grant(context, source, grant)) {
+            return VM_USER_RESULT_ACCESS;
+        }
+        store->object_pages[op_node].in_use |= VM_OBJ_PAGE_CLOCK_REF;
+        ++store->stat_pcache_hits;
+        return VM_USER_RESULT_OK;
+    }
+
+    if (op == VM_PCACHE_OP_INSERT) {
+        uint16_t obj_id = VM_NODE_NONE;
+        uint16_t op_node;
+        uint64_t data_pa = 0U;
+
+        if (grant == 0U || slice_desc != 0U) {
+            return VM_USER_RESULT_MALFORMED;
+        }
+        if (backend->copy_from_grant == NULL || backend->pcache_load == NULL
+            || backend->pcache_overwrite == NULL) {
+            return VM_USER_RESULT_STATE;
+        }
+        obj_id = vm_shared_object_find_by_key(store, key);
+        if (obj_id != VM_NODE_NONE) {
+            op_node = vm_object_page_find(store, obj_id, page_idx);
+            if (op_node != VM_NODE_NONE) {
+                /* Preserve existing cached frame (may hold newer dirty MAP_SHARED stores!). */
+                store->object_pages[op_node].in_use |= VM_OBJ_PAGE_CLOCK_REF;
+                return VM_USER_RESULT_OK;
+            }
+        }
+        if (obj_id == VM_NODE_NONE && vm_shared_object_free_count(store) == 0U) {
+            (void)reclaim_one_pcache_object(store, backend, context, key);
+        }
+        if (obj_id == VM_NODE_NONE && vm_shared_object_free_count(store) == 0U) {
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        /* Keep page cache insertion strictly below hard OOM pressure: reclaim clean cache if needed. */
+        if (memory_pressure_active(store, backend, context, 1U, 1U)) {
+            (void)reclaim_one_pcache_page(store, backend, context, key, page_idx);
+        }
+        if (vm_object_page_free_count(store) == 0U) {
+            (void)reclaim_one_pcache_page(store, backend, context, key, page_idx);
+        }
+        if (
+            memory_pressure_active(store, backend, context, 1U, 1U)
+            || vm_block_free_count(store) == 0U
+            || vm_object_page_free_count(store) == 0U
+        ) {
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        if (!vm_shared_object_acquire_cached(store, key, &obj_id)) {
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        if (!backend->alloc_frame(context, &data_pa)) {
+            vm_shared_object_free_if_empty(store, obj_id);
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        if (!backend->copy_from_grant(context, source, grant)) {
+            backend->free_frame(context, data_pa);
+            vm_shared_object_free_if_empty(store, obj_id);
+            return VM_USER_RESULT_ACCESS;
+        }
+        if (backend->pcache_load(context, data_pa) != SYSCALL_ABI_OK) {
+            backend->free_frame(context, data_pa);
+            vm_shared_object_free_if_empty(store, obj_id);
+            return VM_USER_RESULT_STATE;
+        }
+        if (!vm_object_page_insert_pcache(store, obj_id, page_idx, data_pa, NULL)) {
+            if (backend->release_shared_frame != NULL) {
+                (void)backend->release_shared_frame(context, data_pa);
+            }
+            backend->free_frame(context, data_pa);
+            vm_shared_object_free_if_empty(store, obj_id);
+            return VM_USER_RESULT_NO_SPACE;
+        }
+        return VM_USER_RESULT_OK;
+    }
+
+    if (op == VM_PCACHE_OP_UPDATE_SLICE) {
+        uint32_t off = slice_desc >> 16;
+        uint32_t len = slice_desc & UINT32_C(0xffff);
+        uint16_t obj_id;
+        uint16_t op_node;
+        uint64_t pa;
+
+        if (len == 0U || off >= VM_DYNAMIC_PAGE_SIZE || len > VM_DYNAMIC_PAGE_SIZE - off) {
+            return VM_USER_RESULT_MALFORMED;
+        }
+        if (backend->pcache_read == NULL || backend->pcache_overwrite == NULL
+            || backend->patch_scratch_from_grant == NULL) {
+            return VM_USER_RESULT_STATE;
+        }
+        obj_id = vm_shared_object_find_by_key(store, key);
+        op_node = obj_id != VM_NODE_NONE ? vm_object_page_find(store, obj_id, page_idx) : VM_NODE_NONE;
+        if (op_node == VM_NODE_NONE) {
+            return VM_USER_RESULT_OK; /* Not cached: coherent no-op */
+        }
+        pa = store->phys_blocks[store->object_pages[op_node].phys_block].physical_address;
+        if (backend->pcache_read(context, pa) != SYSCALL_ABI_OK) {
+            return VM_USER_RESULT_STATE;
+        }
+        if (!backend->patch_scratch_from_grant(context, source, grant, off, len)) {
+            return VM_USER_RESULT_ACCESS;
+        }
+        if (backend->pcache_overwrite(context, pa) != SYSCALL_ABI_OK) {
+            return VM_USER_RESULT_STATE;
+        }
+        store->object_pages[op_node].in_use |= VM_OBJ_PAGE_CLOCK_REF;
+        return VM_USER_RESULT_OK;
+    }
+
+    return VM_USER_RESULT_MALFORMED;
+}
+
 void vm_dynamic_handle_user_message(
     struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
@@ -2701,6 +3177,11 @@ void vm_dynamic_handle_user_message(
 
         result = handle_swap_ctl(store, backend, context, request->source, &decoded, &swap_val);
         vm_user_encode_reply(decoded.type, result, swap_val, reply);
+        return;
+    }
+    if (decoded.type == VM_MESSAGE_PCACHE) {
+        result = handle_pcache(store, backend, context, request->source, &decoded);
+        vm_user_encode_reply(decoded.type, result, 0, reply);
         return;
     }
     if (decoded.type == VM_MESSAGE_POPULATE_PAGE) {
@@ -2906,6 +3387,7 @@ static bool release_process_dynamic_state(
     store->processes[process_slot].shared_auth_active = 0;
     store->processes[process_slot].shared_auth_key = 0;
     store->processes[process_slot].shared_auth_max_prot = 0;
+    store->processes[process_slot].shared_auth_flags = 0;
     store->processes[process_slot].mcl_flags = 0;
     if (!is_exec) {
         store->processes[process_slot].rlim_as_bytes = UINT64_MAX;
@@ -3385,5 +3867,85 @@ bool vm_dynamic_cgroup_reset(
     }
     store->cgroup_pages_max[cgroup_id] = 0U;
     store->cgroup_oom_kills[cgroup_id] = 0U;
+    return true;
+}
+
+bool vm_dynamic_cow_break(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context,
+    endpoint_t endpoint,
+    uint16_t process_slot,
+    uint64_t virtual_address
+)
+{
+    uint64_t page_va = virtual_address & ~(uint64_t)(VM_DYNAMIC_PAGE_SIZE - 1U);
+    uint16_t reg;
+    uint16_t existing;
+    uint16_t block_idx;
+    uint64_t old_pa;
+    uint64_t target_pa;
+    uint32_t target_prot;
+    uint32_t cow_flags;
+    bool allocated = false;
+
+    if (
+        store == NULL
+        || backend == NULL
+        || backend->cow_split == NULL
+        || process_slot >= PROCESS_CAPACITY
+        || !vm_dynamic_address_is_valid(page_va)
+    ) {
+        return false;
+    }
+    reg = vm_region_find_containing(store, process_slot, page_va);
+    if (
+        reg == VM_NODE_NONE
+        || (store->regions[reg].flags & VM_MAP_PRIVATE) == 0U
+        || (store->regions[reg].prot & (VM_PROT_WRITE | VM_PROT_EXEC)) == 0U
+    ) {
+        return false;
+    }
+    existing = vm_page_find(store, process_slot, page_va);
+    if (
+        existing == VM_NODE_NONE
+        || store->pages[existing].swap_slot != VM_SWAP_SLOT_NONE
+        || store->pages[existing].mapped == 0U
+        || !page_is_cow_for_region(store, reg, existing)
+    ) {
+        return false;
+    }
+    block_idx = store->pages[existing].phys_block;
+    old_pa = store->phys_blocks[block_idx].physical_address;
+    target_pa = old_pa;
+    target_prot = (store->regions[reg].prot & VM_PROT_WRITE) != 0U
+        ? store->regions[reg].prot
+        : store->pages[existing].prot;
+    /* Stopped tracees require VM_DYNAMIC_COW_PTRACE_MAPPED to pass kernel target check. */
+    cow_flags = VM_DYNAMIC_COW_PTRACE_MAPPED;
+
+    if (store->phys_blocks[block_idx].ref_count > 1U) {
+        ensure_reclaim_budget(store, backend, context, process_slot, page_va, 1U, 1U);
+        if (vm_block_free_count(store) == 0U || !backend->alloc_frame(context, &target_pa)) {
+            return false;
+        }
+        allocated = true;
+    }
+    if (backend->cow_split(context, endpoint, page_va, old_pa, target_pa, target_prot, cow_flags)
+        != SYSCALL_ABI_OK) {
+        if (allocated) {
+            backend->free_frame(context, target_pa);
+        }
+        return false;
+    }
+    if (!vm_page_cow_replace(store, process_slot, existing, target_pa, target_prot)) {
+        return false;
+    }
+    store->pages[existing].in_use |= VM_PAGE_FLAG_CLOCK_REF;
+    if (allocated) {
+        ++store->stat_cow_splits;
+    } else {
+        ++store->stat_cow_promotions;
+    }
     return true;
 }
