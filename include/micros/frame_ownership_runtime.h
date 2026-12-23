@@ -225,6 +225,10 @@ void frame_ownership_runtime_shared_rw_create_commit(
     uint64_t index
 );
 
+void frame_ownership_runtime_pcache_create_commit(
+    uint64_t index
+);
+
 enum frame_ownership_error frame_ownership_runtime_shared_rw_attach_preflight(
     uint64_t physical,
     uint64_t *index

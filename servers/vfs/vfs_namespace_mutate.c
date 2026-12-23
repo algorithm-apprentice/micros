@@ -84,6 +84,7 @@ enum vfs_core_error vfs_namespace_truncate_node(
         if (vfs_find_vnode_by_node(state, node, &vnode_slot)) {
             state->vnodes[vnode_slot].size = new_size;
         }
+        vfs_pcache_on_truncate(state, io, node, new_size);
         *result = VFS_RESULT_OK;
         return VFS_CORE_OK;
     }
@@ -500,6 +501,28 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
         }
         return error;
     }
+    uint64_t unlink_pcache_node = 0U;
+
+    if (!is_rmdir && parent_mid == 0U && vfs_node_is_pcacheable(state, parent_resp.node)
+        && io != NULL && io->vm_pcache != NULL) {
+        struct vfs_ramfs_response child_resp;
+        enum vfs_result lres = VFS_RESULT_OK;
+        uint64_t lookup_root = (parent_mid == process->root_mount_id)
+            ? state->vnodes[process->root_vnode - 1].node
+            : state->mounts[parent_mid].root_node;
+
+        vfs_zero_bytes(&child_resp, sizeof(child_resp));
+        if (vfs_namespace_lookup_child(
+                state, parent_resp.node, lookup_root, name, name_length, io, &child_resp, &lres
+            ) == VFS_CORE_OK && lres == VFS_RESULT_OK) {
+            unlink_pcache_node = child_resp.node;
+            if (vfs_putnode(state, io, child_resp.node, 1) != VFS_CORE_OK) {
+                state->client_page_owner = VFS_PAGE_FREE;
+                (void)vfs_putnode(state, io, parent_resp.node, 1);
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+    }
     vfs_copy_bytes(state->client_page, name, name_length);
     state->client_page[name_length] = 0;
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
@@ -541,6 +564,13 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
     if (response.result == RAMFS_RESULT_OK) {
         if (!vfs_ramfs_response_fields_are_zero(&response)) {
             return VFS_CORE_ERROR_INVARIANT;
+        }
+        if (unlink_pcache_node != 0U) {
+            size_t live_vslot = 0U;
+
+            if (!vfs_find_vnode_by_node(state, unlink_pcache_node, &live_vslot)) {
+                vfs_pcache_invalidate(state, io, unlink_pcache_node, 0U);
+            }
         }
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
@@ -732,6 +762,29 @@ enum vfs_core_error vfs_namespace_handle_rename(
             return VFS_CORE_OK;
         }
     }
+    uint64_t overwrite_pcache_node = 0U;
+
+    if (new_mid == 0U && vfs_node_is_pcacheable(state, new_parent)
+        && io != NULL && io->vm_pcache != NULL) {
+        struct vfs_ramfs_response dst_target;
+        enum vfs_result lres = VFS_RESULT_OK;
+        uint64_t lookup_root = (new_mid == process->root_mount_id)
+            ? state->vnodes[process->root_vnode - 1].node
+            : state->mounts[new_mid].root_node;
+
+        vfs_zero_bytes(&dst_target, sizeof(dst_target));
+        if (vfs_namespace_lookup_child(
+                state, new_parent, lookup_root, new_name, new_name_len, io, &dst_target, &lres
+            ) == VFS_CORE_OK && lres == VFS_RESULT_OK) {
+            overwrite_pcache_node = dst_target.node;
+            if (vfs_putnode(state, io, dst_target.node, 1) != VFS_CORE_OK) {
+                state->client_page_owner = VFS_PAGE_FREE;
+                (void)vfs_putnode(state, io, new_parent, 1);
+                (void)vfs_putnode(state, io, old_parent, 1);
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+    }
     total_names = old_name_len + 1 + new_name_len + 1;
     vfs_copy_bytes(state->client_page, old_name, old_name_len);
     state->client_page[old_name_len] = 0;
@@ -781,6 +834,21 @@ enum vfs_core_error vfs_namespace_handle_rename(
         }
         if (!vfs_node_is_tmpfs(old_parent)) {
             vfs_mount_note_root_rename(state);
+        }
+        if (overwrite_pcache_node != 0U) {
+            bool same_entry = (old_parent == new_parent && old_name_len == new_name_len);
+            if (same_entry) {
+                for (size_t i = 0U; i < old_name_len; ++i) {
+                    if (old_name[i] != new_name[i]) {
+                        same_entry = false;
+                        break;
+                    }
+                }
+            }
+            size_t live_vslot = 0U;
+            if (!same_entry && !vfs_find_vnode_by_node(state, overwrite_pcache_node, &live_vslot)) {
+                vfs_pcache_invalidate(state, io, overwrite_pcache_node, 0U);
+            }
         }
         vfs_prepare_result(request, VFS_RESULT_OK, action);
         return VFS_CORE_OK;
@@ -2182,6 +2250,7 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
         return VFS_CORE_OK;
     }
     state->shutdown_flags |= VFS_SHUTDOWN_QUIESCING;
+    vfs_pcache_drop_clean(state, io);
 
     /* Best-effort drain of any pending console output before hardware reset.
      * TTY_MESSAGE_DRAIN requires a nonzero request_id and returns AGAIN

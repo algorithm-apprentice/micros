@@ -29,7 +29,7 @@ static bool vfs_command_is_defined(uint32_t command)
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= VM_CONTROL_LOAD
-        && command <= VM_CONTROL_UPDATE_BLK;
+        && command <= VM_CONTROL_COW_BREAK;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -187,6 +187,11 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
     if (command == VM_CONTROL_UPDATE_BLK) {
         return endpoint_word_is_valid(arguments[0])
             && arguments[1] == 0U && arguments[2] == 0U
+            && arguments[3] == 0U && arguments[4] == 0U;
+    }
+    if (command == VM_CONTROL_COW_BREAK) {
+        return endpoint_word_is_valid(arguments[0])
+            && arguments[1] != 0U && arguments[2] == 0U
             && arguments[3] == 0U && arguments[4] == 0U;
     }
     if (arguments[0] == 0 || arguments[1] == 0) {

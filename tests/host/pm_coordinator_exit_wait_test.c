@@ -2686,6 +2686,12 @@ struct som26_mock_ctx {
     uint32_t last_trace_mem_mode;
     uint32_t trace_syscall_calls;
     uint64_t trace_syscall_mask;
+    bool fault_first_trace_write;
+    uint32_t vm_cow_break_count;
+    uint64_t vm_cow_break_pages[4];
+    uint32_t order_seq;
+    uint32_t last_stop_seq;
+    uint32_t last_reply_seq;
 };
 
 static uint16_t som26_ep_slot(endpoint_t ep)
@@ -2702,7 +2708,20 @@ static micros_runtime_result_t som26_signal_stop(void *c, endpoint_t ep, bool st
     if ((m->fault_claimed_mask & (UINT64_C(1) << s)) != 0) {
         return SYSCALL_ABI_STATE;
     }
+    if (stop) {
+        m->last_stop_seq = ++m->order_seq;
+    }
     return sig_mock_stop(&m->base, ep, stop);
+}
+
+static micros_runtime_result_t som26_reply(
+    void *c, uint64_t reply_token, const struct ipc_message *msg
+)
+{
+    struct som26_mock_ctx *m = c;
+
+    m->last_reply_seq = ++m->order_seq;
+    return sig_mock_reply(&m->base, reply_token, msg);
 }
 
 static micros_runtime_result_t som26_signal_stage(
@@ -2755,6 +2774,10 @@ static micros_runtime_result_t som26_trace_mem(
         return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (mode != PM_TRACE_MEM_READ) {
+        if (m->fault_first_trace_write) {
+            m->fault_first_trace_write = false;
+            return SYSCALL_ABI_MEMORY_FAULT;
+        }
         if (len == sizeof(uint64_t)) {
             memcpy(&m->mock_word, buf, sizeof(uint64_t));
         }
@@ -2906,6 +2929,20 @@ static micros_runtime_result_t som26_call(
         m->last_vm_rlimit_as = read_u64_sig(&msg->payload[16]);
         m->last_vm_rlimit_data = read_u64_sig(&msg->payload[24]);
     }
+    if (msg->type == VM_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == VM_CONTROL_COW_BREAK) {
+        if (m->vm_cow_break_count < 4U) {
+            m->vm_cow_break_pages[m->vm_cow_break_count] = read_u64_sig(&msg->payload[16]);
+        }
+        ++m->vm_cow_break_count;
+        memset(msg, 0, sizeof(*msg));
+        msg->source = peer;
+        msg->type = VM_MESSAGE_PM_CONTROL_RESULT;
+        write_u32_sig(&msg->payload[0], VM_CONTROL_PROTOCOL_VERSION);
+        write_u32_sig(&msg->payload[4], VM_CONTROL_COW_BREAK);
+        write_u32_sig(&msg->payload[8], (uint32_t)(int32_t)VM_CONTROL_RESULT_OK);
+        return SYSCALL_ABI_OK;
+    }
     return sig_mock_call(&m->base, peer, msg);
 }
 
@@ -2928,7 +2965,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         .release_exited_process = sig_mock_release,
         .signal_stage = sig_mock_stage,
         .signal_return = sig_mock_return,
-        .signal_stop = sig_mock_stop,
+        .signal_stop = som26_signal_stop,
         .kill_begin = sig_mock_kill_begin,
         .clock_read = sig_mock_clock_read,
         .timer_arm = sig_mock_timer_arm,
@@ -2942,7 +2979,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         .grant_copy_from = som26_grant_copy_from,
         .grant_copy_to = som26_grant_copy_to,
         .call = som26_call,
-        .reply = sig_mock_reply,
+        .reply = som26_reply,
     };
     struct ipc_message msg;
     struct pm_coordinator_response resp;
@@ -3075,16 +3112,25 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         && ctx.mock_word == UINT64_C(0xaabbccddeeff0011)
         && ctx.last_trace_mem_mode == PM_TRACE_MEM_WRITE_DATA
     );
-    /* PTRACE_POKETEXT dispatches WRITE_TEXT mode! */
+    /* PTRACE_POKETEXT dispatches WRITE_TEXT mode, and on SYSCALL_ABI_MEMORY_FAULT
+     * (shared ELF .text / COW page) issues VM_CONTROL_COW_BREAK for page0+page1 and retries! */
     write_u32_sig(&msg.payload[4], PM_PTRACE_POKETEXT);
+    write_u64_sig(&msg.payload[16], (SPAWN_APP_ENTRY & ~(uint64_t)4095U) + 0xffcU);
     write_u64_sig(&msg.payload[24], UINT64_C(0x9002900200000013));
     msg.reply_token = 60081;
+    ctx.fault_first_trace_write = true;
+    ctx.vm_cow_break_count = 0U;
     COORDINATOR_EXPECT(
         pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && ctx.last_trace_mem_mode == PM_TRACE_MEM_WRITE_TEXT
+        && ctx.vm_cow_break_count == 2U
+        && ctx.vm_cow_break_pages[0] == (SPAWN_APP_ENTRY & ~(uint64_t)4095U)
+        && ctx.vm_cow_break_pages[1] == (SPAWN_APP_ENTRY & ~(uint64_t)4095U) + 4096U
+        && ctx.mock_word == UINT64_C(0x9002900200000013)
     );
+    write_u64_sig(&msg.payload[16], SPAWN_APP_ENTRY + 0x100);
     /* PTRACE_SETOPTIONS rejects unknown option bits and sets O_TRACESYSGOOD! */
     write_u32_sig(&msg.payload[4], PM_PTRACE_SETOPTIONS);
     write_u64_sig(&msg.payload[16], 0);
@@ -3381,6 +3427,25 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         && fixture.table.ext[p3.slot].trace_flags == 0
         && ctx.base.stop_count == 1 && !ctx.base.last_stop_value
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
+    );
+    /* Self-stop SMP ordering regression (M28): raise(SIGSTOP) must commit signal_stop(true)
+     * strictly BEFORE replying PM_RESULT_OK so a peer SMP hart cannot race past SIGSTOP! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = PM_MESSAGE_KILL;
+    msg.reply_token = 6041;
+    write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], KSIGSTOP);
+    write_u64_sig(&msg.payload[8], 3);
+    ctx.last_stop_seq = 0U;
+    ctx.last_reply_seq = 0U;
+    COORDINATOR_EXPECT(
+        pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == PM_COORDINATOR_OK
+        && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && ctx.last_stop_seq > 0U
+        && ctx.last_reply_seq > ctx.last_stop_seq
+        && (fixture.table.records[p3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0U
     );
     return true;
 }

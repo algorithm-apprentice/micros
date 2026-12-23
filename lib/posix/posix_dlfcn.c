@@ -896,6 +896,107 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
     return total == length;
 }
 
+static bool dl_seg_overlaps_other(
+    const struct plibc_dl_image_plan *plan,
+    size_t self_idx,
+    uint64_t page_start,
+    uint64_t page_end
+)
+{
+    for (size_t j = 0; j < plan->load_count; ++j) {
+        const struct plibc_dl_segment *o = &plan->loads[j];
+        uint64_t o_start;
+        uint64_t o_end;
+
+        if (j == self_idx || o->mem_size == 0U) {
+            continue;
+        }
+        o_start = (o->vaddr - plan->min_vaddr) & ~(uint64_t)4095U;
+        o_end = ((o->vaddr - plan->min_vaddr) + o->mem_size + 4095U) & ~(uint64_t)4095U;
+        if (o_start < page_end && page_start < o_end) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool dl_load_segments_shared(
+    int fd,
+    size_t file_size,
+    struct dl_fd_reader *reader,
+    const struct plibc_dl_image_plan *plan,
+    uint8_t *mapped,
+    size_t mapped_size,
+    char *err,
+    size_t err_cap
+)
+{
+    for (size_t i = 0; i < plan->load_count; ++i) {
+        const struct plibc_dl_segment *seg = &plan->loads[i];
+        uint64_t dst_off;
+        uint64_t full_len = 0U;
+        bool shared_mapped = false;
+
+        if (seg->vaddr < plan->min_vaddr) {
+            snprintf(err, err_cap, "PT_LOAD segment vaddr below min_vaddr");
+            return false;
+        }
+        dst_off = seg->vaddr - plan->min_vaddr;
+        if (dst_off > mapped_size || seg->mem_size > mapped_size - dst_off
+            || seg->file_offset > file_size || seg->file_size > file_size - seg->file_offset) {
+            snprintf(err, err_cap, "PT_LOAD segment out of range");
+            return false;
+        }
+        /* Map page-aligned full-page prefixes of readable non-writable PT_LOAD segments (.text/.rodata)
+         * via MAP_PRIVATE|MAP_FIXED so VM's unified page cache physically shares them across processes. */
+        if ((seg->prot & PLIBC_DL_PROT_READ) != 0U
+            && (seg->prot & PLIBC_DL_PROT_WRITE) == 0U
+            && (seg->vaddr & 4095U) == 0U
+            && (seg->file_offset & 4095U) == 0U
+            && seg->file_size >= 4096U) {
+            full_len = seg->file_size & ~(uint64_t)4095U;
+            if (!dl_seg_overlaps_other(plan, i, dst_off, dst_off + full_len)) {
+                int sprot = PROT_READ
+                    | ((seg->prot & PLIBC_DL_PROT_EXEC) != 0U ? PROT_EXEC : 0);
+                void *sm = mmap(
+                    mapped + dst_off, (size_t)full_len, sprot,
+                    MAP_PRIVATE | MAP_FIXED, fd, (off_t)seg->file_offset
+                );
+                if (sm != MAP_FAILED) {
+                    shared_mapped = true;
+                } else {
+                    /* Restore anonymous RW backing in case MAP_FIXED unmapped the range before failing. */
+                    if (mmap(
+                            mapped + dst_off, (size_t)full_len, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0
+                        ) == MAP_FAILED) {
+                        snprintf(err, err_cap, "mmap restore failed after shared PT_LOAD fallback");
+                        return false;
+                    }
+                }
+            }
+        }
+        if (shared_mapped) {
+            uint64_t rem = seg->file_size - full_len;
+            if (rem > 0U
+                && !dl_fd_read_at(
+                       reader, seg->file_offset + full_len,
+                       mapped + dst_off + full_len, (size_t)rem
+                   )) {
+                snprintf(err, err_cap, "I/O error streaming PT_LOAD tail");
+                return false;
+            }
+        } else if (seg->file_size > 0U
+                   && !dl_fd_read_at(
+                          reader, seg->file_offset, mapped + dst_off, (size_t)seg->file_size
+                      )) {
+            snprintf(err, err_cap, "I/O error streaming PT_LOAD segment");
+            return false;
+        }
+    }
+    return true;
+}
+
 static int dl_load_recursive_ex(
     const char *file,
     int direct_fd,
@@ -1074,9 +1175,9 @@ static int dl_load_recursive_ex(
         snprintf(err, err_cap, "mmap failed for shared object");
         return -1;
     }
-    if (!plibc_dl_load_segments_stream(
-            file_size, dl_fd_read_at, &reader, &obj->plan,
-            (uint8_t *)mapped, (size_t)obj->plan.map_size, true, err, err_cap
+    if (!dl_load_segments_shared(
+            fd, file_size, &reader, &obj->plan,
+            (uint8_t *)mapped, (size_t)obj->plan.map_size, err, err_cap
         )) {
         (void)munmap(mapped, (size_t)obj->plan.map_size);
         if (own_fd) {

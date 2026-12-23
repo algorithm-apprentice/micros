@@ -677,6 +677,32 @@ enum vfs_core_error vfs_io_handle_close(
     struct vfs_result_action *action
 );
 
+bool vfs_node_is_pcacheable(const struct vfs_state *state, uint64_t node);
+void vfs_pcache_on_truncate(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t new_size
+);
+void vfs_pcache_invalidate(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint64_t node,
+    uint64_t start_page_index
+);
+void vfs_pcache_drop_clean(
+    struct vfs_state *state,
+    const struct vfs_io *io
+);
+
+enum vfs_core_error vfs_proc_sys_handle_vm_drop_caches_write(
+    struct vfs_state *state,
+    size_t process_slot,
+    const struct vfs_request *request,
+    const struct vfs_io *io,
+    struct vfs_result_action *action
+);
+
 enum vfs_core_error vfs_io_handle_regular_read(
     struct vfs_state *state,
     size_t process_slot,

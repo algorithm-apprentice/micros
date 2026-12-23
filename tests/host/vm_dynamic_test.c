@@ -62,6 +62,13 @@ struct fake_vm_env {
     uint32_t remove_log_count;
     uint32_t fork_install_log[32];
     uint32_t fork_install_log_count;
+    uint32_t last_cow_prot;
+    uint32_t last_cow_flags;
+    uint32_t last_map_prot;
+    uint32_t release_shared_calls;
+    uint8_t grant_buf[VM_DYNAMIC_PAGE_SIZE];
+    uint8_t scratch_page[VM_DYNAMIC_PAGE_SIZE];
+    uint8_t frame_data[TEST_FRAME_POOL_CAPACITY][VM_DYNAMIC_PAGE_SIZE];
 };
 
 static uint64_t frame_pa(size_t index)
@@ -306,14 +313,19 @@ static enum syscall_abi_result fake_cow_split(
 )
 {
     struct fake_vm_env *env = ctx;
+    size_t old_idx = (size_t)((old_pa - UINT64_C(0x82000000)) / VM_DYNAMIC_PAGE_SIZE);
+    size_t new_idx = (size_t)((new_pa - UINT64_C(0x82000000)) / VM_DYNAMIC_PAGE_SIZE);
     (void)ep;
     (void)va;
-    (void)new_prot;
-    (void)flags;
+    env->last_cow_prot = new_prot;
+    env->last_cow_flags = flags;
     if (new_pa == old_pa) {
         ++env->cow_promote_calls;
     } else {
         ++env->cow_split_calls;
+        if (old_idx < TEST_FRAME_POOL_CAPACITY && new_idx < TEST_FRAME_POOL_CAPACITY) {
+            memcpy(env->frame_data[new_idx], env->frame_data[old_idx], VM_DYNAMIC_PAGE_SIZE);
+        }
     }
     return SYSCALL_ABI_OK;
 }
@@ -330,7 +342,11 @@ static bool fake_copy_from_grant(void *ctx, endpoint_t ep, uint32_t grant)
     (void)ep;
     (void)grant;
     ++env->copy_from_grant_calls;
-    return !env->fail_copy_grant;
+    if (env->fail_copy_grant) {
+        return false;
+    }
+    memcpy(env->scratch_page, env->grant_buf, VM_DYNAMIC_PAGE_SIZE);
+    return true;
 }
 
 static enum syscall_abi_result fake_load_page(
@@ -338,12 +354,16 @@ static enum syscall_abi_result fake_load_page(
 )
 {
     struct fake_vm_env *env = ctx;
+    size_t idx = (size_t)((pa - UINT64_C(0x82000000)) / VM_DYNAMIC_PAGE_SIZE);
     (void)ep;
     (void)va;
-    (void)prot;
+    env->last_map_prot = prot;
     ++env->load_page_calls;
     env->last_load_flags = flags;
     env->last_mapped_pa = pa;
+    if (idx < TEST_FRAME_POOL_CAPACITY) {
+        memcpy(env->frame_data[idx], env->scratch_page, VM_DYNAMIC_PAGE_SIZE);
+    }
     if (flags == VM_DYNAMIC_MAP_OVERWRITE_SHARED) {
         ++env->overwrite_calls;
     }
@@ -352,9 +372,69 @@ static enum syscall_abi_result fake_load_page(
 
 static enum syscall_abi_result fake_release_shared_frame(void *ctx, uint64_t pa)
 {
-    (void)ctx;
+    struct fake_vm_env *env = ctx;
     (void)pa;
+    ++env->release_shared_calls;
     return SYSCALL_ABI_OK;
+}
+
+static enum syscall_abi_result fake_pcache_load(void *ctx, uint64_t pa)
+{
+    struct fake_vm_env *env = ctx;
+    size_t idx = (size_t)((pa - UINT64_C(0x82000000)) / VM_DYNAMIC_PAGE_SIZE);
+    if (idx >= TEST_FRAME_POOL_CAPACITY) {
+        return SYSCALL_ABI_STATE;
+    }
+    memcpy(env->frame_data[idx], env->scratch_page, VM_DYNAMIC_PAGE_SIZE);
+    return SYSCALL_ABI_OK;
+}
+
+static enum syscall_abi_result fake_pcache_read(void *ctx, uint64_t pa)
+{
+    struct fake_vm_env *env = ctx;
+    size_t idx = (size_t)((pa - UINT64_C(0x82000000)) / VM_DYNAMIC_PAGE_SIZE);
+    if (idx >= TEST_FRAME_POOL_CAPACITY) {
+        return SYSCALL_ABI_STATE;
+    }
+    memcpy(env->scratch_page, env->frame_data[idx], VM_DYNAMIC_PAGE_SIZE);
+    return SYSCALL_ABI_OK;
+}
+
+static enum syscall_abi_result fake_pcache_overwrite(void *ctx, uint64_t pa)
+{
+    return fake_pcache_load(ctx, pa);
+}
+
+static bool fake_copy_scratch_to_grant(void *ctx, endpoint_t ep, uint32_t grant)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)grant;
+    if (env->fail_copy_grant) {
+        return false;
+    }
+    memcpy(env->grant_buf, env->scratch_page, VM_DYNAMIC_PAGE_SIZE);
+    return true;
+}
+
+static bool fake_patch_scratch_from_grant(
+    void *ctx, endpoint_t ep, uint32_t grant, uint32_t off, uint32_t len
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    if (len == 0U || off >= VM_DYNAMIC_PAGE_SIZE || len > VM_DYNAMIC_PAGE_SIZE - off) {
+        return false;
+    }
+    if (grant == 0U) {
+        memset(env->scratch_page + off, 0, len);
+        return true;
+    }
+    if (env->fail_copy_grant) {
+        return false;
+    }
+    memcpy(env->scratch_page + off, env->grant_buf, len);
+    return true;
 }
 
 static const struct vm_dynamic_backend fake_backend = {
@@ -378,6 +458,11 @@ static const struct vm_dynamic_backend fake_backend = {
     .copy_from_grant = fake_copy_from_grant,
     .load_page = fake_load_page,
     .release_shared_frame = fake_release_shared_frame,
+    .pcache_load = fake_pcache_load,
+    .pcache_read = fake_pcache_read,
+    .pcache_overwrite = fake_pcache_overwrite,
+    .copy_scratch_to_grant = fake_copy_scratch_to_grant,
+    .patch_scratch_from_grant = fake_patch_scratch_from_grant,
 };
 
 static struct vm_region_store store;
@@ -1314,7 +1399,7 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
         && vm_region_store_validate(&store)
     );
 
-    /* Full teardown of APP returns every single frame, object, and page to 0! */
+    /* Non-cached MAP_SHARED (tmpfs / secondary mounts without VM_AUTH_CACHED) drains cleanly on exit! */
     EXPECT_TRUE(
         vm_dynamic_release_process_exit(
             &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(4), UINT64_C(5), UINT64_C(6)
@@ -1835,7 +1920,8 @@ static bool test_vm_query_stats(void)
     req.type = VM_MESSAGE_QUERY_STATS;
     req.payload[0] = (uint8_t)VM_DYNAMIC_PROTOCOL_VERSION;
     req.payload[4] = 5U;
-    req.payload[8] = (uint8_t)VM_STATS_SNAPSHOT_SIZE;
+    req.payload[8] = (uint8_t)(VM_STATS_SNAPSHOT_SIZE & 0xffU);
+    req.payload[9] = (uint8_t)((VM_STATS_SNAPSHOT_SIZE >> 8) & 0xffU);
     vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
     EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_CALLER);
 
@@ -1897,7 +1983,8 @@ static bool test_vm_query_stats(void)
     req.type = VM_MESSAGE_QUERY_STATS;
     req.payload[0] = (uint8_t)VM_DYNAMIC_PROTOCOL_VERSION;
     req.payload[4] = 9U;
-    req.payload[8] = (uint8_t)VM_STATS_SNAPSHOT_SIZE;
+    req.payload[8] = (uint8_t)(VM_STATS_SNAPSHOT_SIZE & 0xffU);
+    req.payload[9] = (uint8_t)((VM_STATS_SNAPSHOT_SIZE >> 8) & 0xffU);
     vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
     EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
     EXPECT_TRUE(
@@ -2265,6 +2352,302 @@ static bool test_high_va_multi_l1_cow_fork_and_teardown(void)
     return true;
 }
 
+static bool test_unified_page_cache_shared_text_and_cow_break(void)
+{
+    static struct fake_vm_env env;
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
+    struct vm_user_reply rep = {0};
+    const uint64_t key = UINT64_C(0x9001);
+    uint64_t app_text_va;
+    uint64_t child_text_va;
+    uint64_t cached_pa;
+
+    vm_region_store_init(&store);
+    fake_env_init(&env, 64U);
+    env.child_active = true;
+
+    /* 1. VFS PCACHE_READ miss -> PCACHE_INSERT -> PCACHE_READ hit + UPDATE_SLICE coherence! */
+    vm_user_encode_pcache(VM_PCACHE_OP_READ, 7U, 0U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                && rep.result == VM_USER_RESULT_NOT_MAPPED
+                && store.stat_pcache_misses == 1U);
+
+    memset(env.grant_buf, 0x41, VM_DYNAMIC_PAGE_SIZE);
+    memcpy(env.grant_buf, "ELF-TEXT-PAGE-0!", 16U);
+    vm_user_encode_pcache(VM_PCACHE_OP_INSERT, 7U, 0U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                && rep.result == VM_USER_RESULT_OK
+                && store.used_objects == 1U
+                && store.used_object_pages == 1U
+                && vm_region_store_validate(&store));
+
+    memset(env.grant_buf, 0, VM_DYNAMIC_PAGE_SIZE);
+    vm_user_encode_pcache(VM_PCACHE_OP_READ, 7U, 0U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                && rep.result == VM_USER_RESULT_OK
+                && store.stat_pcache_hits == 1U
+                && memcmp(env.grant_buf, "ELF-TEXT-PAGE-0!", 16U) == 0);
+
+    /* Partial-page UPDATE_SLICE patches offset 4..8 in-place + grant==0 tail zeroing */
+    memcpy(env.grant_buf, "PATCH", 5U);
+    vm_user_encode_pcache(VM_PCACHE_OP_UPDATE_SLICE, 7U, (4U << 16) | 5U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    vm_user_encode_pcache(VM_PCACHE_OP_UPDATE_SLICE, 0U, (16U << 16) | 16U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    /* Verify VM_PCACHE_OP_INSERT on an ALREADY-CACHED page does NOT clobber live cached bytes! */
+    memset(env.grant_buf, 0xdd, VM_DYNAMIC_PAGE_SIZE);
+    vm_user_encode_pcache(VM_PCACHE_OP_INSERT, 7U, 0U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    memset(env.grant_buf, 0xee, VM_DYNAMIC_PAGE_SIZE);
+    vm_user_encode_pcache(VM_PCACHE_OP_READ, 7U, 0U, key, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK
+                && memcmp(env.grant_buf, "ELF-PATCHPAGE-0!\0\0\0\0", 20U) == 0);
+
+    /* Security check (Finding #2): MAP_PRIVATE-only auth (VM_AUTH_CACHED without VM_AUTH_ALLOW_SHARED)
+     * MUST REJECT VM_MAP_SHARED redemption with VM_USER_RESULT_ACCESS! */
+    vm_user_encode_authorize_shared_ex(
+        TEST_APP_ENDPOINT, key, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXEC, VM_AUTH_CACHED, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    vm_user_encode_mmap_backing(
+        0U, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ | VM_PROT_WRITE, VM_MAP_SHARED, key, 0U, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_ACCESS);
+
+    /* Wraparound check (Finding #7): file-backed MAP_PRIVATE with object_page_offset + pages > UINT32_MAX -> RANGE! */
+    vm_user_encode_mmap_backing(
+        0U, 2U * VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, VM_MAP_PRIVATE, key, UINT32_MAX, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_RANGE);
+
+    /* 2. Two processes map the SAME ELF .text (MAP_PRIVATE R|X) -> VM_POPULATE_TRY_CACHE attaches
+     *    the EXACT SAME physical frame with zero load_page calls! */
+    vm_user_encode_authorize_shared_ex(
+        TEST_APP_ENDPOINT, key, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXEC, VM_AUTH_CACHED, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    vm_user_encode_mmap_backing(
+        0U, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ | VM_PROT_EXEC, VM_MAP_PRIVATE, key, 0U, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+    app_text_va = rep.address;
+
+    vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, app_text_va, 0U, VM_POPULATE_TRY_CACHE, key, 0U, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK
+                && env.load_page_calls == 0U && store.stat_pcache_hits == 3U);
+    cached_pa = env.last_mapped_pa;
+
+    vm_user_encode_authorize_shared_ex(
+        TEST_CHILD_ENDPOINT, key, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXEC, VM_AUTH_CACHED, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+    vm_user_encode_mmap_backing(
+        0U, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ | VM_PROT_EXEC, VM_MAP_PRIVATE, key, 0U, &req
+    );
+    req.source = TEST_CHILD_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+    child_text_va = rep.address;
+
+    vm_user_encode_populate_page_for(
+        TEST_CHILD_ENDPOINT, child_text_va, 0U, VM_POPULATE_TRY_CACHE, key, 0U, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK
+                && env.last_mapped_pa == cached_pa
+                && store.used_blocks == 1U
+                && vm_region_store_validate(&store));
+
+    /* 3. PTRACE_POKETEXT COW break on APP's shared R|X .text page splits APP privately while
+     *    CHILD and page cache keep the untouched shared frame! */
+    EXPECT_TRUE(vm_dynamic_cow_break(
+        &store, &fake_backend, &env, TEST_APP_ENDPOINT, TEST_APP_SLOT, app_text_va + 8U
+    ));
+    EXPECT_TRUE(env.cow_split_calls == 1U
+                && env.last_cow_flags == VM_DYNAMIC_COW_PTRACE_MAPPED
+                && env.last_cow_prot == (VM_PROT_READ | VM_PROT_EXEC)
+                && store.used_blocks == 2U
+                && vm_region_store_validate(&store));
+    /* Second COW break on already-private page returns false cleanly */
+    EXPECT_TRUE(!vm_dynamic_cow_break(
+        &store, &fake_backend, &env, TEST_APP_ENDPOINT, TEST_APP_SLOT, app_text_va
+    ));
+
+    /* 4. mprotect(PROT_READ|PROT_WRITE) on CHILD's shared MAP_PRIVATE page preserves RO PTE,
+     *    and a store fault transparently COW-splits CHILD! */
+    vm_user_encode_mprotect(child_text_va, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ | VM_PROT_WRITE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+    {
+        uint16_t cp = vm_page_find(&store, TEST_CHILD_SLOT, child_text_va);
+        EXPECT_TRUE(cp != VM_NODE_NONE && (store.pages[cp].prot & VM_PROT_WRITE) == 0U);
+    }
+    {
+        struct vm_page_fault_info fault = {
+            .version = VM_PAGE_FAULT_INFO_VERSION,
+            .size = VM_PAGE_FAULT_INFO_SIZE,
+            .endpoint = TEST_CHILD_ENDPOINT,
+            .cause = 15U, /* store page fault */
+            .fault_token = 0x77U,
+            .fault_address = child_text_va + 4U,
+        };
+        EXPECT_TRUE(vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault)
+                    && env.cow_split_calls == 2U
+                    && store.used_blocks == 3U
+                    && vm_region_store_validate(&store));
+    }
+
+    /* 5. Swapless Clock reclaim of clean unmapped page cache pages under reclaim_limit! */
+    EXPECT_TRUE(!store.swap_active);
+    for (uint32_t p = 1U; p <= 4U; ++p) {
+        vm_user_encode_pcache(VM_PCACHE_OP_INSERT, 7U, 0U, key, p, &req);
+        req.source = TEST_VFS_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+    }
+    /* Now 5 cache pages + 2 private split pages = 7 blocks; set reclaim_limit = 7 and insert 1 more */
+    store.reclaim_limit = 7U;
+    vm_user_encode_pcache(VM_PCACHE_OP_INSERT, 7U, 0U, key, 5U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                && rep.result == VM_USER_RESULT_OK
+                && store.stat_pcache_reclaims >= 1U
+                && store.used_blocks <= 7U
+                && vm_region_store_validate(&store));
+    store.reclaim_limit = 0U;
+
+    /* 6. PCACHE_INVALIDATE on a STILL-MAPPED file page (unlink while mapped!) must still invoke
+     *    release_shared_frame() to decrement kernel FRAME_OWNER_VM_SHARED_RW generation 2->1,
+     *    leaving the live mapping intact, AND vm_dynamic_cow_break on PROT_READ-only .rodata
+     *    returns false without allocating a COW split! Also verify mlock() splits writable MAP_PRIVATE! */
+    {
+        uint64_t live_va = 0U;
+        uint64_t rw_priv_va = 0U;
+        uint32_t rel_before;
+        uint32_t splits_before;
+
+        vm_user_encode_authorize_shared_ex(
+            TEST_APP_ENDPOINT, key, VM_PROT_READ | VM_PROT_WRITE, VM_AUTH_CACHED, &req
+        );
+        req.source = TEST_VFS_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+        vm_user_encode_mmap_backing(
+            0U, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ | VM_PROT_WRITE, VM_MAP_PRIVATE, key, 5U, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+        rw_priv_va = rep.address;
+
+        splits_before = env.cow_split_calls;
+        vm_user_encode_mlock(rw_priv_va, VM_DYNAMIC_PAGE_SIZE, &req);
+        req.source = TEST_APP_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK
+                    && env.cow_split_calls == splits_before + 1U
+                    && vm_region_store_validate(&store));
+
+        vm_user_encode_authorize_shared_ex(TEST_APP_ENDPOINT, key, VM_PROT_READ, VM_AUTH_CACHED, &req);
+        req.source = TEST_VFS_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+        vm_user_encode_mmap_backing(
+            0U, VM_DYNAMIC_PAGE_SIZE, VM_PROT_READ, VM_MAP_PRIVATE, key, 5U, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+        live_va = rep.address;
+
+        vm_user_encode_populate_page_for(
+            TEST_APP_ENDPOINT, live_va, 0U, VM_POPULATE_TRY_CACHE, key, 5U, &req
+        );
+        req.source = TEST_VFS_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep) && rep.result == VM_USER_RESULT_OK);
+
+        /* PROT_READ-only (.rodata) COW break returns false without wasting a split! */
+        splits_before = env.cow_split_calls;
+        EXPECT_TRUE(!vm_dynamic_cow_break(
+            &store, &fake_backend, &env, TEST_APP_ENDPOINT, TEST_APP_SLOT, live_va
+        ) && env.cow_split_calls == splits_before);
+
+        rel_before = env.release_shared_calls;
+        vm_user_encode_pcache(VM_PCACHE_OP_INVALIDATE, 0U, 0U, key, 2U, &req);
+        req.source = TEST_VFS_ENDPOINT;
+        vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                    && rep.result == VM_USER_RESULT_OK
+                    && env.release_shared_calls > rel_before
+                    && store.stat_pcache_invalidations >= 2U
+                    && vm_region_store_validate(&store));
+    }
+
+    EXPECT_TRUE(vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(1), UINT64_C(2), UINT64_C(1)
+    ));
+    EXPECT_TRUE(vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_CHILD_SLOT, UINT64_C(3), UINT64_C(4), UINT64_C(1)
+    ));
+    vm_user_encode_pcache(VM_PCACHE_OP_DROP_CLEAN, 0U, 0U, 0U, 0U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(vm_user_decode_reply(&reply, &rep)
+                && rep.result == VM_USER_RESULT_OK
+                && store.used_regions == 0U
+                && store.used_pages == 0U
+                && store.used_blocks == 0U
+                && store.used_tables == 0U
+                && store.used_objects == 0U
+                && store.used_object_pages == 0U
+                && env.free_frames == 64U
+                && vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -2279,7 +2662,8 @@ int main(void)
         || !test_rlimit_as_and_data()
         || !test_vm_query_stats()
         || !test_vm_aslr_and_query_maps()
-        || !test_high_va_multi_l1_cow_fork_and_teardown()) {
+        || !test_high_va_multi_l1_cow_fork_and_teardown()
+        || !test_unified_page_cache_shared_text_and_cow_break()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

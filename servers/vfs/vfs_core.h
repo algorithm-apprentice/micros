@@ -193,6 +193,7 @@ enum vfs_virtual_id {
     VFS_VIRT_PROC_FB_DRIVER = 0x0047,
     VFS_VIRT_PROC_INPUT_DRIVER = 0x0048,
     VFS_VIRT_PROC_FS_DRIVER = 0x0049,
+    VFS_VIRT_PROC_SYS_VM_DROP_CACHES = 0x004a,
 };
 
 enum vfs_service_ctl_target {
@@ -1542,12 +1543,17 @@ struct vfs_io {
         void *context, const struct vfs_result_action *result
     );
     bool (*vm_authorize_shared)(
-        void *context, endpoint_t caller, uint64_t backing_key, uint32_t max_prot
+        void *context, endpoint_t caller, uint64_t backing_key,
+        uint32_t max_prot, uint32_t auth_flags
     );
     bool (*vm_populate_shared)(
         void *context, endpoint_t caller, uint64_t virtual_address,
         grant_t grant, uint32_t flags, uint64_t backing_key,
         uint64_t file_page_index, int32_t *vm_result
+    );
+    bool (*vm_pcache)(
+        void *context, uint32_t op, grant_t grant, uint32_t slice_desc,
+        uint64_t backing_key, uint64_t page_index, int32_t *vm_result
     );
     bool (*net_call)(void *context, struct ipc_message *message);
     endpoint_t (*net_refresh_endpoint)(void *context, bool force_refresh);

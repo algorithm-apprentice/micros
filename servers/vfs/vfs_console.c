@@ -1035,6 +1035,8 @@ static enum vfs_core_error submit_test_drain(
     }
     advance_tty_request_id(state, request_id);
     clear_pending_slot(state, pending_slot);
+    /* Test quiescence drain: release unmapped clean page cache frames before baseline check. */
+    vfs_pcache_drop_clean(state, io);
     prepare_test_drain_action(
         reply_token,
         VFS_RESULT_OK,

@@ -61,6 +61,13 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
             && arguments[1] == 0 && arguments[2] == 0
             && arguments[3] == 0 && arguments[4] == 0;
     }
+    if (request->command == VM_CONTROL_COW_BREAK) {
+        return arguments[0] <= UINT32_MAX
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
+            && arguments[1] != 0
+            && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
+    }
     if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
     }
@@ -337,6 +344,12 @@ static enum vm_service_error service_release(
             result, outputs
         );
     }
+    if (request->command == VM_CONTROL_COW_BREAK) {
+        return backend->cow_break(
+            backend_context, (endpoint_t)request->arguments[0],
+            request->arguments[1], result
+        );
+    }
     if (request->command == VM_CONTROL_SYNC_RLIMIT
         || request->command == VM_CONTROL_SYNC_SANDBOX) {
         endpoint_t ep = (endpoint_t)request->arguments[0];
@@ -481,6 +494,8 @@ static bool service_backend_is_complete(
         return backend->sync_cgroup != NULL;
     case VM_CONTROL_UPDATE_BLK:
         return true;
+    case VM_CONTROL_COW_BREAK:
+        return backend->cow_break != NULL;
     default:
         return false;
     }

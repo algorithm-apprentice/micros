@@ -984,6 +984,16 @@ static void parse_virtual_path(
                 }
                 break;
             }
+            if (bytes_eq_lit(comp, clen, "drop_caches")) {
+                node_id = VFS_VIRT_PROC_SYS_VM_DROP_CACHES;
+                st = VWS_PROC_FILE;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
+            }
             out->is_virtual = true;
             out->error = VFS_RESULT_NOT_FOUND;
             return;
@@ -1447,6 +1457,7 @@ bool vfs_virtual_canonicalize_path(
     case VFS_VIRT_PROC_SWAPS: lit = "/proc/swaps"; break;
     case VFS_VIRT_PROC_SYS_VM_DIR: lit = "/proc/sys/vm"; break;
     case VFS_VIRT_PROC_SYS_VM_RECLAIM: lit = "/proc/sys/vm/reclaim_limit"; break;
+    case VFS_VIRT_PROC_SYS_VM_DROP_CACHES: lit = "/proc/sys/vm/drop_caches"; break;
     case VFS_VIRT_PROC_SYS_HOSTNAME: lit = "/proc/sys/kernel/hostname"; break;
     case VFS_VIRT_PROC_CGROUPS: lit = "/proc/cgroups"; break;
     case VFS_VIRT_PROC_LOCKSTAT: lit = "/proc/lockstat"; break;
@@ -1593,6 +1604,7 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
         bool is_rw_sysctl = (file->virt_subkind == VFS_VIRT_SUB_NONE
             && (file->special == VFS_VIRT_PROC_SYS_ASLR
                 || file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+                || file->special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES
                 || file->special == VFS_VIRT_PROC_RNG_DRIVER
                 || file->special == VFS_VIRT_PROC_FS_DRIVER
                 || (vfs_fb_input_is_special(file->special)
@@ -1720,7 +1732,8 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         return RAMFS_MODE_REGULAR | UINT32_C(0600);
     }
     if (special == VFS_VIRT_PROC_SYS_ASLR
-        || special == VFS_VIRT_PROC_SYS_VM_RECLAIM) {
+        || special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+        || special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES) {
         return RAMFS_MODE_REGULAR | UINT32_C(0644);
     }
     return RAMFS_MODE_REGULAR | UINT32_C(0444);
@@ -2023,7 +2036,8 @@ void vfs_virtual_open(
     }
     if (vp.virt_subkind == VFS_VIRT_SUB_NONE
         && (vp.special == VFS_VIRT_PROC_SYS_ASLR
-            || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM)) {
+            || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+            || vp.special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES)) {
         bool want_write = (flags & (VFS_OPEN_WRITE | VFS_OPEN_TRUNC)) != 0U;
 
         if (want_write && (process->euid != 0U || vfs_process_is_chrooted(state, process_slot))) {
@@ -2197,7 +2211,8 @@ void vfs_virtual_path_metadata(
                         || (vp.special >= VFS_VIRT_DEV_VTM0 && vp.special <= VFS_VIRT_DEV_VTM4)
                         || vp.special == VFS_VIRT_PROC_SERVICE_CTL
                         || ((vp.special == VFS_VIRT_PROC_SYS_ASLR
-                             || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM)
+                             || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+                             || vp.special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES)
                             && (want & VFS_W_OK) != 0))))
             && vfs_process_is_chrooted(state, process_slot)
         ) {
@@ -2243,7 +2258,8 @@ void vfs_virtual_path_metadata(
                          || (vp.special >= VFS_VIRT_DEV_TTY0 && vp.special <= VFS_VIRT_DEV_VTM4)
                          || vp.special == VFS_VIRT_PROC_SERVICE_CTL
                          || vp.special == VFS_VIRT_PROC_SYS_ASLR
-                         || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM)))
+                         || vp.special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+                         || vp.special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES)))
         ) {
             ok = false;
         }
@@ -2601,6 +2617,7 @@ static bool get_virtual_dirent(
         {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f00002c)},
         {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
         {"reclaim_limit", RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f00002d)},
+        {"drop_caches", RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f00004a)},
     };
     static const struct {
         const char *name;
@@ -3137,7 +3154,8 @@ enum vfs_core_error vfs_virtual_transfer(
                     || open_file->special == VFS_VIRT_PROC_RNG_DRIVER
                     || open_file->special == VFS_VIRT_PROC_SERVICE_CTL
                     || open_file->special == VFS_VIRT_PROC_SYS_ASLR
-                    || open_file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM)
+                    || open_file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+                    || open_file->special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES)
                 && (state->sandbox[process_slot].flags & SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
                 && (state->sandbox[process_slot].promises & SANDBOX_PLEDGE_ADMIN) == 0U
             ) {
@@ -3178,6 +3196,18 @@ enum vfs_core_error vfs_virtual_transfer(
                     return VFS_CORE_OK;
                 }
                 return vfs_proc_sys_handle_vm_reclaim_write(state, process_slot, request, io, action);
+            }
+            if (
+                open_file->virt_subkind == VFS_VIRT_SUB_NONE
+                && open_file->special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES
+            ) {
+                if ((open_file->access & VFS_ACCESS_WRITE) == 0U) {
+                    vfs_prepare_result(request, VFS_RESULT_ACCESS, action);
+                    return VFS_CORE_OK;
+                }
+                return vfs_proc_sys_handle_vm_drop_caches_write(
+                    state, process_slot, request, io, action
+                );
             }
             if (
                 open_file->virt_subkind == VFS_VIRT_SUB_NONE
@@ -3224,7 +3254,8 @@ enum vfs_core_error vfs_virtual_transfer(
                 || open_file->special == VFS_VIRT_PROC_NET_CTL
                 || open_file->special == VFS_VIRT_PROC_SERVICE_CTL
                 || ((open_file->special == VFS_VIRT_PROC_SYS_ASLR
-                     || open_file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM)
+                     || open_file->special == VFS_VIRT_PROC_SYS_VM_RECLAIM
+                     || open_file->special == VFS_VIRT_PROC_SYS_VM_DROP_CACHES)
                     && (open_file->access & VFS_ACCESS_READ) == 0U))
         ) {
             vfs_prepare_result(request, VFS_RESULT_ACCESS, action);

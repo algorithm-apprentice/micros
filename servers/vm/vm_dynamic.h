@@ -197,6 +197,30 @@ struct vm_dynamic_backend {
         void *dst,
         size_t length
     );
+    enum syscall_abi_result (*pcache_load)(
+        void *context,
+        uint64_t physical_address
+    );
+    enum syscall_abi_result (*pcache_read)(
+        void *context,
+        uint64_t physical_address
+    );
+    enum syscall_abi_result (*pcache_overwrite)(
+        void *context,
+        uint64_t physical_address
+    );
+    bool (*copy_scratch_to_grant)(
+        void *context,
+        endpoint_t endpoint,
+        uint32_t grant
+    );
+    bool (*patch_scratch_from_grant)(
+        void *context,
+        endpoint_t endpoint,
+        uint32_t grant,
+        uint32_t offset_in_page,
+        uint32_t length
+    );
 };
 
 void vm_dynamic_handle_user_message(
@@ -281,6 +305,21 @@ bool vm_dynamic_cgroup_query(
 bool vm_dynamic_cgroup_reset(
     struct vm_region_store *store,
     uint8_t cgroup_id
+);
+
+bool vm_dynamic_cow_break(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context,
+    endpoint_t endpoint,
+    uint16_t process_slot,
+    uint64_t virtual_address
+);
+
+bool vm_dynamic_drop_clean_pcache(
+    struct vm_region_store *store,
+    const struct vm_dynamic_backend *backend,
+    void *context
 );
 
 #endif

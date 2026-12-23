@@ -97,6 +97,7 @@ void micros_service_main(void)
             || message.type == VM_MESSAGE_QUERY_MAPS
             || message.type == VM_MESSAGE_ASLR_CTL
             || message.type == VM_MESSAGE_SWAP_CTL
+            || message.type == VM_MESSAGE_PCACHE
         ) {
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY

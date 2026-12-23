@@ -441,8 +441,9 @@ static uint16_t alloc_object_page_node(struct vm_region_store *store)
     store->object_pages[idx].right = VM_NODE_NONE;
     store->object_pages[idx].parent = VM_NODE_NONE;
     store->object_pages[idx].phys_block = VM_NODE_NONE;
+    store->object_pages[idx].owner_obj = VM_NODE_NONE;
     store->object_pages[idx].height = 1;
-    store->object_pages[idx].in_use = 1;
+    store->object_pages[idx].in_use = VM_OBJ_PAGE_IN_USE | VM_OBJ_PAGE_CLOCK_REF;
     ++store->used_object_pages;
     return idx;
 }
@@ -471,9 +472,10 @@ uint16_t vm_shared_object_find_by_key(
     return VM_NODE_NONE;
 }
 
-bool vm_shared_object_acquire(
+bool vm_shared_object_acquire_ex(
     struct vm_region_store *store,
     uint64_t backing_key,
+    bool cached,
     uint16_t *obj_out
 )
 {
@@ -489,6 +491,9 @@ bool vm_shared_object_acquire(
                 return false;
             }
             ++store->shared_objects[idx].ref_count;
+            if (cached) {
+                store->shared_objects[idx].flags |= VM_OBJ_FLAG_CACHED;
+            }
             *obj_out = idx;
             return true;
         }
@@ -504,9 +509,74 @@ bool vm_shared_object_acquire(
     store->shared_objects[idx].page_root = VM_NODE_NONE;
     store->shared_objects[idx].next_free = VM_NODE_NONE;
     store->shared_objects[idx].in_use = 1;
+    store->shared_objects[idx].flags = (backing_key != 0U && cached) ? VM_OBJ_FLAG_CACHED : 0U;
     ++store->used_objects;
     *obj_out = idx;
     return true;
+}
+
+bool vm_shared_object_acquire(
+    struct vm_region_store *store,
+    uint64_t backing_key,
+    uint16_t *obj_out
+)
+{
+    return vm_shared_object_acquire_ex(store, backing_key, false, obj_out);
+}
+
+bool vm_shared_object_acquire_cached(
+    struct vm_region_store *store,
+    uint64_t backing_key,
+    uint16_t *obj_out
+)
+{
+    uint16_t idx;
+
+    if (store == NULL || backing_key == 0U || obj_out == NULL) {
+        return false;
+    }
+    idx = vm_shared_object_find_by_key(store, backing_key);
+    if (idx != VM_NODE_NONE) {
+        store->shared_objects[idx].flags |= VM_OBJ_FLAG_CACHED;
+        *obj_out = idx;
+        return true;
+    }
+    idx = store->free_object_head;
+    if (idx == VM_NODE_NONE) {
+        return false;
+    }
+    store->free_object_head = store->shared_objects[idx].next_free;
+    zero_bytes(&store->shared_objects[idx], sizeof(store->shared_objects[idx]));
+    store->shared_objects[idx].backing_key = backing_key;
+    store->shared_objects[idx].ref_count = 0U;
+    store->shared_objects[idx].page_root = VM_NODE_NONE;
+    store->shared_objects[idx].next_free = VM_NODE_NONE;
+    store->shared_objects[idx].in_use = 1U;
+    store->shared_objects[idx].flags = VM_OBJ_FLAG_CACHED;
+    ++store->used_objects;
+    *obj_out = idx;
+    return true;
+}
+
+void vm_shared_object_free_if_empty(
+    struct vm_region_store *store,
+    uint16_t obj_id
+)
+{
+    if (
+        store == NULL
+        || obj_id >= VM_SHARED_OBJECT_CAPACITY
+        || !store->shared_objects[obj_id].in_use
+        || store->shared_objects[obj_id].ref_count != 0U
+        || store->shared_objects[obj_id].page_count != 0U
+    ) {
+        return;
+    }
+    zero_bytes(&store->shared_objects[obj_id], sizeof(store->shared_objects[obj_id]));
+    store->shared_objects[obj_id].page_root = VM_NODE_NONE;
+    store->shared_objects[obj_id].next_free = store->free_object_head;
+    store->free_object_head = obj_id;
+    --store->used_objects;
 }
 
 bool vm_shared_object_retain(
@@ -541,7 +611,9 @@ void vm_shared_object_release(
         return;
     }
     --store->shared_objects[obj_id].ref_count;
-    if (store->shared_objects[obj_id].ref_count == 0) {
+    if (store->shared_objects[obj_id].ref_count == 0
+        && (store->shared_objects[obj_id].page_count == 0
+            || (store->shared_objects[obj_id].flags & VM_OBJ_FLAG_CACHED) == 0U)) {
         zero_bytes(&store->shared_objects[obj_id], sizeof(store->shared_objects[obj_id]));
         store->shared_objects[obj_id].page_root = VM_NODE_NONE;
         store->shared_objects[obj_id].next_free = store->free_object_head;
@@ -616,6 +688,7 @@ bool vm_object_page_insert(
     ++store->phys_blocks[phys_block].ref_count;
     store->object_pages[idx].page_index = page_index;
     store->object_pages[idx].phys_block = phys_block;
+    store->object_pages[idx].owner_obj = obj_id;
     store->object_pages[idx].parent = parent;
     if (parent == VM_NODE_NONE) {
         *root = idx;
@@ -629,14 +702,83 @@ bool vm_object_page_insert(
     return true;
 }
 
-bool vm_object_page_remove(
+bool vm_object_page_insert_pcache(
     struct vm_region_store *store,
     uint16_t obj_id,
-    uint32_t page_index
+    uint32_t page_index,
+    uint64_t physical_address,
+    uint16_t *block_out
+)
+{
+    uint16_t *root;
+    uint16_t cur;
+    uint16_t parent = VM_NODE_NONE;
+    uint16_t idx;
+    uint16_t b_idx;
+
+    if (
+        store == NULL
+        || obj_id >= VM_SHARED_OBJECT_CAPACITY
+        || !store->shared_objects[obj_id].in_use
+        || physical_address == 0U
+        || (physical_address & (VM_DYNAMIC_PAGE_SIZE - 1U)) != 0U
+    ) {
+        return false;
+    }
+    root = &store->shared_objects[obj_id].page_root;
+    cur = *root;
+    while (cur != VM_NODE_NONE) {
+        parent = cur;
+        if (page_index == store->object_pages[cur].page_index) {
+            return false;
+        }
+        cur = page_index < store->object_pages[cur].page_index
+            ? store->object_pages[cur].left : store->object_pages[cur].right;
+    }
+    if (store->free_block_head == VM_NODE_NONE || store->free_object_page_head == VM_NODE_NONE) {
+        return false;
+    }
+    b_idx = alloc_phys_block(store, physical_address);
+    if (b_idx == VM_NODE_NONE) {
+        return false;
+    }
+    store->phys_blocks[b_idx].flags = VM_PHYS_BLOCK_SHARED_RW;
+    idx = alloc_object_page_node(store);
+    if (idx == VM_NODE_NONE) {
+        free_phys_block(store, b_idx);
+        return false;
+    }
+    store->object_pages[idx].page_index = page_index;
+    store->object_pages[idx].phys_block = b_idx;
+    store->object_pages[idx].owner_obj = obj_id;
+    store->object_pages[idx].parent = parent;
+    if (parent == VM_NODE_NONE) {
+        *root = idx;
+    } else if (page_index < store->object_pages[parent].page_index) {
+        store->object_pages[parent].left = idx;
+    } else {
+        store->object_pages[parent].right = idx;
+    }
+    objp_rebalance_up(store->object_pages, root, parent);
+    ++store->shared_objects[obj_id].page_count;
+    if (block_out != NULL) {
+        *block_out = b_idx;
+    }
+    return true;
+}
+
+bool vm_object_page_remove_ex(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t page_index,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
 )
 {
     uint16_t idx = vm_object_page_find(store, obj_id, page_index);
     uint16_t b_idx;
+    uint64_t pa = 0U;
+    bool freed = false;
 
     if (idx == VM_NODE_NONE || store->shared_objects[obj_id].page_count == 0) {
         return false;
@@ -646,12 +788,66 @@ bool vm_object_page_remove(
     free_object_page_node(store, idx);
     --store->shared_objects[obj_id].page_count;
     if (b_idx < VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[b_idx].ref_count > 0) {
+        pa = store->phys_blocks[b_idx].physical_address;
         --store->phys_blocks[b_idx].ref_count;
         if (store->phys_blocks[b_idx].ref_count == 0) {
             free_phys_block(store, b_idx);
+            freed = true;
         }
     }
+    if (freed_physical_out != NULL) {
+        *freed_physical_out = pa;
+    }
+    if (phys_block_freed_out != NULL) {
+        *phys_block_freed_out = freed;
+    }
     return true;
+}
+
+bool vm_object_page_remove(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t page_index
+)
+{
+    return vm_object_page_remove_ex(store, obj_id, page_index, NULL, NULL);
+}
+
+bool vm_object_page_pop_ge(
+    struct vm_region_store *store,
+    uint16_t obj_id,
+    uint32_t min_page_index,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+)
+{
+    uint16_t cur;
+    uint16_t best = VM_NODE_NONE;
+
+    if (
+        store == NULL
+        || obj_id >= VM_SHARED_OBJECT_CAPACITY
+        || !store->shared_objects[obj_id].in_use
+        || store->shared_objects[obj_id].page_root == VM_NODE_NONE
+    ) {
+        return false;
+    }
+    cur = store->shared_objects[obj_id].page_root;
+    while (cur != VM_NODE_NONE) {
+        if (store->object_pages[cur].page_index >= min_page_index) {
+            best = cur;
+            cur = store->object_pages[cur].left;
+        } else {
+            cur = store->object_pages[cur].right;
+        }
+    }
+    if (best == VM_NODE_NONE) {
+        return false;
+    }
+    return vm_object_page_remove_ex(
+        store, obj_id, store->object_pages[best].page_index,
+        freed_physical_out, phys_block_freed_out
+    );
 }
 
 bool vm_object_page_pop_first(
@@ -681,9 +877,9 @@ bool vm_object_page_pop_first(
     free_object_page_node(store, idx);
     --store->shared_objects[obj_id].page_count;
     if (b_idx < VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[b_idx].ref_count > 0) {
+        pa = store->phys_blocks[b_idx].physical_address;
         --store->phys_blocks[b_idx].ref_count;
         if (store->phys_blocks[b_idx].ref_count == 0) {
-            pa = store->phys_blocks[b_idx].physical_address;
             free_phys_block(store, b_idx);
             freed = true;
         }
@@ -1398,7 +1594,7 @@ bool vm_page_cow_replace(
         || new_physical_address == 0
         || (new_physical_address & (VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
         || !vm_prot_is_valid(new_prot)
-        || (new_prot & VM_PROT_WRITE) == 0
+        || new_prot == VM_PROT_NONE
     ) {
         return false;
     }
@@ -1408,14 +1604,17 @@ bool vm_page_cow_replace(
         return false;
     }
     old_block = &store->phys_blocks[old_block_idx];
-    if ((old_block->flags & VM_PHYS_BLOCK_KERNEL_SHARED) == 0 || old_block->ref_count == 0) {
+    if (
+        (old_block->flags & (VM_PHYS_BLOCK_KERNEL_SHARED | VM_PHYS_BLOCK_SHARED_RW)) == 0
+        || old_block->ref_count == 0
+    ) {
         return false;
     }
     if (new_physical_address == old_block->physical_address) {
         if (old_block->ref_count != 1) {
             return false;
         }
-        old_block->flags &= ~VM_PHYS_BLOCK_KERNEL_SHARED;
+        old_block->flags &= ~(VM_PHYS_BLOCK_KERNEL_SHARED | VM_PHYS_BLOCK_SHARED_RW);
         return vm_page_set_state(store, process_slot, node, new_prot, true);
     }
     if (old_block->ref_count < 2 || vm_block_free_count(store) == 0) {
@@ -1934,6 +2133,7 @@ static bool check_region_node(
 struct obj_page_validate_ctx {
     const struct vm_region_store *store;
     uint16_t *block_refs;
+    uint16_t expected_obj;
 };
 
 static bool check_object_page_node(
@@ -1947,7 +2147,10 @@ static bool check_object_page_node(
 
     (void)prev;
     if (
-        node->phys_block >= VM_PHYS_BLOCK_CAPACITY
+        (node->in_use & VM_OBJ_PAGE_IN_USE) == 0U
+        || (node->in_use & ~(VM_OBJ_PAGE_IN_USE | VM_OBJ_PAGE_CLOCK_REF)) != 0U
+        || node->owner_obj != octx->expected_obj
+        || node->phys_block >= VM_PHYS_BLOCK_CAPACITY
         || store->phys_blocks[node->phys_block].ref_count == 0
         || (store->phys_blocks[node->phys_block].flags & VM_PHYS_BLOCK_SHARED_RW) == 0
         || (store->phys_blocks[node->phys_block].flags & VM_PHYS_BLOCK_KERNEL_SHARED) != 0
@@ -2110,10 +2313,13 @@ bool vm_region_store_validate(const struct vm_region_store *store)
     }
     for (size_t i = 0; i < VM_SHARED_OBJECT_CAPACITY; ++i) {
         const struct vm_shared_object *obj = &store->shared_objects[i];
-        struct obj_page_validate_ctx octx = {store, block_refs};
+        struct obj_page_validate_ctx octx = {store, block_refs, (uint16_t)i};
 
         if (obj->in_use) {
-            if (obj->ref_count == 0 || obj->ref_count != obj_refs[i]) {
+            bool is_cached = (obj->flags & VM_OBJ_FLAG_CACHED) != 0U && obj->backing_key != 0U;
+
+            if ((!is_cached && obj->ref_count == 0) || obj->ref_count != obj_refs[i]
+                || (is_cached && obj->ref_count == 0 && obj->page_count == 0)) {
                 return false;
             }
             if (!objp_validate_tree(

@@ -747,9 +747,14 @@ static __attribute__((noinline)) void test_ptrace_syscall_and_poketext(void)
         || errno != EIO) {
         fail_step(117);
     }
+    /* ADR-0279 (M28): PTRACE_POKETEXT on a COW-shared R+X page breaks COW via PM -> VM
+     * VM_CONTROL_COW_BREAK, isolating the tracee without corrupting the parent's page! */
     errno = 0;
-    if (ptrace(PTRACE_POKETEXT, pid, shared_rx, (void *)(uintptr_t)0) != -1 || errno != EIO) {
+    if (ptrace(PTRACE_POKETEXT, pid, shared_rx, (void *)(uintptr_t)UINT64_C(0x0000000000009002)) != 0) {
         fail_step(1171);
+    }
+    if (*(const volatile uint32_t *)shared_rx != UINT32_C(0x00008067)) {
+        fail_step(1172);
     }
     /* Plant 2-byte compressed RISC-V c.ebreak (0x9002) at poketext_target entry! */
     patched_word = (orig_word & ~UINT64_C(0xffff)) | UINT64_C(0x9002);

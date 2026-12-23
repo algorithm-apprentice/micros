@@ -566,9 +566,11 @@ enum vfs_core_error vfs_create_backend_grant(
     } else {
         bool is_async_page = false;
 
-        if (endpoint == state->ramfs_endpoint && state->mfs_root) {
+        if ((endpoint == state->ramfs_endpoint || endpoint == state->vm_endpoint)
+            && state->mfs_root) {
             for (uint8_t s = 0U; s < VFS_ASYNC_MFS_SLOTS; ++s) {
-                if (local == state->async_pages[s]) {
+                if (local >= state->async_pages[s]
+                    && local < state->async_pages[s] + VFS_TRANSFER_MAX) {
                     is_async_page = true;
                     owner_valid = (state->async_buf_in_use_mask & (uint8_t)(1U << s)) != 0U;
                     break;

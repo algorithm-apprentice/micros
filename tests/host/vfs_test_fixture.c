@@ -28,11 +28,13 @@ static bool fixture_vm_authorize_shared(
     void *context,
     endpoint_t caller,
     uint64_t backing_key,
-    uint32_t max_prot
+    uint32_t max_prot,
+    uint32_t auth_flags
 )
 {
     struct vfs_test_fixture *fixture = context;
 
+    (void)auth_flags;
     if (fixture == NULL || fixture->fail_vm_authorize) {
         return false;
     }

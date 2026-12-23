@@ -94,6 +94,19 @@ static enum vm_service_error vm_server_sync_cgroup_wrapper(
     );
 }
 
+static enum vm_service_error vm_server_cow_break_wrapper(
+    void *context, endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    enum vm_control_result *result
+)
+{
+    struct vm_service *service = context;
+
+    return vm_dynamic_runtime_cow_break(
+        service, target_endpoint, virtual_address, result
+    );
+}
+
 bool vm_server_configure_control(struct vm_server_context *context)
 {
     struct vm_service_bindings bindings = {0};
@@ -154,6 +167,7 @@ bool vm_server_serve_control(
     backend.sync_rlimit = vm_server_sync_rlimit_wrapper;
     backend.sync_sandbox = vm_server_sync_sandbox_wrapper;
     backend.sync_cgroup = vm_server_sync_cgroup_wrapper;
+    backend.cow_break = vm_server_cow_break_wrapper;
 
     if (
         context->control_mode != VM_SERVER_CONTROL_READY

@@ -138,6 +138,20 @@ static enum vfs_core_error release_process_owned_state(
     );
     vfs_sandbox_clear_process(state, process_slot);
     vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    /* When the last user process (PID 1) exits, release clean page cache frames for baseline. */
+    {
+        bool any_active = false;
+
+        for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+            if (state->processes[i].state == VFS_PROCESS_ACTIVE) {
+                any_active = true;
+                break;
+            }
+        }
+        if (!any_active) {
+            vfs_pcache_drop_clean(state, io);
+        }
+    }
     /* Removing a large waiting write may make the next write ready. Check
      * after closing descriptors, including any read end owned by the exiter. */
     if (pty != 0 && vfs_pty_wake(state, pty, io) != VFS_CORE_OK) {

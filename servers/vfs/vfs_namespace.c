@@ -866,6 +866,10 @@ static enum vfs_core_error publish_open_target(
             state, process_slot, vnode_slot, target_mid, request, io, action
         );
     }
+    if (created) {
+        /* Guard against inode number reuse on ext2/MFS after prior unlink. */
+        vfs_pcache_invalidate(state, io, state->vnodes[vnode_slot].node, 0U);
+    }
     if (
         !created
         && (request->open_flags & VFS_OPEN_TRUNC) != 0

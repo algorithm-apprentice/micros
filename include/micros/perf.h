@@ -20,7 +20,7 @@ enum {
     PERF_SAMPLE_BATCH_SIZE = 1312,
     PERF_CONTROL_REQ_SIZE = 32,
     VM_STATS_VERSION = 1,
-    VM_STATS_SNAPSHOT_SIZE = 224,
+    VM_STATS_SNAPSHOT_SIZE = 264,
 };
 
 #define PERF_SAMPLE_USER UINT32_C(0x00000001)
@@ -179,6 +179,11 @@ struct vm_stats_snapshot {
     uint64_t clock_minor_faults;
     uint64_t mlocked_pages;
     uint64_t oom_kills;
+    uint64_t pcache_pages;
+    uint64_t pcache_hits;
+    uint64_t pcache_misses;
+    uint64_t pcache_reclaims;
+    uint64_t pcache_invalidations;
 };
 
 _Static_assert(
