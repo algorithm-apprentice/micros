@@ -152,13 +152,8 @@ struct vm_server_context {
 #if defined(MICROS_TEST_VM_COMMAND_COUNTS)
     struct vm01_work_capture work;
 #endif
-#if !defined(MICROS_PM_SERVICE_TEST) \
-    && !defined(VM_TTY_HANDOFF_TEST) \
-    && !defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
+#if !defined(MICROS_PM_SERVICE_TEST) && !defined(VM_TTY_HANDOFF_TEST)
     uint8_t grant_buffer[VM_HANDOFF_TEST_DATA_SIZE];
-#endif
-#ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
-    struct vm_load_begin_result scratch_begin_result;
 #endif
 #ifdef VM_TTY_HANDOFF_TEST
     struct vm_tty_mapping_descriptor tty_mapping;
@@ -196,9 +191,6 @@ bool vm_server_serve_probe(struct vm_server_context *context);
 #endif
 #ifdef VM_TTY_HANDOFF_TEST
 bool vm_server_map_tty_uart(struct vm_server_context *context);
-#endif
-#ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
-_Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *context);
 #endif
 #ifdef MICROS_PM_SERVICE_TEST
 bool pm_test_serve_request(

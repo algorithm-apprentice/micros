@@ -273,6 +273,7 @@ static bool configuration_is_exact(
 
 _Noreturn void bootstrap_test_launch(void)
 {
+    bootstrap_runtime_launch(&runtime_config);
 }
 
 _Noreturn void bootstrap_test_handle_trap(

@@ -465,10 +465,10 @@ The implementation adds these responsibility owners:
 | `kernel/diagnostic/diagnostic_history.c` | The single history object, handoff cursor and pending producer flag |
 | `kernel/diagnostic/diagnostic_control_core.h` and `.c` | Portable exact reader tuple, three-page plan and copy-commit checks |
 | `kernel/diagnostic/diagnostic_control.c` | One reader binding, existing translation/TTY authority adaptation, copyout and safe-boundary notification |
-| `kernel/diagnostic/panic_history.c` | Read-only bounded terminal history formatting |
+| `kernel/diagnostic/panic.c` (`diagnostic_panic_report`) | Read-only bounded terminal history formatting |
 | `servers/tty/tty_diagnostic.h` and `.c` | Explicit consumer-state representation, cursor/spool transitions and ordinary terminal admission |
 
-The eight new kernel files join the existing diagnostic directory through
+The seven new kernel files join the existing diagnostic directory through
 one explicit membership extension. They are new implementation owners, not
 fictitious members with regenerated historical hashes. Keep all 373 old
 directory entries, old path/mode/include identities, directories and
@@ -923,7 +923,6 @@ kernel/diagnostic/diagnostic_history.c
 kernel/diagnostic/diagnostic_control_core.h
 kernel/diagnostic/diagnostic_control_core.c
 kernel/diagnostic/diagnostic_control.c
-kernel/diagnostic/panic_history.c
 servers/tty/tty_diagnostic.h
 servers/tty/tty_diagnostic.c
 ```
