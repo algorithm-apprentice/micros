@@ -158,11 +158,7 @@ static enum vfs_core_error cred_apply_backend_setattr_ex(
         struct vfs_vnode *vnode = &state->vnodes[vnode_slot];
 
         if ((attr_mask & RAMFS_SETATTR_MODE) != 0) {
-            if (vfs_node_is_vfat(state, node_handle) && resp.mode != 0U) {
-                vnode->mode = resp.mode;
-            } else {
-                vnode->mode = (vnode->mode & RAMFS_MODE_TYPE_MASK) | new_mode_bits;
-            }
+            vnode->mode = (vnode->mode & RAMFS_MODE_TYPE_MASK) | new_mode_bits;
         }
         if ((attr_mask & RAMFS_SETATTR_UID) != 0) {
             vnode->uid = new_uid;

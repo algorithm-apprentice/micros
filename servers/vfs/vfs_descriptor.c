@@ -404,14 +404,6 @@ static enum vfs_result stat_file(
                 return meta_res;
             }
             nlink = meta.count;
-            if (file->kind == VFS_OBJECT_RAMFS && vfs_node_is_9p(state, backend_node)) {
-                const struct vfs_vnode *refreshed = &state->vnodes[file->vnode - 1];
-
-                action->mode = refreshed->mode;
-                action->transferred_count = refreshed->size;
-                action->uid = refreshed->uid;
-                action->gid = refreshed->gid;
-            }
         }
         uint32_t stat_dev = 0U;
 
@@ -581,23 +573,6 @@ static enum vfs_result fsync_file(
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             }
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-            if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
-                return vfs_9p_fsync(
-                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
-                );
-            }
-            if (state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT) {
-                return vfs_vfat_fsync(
-                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
-                );
-            }
-            if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
-                return vfs_ext2_fsync(
-                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
-                );
-            }
-#endif
         }
         return VFS_RESULT_OK;
     }

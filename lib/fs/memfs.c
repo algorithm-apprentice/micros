@@ -1204,6 +1204,10 @@ void memfs_handle_request(
         resp->status = USERFS_OK;
         return;
 
+    case USERFS_OP_MKFIFO:
+        resp->status = USERFS_ERR_NOSYS;
+        return;
+
     case USERFS_OP_NONE:
     case USERFS_DRV_OP_REGISTER:
     case USERFS_DRV_OP_DETACH_LU:

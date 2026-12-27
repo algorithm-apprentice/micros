@@ -14,7 +14,7 @@ ordering, and the milestone exit criteria below control completion.
 ## Current status
 
 Milestones 0 through 28 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
-(Phases S0-S4c across `kernel/` and `servers/`) and Phase P0 of
+(Phases S0-S4c across `kernel/` and `servers/`) and Phases P0-P1 of
 [ADR-0280](adr/0280-occams-razor-simplification-program.md) are **complete**
 and verified by `129` host ASan/UBSan CTests, `tools/check_docs.py` (`280`
 ADRs), `tools/check_posix_conformance.py` (`26` pure-POSIX targets),

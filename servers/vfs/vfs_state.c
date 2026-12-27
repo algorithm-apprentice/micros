@@ -419,13 +419,8 @@ uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
 
         if (mid > 0U && mid < VFS_MOUNT_CAPACITY) {
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2
                 || state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
                 return MFS_FILE_SIZE_MAX;
-            }
-            if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
-                return UINT64_C(0x40000000);
             }
         }
         return (uint64_t)VFS_TMPFS_DIRECT_BLOCKS * VFS_TRANSFER_MAX;
@@ -450,10 +445,7 @@ uint64_t vfs_node_directory_end(const struct vfs_state *state, uint64_t node)
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_MFS_BLK) {
                 return MFS_DIRECTORY_SLOTS_MAX;
             }
-            if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2
-                || state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
+            if (state->mounts[mid].kind == VFS_MOUNT_KIND_USERFS) {
                 return UINT64_C(0xffffffff);
             }
         }
@@ -2034,20 +2026,6 @@ static enum vfs_core_error validate_state_core(
                 state->mfs_vols,
                 sizeof(state->mfs_vols)
             )
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-            || !vfs_bytes_are_zero(
-                state->p9_vols,
-                sizeof(state->p9_vols)
-            )
-            || !vfs_bytes_are_zero(
-                state->vfat_vols,
-                sizeof(state->vfat_vols)
-            )
-            || !vfs_bytes_are_zero(
-                state->ext2_vols,
-                sizeof(state->ext2_vols)
-            )
-#endif
             || !vfs_bytes_are_zero(
                 state->vdisks,
                 sizeof(state->vdisks)

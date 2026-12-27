@@ -2735,6 +2735,7 @@ void vfat_fs_handle_request(
     case USERFS_OP_SYMLINK:
     case USERFS_OP_READLINK:
     case USERFS_OP_LINK:
+    case USERFS_OP_MKFIFO:
         resp->status = USERFS_ERR_NOSYS;
         return;
 
@@ -2745,4 +2746,50 @@ void vfat_fs_handle_request(
         resp->status = USERFS_ERR_NOSYS;
         return;
     }
+}
+
+bool vfat_fs_set_readonly(
+    struct vfat_fs_state *fs,
+    const struct vfat_fs_io *io,
+    bool readonly
+)
+{
+    if (fs == NULL || !fs->initialized || io == NULL) {
+        return false;
+    }
+    if (!readonly && io->write_bytes == NULL) {
+        return false;
+    }
+    if (readonly && !fs->readonly) {
+        if (vf_flush_fsinfo(fs, io) != USERFS_OK) {
+            return false;
+        }
+        if (io->sync_all != NULL && !io->sync_all(io->ctx)) {
+            return false;
+        }
+    }
+    fs->readonly = readonly;
+    return true;
+}
+
+bool vfat_fs_unmount(
+    struct vfat_fs_state *fs,
+    const struct vfat_fs_io *io
+)
+{
+    bool ok = true;
+
+    if (fs == NULL || !fs->initialized) {
+        return true;
+    }
+    if (!fs->readonly && io != NULL) {
+        if (vf_flush_fsinfo(fs, io) != USERFS_OK) {
+            ok = false;
+        }
+        if (io->sync_all != NULL && !io->sync_all(io->ctx)) {
+            ok = false;
+        }
+    }
+    vf_zero(fs, sizeof(*fs));
+    return ok;
 }

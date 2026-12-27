@@ -1,6 +1,7 @@
 #include "lib/fs/ext2_fs.h"
 
 #include "micros/ramfs.h"
+#include "micros/vfs.h"
 
 static void e2_zero(void *dst, size_t len)
 {
@@ -182,6 +183,7 @@ static bool e2_wr_bgd(const struct ext2_fs_state *fs, const struct ext2_fs_io *i
     if (fs->readonly || grp >= fs->sb.group_count || io->write_bytes == NULL) {
         return false;
     }
+    e2_zero(raw, sizeof(raw));
     ext2_encode_bgd(raw, bgd);
     off = (uint64_t)fs->sb.bgdt_first_block * (uint64_t)fs->sb.block_size
         + (uint64_t)grp * EXT2_BGD_SIZE;
@@ -1319,8 +1321,85 @@ bool ext2_fs_mount(
     if (!e2_rd_inode(fs, io, EXT2_ROOT_INO, &fs->ino0) || !e2_is_dir(&fs->ino0)) {
         return false;
     }
+    fs->had_error = (fs->sb.state & EXT2_ERROR_FS) != 0U;
+    if (!fs->readonly && io->write_bytes != NULL) {
+        fs->sb.state &= (uint16_t)~EXT2_VALID_FS;
+        if (fs->sb.mnt_count < UINT16_MAX) {
+            ++fs->sb.mnt_count;
+        }
+        fs->sb.mtime = 1700000000U;
+        if (!e2_flush_super(fs, io)) {
+            return false;
+        }
+    }
     fs->initialized = true;
     return true;
+}
+
+bool ext2_fs_set_readonly(
+    struct ext2_fs_state *fs,
+    const struct ext2_fs_io *io,
+    bool readonly
+)
+{
+    if (fs == NULL || !fs->initialized || io == NULL) {
+        return false;
+    }
+    if (!readonly && (fs->sb.has_unknown_ro_compat || io->write_bytes == NULL)) {
+        return false;
+    }
+    if (readonly && !fs->readonly) {
+        if (!fs->had_error) {
+            fs->sb.state |= EXT2_VALID_FS;
+        } else {
+            fs->sb.state = (uint16_t)((fs->sb.state & ~EXT2_VALID_FS) | EXT2_ERROR_FS);
+        }
+        if (!e2_flush_super(fs, io)) {
+            return false;
+        }
+        if (io->sync_all != NULL && !io->sync_all(io->ctx)) {
+            return false;
+        }
+        fs->readonly = true;
+        return true;
+    }
+    if (!readonly && fs->readonly) {
+        fs->readonly = false;
+        fs->sb.state &= (uint16_t)~EXT2_VALID_FS;
+        if (!e2_flush_super(fs, io)) {
+            fs->readonly = true;
+            return false;
+        }
+        return true;
+    }
+    return true;
+}
+
+bool ext2_fs_unmount(
+    struct ext2_fs_state *fs,
+    const struct ext2_fs_io *io
+)
+{
+    bool ok = true;
+
+    if (fs == NULL || !fs->initialized) {
+        return true;
+    }
+    if (!fs->readonly && io != NULL && io->write_bytes != NULL) {
+        if (!fs->had_error) {
+            fs->sb.state |= EXT2_VALID_FS;
+        } else {
+            fs->sb.state = (uint16_t)((fs->sb.state & ~EXT2_VALID_FS) | EXT2_ERROR_FS);
+        }
+        if (!e2_flush_super(fs, io)) {
+            ok = false;
+        }
+        if (io->sync_all != NULL && !io->sync_all(io->ctx)) {
+            ok = false;
+        }
+    }
+    e2_zero(fs, sizeof(*fs));
+    return ok;
 }
 
 void ext2_fs_handle_request(
@@ -1662,7 +1741,7 @@ void ext2_fs_handle_request(
                     resp->status = USERFS_ERR_IO;
                     return;
                 }
-                if (e_ino != 0U && nlen > 0U && nlen < USERFS_DIRENT_NAME_MAX
+                if (e_ino != 0U && nlen > 0U && (size_t)nlen < USERFS_DIRENT_NAME_MAX
                     && 8U + (uint32_t)nlen <= (uint32_t)rec_len) {
                     struct userfs_dirent de;
 
@@ -2297,6 +2376,62 @@ void ext2_fs_handle_request(
         resp->f_namemax = USERFS_DIRENT_NAME_MAX - 1U;
         resp->status = USERFS_OK;
         return;
+
+    case USERFS_OP_MKFIFO: {
+        if (fs->readonly) {
+            resp->status = USERFS_ERR_ROFS;
+            return;
+        }
+        rc = e2_resolve_parent(fs, io, req->path, req->uid, req->gid, &pino, &leaf, &leaf_len);
+        if (rc != USERFS_OK) {
+            resp->status = rc;
+            return;
+        }
+        if (leaf_len == 0U || e2_is_dot_or_dotdot(leaf, leaf_len)
+            || !e2_rd_inode(fs, io, pino, &fs->ino1)) {
+            resp->status = USERFS_ERR_EXIST;
+            return;
+        }
+        if (!e2_perm_ok(req->uid, req->gid, &fs->ino1, 3U)) {
+            resp->status = USERFS_ERR_ACCESS;
+            return;
+        }
+        if (e2_dir_lookup(fs, io, &fs->ino1, leaf, leaf_len, &ino) == USERFS_OK) {
+            resp->status = USERFS_ERR_EXIST;
+            return;
+        }
+        ino = e2_alloc_inode(fs, io, false);
+        if (ino == 0U) {
+            resp->status = USERFS_ERR_NOSPC;
+            return;
+        }
+        e2_zero(&fs->ino0, sizeof(fs->ino0));
+        fs->ino0.mode = (uint16_t)(VFS_MODE_FIFO | (req->mode & 0777U));
+        fs->ino0.uid = req->uid;
+        fs->ino0.gid = req->gid;
+        fs->ino0.links_count = 1U;
+        fs->ino0.atime = 1700000000U;
+        fs->ino0.ctime = 1700000000U;
+        fs->ino0.mtime = 1700000000U;
+        fs->ino0.generation = 1U;
+        if (!e2_wr_inode(fs, io, ino, &fs->ino0)) {
+            e2_free_inode(fs, io, ino, false);
+            resp->status = USERFS_ERR_IO;
+            return;
+        }
+        rc = e2_dir_add(fs, io, pino, &fs->ino1, ino, fs->ino0.mode, leaf, leaf_len);
+        if (rc != USERFS_OK) {
+            e2_free_inode(fs, io, ino, false);
+            resp->status = rc;
+            return;
+        }
+        fs->ino1.mtime = 1700000000U;
+        fs->ino1.ctime = 1700000000U;
+        (void)e2_wr_inode(fs, io, pino, &fs->ino1);
+        e2_fill_stat(ino, &fs->ino0, resp);
+        resp->status = USERFS_OK;
+        return;
+    }
 
     case USERFS_OP_FSYNC:
         if (io->sync_all != NULL && !io->sync_all(io->ctx)) {

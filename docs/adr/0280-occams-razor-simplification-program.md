@@ -68,11 +68,16 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
   - Sync `docs/roadmap.md`, `docs/development/building.md`,
     `docs/development/ai-native-workflow.md`, and `docs/testing-strategy.md`
     with Milestone 28 and direct-workflow validation.
-- **Phase P1 (Single-Source-of-Truth Filesystems)**:
-  - Eliminate built-in `servers/vfs/vfs_{ext2,vfat,9p}.c` and the
-    `MICROS_VFS_BUILTIN_SECONDARY_FS` dual-build split after migrating affected
-    host/QEMU checks onto `lib/fs/` and `/sbin/{ext2fsd,vfatd,p9fsd}`.
-  - Unify `servers/mfs/ext2_root.c` onto the single `lib/fs/ext2_fs.c` engine.
+- **Phase P1 (Single-Source-of-Truth Secondary Filesystems)**:
+  - Delete duplicated built-in `servers/vfs/vfs_{ext2,vfat,9p}.c` (`7,216` LOC)
+    and `VFS_MOUNT_KIND_{EXT2,VFAT,9P}`, routing minimal RAMFS/host test builds
+    (`MICROS_VFS_BUILTIN_SECONDARY_FS=1`) through a thin synchronous `USERFS`
+    bridge (`servers/vfs/vfs_builtin_fs.c`) directly over the single-source-of-truth
+    `lib/fs/{ext2_fs,vfat_fs,p9_fs}.c` engines (zero bytes in `FULL_OS`).
+  - Retain `servers/mfs/ext2_root.c` as the specialized root-FS server sharing
+    `lib/fs/ext2.c` codecs, because its O(1) 512-slot LRU block cache,
+    triple-indirect files, open-then-unlink `open_table`, and VM swap pinning
+    are essential root-FS complexity that must not bloat stateless `ext2_fs.c`.
 - **Phase P2 (Microkernel TCB Slimming & Preset Convergence)**:
   - Exclude whole-table `*_validation.c` / `*_validate.c` scanners from
     production `micros` kernel builds (retaining them in host ASan/UBSan and

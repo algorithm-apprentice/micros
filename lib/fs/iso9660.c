@@ -713,6 +713,7 @@ void iso9660_handle_request(
 
     case USERFS_OP_WRITE:
     case USERFS_OP_MKDIR:
+    case USERFS_OP_MKFIFO:
     case USERFS_OP_UNLINK:
     case USERFS_OP_RMDIR:
     case USERFS_OP_RENAME:

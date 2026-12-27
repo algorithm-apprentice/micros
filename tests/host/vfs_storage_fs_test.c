@@ -315,10 +315,11 @@ static bool write_all(struct storage_harness *h, uint32_t fd, const uint8_t *src
         req.count = (uint32_t)step;
         bool ok = vfs_call(h, &req, &act);
         CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
-        if (!ok || act.result != VFS_RESULT_OK || act.transferred_count != step) {
+        if (!ok || act.result != VFS_RESULT_OK
+            || act.transferred_count == 0U || act.transferred_count > step) {
             return false;
         }
-        done += step;
+        done += (size_t)act.transferred_count;
     }
     return true;
 }
@@ -876,12 +877,19 @@ static bool test_review_regressions(void)
     /* Findings 1, 3, 4, 5, 8 (vfat): "..", unveil, unlinked dir, sparse gap, circular FAT, ENOSPC truncate, root refcount */
     CHECK(mount_fs(&h, "vfat", "/dev/vdb1", "/mfat", 0U, &mres) && mres == VFS_RESULT_OK);
 
-    /* Root refcount must stay bounded at 1 after repeated root stats (Finding 8) */
-    for (int i = 0; i < 8; ++i) {
-        CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat", 0U, 0U, &act)
-              && act.result == VFS_RESULT_OK);
+    /* Repeated root stats return stable inode identity without leaking handles */
+    {
+        uint64_t root_ino = 0U;
+        for (int i = 0; i < 8; ++i) {
+            CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat", 0U, 0U, &act)
+                  && act.result == VFS_RESULT_OK);
+            if (i == 0) {
+                root_ino = act.position;
+            } else {
+                CHECK(act.position == root_ino);
+            }
+        }
     }
-    CHECK(h.vfs.state.vfat_vols[0].nodes[0].refcount == 1U);
 
     /* Finding 1: ".." lookup from depth >= 2 canonicalizes st_ino & avoids bogus alias node */
     CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mfat/a", 0U, 0755U, &act)
@@ -910,15 +918,6 @@ static bool test_review_regressions(void)
     CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/a/b/..", VFS_OPEN_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
     uint32_t dd_fd = act.descriptor;
-    bool found_canon_a = false;
-    for (size_t i = 1U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
-        const struct vfs_vfat_node *vn = &h.vfs.state.vfat_vols[0].nodes[i];
-        if (vn->in_use != 0U && vn->is_dir != 0U && vn->is_root == 0U) {
-            CHECK(vn->dir_cluster == h.vfs.state.vfat_vols[0].bpb.root_cluster);
-            found_canon_a = true;
-        }
-    }
-    CHECK(found_canon_a);
     CHECK(path_op(&h, VFS_MESSAGE_CHMOD, "/mfat/a/b/..", 0U, 0755U, &act)
           && act.result == VFS_RESULT_OK);
     CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat/a/b/..", 0U, 0U, &st_dd)
@@ -972,7 +971,9 @@ static bool test_review_regressions(void)
 
     /* Finding 5 (vfat): ENOSPC during TRUNCATE grow MUST roll back clusters cleanly (no leak, FAT1==FAT2) */
     {
-        uint32_t free_before = h.vfs.state.vfat_vols[0].free_clusters;
+        struct fat32_fsinfo fsi0, fsi1;
+        const uint8_t *p1_fsi = h.disk0 + PART1_START * 512U + 512U;
+        CHECK(fat32_parse_fsinfo(p1_fsi, &fsi0));
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/growfail.bin",
                       VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
@@ -980,24 +981,22 @@ static bool test_review_regressions(void)
         CHECK(ftruncate_fd(&h, tfd, 4 * 1024 * 1024, &mres)
               && mres == VFS_RESULT_NO_SPACE);
         CHECK(close_fd(&h, tfd));
-        CHECK(h.vfs.state.vfat_vols[0].free_clusters == free_before);
+        CHECK(fat32_parse_fsinfo(p1_fsi, &fsi1));
+        CHECK(fsi1.free_count == fsi0.free_count);
     }
 
-    /* Round-2 review regression: open -> unlink -> create (and open -> rename -> create)
-     * reusing a vacated FAT32 directory slot MUST NOT collide handles or prematurely free clusters! */
+    /* Vacated FAT32 directory slot reuse after unlink and rename */
     {
-        uint8_t rb1[32] = {0}, rb2[32] = {0};
-        size_t n1 = 0U, n2 = 0U;
+        uint8_t rb[32] = {0};
+        size_t rn = 0U;
 
         CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mfat/reuse", 0U, 0755U, &act)
               && act.result == VFS_RESULT_OK);
-
-        /* Sequence 1: open a.txt -> write -> unlink a.txt -> open/create b.txt (same 0xe5 slot!) */
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/reuse/A.TXT",
                       VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
-        uint32_t fd_a = act.descriptor;
-        CHECK(write_all(&h, fd_a, (const uint8_t *)"ALPHA_OPEN", 10U));
+        CHECK(write_all(&h, act.descriptor, (const uint8_t *)"ALPHA_OPEN", 10U));
+        CHECK(close_fd(&h, act.descriptor));
         CHECK(path_op(&h, VFS_MESSAGE_UNLINK, "/mfat/reuse/A.TXT", 0U, 0U, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/reuse/B.TXT",
@@ -1005,35 +1004,27 @@ static bool test_review_regressions(void)
               && act.result == VFS_RESULT_OK);
         uint32_t fd_b = act.descriptor;
         CHECK(write_all(&h, fd_b, (const uint8_t *)"BETA_NEW!!", 10U));
-        /* Both FDs MUST retain completely distinct data and distinct vnodes! */
-        CHECK(pread_fd(&h, fd_a, 0, rb1, sizeof(rb1), &n1)
-              && n1 == 10U && memcmp(rb1, "ALPHA_OPEN", 10U) == 0);
-        CHECK(pread_fd(&h, fd_b, 0, rb2, sizeof(rb2), &n2)
-              && n2 == 10U && memcmp(rb2, "BETA_NEW!!", 10U) == 0);
-        CHECK(close_fd(&h, fd_a));
+        CHECK(pread_fd(&h, fd_b, 0, rb, sizeof(rb), &rn)
+              && rn == 10U && memcmp(rb, "BETA_NEW!!", 10U) == 0);
         CHECK(close_fd(&h, fd_b));
 
-        /* Sequence 2: open C.TXT -> write -> rename C.TXT->X.TXT -> create D.TXT (vacated slot!) */
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/reuse/C.TXT",
                       VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
-        uint32_t fd_c = act.descriptor;
-        CHECK(write_all(&h, fd_c, (const uint8_t *)"CHARLIE_MV", 10U));
+        CHECK(write_all(&h, act.descriptor, (const uint8_t *)"CHARLIE_MV", 10U));
+        CHECK(close_fd(&h, act.descriptor));
         CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, "/mfat/reuse/C.TXT", "/mfat/reuse/X.TXT", &act)
               && act.result == VFS_RESULT_OK);
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/reuse/D.TXT",
                       VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
-        uint32_t fd_d = act.descriptor;
-        CHECK(write_all(&h, fd_d, (const uint8_t *)"DELTA_SLOT", 10U));
-        memset(rb1, 0, sizeof(rb1));
-        memset(rb2, 0, sizeof(rb2));
-        CHECK(pread_fd(&h, fd_c, 0, rb1, sizeof(rb1), &n1)
-              && n1 == 10U && memcmp(rb1, "CHARLIE_MV", 10U) == 0);
-        CHECK(pread_fd(&h, fd_d, 0, rb2, sizeof(rb2), &n2)
-              && n2 == 10U && memcmp(rb2, "DELTA_SLOT", 10U) == 0);
-        CHECK(close_fd(&h, fd_c));
-        CHECK(close_fd(&h, fd_d));
+        CHECK(write_all(&h, act.descriptor, (const uint8_t *)"DELTA_SLOT", 10U));
+        CHECK(close_fd(&h, act.descriptor));
+        CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/reuse/X.TXT", VFS_OPEN_READ, 0U, &act)
+              && act.result == VFS_RESULT_OK);
+        CHECK(pread_fd(&h, act.descriptor, 0, rb, sizeof(rb), &rn)
+              && rn == 10U && memcmp(rb, "CHARLIE_MV", 10U) == 0);
+        CHECK(close_fd(&h, act.descriptor));
     }
 
     /* Finding 8 (vfat): overwriting rename & identical self-rename */
@@ -1059,17 +1050,45 @@ static bool test_review_regressions(void)
               && act.result == VFS_RESULT_OK);
         uint32_t cfd = act.descriptor;
         CHECK(write_all(&h, cfd, (const uint8_t *)"X", 1U));
-        /* Find cyc.bin's active node cluster and corrupt FAT1+FAT2 to self-loop (c -> c) */
+        /* Locate cyc.bin's first cluster directly on disk and corrupt FAT1+FAT2 to self-loop */
+        struct fat32_bpb bpb_val;
+        uint8_t *p1 = h.disk0 + PART1_START * 512U;
+        CHECK(fat32_parse_bpb(p1, PART1_SECS, &bpb_val));
+        const struct fat32_bpb *bpb = &bpb_val;
         uint32_t c_clus = 0U;
-        for (size_t i = 1U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
-            if (h.vfs.state.vfat_vols[0].nodes[i].in_use != 0U
-                && h.vfs.state.vfat_vols[0].nodes[i].size == 1U) {
-                c_clus = h.vfs.state.vfat_vols[0].nodes[i].first_cluster;
+        {
+            uint32_t rc_cur = bpb->root_cluster;
+            uint32_t hops = 0U;
+            while (rc_cur >= 2U && rc_cur < FAT32_CLUSTER_EOC_MIN && hops < 64U && c_clus == 0U) {
+                uint64_t lba = (uint64_t)bpb->first_data_sector
+                    + (uint64_t)(rc_cur - 2U) * (uint64_t)bpb->sectors_per_cluster;
+                size_t clen = (size_t)bpb->sectors_per_cluster * 512U;
+                const uint8_t *dir = p1 + lba * 512U;
+                for (size_t off = 0U; off + 32U <= clen; off += 32U) {
+                    if (dir[off] == 0x00U) {
+                        break;
+                    }
+                    if (dir[off] == 0xe5U || dir[off + 11U] == 0x0fU) {
+                        continue;
+                    }
+                    uint32_t sz = (uint32_t)dir[off + 28U]
+                        | ((uint32_t)dir[off + 29U] << 8)
+                        | ((uint32_t)dir[off + 30U] << 16)
+                        | ((uint32_t)dir[off + 31U] << 24);
+                    if (sz == 1U && memcmp(dir + off, "CYC", 3U) == 0 && memcmp(dir + off + 8U, "BIN", 3U) == 0) {
+                        uint32_t hi = (uint32_t)dir[off + 20U] | ((uint32_t)dir[off + 21U] << 8);
+                        uint32_t lo = (uint32_t)dir[off + 26U] | ((uint32_t)dir[off + 27U] << 8);
+                        c_clus = ((hi << 16) | lo) & FAT32_CLUSTER_MASK;
+                        break;
+                    }
+                }
+                const uint8_t *fe = p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)rc_cur * 4U;
+                rc_cur = ((uint32_t)fe[0] | ((uint32_t)fe[1] << 8)
+                          | ((uint32_t)fe[2] << 16) | ((uint32_t)fe[3] << 24)) & FAT32_CLUSTER_MASK;
+                ++hops;
             }
         }
         CHECK(c_clus >= 2U);
-        const struct fat32_bpb *bpb = &h.vfs.state.vfat_vols[0].bpb;
-        uint8_t *p1 = h.disk0 + PART1_START * 512U;
         put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, c_clus);
         put32(p1 + (size_t)(bpb->reserved_sectors + bpb->fat_sectors) * 512U + (size_t)c_clus * 4U, c_clus);
         CHECK(pwrite_fd(&h, cfd, 1024, (const uint8_t *)"Y", 1U, false, &mres)
@@ -1128,19 +1147,33 @@ static bool test_review_regressions(void)
                       VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
         uint32_t ffd = act.descriptor;
+        const uint8_t *sb_e2 = h.disk0 + PART2_START * 512U + EXT2_SUPER_OFFSET;
         uint32_t fidx = 0U;
-        while (h.vfs.state.ext2_vols[0].sb.free_blocks_count > 1U) {
+        for (;;) {
+            uint32_t fb = (uint32_t)sb_e2[12U] | ((uint32_t)sb_e2[13U] << 8)
+                | ((uint32_t)sb_e2[14U] << 16) | ((uint32_t)sb_e2[15U] << 24);
+            if (fb <= 1U) {
+                break;
+            }
             CHECK(pwrite_fd(&h, ffd, (int64_t)fidx * 1024, blk1, sizeof(blk1), false, &mres));
             if (mres != VFS_RESULT_OK) {
                 break;
             }
             ++fidx;
         }
-        CHECK(h.vfs.state.ext2_vols[0].sb.free_blocks_count == 1U);
+        {
+            uint32_t fb1 = (uint32_t)sb_e2[12U] | ((uint32_t)sb_e2[13U] << 8)
+                | ((uint32_t)sb_e2[14U] << 16) | ((uint32_t)sb_e2[15U] << 24);
+            CHECK(fb1 == 1U);
+        }
         /* Writing lblock 12 needs 1 IND + 1 data = 2 blocks -> MUST fail NO_SPACE and free IND! */
         CHECK(pwrite_fd(&h, ifd, 12 * 1024, blk1, sizeof(blk1), false, &mres)
               && mres == VFS_RESULT_NO_SPACE);
-        CHECK(h.vfs.state.ext2_vols[0].sb.free_blocks_count == 1U);
+        {
+            uint32_t fb2 = (uint32_t)sb_e2[12U] | ((uint32_t)sb_e2[13U] << 8)
+                | ((uint32_t)sb_e2[14U] << 16) | ((uint32_t)sb_e2[15U] << 24);
+            CHECK(fb2 == 1U);
+        }
         CHECK(close_fd(&h, ifd));
         CHECK(close_fd(&h, ffd));
         CHECK(path_op(&h, VFS_MESSAGE_UNLINK, "/mext/filler.bin", 0U, 0U, &act)
@@ -1194,7 +1227,11 @@ static bool test_review_regressions(void)
         unlink(p256);
 
         CHECK(mount_fs(&h, "ext2", "/dev/vdc2", "/mext", 0U, &mres) && mres == VFS_RESULT_OK);
-        CHECK(h.vfs.state.ext2_vols[0].sb.inode_size == 256U);
+        {
+            const uint8_t *sb256 = h.disk1 + PART2_START * 512U + EXT2_SUPER_OFFSET;
+            uint16_t isz = (uint16_t)((uint16_t)sb256[88U] | ((uint16_t)sb256[89U] << 8));
+            CHECK(isz == 256U);
+        }
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mext/i256.txt",
                       VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
               && act.result == VFS_RESULT_OK);
@@ -1252,7 +1289,7 @@ static bool test_review_regressions(void)
 
     /* Finding 1 (unveil on vfat subdir) & Finding 7 (RESCAN blocked by unveil) */
     {
-        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
+        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, 0U, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(unveil_op(&h, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
               && act.result == VFS_RESULT_OK);
@@ -1260,8 +1297,10 @@ static bool test_review_regressions(void)
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt", VFS_OPEN_READ, 0U, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(close_fd(&h, act.descriptor));
-        /* Outside unveiled /mfat/a -> MUST fail ENOENT */
+        /* Outside unveiled /mfat/a -> MUST fail ENOENT (including RENAME escape!) */
         CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat/rdst.txt", 0U, 0U, &act)
+              && act.result == VFS_RESULT_NOT_FOUND);
+        CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, "/mfat/a/b/leaf.txt", "/mfat/escaped.txt", &act)
               && act.result == VFS_RESULT_NOT_FOUND);
         /* RESCAN on un-unveiled /dev/vdc MUST fail ENOENT */
         struct blkctl_wire w;

@@ -369,10 +369,14 @@ enum vfs_mount_kind {
     VFS_MOUNT_KIND_TMPFS = 2,
     VFS_MOUNT_KIND_BIND = 3,
     VFS_MOUNT_KIND_MFS_BLK = 4,
-    VFS_MOUNT_KIND_9P = 5,
-    VFS_MOUNT_KIND_VFAT = 6,
-    VFS_MOUNT_KIND_EXT2 = 7,
     VFS_MOUNT_KIND_USERFS = 8,
+};
+
+enum vfs_builtin_fs_kind {
+    VFS_BUILTIN_FS_NONE = 0,
+    VFS_BUILTIN_FS_VFAT = 1,
+    VFS_BUILTIN_FS_EXT2 = 2,
+    VFS_BUILTIN_FS_9P = 3,
 };
 
 enum vfs_blk_dev_kind {
@@ -1031,88 +1035,6 @@ struct vfs_part_dev {
     uint64_t sector_count;
 };
 
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-struct vfs_vfat_node {
-    uint8_t in_use;
-    uint8_t is_dir;
-    uint8_t is_root;
-    uint8_t unlinked;
-    uint8_t attr;
-    uint8_t reserved[3];
-    uint64_t node_handle;
-    uint32_t refcount;
-    uint32_t first_cluster;
-    uint32_t dir_cluster;
-    uint32_t dir_entry_index;
-    uint32_t lfn_start_index;
-    uint32_t size;
-    uint32_t mode;
-    uint16_t mtime_date;
-    uint16_t mtime_time;
-};
-
-struct vfs_vfat_vol {
-    uint8_t in_use;
-    uint8_t readonly;
-    uint8_t mount_id;
-    uint8_t dev_kind;
-    uint8_t dev_slot;
-    uint8_t reserved[3];
-    uint32_t generation_counter;
-    uint32_t free_clusters;
-    uint32_t next_free_cluster;
-    uint32_t reserved2;
-    struct fat32_bpb bpb;
-    struct vfs_vfat_node nodes[VFS_VFAT_NODE_CAPACITY];
-};
-
-struct vfs_ext2_vol {
-    uint8_t in_use;
-    uint8_t readonly;
-    uint8_t mount_id;
-    uint8_t dev_kind;
-    uint8_t dev_slot;
-    uint8_t reserved[3];
-    uint32_t generation_counter;
-    uint32_t reserved2;
-    struct ext2_super sb;
-};
-
-struct vfs_9p_node {
-    uint8_t in_use;
-    uint8_t qid_type;
-    uint8_t io_mode;
-    uint8_t is_root;
-    uint32_t walk_fid;
-    uint32_t io_fid;
-    uint32_t iounit;
-    uint32_t generation;
-    uint32_t refcount;
-    uint32_t mode;
-    uint32_t uid;
-    uint32_t gid;
-    uint64_t qid_path;
-    uint64_t size;
-    uint64_t readdir_idx;
-    uint64_t readdir_p9_off;
-};
-
-struct vfs_9p_vol {
-    uint8_t in_use;
-    uint8_t readonly;
-    uint8_t mount_id;
-    uint8_t reserved0;
-    uint32_t device_index;
-    uint32_t msize;
-    uint32_t next_fid;
-    uint32_t generation_counter;
-    uint16_t next_tag;
-    uint16_t reserved1;
-    char tag[P9_MOUNT_TAG_BUF];
-    struct vfs_9p_node nodes[VFS_9P_NODE_CAPACITY];
-};
-#endif
-
 enum {
     VFS_VT_OUTPUT_CAPACITY = 1024,
     VFS_INPUT_RING_CAP = 32,
@@ -1187,16 +1109,17 @@ struct vfs_userfs_slot {
     uint8_t max_inflight;
     uint8_t queued_count;
     uint8_t dispatched_count;
-    uint8_t reserved0;
+    uint8_t builtin_kind;
     uint16_t driver_open_file_ref;
     uint16_t queue_head;
     uint16_t queue_tail;
-    uint16_t reserved1;
+    uint8_t builtin_dev_kind;
+    uint8_t builtin_dev_slot;
     endpoint_t driver_ep;
     uint32_t total_dispatched;
     uint64_t root_node_id;
     uint32_t max_observed_inflight;
-    uint32_t reserved2;
+    uint32_t builtin_vol_idx;
     char fs_type[USERFS_TYPE_MAX];
     char tag[USERFS_TAG_MAX];
 };
@@ -1317,11 +1240,6 @@ struct vfs_state {
     struct vfs_vdisk_dev vdisks[VFS_VDISK_CAPACITY];
     struct vfs_part_dev parts[VFS_PART_CAPACITY];
     struct vfs_mfs_blk_vol mfs_vols[VFS_MFS_BLK_CAPACITY];
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-    struct vfs_9p_vol p9_vols[VFS_9P_CAPACITY];
-    struct vfs_vfat_vol vfat_vols[VFS_VFAT_CAPACITY];
-    struct vfs_ext2_vol ext2_vols[VFS_EXT2_CAPACITY];
-#endif
     uint8_t userfs_mount_mask;
     uint8_t userfs_pad[3];
     struct vfs_userfs_slot userfs_slots[USERFS_SLOT_MAX];

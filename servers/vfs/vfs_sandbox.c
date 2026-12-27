@@ -665,6 +665,40 @@ bool vfs_sandbox_check_virtual_path(
     return true;
 }
 
+bool vfs_sandbox_lookup_virtual_prefix(
+    const struct vfs_state *state,
+    size_t process_slot,
+    const char *norm,
+    size_t nlen,
+    uint8_t *perms_out
+)
+{
+    size_t best_len = 0U;
+    uint8_t best_perms = 0U;
+    bool matched = false;
+
+    if (norm == NULL || nlen == 0U) {
+        return false;
+    }
+    for (size_t i = 0U; i < VFS_UNVEIL_ENTRY_CAPACITY; ++i) {
+        const struct vfs_unveil_entry *e = &state->unveil_pool[i];
+
+        if (e->in_use == 0U || e->owner_slot != (uint16_t)process_slot
+            || e->kind != VFS_UNVEIL_KIND_VIRTUAL_PREFIX) {
+            continue;
+        }
+        if (path_has_prefix(norm, nlen, e->name, e->name_len) && e->name_len >= best_len) {
+            best_len = e->name_len;
+            best_perms = e->perms;
+            matched = true;
+        }
+    }
+    if (matched && perms_out != NULL) {
+        *perms_out = best_perms;
+    }
+    return matched;
+}
+
 bool vfs_sandbox_lookup_dir_entry(
     const struct vfs_state *state,
     size_t process_slot,
@@ -945,6 +979,22 @@ enum vfs_core_error vfs_sandbox_handle_unveil(
             );
         }
         goto out;
+    }
+
+    /* 1b. Check paths under mounted USERFS subtrees (store canonical prefix). */
+    if (state->userfs_mount_mask != 0U) {
+        char norm[VFS_UNVEIL_NAME_CAP];
+        size_t nlen = 0U;
+
+        if (vfs_userfs_canonicalize_for_unveil(
+                state, process_slot, state->client_page, plen, norm, sizeof(norm), &nlen
+            )) {
+            res = upsert_unveil_entry(
+                state, process_slot, VFS_UNVEIL_KIND_VIRTUAL_PREFIX,
+                0U, 0U, norm, nlen, (uint8_t)perms
+            );
+            goto out;
+        }
     }
 
     /* 2. Try looking up target directly in real VFS (following symlinks). */

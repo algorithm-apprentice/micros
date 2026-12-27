@@ -155,20 +155,7 @@ enum vfs_core_error vfs_namespace_integrate_vnode(
 
     if (vfs_find_vnode_by_node(state, response->node, vnode_slot)) {
         vnode = &state->vnodes[*vnode_slot];
-        if (vfs_node_is_9p(state, vnode->node) || vfs_node_is_vfat(state, vnode->node)) {
-            if (
-                (vnode->mode & RAMFS_MODE_TYPE_MASK)
-                    != (response->mode & RAMFS_MODE_TYPE_MASK)
-                || vnode->local_reference_count == UINT32_MAX
-                || vnode->backend_reference_count == UINT32_MAX
-            ) {
-                return VFS_CORE_ERROR_INVARIANT;
-            }
-            vnode->mode = response->mode;
-            vnode->uid = (uint32_t)response->position;
-            vnode->gid = (uint32_t)(response->position >> 32);
-            vnode->size = response->file_size;
-        } else if (
+        if (
             vnode->mode != response->mode
             || vnode->uid != (uint32_t)response->position
             || vnode->gid != (uint32_t)(response->position >> 32)
@@ -525,16 +512,7 @@ static enum vfs_core_error create_regular_file(
         ) {
             return error;
         }
-        if (vfs_node_is_9p(state, response->node) || vfs_node_is_vfat(state, response->node)) {
-            if (
-                !vfs_namespace_response_node_is_valid(state, response)
-                || (response->mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
-                || response->file_size != 0
-                || response->count != 0
-            ) {
-                return VFS_CORE_ERROR_INVARIANT;
-            }
-        } else if (
+        if (
             !vfs_namespace_response_node_is_valid(state, response)
             || response->mode != (RAMFS_MODE_REGULAR | created_mode)
             || response->file_size != 0
@@ -1582,19 +1560,7 @@ static enum vfs_core_error change_process_dir_vnode(
     if (state->vnodes[old_vnode_slot].node == response.node) {
         struct vfs_vnode *current = &state->vnodes[old_vnode_slot];
 
-        if (vfs_node_is_9p(state, current->node)) {
-            if (
-                (current->mode & RAMFS_MODE_TYPE_MASK)
-                    != (response.mode & RAMFS_MODE_TYPE_MASK)
-                || current->backend_reference_count == UINT32_MAX
-            ) {
-                return VFS_CORE_ERROR_INVARIANT;
-            }
-            current->mode = response.mode;
-            current->uid = (uint32_t)response.position;
-            current->gid = (uint32_t)(response.position >> 32);
-            current->size = response.file_size;
-        } else if (
+        if (
             current->mode != response.mode
             || current->uid != (uint32_t)response.position
             || current->gid != (uint32_t)(response.position >> 32)

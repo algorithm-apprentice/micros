@@ -1135,6 +1135,18 @@ uint64_t p9_fs_root_node_id(const struct p9_fs_state *fs)
     return fs->nodes[0].node_id;
 }
 
+bool p9_fs_set_readonly(
+    struct p9_fs_state *fs,
+    bool readonly
+)
+{
+    if (fs == NULL || !fs->initialized) {
+        return false;
+    }
+    fs->readonly = readonly;
+    return true;
+}
+
 void p9_fs_unmount(
     struct p9_fs_state *fs,
     const struct p9_fs_io *io
@@ -1205,7 +1217,11 @@ void p9_fs_handle_request(
             return;
         }
         if (!p9f_canonicalize_mode(ga.mode, &mode)) {
-            resp->status = USERFS_ERR_IO;
+            resp->status = USERFS_ERR_NOSYS;
+            return;
+        }
+        if ((mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK && ga.size > 255U) {
+            resp->status = USERFS_ERR_RANGE;
             return;
         }
         p9f_fill_stat_from_getattr(resp, p9f_qid_to_nid(ga.qid.path), &ga, mode);
@@ -2201,6 +2217,7 @@ void p9_fs_handle_request(
         return;
     }
 
+    case USERFS_OP_MKFIFO:
     case USERFS_OP_NONE:
     case USERFS_DRV_OP_REGISTER:
     case USERFS_DRV_OP_DETACH_LU:

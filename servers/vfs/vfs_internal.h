@@ -32,33 +32,6 @@ union vfs_fs_scratch {
         struct mfs_disk_inode ino_aux2;
         struct mfs_disk_inode ino_helper;
     } mfsb;
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-    struct {
-        uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
-        uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
-        uint8_t blk2[EXT2_MAX_BLOCK_SIZE];
-        uint8_t blk3[EXT2_MAX_BLOCK_SIZE];
-        uint8_t ind_free_buf[EXT2_MAX_BLOCK_SIZE];
-        uint8_t sb_buf[EXT2_SUPER_SIZE];
-        struct ext2_inode ino_main;
-        struct ext2_inode ino_aux0;
-        struct ext2_inode ino_aux1;
-        struct ext2_inode ino_aux2;
-        char name_tmp[VFS_NAME_MAX + 1U];
-    } ext2;
-    struct {
-        uint8_t tx_buf[P9_MAX_MESSAGE_SIZE];
-        uint8_t rx_buf[P9_MAX_MESSAGE_SIZE];
-    } p9;
-    struct {
-        uint8_t sec0[FAT32_SECTOR_SIZE];
-        uint8_t sec1[FAT32_SECTOR_SIZE];
-        uint8_t fat_sec[FAT32_SECTOR_SIZE];
-        uint8_t lfn_entries[FAT32_MAX_LFN_ENTRIES + 1U][FAT32_DIRENT_SIZE];
-        char scan_name[VFS_NAME_MAX + 1U];
-        char lfn_accum[264];
-    } vfat;
-#endif
 };
 
 extern union vfs_fs_scratch vfs_fs_scratch_arena;
@@ -964,6 +937,22 @@ enum vfs_core_error vfs_userfs_on_process_exit(
     const struct vfs_io *io
 );
 bool vfs_userfs_state_names_process(const struct vfs_state *state, endpoint_t ep);
+bool vfs_userfs_canonicalize_for_unveil(
+    const struct vfs_state *state,
+    size_t process_slot,
+    const uint8_t *raw_path,
+    uint32_t raw_len,
+    char *out,
+    size_t cap,
+    size_t *out_len
+);
+bool vfs_sandbox_lookup_virtual_prefix(
+    const struct vfs_state *state,
+    size_t process_slot,
+    const char *norm,
+    size_t nlen,
+    uint8_t *perms_out
+);
 void vfs_userfs_clear_proc_cwd(struct vfs_state *state, size_t process_slot);
 void vfs_userfs_inherit_cwd(struct vfs_state *state, size_t parent_slot, size_t child_slot);
 bool vfs_userfs_rewrite_escaped_relpath(
@@ -1846,126 +1835,47 @@ enum vfs_backend_status vfs_mfs_blk_call(
 );
 
 #if MICROS_VFS_BUILTIN_SECONDARY_FS
-bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node);
-bool vfs_9p_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum vfs_result vfs_9p_mount(
+void vfs_builtin_fs_reset_all(void);
+struct userfs_resp *vfs_builtin_fs_sync_resp_buf(void);
+enum vfs_result vfs_builtin_fs_mount_blk(
     struct vfs_state *state,
     const struct vfs_io *io,
-    uint8_t mount_id,
+    uint8_t builtin_kind,
+    enum vfs_blk_dev_kind dev_kind,
+    uint8_t dev_slot,
+    const char *source,
+    bool readonly,
+    uint8_t *ufs_slot_out
+);
+enum vfs_result vfs_builtin_fs_mount_9p(
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const char *tag,
     bool readonly,
-    uint8_t *vol_slot_out,
-    uint64_t *root_node_out,
-    uint32_t *root_mode_out,
-    uint64_t *root_owner_out
+    uint8_t *ufs_slot_out
 );
-enum vfs_result vfs_9p_set_readonly(
+void vfs_builtin_fs_dispatch(
     struct vfs_state *state,
-    uint8_t vol_slot,
+    const struct vfs_io *io,
+    uint8_t slot_id,
+    const struct userfs_req *req,
+    struct userfs_resp *resp
+);
+enum vfs_result vfs_builtin_fs_set_readonly(
+    struct vfs_state *state,
+    const struct vfs_io *io,
+    uint8_t slot_id,
     bool readonly
 );
-enum vfs_result vfs_9p_unmount(
+void vfs_builtin_fs_unmount(
     struct vfs_state *state,
     const struct vfs_io *io,
-    uint8_t vol_slot
+    uint8_t slot_id
 );
-enum vfs_result vfs_9p_fsync(
+void vfs_builtin_fs_quiesce_all(
     struct vfs_state *state,
-    const struct vfs_io *io,
-    uint64_t node
+    const struct vfs_io *io
 );
-enum vfs_backend_status vfs_9p_call(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    const struct vfs_ramfs_request *req,
-    struct vfs_ramfs_response *resp
-);
-
-bool vfs_node_is_vfat(const struct vfs_state *state, uint64_t node);
-bool vfs_vfat_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum vfs_result vfs_vfat_mount(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t mount_id,
-    enum vfs_blk_dev_kind dev_kind,
-    uint8_t dev_slot,
-    bool readonly,
-    uint8_t *vol_slot_out,
-    uint64_t *root_node_out,
-    uint32_t *root_mode_out,
-    uint64_t *root_owner_out
-);
-enum vfs_result vfs_vfat_set_readonly(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t vol_slot,
-    bool readonly
-);
-enum vfs_result vfs_vfat_unmount(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t vol_slot
-);
-enum vfs_result vfs_vfat_fsync(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint64_t node
-);
-enum vfs_backend_status vfs_vfat_call(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    const struct vfs_ramfs_request *req,
-    struct vfs_ramfs_response *resp
-);
-
-bool vfs_ext2_node_is_valid(const struct vfs_state *state, uint64_t node);
-enum vfs_result vfs_ext2_mount(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t mount_id,
-    enum vfs_blk_dev_kind dev_kind,
-    uint8_t dev_slot,
-    bool readonly,
-    uint8_t *vol_slot_out,
-    uint64_t *root_node_out,
-    uint32_t *root_mode_out,
-    uint64_t *root_owner_out
-);
-enum vfs_result vfs_ext2_set_readonly(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t vol_slot,
-    bool readonly
-);
-enum vfs_result vfs_ext2_unmount(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint8_t vol_slot
-);
-enum vfs_result vfs_ext2_fsync(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    uint64_t node
-);
-enum vfs_backend_status vfs_ext2_call(
-    struct vfs_state *state,
-    const struct vfs_io *io,
-    const struct vfs_ramfs_request *req,
-    struct vfs_ramfs_response *resp
-);
-#else
-static inline bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node)
-{
-    (void)state;
-    (void)node;
-    return false;
-}
-static inline bool vfs_node_is_vfat(const struct vfs_state *state, uint64_t node)
-{
-    (void)state;
-    (void)node;
-    return false;
-}
 #endif
 
 #endif

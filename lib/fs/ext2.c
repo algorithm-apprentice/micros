@@ -1,6 +1,6 @@
 #include "micros/ext2.h"
 
-static void e2_zero(void *dst, size_t len)
+static void e2fmt_zero(void *dst, size_t len)
 {
     uint8_t *b = dst;
 
@@ -9,12 +9,12 @@ static void e2_zero(void *dst, size_t len)
     }
 }
 
-static uint16_t e2_r16(const uint8_t *p)
+static uint16_t e2fmt_r16(const uint8_t *p)
 {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
 
-static uint32_t e2_r32(const uint8_t *p)
+static uint32_t e2fmt_r32(const uint8_t *p)
 {
     return (uint32_t)p[0]
         | ((uint32_t)p[1] << 8)
@@ -22,13 +22,13 @@ static uint32_t e2_r32(const uint8_t *p)
         | ((uint32_t)p[3] << 24);
 }
 
-static void e2_w16(uint8_t *p, uint16_t v)
+static void e2fmt_w16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v & 0xffU);
     p[1] = (uint8_t)((v >> 8) & 0xffU);
 }
 
-static void e2_w32(uint8_t *p, uint32_t v)
+static void e2fmt_w32(uint8_t *p, uint32_t v)
 {
     p[0] = (uint8_t)(v & 0xffU);
     p[1] = (uint8_t)((v >> 8) & 0xffU);
@@ -36,7 +36,7 @@ static void e2_w32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)((v >> 24) & 0xffU);
 }
 
-static bool e2_is_power_of(uint32_t n, uint32_t base)
+static bool e2fmt_is_power_of(uint32_t n, uint32_t base)
 {
     if (n == 0U) {
         return false;
@@ -57,9 +57,9 @@ bool ext2_group_has_super(uint32_t group, bool sparse_super)
     }
     return group == 0U
         || group == 1U
-        || e2_is_power_of(group, 3U)
-        || e2_is_power_of(group, 5U)
-        || e2_is_power_of(group, 7U);
+        || e2fmt_is_power_of(group, 3U)
+        || e2fmt_is_power_of(group, 5U)
+        || e2fmt_is_power_of(group, 7U);
 }
 
 bool ext2_parse_super(
@@ -71,25 +71,25 @@ bool ext2_parse_super(
     if (raw == NULL || out == NULL) {
         return false;
     }
-    e2_zero(out, sizeof(*out));
-    if (e2_r16(raw + 56U) != EXT2_MAGIC) {
+    e2fmt_zero(out, sizeof(*out));
+    if (e2fmt_r16(raw + 56U) != EXT2_MAGIC) {
         return false;
     }
-    uint32_t log_bs = e2_r32(raw + 24U);
+    uint32_t log_bs = e2fmt_r32(raw + 24U);
     if (log_bs > 2U) {
         return false;
     }
     uint32_t bs = UINT32_C(1024) << log_bs;
-    uint32_t first_data = e2_r32(raw + 20U);
+    uint32_t first_data = e2fmt_r32(raw + 20U);
     uint32_t expected_first = (bs == 1024U) ? 1U : 0U;
-    uint32_t inodes_cnt = e2_r32(raw + 0U);
-    uint32_t blocks_cnt = e2_r32(raw + 4U);
-    uint32_t r_blocks = e2_r32(raw + 8U);
-    uint32_t free_blks = e2_r32(raw + 12U);
-    uint32_t free_inos = e2_r32(raw + 16U);
-    uint32_t bpg = e2_r32(raw + 32U);
-    uint32_t ipg = e2_r32(raw + 40U);
-    uint32_t rev = e2_r32(raw + 76U);
+    uint32_t inodes_cnt = e2fmt_r32(raw + 0U);
+    uint32_t blocks_cnt = e2fmt_r32(raw + 4U);
+    uint32_t r_blocks = e2fmt_r32(raw + 8U);
+    uint32_t free_blks = e2fmt_r32(raw + 12U);
+    uint32_t free_inos = e2fmt_r32(raw + 16U);
+    uint32_t bpg = e2fmt_r32(raw + 32U);
+    uint32_t ipg = e2fmt_r32(raw + 40U);
+    uint32_t rev = e2fmt_r32(raw + 76U);
 
     if (
         first_data != expected_first
@@ -112,11 +112,11 @@ bool ext2_parse_super(
     uint32_t f_ro_compat = 0U;
 
     if (rev == EXT2_DYNAMIC_REV) {
-        first_ino = e2_r32(raw + 84U);
-        inode_size = e2_r16(raw + 88U);
-        f_compat = e2_r32(raw + 92U);
-        f_incompat = e2_r32(raw + 96U);
-        f_ro_compat = e2_r32(raw + 100U);
+        first_ino = e2fmt_r32(raw + 84U);
+        inode_size = e2fmt_r16(raw + 88U);
+        f_compat = e2fmt_r32(raw + 92U);
+        f_incompat = e2fmt_r32(raw + 96U);
+        f_ro_compat = e2fmt_r32(raw + 100U);
 
         if (
             first_ino < EXT2_GOOD_OLD_FIRST_INO
@@ -156,12 +156,12 @@ bool ext2_parse_super(
     out->block_size = bs;
     out->blocks_per_group = bpg;
     out->inodes_per_group = ipg;
-    out->mtime = e2_r32(raw + 44U);
-    out->wtime = e2_r32(raw + 48U);
-    out->mnt_count = e2_r16(raw + 52U);
-    out->max_mnt_count = e2_r16(raw + 54U);
-    out->state = e2_r16(raw + 58U);
-    out->errors = e2_r16(raw + 60U);
+    out->mtime = e2fmt_r32(raw + 44U);
+    out->wtime = e2fmt_r32(raw + 48U);
+    out->mnt_count = e2fmt_r16(raw + 52U);
+    out->max_mnt_count = e2fmt_r16(raw + 54U);
+    out->state = e2fmt_r16(raw + 58U);
+    out->errors = e2fmt_r16(raw + 60U);
     out->rev_level = rev;
     out->first_ino = first_ino;
     out->inode_size = inode_size;
@@ -180,32 +180,32 @@ void ext2_patch_super(
     const struct ext2_super *sb
 )
 {
-    e2_w32(raw + 12U, sb->free_blocks_count);
-    e2_w32(raw + 16U, sb->free_inodes_count);
-    e2_w32(raw + 44U, sb->mtime);
-    e2_w32(raw + 48U, sb->wtime);
-    e2_w16(raw + 52U, sb->mnt_count);
-    e2_w16(raw + 58U, sb->state);
+    e2fmt_w32(raw + 12U, sb->free_blocks_count);
+    e2fmt_w32(raw + 16U, sb->free_inodes_count);
+    e2fmt_w32(raw + 44U, sb->mtime);
+    e2fmt_w32(raw + 48U, sb->wtime);
+    e2fmt_w16(raw + 52U, sb->mnt_count);
+    e2fmt_w16(raw + 58U, sb->state);
 }
 
 void ext2_decode_bgd(const uint8_t raw[EXT2_BGD_SIZE], struct ext2_bgd *out)
 {
-    out->block_bitmap = e2_r32(raw + 0U);
-    out->inode_bitmap = e2_r32(raw + 4U);
-    out->inode_table = e2_r32(raw + 8U);
-    out->free_blocks_count = e2_r16(raw + 12U);
-    out->free_inodes_count = e2_r16(raw + 14U);
-    out->used_dirs_count = e2_r16(raw + 16U);
+    out->block_bitmap = e2fmt_r32(raw + 0U);
+    out->inode_bitmap = e2fmt_r32(raw + 4U);
+    out->inode_table = e2fmt_r32(raw + 8U);
+    out->free_blocks_count = e2fmt_r16(raw + 12U);
+    out->free_inodes_count = e2fmt_r16(raw + 14U);
+    out->used_dirs_count = e2fmt_r16(raw + 16U);
 }
 
 void ext2_encode_bgd(uint8_t raw[EXT2_BGD_SIZE], const struct ext2_bgd *bgd)
 {
-    e2_w32(raw + 0U, bgd->block_bitmap);
-    e2_w32(raw + 4U, bgd->inode_bitmap);
-    e2_w32(raw + 8U, bgd->inode_table);
-    e2_w16(raw + 12U, bgd->free_blocks_count);
-    e2_w16(raw + 14U, bgd->free_inodes_count);
-    e2_w16(raw + 16U, bgd->used_dirs_count);
+    e2fmt_w32(raw + 0U, bgd->block_bitmap);
+    e2fmt_w32(raw + 4U, bgd->inode_bitmap);
+    e2fmt_w32(raw + 8U, bgd->inode_table);
+    e2fmt_w16(raw + 12U, bgd->free_blocks_count);
+    e2fmt_w16(raw + 14U, bgd->free_inodes_count);
+    e2fmt_w16(raw + 16U, bgd->used_dirs_count);
 }
 
 bool ext2_validate_bgd(
@@ -243,25 +243,25 @@ void ext2_decode_inode(
 )
 {
     (void)inode_size;
-    e2_zero(out, sizeof(*out));
-    out->mode = e2_r16(raw + 0U);
-    uint16_t uid_lo = e2_r16(raw + 2U);
-    uint32_t size_lo = e2_r32(raw + 4U);
-    out->atime = e2_r32(raw + 8U);
-    out->ctime = e2_r32(raw + 12U);
-    out->mtime = e2_r32(raw + 16U);
-    out->dtime = e2_r32(raw + 20U);
-    uint16_t gid_lo = e2_r16(raw + 24U);
-    out->links_count = e2_r16(raw + 26U);
-    out->blocks_512 = e2_r32(raw + 28U);
-    out->flags = e2_r32(raw + 32U);
+    e2fmt_zero(out, sizeof(*out));
+    out->mode = e2fmt_r16(raw + 0U);
+    uint16_t uid_lo = e2fmt_r16(raw + 2U);
+    uint32_t size_lo = e2fmt_r32(raw + 4U);
+    out->atime = e2fmt_r32(raw + 8U);
+    out->ctime = e2fmt_r32(raw + 12U);
+    out->mtime = e2fmt_r32(raw + 16U);
+    out->dtime = e2fmt_r32(raw + 20U);
+    uint16_t gid_lo = e2fmt_r16(raw + 24U);
+    out->links_count = e2fmt_r16(raw + 26U);
+    out->blocks_512 = e2fmt_r32(raw + 28U);
+    out->flags = e2fmt_r32(raw + 32U);
     for (size_t i = 0U; i < EXT2_N_BLOCKS; ++i) {
-        out->block[i] = e2_r32(raw + 40U + i * 4U);
+        out->block[i] = e2fmt_r32(raw + 40U + i * 4U);
     }
-    out->generation = e2_r32(raw + 100U);
-    uint32_t size_hi = e2_r32(raw + 108U);
-    uint16_t uid_hi = e2_r16(raw + 120U);
-    uint16_t gid_hi = e2_r16(raw + 122U);
+    out->generation = e2fmt_r32(raw + 100U);
+    uint32_t size_hi = e2fmt_r32(raw + 108U);
+    uint16_t uid_hi = e2fmt_r16(raw + 120U);
+    uint16_t gid_hi = e2fmt_r16(raw + 122U);
 
     out->uid = (uint32_t)uid_lo | ((uint32_t)uid_hi << 16);
     out->gid = (uint32_t)gid_lo | ((uint32_t)gid_hi << 16);
@@ -283,27 +283,27 @@ void ext2_encode_inode(
         ? inode_size
         : EXT2_GOOD_OLD_INODE_SIZE;
 
-    e2_zero(raw, base_clear);
-    e2_w16(raw + 0U, in->mode);
-    e2_w16(raw + 2U, (uint16_t)(in->uid & 0xffffU));
-    e2_w32(raw + 4U, (uint32_t)(in->size & UINT64_C(0xffffffff)));
-    e2_w32(raw + 8U, in->atime);
-    e2_w32(raw + 12U, in->ctime);
-    e2_w32(raw + 16U, in->mtime);
-    e2_w32(raw + 20U, in->dtime);
-    e2_w16(raw + 24U, (uint16_t)(in->gid & 0xffffU));
-    e2_w16(raw + 26U, in->links_count);
-    e2_w32(raw + 28U, in->blocks_512);
-    e2_w32(raw + 32U, in->flags);
+    e2fmt_zero(raw, base_clear);
+    e2fmt_w16(raw + 0U, in->mode);
+    e2fmt_w16(raw + 2U, (uint16_t)(in->uid & 0xffffU));
+    e2fmt_w32(raw + 4U, (uint32_t)(in->size & UINT64_C(0xffffffff)));
+    e2fmt_w32(raw + 8U, in->atime);
+    e2fmt_w32(raw + 12U, in->ctime);
+    e2fmt_w32(raw + 16U, in->mtime);
+    e2fmt_w32(raw + 20U, in->dtime);
+    e2fmt_w16(raw + 24U, (uint16_t)(in->gid & 0xffffU));
+    e2fmt_w16(raw + 26U, in->links_count);
+    e2fmt_w32(raw + 28U, in->blocks_512);
+    e2fmt_w32(raw + 32U, in->flags);
     for (size_t i = 0U; i < EXT2_N_BLOCKS; ++i) {
-        e2_w32(raw + 40U + i * 4U, in->block[i]);
+        e2fmt_w32(raw + 40U + i * 4U, in->block[i]);
     }
-    e2_w32(raw + 100U, in->generation);
+    e2fmt_w32(raw + 100U, in->generation);
     if ((in->mode & UINT16_C(0xf000)) == UINT16_C(0x8000)) {
-        e2_w32(raw + 108U, (uint32_t)(in->size >> 32));
+        e2fmt_w32(raw + 108U, (uint32_t)(in->size >> 32));
     }
-    e2_w16(raw + 120U, (uint16_t)(in->uid >> 16));
-    e2_w16(raw + 122U, (uint16_t)(in->gid >> 16));
+    e2fmt_w16(raw + 120U, (uint16_t)(in->uid >> 16));
+    e2fmt_w16(raw + 122U, (uint16_t)(in->gid >> 16));
 }
 
 uint16_t ext2_dirent_min_rec_len(uint8_t name_len)
@@ -423,8 +423,8 @@ bool ext2_format(
     uint32_t total_free_inodes = 0U;
     uint32_t root_data_block = 0U;
 
-    e2_zero(bgds, sizeof(bgds));
-    e2_zero(bgdt_buf, sizeof(bgdt_buf));
+    e2fmt_zero(bgds, sizeof(bgds));
+    e2fmt_zero(bgdt_buf, sizeof(bgdt_buf));
 
     for (uint32_t g = 0U; g < groups; ++g) {
         uint32_t g_start = first_data + g * bpg;
@@ -457,38 +457,38 @@ bool ext2_format(
     }
 
     /* Build canonical 1024-byte superblock */
-    e2_zero(sb_raw, sizeof(sb_raw));
-    e2_w32(sb_raw + 0U, groups * ipg);
-    e2_w32(sb_raw + 4U, blocks_cnt);
-    e2_w32(sb_raw + 8U, 0U);
-    e2_w32(sb_raw + 12U, total_free_blocks);
-    e2_w32(sb_raw + 16U, total_free_inodes);
-    e2_w32(sb_raw + 20U, first_data);
-    e2_w32(sb_raw + 24U, log_bs);
-    e2_w32(sb_raw + 28U, log_bs);
-    e2_w32(sb_raw + 32U, bpg);
-    e2_w32(sb_raw + 36U, bpg);
-    e2_w32(sb_raw + 40U, ipg);
-    e2_w32(sb_raw + 44U, 0U);
-    e2_w32(sb_raw + 48U, now_epoch);
-    e2_w16(sb_raw + 52U, 0U);
-    e2_w16(sb_raw + 54U, UINT16_C(0xffff));
-    e2_w16(sb_raw + 56U, EXT2_MAGIC);
-    e2_w16(sb_raw + 58U, EXT2_VALID_FS);
-    e2_w16(sb_raw + 60U, EXT2_ERRORS_CONTINUE);
-    e2_w16(sb_raw + 62U, 0U);
-    e2_w32(sb_raw + 64U, now_epoch);
-    e2_w32(sb_raw + 68U, 0U);
-    e2_w32(sb_raw + 72U, 0U); /* Linux */
-    e2_w32(sb_raw + 76U, EXT2_DYNAMIC_REV);
-    e2_w16(sb_raw + 80U, 0U);
-    e2_w16(sb_raw + 82U, 0U);
-    e2_w32(sb_raw + 84U, EXT2_GOOD_OLD_FIRST_INO);
-    e2_w16(sb_raw + 88U, EXT2_GOOD_OLD_INODE_SIZE);
-    e2_w16(sb_raw + 90U, 0U);
-    e2_w32(sb_raw + 92U, 0U);
-    e2_w32(sb_raw + 96U, EXT2_FEATURE_INCOMPAT_FILETYPE);
-    e2_w32(sb_raw + 100U, EXT2_FEATURE_RO_COMPAT_SPARSE_SUPER);
+    e2fmt_zero(sb_raw, sizeof(sb_raw));
+    e2fmt_w32(sb_raw + 0U, groups * ipg);
+    e2fmt_w32(sb_raw + 4U, blocks_cnt);
+    e2fmt_w32(sb_raw + 8U, 0U);
+    e2fmt_w32(sb_raw + 12U, total_free_blocks);
+    e2fmt_w32(sb_raw + 16U, total_free_inodes);
+    e2fmt_w32(sb_raw + 20U, first_data);
+    e2fmt_w32(sb_raw + 24U, log_bs);
+    e2fmt_w32(sb_raw + 28U, log_bs);
+    e2fmt_w32(sb_raw + 32U, bpg);
+    e2fmt_w32(sb_raw + 36U, bpg);
+    e2fmt_w32(sb_raw + 40U, ipg);
+    e2fmt_w32(sb_raw + 44U, 0U);
+    e2fmt_w32(sb_raw + 48U, now_epoch);
+    e2fmt_w16(sb_raw + 52U, 0U);
+    e2fmt_w16(sb_raw + 54U, UINT16_C(0xffff));
+    e2fmt_w16(sb_raw + 56U, EXT2_MAGIC);
+    e2fmt_w16(sb_raw + 58U, EXT2_VALID_FS);
+    e2fmt_w16(sb_raw + 60U, EXT2_ERRORS_CONTINUE);
+    e2fmt_w16(sb_raw + 62U, 0U);
+    e2fmt_w32(sb_raw + 64U, now_epoch);
+    e2fmt_w32(sb_raw + 68U, 0U);
+    e2fmt_w32(sb_raw + 72U, 0U); /* Linux */
+    e2fmt_w32(sb_raw + 76U, EXT2_DYNAMIC_REV);
+    e2fmt_w16(sb_raw + 80U, 0U);
+    e2fmt_w16(sb_raw + 82U, 0U);
+    e2fmt_w32(sb_raw + 84U, EXT2_GOOD_OLD_FIRST_INO);
+    e2fmt_w16(sb_raw + 88U, EXT2_GOOD_OLD_INODE_SIZE);
+    e2fmt_w16(sb_raw + 90U, 0U);
+    e2fmt_w32(sb_raw + 92U, 0U);
+    e2fmt_w32(sb_raw + 96U, EXT2_FEATURE_INCOMPAT_FILETYPE);
+    e2fmt_w32(sb_raw + 100U, EXT2_FEATURE_RO_COMPAT_SPARSE_SUPER);
     if (uuid != NULL) {
         for (size_t i = 0U; i < 16U; ++i) {
             sb_raw[104U + i] = uuid[i];
@@ -516,7 +516,7 @@ bool ext2_format(
 
     /* Zero boot block 0 when block_size == 1024 */
     if (block_size == 1024U) {
-        e2_zero(blk_buf, block_size);
+        e2fmt_zero(blk_buf, block_size);
         if (!write_block(ctx, 0U, blk_buf, block_size)) {
             return false;
         }
@@ -529,8 +529,8 @@ bool ext2_format(
         bool has_sb = ext2_group_has_super(g, true);
 
         if (has_sb) {
-            e2_zero(blk_buf, block_size);
-            e2_w16(sb_raw + 90U, (uint16_t)g);
+            e2fmt_zero(blk_buf, block_size);
+            e2fmt_w16(sb_raw + 90U, (uint16_t)g);
             size_t sb_off_in_blk = (g == 0U && block_size > 1024U) ? EXT2_SUPER_OFFSET : 0U;
             for (size_t k = 0U; k < EXT2_SUPER_SIZE; ++k) {
                 blk_buf[sb_off_in_blk + k] = sb_raw[k];
@@ -539,7 +539,7 @@ bool ext2_format(
                 return false;
             }
             for (uint32_t b = 0U; b < bgdt_blocks; ++b) {
-                e2_zero(blk_buf, block_size);
+                e2fmt_zero(blk_buf, block_size);
                 size_t src_off = (size_t)b * block_size;
                 size_t total_bgdt = (size_t)groups * EXT2_BGD_SIZE;
                 size_t copy_n = src_off < total_bgdt ? (total_bgdt - src_off) : 0U;
@@ -557,7 +557,7 @@ bool ext2_format(
 
         /* Block bitmap: mark used metadata (+ root dir in group 0) and trailing pad bits >= g_len */
         uint32_t used_in_grp = g_len - bgds[g].free_blocks_count;
-        e2_zero(blk_buf, block_size);
+        e2fmt_zero(blk_buf, block_size);
         for (uint32_t bit = 0U; bit < used_in_grp; ++bit) {
             e2_bm_set(blk_buf, bit);
         }
@@ -569,7 +569,7 @@ bool ext2_format(
         }
 
         /* Inode bitmap: mark inodes 1..10 in group 0 and trailing pad bits >= ipg */
-        e2_zero(blk_buf, block_size);
+        e2fmt_zero(blk_buf, block_size);
         if (g == 0U) {
             for (uint32_t bit = 0U; bit < 10U; ++bit) {
                 e2_bm_set(blk_buf, bit);
@@ -584,11 +584,11 @@ bool ext2_format(
 
         /* Inode table: zero all blocks; write root inode 2 in block 0 of group 0 */
         for (uint32_t tb = 0U; tb < itbl_blocks; ++tb) {
-            e2_zero(blk_buf, block_size);
+            e2fmt_zero(blk_buf, block_size);
             if (g == 0U && tb == 0U) {
                 struct ext2_inode root;
 
-                e2_zero(&root, sizeof(root));
+                e2fmt_zero(&root, sizeof(root));
                 root.mode = UINT16_C(0x41ed); /* S_IFDIR | 0755 */
                 root.size = block_size;
                 root.atime = now_epoch;
@@ -610,16 +610,16 @@ bool ext2_format(
     }
 
     /* Root directory data block: "." and ".." */
-    e2_zero(blk_buf, block_size);
+    e2fmt_zero(blk_buf, block_size);
     /* "." */
-    e2_w32(blk_buf + 0U, EXT2_ROOT_INO);
-    e2_w16(blk_buf + 4U, 12U);
+    e2fmt_w32(blk_buf + 0U, EXT2_ROOT_INO);
+    e2fmt_w16(blk_buf + 4U, 12U);
     blk_buf[6U] = 1U;
     blk_buf[7U] = EXT2_FT_DIR;
     blk_buf[8U] = (uint8_t)'.';
     /* ".." */
-    e2_w32(blk_buf + 12U, EXT2_ROOT_INO);
-    e2_w16(blk_buf + 16U, (uint16_t)(block_size - 12U));
+    e2fmt_w32(blk_buf + 12U, EXT2_ROOT_INO);
+    e2fmt_w16(blk_buf + 16U, (uint16_t)(block_size - 12U));
     blk_buf[18U] = 2U;
     blk_buf[19U] = EXT2_FT_DIR;
     blk_buf[20U] = (uint8_t)'.';
