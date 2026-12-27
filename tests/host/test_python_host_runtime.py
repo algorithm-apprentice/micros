@@ -272,7 +272,6 @@ class PythonHostRuntimeTests(unittest.TestCase):
             "tests/host/test_check_application_elf.py",
             "tests/host/source_snapshot.py",
             "tests/host/qemu_smoke_execution_cases.py",
-            "tests/host/test_validation_context.py",
         ):
             text = (ROOT / relative).read_text(encoding="utf-8")
             self.assertNotIn('environment["PYTHONPATH"]', text, relative)

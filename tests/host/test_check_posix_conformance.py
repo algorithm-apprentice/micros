@@ -77,11 +77,6 @@ def build_minimal_repo(root: Path) -> dict:
         json.dumps({"workflowPresets": [{"name": "test-qemu-posix-conformance"}]}),
         encoding="ascii",
     )
-    (root / "tools").mkdir(parents=True)
-    (root / "tools/validation_plan.py").write_text(
-        'QEMU_WORKFLOWS = (\n    "test-qemu-posix-conformance",\n)\n',
-        encoding="ascii",
-    )
     matrix = {
         "schema_version": "1.0",
         "standard": "IEEE Std 1003.1-2024",

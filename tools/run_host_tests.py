@@ -25,7 +25,7 @@ FAST_MODULES = (
     "test_build_netbsd_os_image", "test_embed_ramfs_seed", "test_fetch_upstream",
     "test_package_board_image",
     "test_run_qemu_os_full",
-    "test_python_host_runtime", "test_validation_evidence", "test_source_snapshot",
+    "test_python_host_runtime", "test_source_snapshot",
     "test_host_test_runner",
 )
 
