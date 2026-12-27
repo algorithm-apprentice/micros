@@ -8,7 +8,7 @@ implementation barrier was the separate design merge; the current
 corrective-design barrier is recorded below.
 The baseline is `32f19782075ab34ff2bd6992f80540b6bfd47a4f`, following
 EV04, COPY01 and both evidence-identity prerequisites. The
-[fixed study](../research/minix-diagnostic-history.md) distinguishes the
+[fixed study](../archive/research/minix-diagnostic-history.md) distinguishes the
 earlier runtime research pin from this evidence-complete authoring base.
 
 PLAT01 owns B01-F002: both retained history roles, record completion,
@@ -24,7 +24,7 @@ a separate outcome.
 
 Design #196 and collector-source correction #197 are separately merged.
 The subsequent uncommitted implementation is blocked and abandoned after
-the [observed startup IRQ retrigger](../research/minix-diagnostic-history.md#observed-startup-irq-retrigger).
+the [observed startup IRQ retrigger](../archive/research/minix-diagnostic-history.md#observed-startup-irq-retrigger).
 The [Accepted correction](../adr/0094-retrigger-safe-diagnostic-probe.md)
 below separately merged as #198. The restarted implementation follows
 both decisions and derives a fresh declaration from that merged design.

@@ -11,8 +11,8 @@
   - [ADR-0162](0162-posix-credentials-permissions-and-access-control.md)
   - [ADR-0163](0163-posix-clocks-sleeps-and-interval-timers.md)
   - [POSIX and MINIX Staged-Omission Manifest](../research/posix-staged-omission-manifest.md)
-  - [B08 PM and Spawn Audit](../research/minix-complete-baseline-b08-pm-spawn.md)
-  - [B12 ELF Lifecycle Audit](../research/minix-complete-baseline-b12-elf-lifecycle.md)
+  - [B08 PM and Spawn Audit](../archive/research/minix-complete-baseline-b08-pm-spawn.md)
+  - [B12 ELF Lifecycle Audit](../archive/research/minix-complete-baseline-b12-elf-lifecycle.md)
 
 ## Context
 

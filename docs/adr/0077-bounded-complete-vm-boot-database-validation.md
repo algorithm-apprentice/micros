@@ -424,8 +424,8 @@ shape.
 ## References
 
 - [Root-cause study](../research/elf-spawn-vm-validation-timeout.md)
-- [VM service source contract](../architecture/vm-service-source-organization.md)
+- [VM service source contract](../archive/architecture/vm-service-source-organization.md)
 - [Static VM handoff decision](0045-static-vm-bootstrap-and-handoff.md)
 - [Post-handoff ELF spawn decision](0050-post-handoff-elf-spawn.md)
-- [MINIX VM baseline](../research/minix-vm-bootstrap-and-handoff.md)
+- [MINIX VM baseline](../archive/research/minix-vm-bootstrap-and-handoff.md)
 - [Testing strategy](../testing-strategy.md)

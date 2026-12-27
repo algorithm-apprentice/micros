@@ -13,7 +13,7 @@
 IPC03 #255 is independently reviewed and merged. The next preferred correction
 is IPC04, owning B04-F006. Its actual dependency remains merged IPC01 #251.
 
-The [fixed local study](../research/minix-head-only-ipc-sender-queues.md)
+The [fixed local study](../archive/research/minix-head-only-ipc-sender-queues.md)
 traces MINIX's head-only caller FIFO and current sender-tail consumers.
 The existing tail changes both persistent organization and append algorithm
 before the baseline is complete. ADR-0080 and the Accepted B04 finding require
@@ -135,6 +135,6 @@ finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical sender queue contract](../architecture/head-only-ipc-sender-queues.md)
-- [Fixed local research](../research/minix-head-only-ipc-sender-queues.md)
+- [Fixed local research](../archive/research/minix-head-only-ipc-sender-queues.md)
 - [Selected IPC contract](../architecture/selected-ipc-validation.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

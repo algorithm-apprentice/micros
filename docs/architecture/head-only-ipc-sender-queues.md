@@ -6,7 +6,7 @@ This is the independently reviewed IPC04 contract Accepted by
 [ADR-0127](../adr/0127-head-only-ipc-sender-queues.md).
 Design #256 is separately merged; its paired implementation proceeds from
 that main. The design alone does not close B04-F006.
-The [fixed study](../research/minix-head-only-ipc-sender-queues.md)
+The [fixed study](../archive/research/minix-head-only-ipc-sender-queues.md)
 pins local MINIX and current `micros` after IPC03 #255.
 
 IPC04 owns only B04-F006. IPC01 #251 is its merged prerequisite; following

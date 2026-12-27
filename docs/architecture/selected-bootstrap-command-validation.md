@@ -10,7 +10,7 @@ Accepted. Implementation #268 follows separately merged design #267 and
 closes B06-F002/F003. The implementation PR owns its exact native,
 actual target, full stack, independent review and publication evidence.
 
-The [fixed study](../research/minix-selected-bootstrap-command-validation.md)
+The [fixed study](../archive/research/minix-selected-bootstrap-command-validation.md)
 owns the MINIX/current trace. This outcome replaces complete diagnosis
 around ordinary B06 commands, not bootstrap policy, cold preparation,
 BOOT03 byte primitives or later VM/PM/TTY command owners.

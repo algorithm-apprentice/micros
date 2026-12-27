@@ -3,7 +3,7 @@
 ## Scope and acceptance point
 
 This is the acceptance-only `EV04` record in the
-[correction DAG](minix-complete-baseline-findings-and-correction-dag.md).
+[correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md).
 It evaluates the separately merged EV01, EV02 and EV03 implementations; it
 introduces no new design, implementation, production annotation, identity
 retirement, runtime correction or workflow.
@@ -162,7 +162,7 @@ micros_frame_ownership_runtime_validate
 ```
 
 This corroborates the already audited
-[B02-F002/B02-F005](minix-complete-baseline-b02-memory.md) valid-path costs.
+[B02-F002/B02-F005](../archive/research/minix-complete-baseline-b02-memory.md) valid-path costs.
 The remote timeout PC was not captured; these local samples do not claim a
 remote instruction trace or retire either finding.
 

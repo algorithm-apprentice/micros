@@ -145,59 +145,6 @@ static bool parse_u64_strict_size(const char *s, bool allow_suffix, uint64_t *ou
     return true;
 }
 
-int tu_cmd_hostname(int argc, char **argv)
-{
-    bool short_mode = false;
-    const char *new_name = NULL;
-
-    for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "-s") == 0) {
-            short_mode = true;
-        } else if (strcmp(argv[i], "--") == 0) {
-            if (i + 1 < argc) {
-                if (new_name != NULL || i + 2 < argc) {
-                    (void)fprintf(stderr, "usage: hostname [-s] [name]\n");
-                    return 1;
-                }
-                new_name = argv[i + 1];
-            }
-            break;
-        } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
-            (void)fprintf(stderr, "hostname: unknown option '%s'\n", argv[i]);
-            return 1;
-        } else if (new_name == NULL) {
-            new_name = argv[i];
-        } else {
-            (void)fprintf(stderr, "usage: hostname [-s] [name]\n");
-            return 1;
-        }
-    }
-
-    if (new_name != NULL) {
-        if (tu_sethostname_fn(new_name, strlen(new_name)) != 0) {
-            (void)fprintf(stderr, "hostname: cannot set hostname '%s': %s\n",
-                          new_name, strerror(errno));
-            return 1;
-        }
-        return 0;
-    }
-
-    char buf[128];
-    memset(buf, 0, sizeof(buf));
-    if (tu_gethostname_fn(buf, sizeof(buf)) != 0) {
-        (void)fprintf(stderr, "hostname: %s\n", strerror(errno));
-        return 1;
-    }
-    buf[sizeof(buf) - 1U] = '\0';
-    if (short_mode) {
-        char *dot = strchr(buf, '.');
-        if (dot != NULL) {
-            *dot = '\0';
-        }
-    }
-    (void)printf("%s\n", buf);
-    return 0;
-}
 
 int tu_cmd_unshare(int argc, char **argv)
 {

@@ -15,7 +15,7 @@ The fresh MEM04 attempt recorded genuine native/target Red, then its current
 handoff workflow failed at stage 5 before the planned stage-8 witness.
 No Green event, retirement or implementation publication occurred.
 
-The [source and debugger investigation](../research/minix-selected-user-address-space.md#indirect-handoff-preflight-error-dependence)
+The [source and debugger investigation](../archive/research/minix-selected-user-address-space.md#indirect-handoff-preflight-error-dependence)
 establishes an implicit error dependency:
 
 1. Handoff validates each prepared execution context before its own complete

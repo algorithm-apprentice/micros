@@ -5,7 +5,7 @@
 This is the Accepted VM04 contract under
 [ADR-0138](../adr/0138-minix-vm-frame-allocation.md). MEM01 #210 and
 VM03 #276 satisfy its actual predecessors. The
-[fixed study](../research/minix-vm-frame-allocation.md) owns provenance,
+[fixed study](../archive/research/minix-vm-frame-allocation.md) owns provenance,
 reference behavior and measured pre-implementation resource limits.
 Independent design review is clean and design #277 is separately merged.
 Implementation #278 completed its full author gate and clean independent

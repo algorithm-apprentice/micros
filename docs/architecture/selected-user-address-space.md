@@ -5,13 +5,13 @@
 This is the Accepted MEM04 contract under
 [ADR-0107](../adr/0107-selected-user-address-space-validation.md), with the
 Accepted [ADR-0109 dependency refinement](../adr/0109-handoff-preflight-error-ownership.md).
-The [fixed-source study](../research/minix-selected-user-address-space.md)
+The [fixed-source study](../archive/research/minix-selected-user-address-space.md)
 records the MINIX baseline, current costs, controller call chains and
 complete-validator census. Independent design review found no substantive
 issue, and design #222 separately merged. The first uncommitted attempt is
 archived without Green, retirement or implementation publication because
 successful QEMU output did not expose the required witnesses. The separate
-[MEM04-C01 prerequisite](qemu-runner-source-organization.md#mem04-c01-accepted-transcript-reporting)
+[MEM04-C01 prerequisite](../archive/architecture/qemu-runner-source-organization.md#mem04-c01-accepted-transcript-reporting)
 has separately merged as design #223 and implementation #224.
 That fresh restart is also archived without Green or retirement after
 exposing an indirect handoff error dependency. The
@@ -39,7 +39,7 @@ independent review, then separately merged as #228,
 Journal-free committed/main authority and exact ref cleanup passed.
 The following MEM05 design found the separate
 [current-source naming gap](../research/selected-address-space-native-source-authority-gap.md).
-[Accepted EV01-C06](selected-address-space-native-source-authority.md)
+[Accepted EV01-C06](../archive/architecture/selected-address-space-native-source-authority.md)
 names existing clauses without changing this runtime contract.
 The dependency section below retains
 the original 28-path affected-fact closure while adding one production path.
@@ -440,7 +440,7 @@ selection for their requested process.
 This section is Accepted under
 [ADR-0109](../adr/0109-handoff-preflight-error-ownership.md).
 The separately merged corrective design governs the owning implementation. Its
-[observed source dependency](../research/minix-selected-user-address-space.md#indirect-handoff-preflight-error-dependence)
+[observed source dependency](../archive/research/minix-selected-user-address-space.md#indirect-handoff-preflight-error-dependence)
 requires one additional owning source, not a restored global lookup audit.
 
 The explicit dependent production path is:

@@ -25,7 +25,7 @@ eight model operations, and complete comparison. The target combines one
 IRQ lifetime, its original static stack/context, live runtime observations,
 scheduler transitions, generation reuse, and cleanup.
 
-The [fixed MINIX study](../research/minix-kernel-object-source-organization.md)
+The [fixed MINIX study](../archive/research/minix-kernel-object-source-organization.md)
 traces the corresponding identity, lifecycle, CPU-local, and execution-state
 owners. Accepted `micros` object and scheduler ADRs remain authoritative.
 This task does not make `struct proc` the architecture of `micros`.
@@ -33,7 +33,7 @@ This task does not make `struct proc` the architecture of `micros`.
 ## Decision
 
 After independent design review and a separate design merge, apply the exact
-[kernel-object source contract](../architecture/kernel-object-source-organization.md).
+[kernel-object source contract](../archive/architecture/kernel-object-source-organization.md).
 
 The implementation exposes nine portable, twelve native/model, and two
 target sources: exactly 23 C sources, three new private headers, and three

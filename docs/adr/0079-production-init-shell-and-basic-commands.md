@@ -27,7 +27,7 @@ dependency-ready outcome is node Q: production init, an interactive shell,
 `echo`, `cat`, `ls`, `ps`, and one deterministic serial end-to-end gate.
 
 The fixed MINIX baseline is documented in
-[the init/shell study](../research/minix-init-shell-basic-commands.md).
+[the init/shell study](../archive/research/minix-init-shell-basic-commands.md).
 MINIX init is PID 1, owns shell/getty sessions, waits for children, and
 restarts sessions. MINIX shell prompts, parses, resolves commands through PATH,
 creates a foreground child, and waits. The selected commands join arguments,
@@ -671,7 +671,7 @@ Rejected. The test kernel owns clean SBI shutdown after authenticated evidence.
 
 ## References
 
-- [MINIX baseline](../research/minix-init-shell-basic-commands.md)
+- [MINIX baseline](../archive/research/minix-init-shell-basic-commands.md)
 - [Node-Q architecture](../architecture/init-shell.md)
 - [Development DAG](../architecture/development-dag.md)
 - [ELF-spawn integration](../architecture/elf-spawn-integration.md)

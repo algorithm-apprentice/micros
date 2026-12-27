@@ -14,7 +14,7 @@ transition. Actual merged predecessors are COPY01 #191, BOOT03 #270,
 VM05 #280 and PM01 #284. PM03 #288 is the preceding preferred outcome,
 not an additional edge.
 
-The [fixed study](../research/minix-pm-memory-transfers.md) owns the
+The [fixed study](../archive/research/minix-pm-memory-transfers.md) owns the
 MINIX/current-source and call-site census. Existing
 [PM lifecycle](../adr/0046-pm-process-lifecycle-and-spawn-metadata.md),
 [coordinator](pm-spawn-coordinator.md),

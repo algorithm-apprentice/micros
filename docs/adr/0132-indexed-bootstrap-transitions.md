@@ -14,7 +14,7 @@
 GRANT03 #264 is independently reviewed and merged. BOOT01 is the next
 preferred outcome, owns B06-F001 and has its actual EV04 prerequisite.
 
-The [fixed local study](../research/minix-indexed-bootstrap-transitions.md)
+The [fixed local study](../archive/research/minix-indexed-bootstrap-transitions.md)
 traces MINIX's selected `rproc` and endpoint-slot `rproc_ptr`, plus the
 current bootstrap lookup and transition callers. The remaining defect is
 specific: repeatedly find an already named service and copy a complete
@@ -159,6 +159,6 @@ implementation.
 ## References
 
 - [Canonical contract](../architecture/indexed-bootstrap-transitions.md)
-- [Fixed local study](../research/minix-indexed-bootstrap-transitions.md)
-- [Bootstrap source owners](../architecture/kernel-bootstrap-source-organization.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed local study](../archive/research/minix-indexed-bootstrap-transitions.md)
+- [Bootstrap source owners](../archive/architecture/kernel-bootstrap-source-organization.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

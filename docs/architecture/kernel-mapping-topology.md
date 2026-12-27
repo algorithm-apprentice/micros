@@ -4,7 +4,7 @@
 
 This is the Accepted MEM02 contract under
 [ADR-0101](../adr/0101-minix-kernel-mapping-topology.md).
-The [fixed-source study](../research/minix-kernel-mapping-topology.md)
+The [fixed-source study](../archive/research/minix-kernel-mapping-topology.md)
 records the MINIX and Sv39 mechanisms, current source and retained costs.
 It closes only B02-F003/B02-F004 and B02-E003 after separate implementation
 acceptance.

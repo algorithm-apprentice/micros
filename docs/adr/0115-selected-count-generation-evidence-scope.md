@@ -18,7 +18,7 @@ MEM05 design #233 is separately merged as
 Implementation stopped during immutable fixture preparation, before a
 production edit, formal Red event or identity retirement.
 
-The [fixed-source investigation](../research/minix-selected-release-and-wired-handoff.md#mem05-c01-same-slot-count-evidence-conflict)
+The [fixed-source investigation](../archive/research/minix-selected-release-and-wired-handoff.md#mem05-c01-same-slot-count-evidence-conflict)
 establishes a conflicting retained expectation.
 At fixed #232, `selected_count_guard` corrupts one process owner's handoff
 target. The exact-generation query returns `INVARIANT` and preserves its

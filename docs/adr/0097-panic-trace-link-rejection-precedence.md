@@ -114,5 +114,5 @@ branch independently declares its authority before owner edits.
 
 - [Accepted base design](0096-bounded-kernel-panic-stack-trace.md)
 - [Canonical trace contract](../architecture/panic-stack-trace.md)
-- [Fixed MINIX/RV64 study](../research/minix-panic-stack-trace.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX/RV64 study](../archive/research/minix-panic-stack-trace.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

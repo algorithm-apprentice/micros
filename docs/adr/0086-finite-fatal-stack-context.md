@@ -186,5 +186,5 @@ Acceptance records that design result, not an implementation or certificate.
 
 - [Stack-bound contract](../architecture/stack-bound-evidence.md)
 - [Fatal-context evidence](../research/fatal-stack-context-evidence.md)
-- [B01 audit](../research/minix-complete-baseline-b01-platform.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B01 audit](../archive/research/minix-complete-baseline-b01-platform.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

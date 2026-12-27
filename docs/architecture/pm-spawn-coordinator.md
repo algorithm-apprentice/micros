@@ -5,7 +5,7 @@ This is the implementation map for the already Accepted
 merged in [PR #87](https://github.com/algorithm-apprentice/micros/pull/87),
 commit `b6b291d9f7acf922759b732362be38a1ad67ecd1`.
 The fixed behavioral trace is
-[the MINIX execution and spawn baseline](../research/minix-elf-exec-and-spawn.md).
+[the MINIX execution and spawn baseline](../archive/research/minix-elf-exec-and-spawn.md).
 This document does not introduce another wire format or lifecycle authority.
 
 ## Outcome and readiness

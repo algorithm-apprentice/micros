@@ -14,10 +14,10 @@ scan complete state, move bytes individually, or perform quadratic searches.
 EV01 is merged as design #176 and implementation #177. It separates historical
 source transport from independent baseline authority, but it does not provide
 operation counters. EV02 is the next preferred dependency-ready outcome in
-[the correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md).
+[the correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md).
 
 The fixed local MINIX testing baseline is traced in
-[the operation-count study](../research/minix-operation-count-evidence.md).
+[the operation-count study](../archive/research/minix-operation-count-evidence.md).
 MINIX's error and action counters are not primitive-work oracles. The new
 measurement mechanism is an explicit compatible testing extension, not a
 claim that MINIX provides this instrumentation.
@@ -148,8 +148,8 @@ algorithm changes still require ADR-0082's independent replacement authority.
 ## References
 
 - [Operation-count contract](../architecture/operation-count-evidence.md)
-- [Fixed MINIX study](../research/minix-operation-count-evidence.md)
-- [B14 evidence audit](../research/minix-complete-baseline-b14-evidence.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX study](../archive/research/minix-operation-count-evidence.md)
+- [B14 evidence audit](../archive/research/minix-complete-baseline-b14-evidence.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
 - [Structural and algorithmic baseline](0080-minix-structural-and-algorithmic-baseline.md)

@@ -161,7 +161,7 @@ and independent work bounds remain unchanged.
 
 ## Required adaptation
 
-The [Accepted contract](../architecture/selected-address-space-native-source-authority.md)
+The [Accepted contract](../archive/architecture/selected-address-space-native-source-authority.md)
 adds one literal-only owner and one separate family, preserving every
 existing record, comparison, fingerprint and retirement. Each new fact has
 only the declaration, exact subject and actual source assertion owner as
@@ -193,7 +193,7 @@ The stack-input regression at lines 321-334 also invokes the original
 to equal the exact MEM04 extension of #227. The new inventory registration
 would fail there before the intended stack-input negative.
 
-The [corrected bounded contract](../architecture/selected-address-space-native-source-authority.md#historical-catalog-and-scaffold-boundaries)
+The [corrected bounded contract](../archive/architecture/selected-address-space-native-source-authority.md#historical-catalog-and-scaffold-boundaries)
 first validates the complete current catalog, then positively selects the
 nineteen families named by the fixed #227 predecessor register for the
 unchanged historical comparison. It does not silently discard unknown

@@ -233,7 +233,6 @@ extern int (*tu_cgroup_attach_fn)(const char *name, pid_t pid);
 extern int (*tu_cgroup_stat_fn)(struct cgroup_stat *entries, size_t max_entries);
 extern int (*tu_getaffinity_mask_fn)(pid_t pid, uint64_t *mask_out);
 extern int (*tu_setaffinity_mask_fn)(pid_t pid, uint64_t mask);
-int tu_cmd_hostname(int argc, char **argv);
 int tu_cmd_unshare(int argc, char **argv);
 int tu_cmd_nsenter(int argc, char **argv);
 int tu_cmd_cgctl(int argc, char **argv);

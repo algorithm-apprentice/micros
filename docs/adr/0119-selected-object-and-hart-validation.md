@@ -17,7 +17,7 @@ EV01-C08 and EV01-C09 prerequisites are also merged through #238 and
 #239/#240. OBJ01 is next in the preferred correction order and owns only
 B03-F001, B03-F003 and B03-F004.
 
-The [fixed-source study](../research/minix-selected-object-and-hart-validation.md)
+The [fixed-source study](../archive/research/minix-selected-object-and-hart-validation.md)
 pins runtime and evidence policy to #240. It identifies forty-two direct
 production calls to complete object/scheduler validation. Sixteen belong
 to ordinary scheduler entry preflight; twenty-six other boundaries remain
@@ -181,8 +181,8 @@ or reusable executable prototypes.
 
 ## References
 
-- [Fixed MINIX and current-source study](../research/minix-selected-object-and-hart-validation.md)
+- [Fixed MINIX and current-source study](../archive/research/minix-selected-object-and-hart-validation.md)
 - [Exact object/hart contract](../architecture/selected-object-and-hart-validation.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
-- [B03 audit](../research/minix-complete-baseline-b03-objects-scheduler.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B03 audit](../archive/research/minix-complete-baseline-b03-objects-scheduler.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)

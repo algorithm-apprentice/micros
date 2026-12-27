@@ -203,5 +203,5 @@ observations and stack certificates remain later evidence.
 
 - [Accepted ADR-0086](../adr/0086-finite-fatal-stack-context.md)
 - [Stack contract](../architecture/stack-bound-evidence.md)
-- [B01-O06 and findings](minix-complete-baseline-b01-platform.md#b01-o06-panic-capture-report-and-termination)
-- [Correction DAG](minix-complete-baseline-findings-and-correction-dag.md)
+- [B01-O06 and findings](../archive/research/minix-complete-baseline-b01-platform.md#b01-o06-panic-capture-report-and-termination)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

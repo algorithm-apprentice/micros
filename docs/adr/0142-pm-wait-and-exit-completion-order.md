@@ -16,7 +16,7 @@ B08-F004 records two remaining ordering divergences: PM wait scans select
 minimum PID rather than first physical slot, and exit completion stages
 init before the exiting process's original parent.
 
-The [fixed study](../research/minix-pm-wait-ordering.md) shows an important
+The [fixed study](../archive/research/minix-pm-wait-ordering.md) shows an important
 distinction. MINIX's wait call scans physical slots, but exit first offers
 the particular exiting child to its original parent before considering
 adopted zombies for init. Swapping two global scans is not equivalent.
@@ -126,7 +126,7 @@ Acceptance records that design result, not implementation or finding closure.
 ## References
 
 - [PM02 contract](../architecture/pm-wait-ordering.md)
-- [Fixed MINIX/current study](../research/minix-pm-wait-ordering.md)
+- [Fixed MINIX/current study](../archive/research/minix-pm-wait-ordering.md)
 - [PM01 admission and indexes](../architecture/selected-pm-validation.md)
 - [Directed coordinator](../architecture/pm-spawn-coordinator.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

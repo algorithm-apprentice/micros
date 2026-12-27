@@ -15,7 +15,7 @@
 MEM04 is independently reviewed and merged. The separate EV01-C06 #230 and
 EV01-C07 #232 prerequisites now name existing source and observation
 comparisons without changing runtime behavior.
-The [fixed-source study](../research/minix-selected-release-and-wired-handoff.md)
+The [fixed-source study](../archive/research/minix-selected-release-and-wired-handoff.md)
 pins the current runtime at #232 and traces actual MINIX teardown/startup,
 including the costs that must not be hidden by simplified summaries.
 

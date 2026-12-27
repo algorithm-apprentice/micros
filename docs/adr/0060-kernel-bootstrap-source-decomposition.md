@@ -13,9 +13,9 @@
   [ADR-0047](0047-tty-console-handoff-and-serial-protocol.md),
   [ADR-0050](0050-post-handoff-elf-spawn.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [exact bootstrap source contract](../architecture/kernel-bootstrap-source-organization.md),
-  [MINIX source baseline](../research/minix-bootstrap-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [exact bootstrap source contract](../archive/architecture/kernel-bootstrap-source-organization.md),
+  [MINIX source baseline](../archive/research/minix-bootstrap-source-organization.md)
 
 ## Context
 
@@ -50,7 +50,7 @@ pre-recovery failure. This decision changes their source boundaries only.
 
 Apply the exact ownership, dependency, context, migration and acceptance
 contract in
-[Kernel Bootstrap Source Organization](../architecture/kernel-bootstrap-source-organization.md).
+[Kernel Bootstrap Source Organization](../archive/architecture/kernel-bootstrap-source-organization.md).
 The implementation begins only after this Proposed design is independently
 reviewed, marked Accepted and merged.
 

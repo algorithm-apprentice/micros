@@ -16,7 +16,7 @@ BOOT03 #270 is independently reviewed and merged. VM01 owns B07-F001 and
 has its actual BOOT02, MEM04 and GRANT01 predecessors. The preferred
 sequence does not add a BOOT03 dependency edge.
 
-The [fixed study](../research/minix-selected-vm-validation.md) traces
+The [fixed study](../archive/research/minix-selected-vm-validation.md) traces
 MINIX's endpoint-slot/ACL and selected process/region/VMCTL admission.
 The fixed VM build disables its optional whole-state sanity machinery.
 
@@ -171,6 +171,6 @@ or B07-F001 closure. The separate design merge still precedes implementation.
 ## References
 
 - [Selected VM contract](../architecture/selected-vm-validation.md)
-- [Fixed MINIX/current study](../research/minix-selected-vm-validation.md)
-- [B07 audit](../research/minix-complete-baseline-b07-vm.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX/current study](../archive/research/minix-selected-vm-validation.md)
+- [B07 audit](../archive/research/minix-complete-baseline-b07-vm.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

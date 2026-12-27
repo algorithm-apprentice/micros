@@ -10,7 +10,7 @@ Design #263 and independently reviewed implementation #264 are separately
 merged. Exact native/work, target/artifact, composed-resource, stack and
 publication evidence is recorded in the implementation PR.
 
-The [fixed study](../research/minix-grant-copy-spans.md) owns reference
+The [fixed study](../archive/research/minix-grant-copy-spans.md) owns reference
 provenance and difference classification. This contract changes only
 movement over already validated physical spans and the evidence/build
 integration needed to prove that movement.

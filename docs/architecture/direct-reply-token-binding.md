@@ -6,7 +6,7 @@ This is the independently reviewed IPC03 contract Accepted by
 [ADR-0126](../adr/0126-direct-reply-token-binding.md).
 Design #254 is separately merged; its paired implementation proceeds from
 that main. The design alone does not close B04-F004.
-The [fixed study](../research/minix-direct-reply-token-binding.md)
+The [fixed study](../archive/research/minix-direct-reply-token-binding.md)
 pins current source to IPC02 #253 and the local MINIX reference.
 
 IPC03 owns only B04-F004. Its dependency is merged IPC01 #251; development

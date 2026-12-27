@@ -34,7 +34,7 @@ implementation has begun.
 ## Decision
 
 After separate review, Acceptance and merge, implement the
-[selected address-space authority contract](../architecture/selected-address-space-native-source-authority.md)
+[selected address-space authority contract](../archive/architecture/selected-address-space-native-source-authority.md)
 as the sole EV01-C06 prerequisite.
 
 ### Name the existing comparisons

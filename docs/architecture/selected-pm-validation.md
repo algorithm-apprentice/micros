@@ -6,7 +6,7 @@ This is the Accepted PM01 contract under
 [ADR-0141](../adr/0141-selected-pm-validation-and-indexes.md).
 Its actual predecessors are BOOT02, OBJ01, IPC01, GRANT01 and VM01.
 VM06 #282 is the preceding completed preferred outcome, not another edge.
-The [fixed study](../research/minix-selected-pm-validation.md) owns the MINIX
+The [fixed study](../archive/research/minix-selected-pm-validation.md) owns the MINIX
 trace, current call census and representation constraints.
 
 Close B08-F001/F002/F003 only. Ordinary PM operations must not run a complete

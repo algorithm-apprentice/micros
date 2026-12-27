@@ -15,7 +15,7 @@ The implementation names the two indices `service_slots` and
 and selected prepare/commit helpers; their definitions remain in
 `bootstrap_transitions.c`.
 
-The [fixed study](../research/minix-indexed-bootstrap-transitions.md) owns
+The [fixed study](../archive/research/minix-indexed-bootstrap-transitions.md) owns
 reference provenance and adaptations. Only B06-owned service-ID navigation
 and selected runtime mutation change. BOOT02 owns command audit cadence;
 BOOT03 owns bulk copy/fill algorithms.

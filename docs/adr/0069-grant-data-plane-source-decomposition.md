@@ -19,7 +19,7 @@ mechanism scenario, and the real U-mode grant-syscall script. The grant
 registry itself is an explicit cohesive exception in the source audit.
 Splitting it again would add scope rather than clarify the data plane.
 
-The fixed [MINIX source study](../research/minix-grant-data-plane-source-organization.md)
+The fixed [MINIX source study](../archive/research/minix-grant-data-plane-source-organization.md)
 traces grant publication, verification, direction, transfer and failure
 owners. Existing Accepted `micros` grant, mapping, device and syscall ADRs
 remain authoritative; this is not another grant implementation.
@@ -28,7 +28,7 @@ remain authoritative; this is not another grant implementation.
 
 Only after this proposal is independently reviewed, Accepted and separately
 merged, implement the exact
-[grant data-plane source contract](../architecture/grant-data-plane-source-organization.md).
+[grant data-plane source contract](../archive/architecture/grant-data-plane-source-organization.md).
 
 The outcome has exactly 22 C owners, three new private headers, three ordered
 source sets and four consumer operands. Sixty-five original definitions

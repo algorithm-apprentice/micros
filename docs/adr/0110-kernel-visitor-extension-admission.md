@@ -22,7 +22,7 @@ sequence with the fixed EV03 authority. The only difference is ADR-0107's
 ordinary root-preparation prototype. The visitor type, carriers, providers,
 constructors and callback-using bodies are unchanged.
 
-The [source comparison](../research/minix-selected-user-address-space.md#kernel-visitor-header-certificate-gap)
+The [source comparison](../archive/research/minix-selected-user-address-space.md#kernel-visitor-header-certificate-gap)
 establishes this precisely. It is not a stack-budget failure and does not
 justify deleting callback closure or moving the expected reference.
 The uncommitted candidate is archived; no final acceptance, implementation

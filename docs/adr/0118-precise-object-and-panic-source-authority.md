@@ -38,7 +38,7 @@ way to proceed.
 ## Decision
 
 After separate review, Acceptance and merge, implement the
-[object and panic source-authority contract](../architecture/object-and-panic-source-authority.md)
+[object and panic source-authority contract](../archive/architecture/object-and-panic-source-authority.md)
 as the sole EV01-C09 prerequisite. OBJ01 design remains blocked and its
 implementation pending until this pair merges.
 
@@ -168,7 +168,7 @@ implementation separately merges.
 ## References
 
 - [Fixed-source gap study](../research/object-and-panic-source-authority-gap.md)
-- [Exact contract](../architecture/object-and-panic-source-authority.md)
+- [Exact contract](../archive/architecture/object-and-panic-source-authority.md)
 - [Relocated bindings](0092-relocated-evidence-payload-bindings.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

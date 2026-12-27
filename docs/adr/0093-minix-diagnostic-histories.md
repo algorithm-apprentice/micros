@@ -18,7 +18,7 @@ EV04 #189, COPY01 #191, the packed-identity prerequisite #192/#193 and
 relocated-payload prerequisite #194/#195 are merged. PLAT01 is the next
 preferred runtime correction and owns only B01-F002.
 
-The [fixed MINIX study](../research/minix-diagnostic-history.md) establishes
+The [fixed MINIX study](../archive/research/minix-diagnostic-history.md) establishes
 two distinct histories, record-end notification, a sampled modulo cursor,
 TTY consumption and panic replay. The current kernel retains neither
 history and has no ordinary diagnostic path after console handoff.
@@ -174,6 +174,6 @@ implementation begins only after the separate design merge.
 ## References
 
 - [Diagnostic-history contract](../architecture/diagnostic-history.md)
-- [Fixed MINIX baseline](../research/minix-diagnostic-history.md)
-- [B01 audit](../research/minix-complete-baseline-b01-platform.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX baseline](../archive/research/minix-diagnostic-history.md)
+- [B01 audit](../archive/research/minix-complete-baseline-b01-platform.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

@@ -30,7 +30,7 @@ The MINIX baseline provides:
 - asynchronous sends and scatter/gather IPC remain deferred.
 
 The canonical evidence is
-[the MINIX endpoint and blocking IPC study](../research/minix-endpoint-and-ipc.md).
+[the MINIX endpoint and blocking IPC study](../archive/research/minix-endpoint-and-ipc.md).
 
 ## Decision
 
@@ -619,5 +619,5 @@ generation checks, failure atomicity, and later fault handling.
 - [ADR-0025: MINIX Behavioral Baseline Before Optimization](0025-minix-behavioral-baseline-before-optimization.md)
 - [ADR-0026: MINIX-Baseline Kernel Scheduler](0026-minix-baseline-kernel-scheduler.md)
 - [ADR-0029: Endpoint and Privilege Substrate](0029-endpoint-and-privilege-substrate.md)
-- [MINIX endpoint and blocking IPC study](../research/minix-endpoint-and-ipc.md)
+- [MINIX endpoint and blocking IPC study](../archive/research/minix-endpoint-and-ipc.md)
 - [Development dependency DAG](../architecture/development-dag.md)

@@ -14,7 +14,7 @@ VM04 #278 is independently reviewed and merged. VM05 owns B07-F005.
 Its actual predecessors are COPY01 #191, GRANT03 #264, BOOT03 #270 and
 VM03 #276, not an additional VM04 edge.
 
-The [fixed study](../research/minix-vm-memory-transfers.md) identifies
+The [fixed study](../archive/research/minix-vm-memory-transfers.md) identifies
 fifteen movement helpers in nine owners, with 103 current direct
 production calls. These include unrolled byte assignments, not just
 one-byte loops. The executable/request snapshots, scratch page and
@@ -143,8 +143,8 @@ or B07-F005 closure. The separate design merge still precedes implementation.
 ## References
 
 - [VM transfer contract](../architecture/vm-memory-transfers.md)
-- [Fixed MINIX/current study](../research/minix-vm-memory-transfers.md)
+- [Fixed MINIX/current study](../archive/research/minix-vm-memory-transfers.md)
 - [Shared provider](../architecture/runtime-memory-primitives.md)
 - [Grant spans](../architecture/grant-copy-spans.md)
 - [Bootstrap transfers](../architecture/bootstrap-memory-transfers.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

@@ -25,7 +25,7 @@ Neither correction changed memory runtime code.
 
 This design restarts from #208,
 `bcace37522e5beb101ef5278889a2f87742f5721`. The
-[source study](../research/minix-bootstrap-allocation.md) reaffirms the fixed
+[source study](../archive/research/minix-bootstrap-allocation.md) reaffirms the fixed
 MINIX trace, runtime byte equality with #204 and the now-closed exact
 six-key/eight-candidate authority boundary.
 
@@ -173,11 +173,11 @@ review, Acceptance and merge.
 
 ## References
 
-- [Fixed-source study](../research/minix-bootstrap-allocation.md)
+- [Fixed-source study](../archive/research/minix-bootstrap-allocation.md)
 - [Exact architecture and evidence contract](../architecture/bootstrap-allocation.md)
 - [Standalone binding prerequisite](0098-standalone-frame-validator-evidence-binding.md)
 - [Current trace-scope prerequisite](0099-panic-trace-execution-scopes.md)
-- [B01 platform audit](../research/minix-complete-baseline-b01-platform.md)
-- [B02 memory audit](../research/minix-complete-baseline-b02-memory.md)
-- [B07 VM audit](../research/minix-complete-baseline-b07-vm.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B01 platform audit](../archive/research/minix-complete-baseline-b01-platform.md)
+- [B02 memory audit](../archive/research/minix-complete-baseline-b02-memory.md)
+- [B07 VM audit](../archive/research/minix-complete-baseline-b07-vm.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

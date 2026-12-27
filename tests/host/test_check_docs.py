@@ -55,6 +55,18 @@ class MarkdownChecksTest(unittest.TestCase):
                 any("outside repository" in error for error in errors)
             )
 
+    def test_lib_bsd_budget_rejects_over_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bsd = root / "lib" / "bsd"
+            bsd.mkdir(parents=True)
+            (bsd / "big.c").write_text("int x;\n" * (check_docs.LIB_BSD_MAX_LOC + 1), encoding="ascii")
+            errors = []
+
+            check_docs.check_lib_bsd_budget(root, errors)
+
+            self.assertTrue(any("lib/bsd/" in error and "exceeds" in error for error in errors))
+
 
 class InstructionChecksTest(unittest.TestCase):
     def test_requires_apply_to_frontmatter(self):

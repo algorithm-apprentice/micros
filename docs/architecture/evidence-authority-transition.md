@@ -201,7 +201,7 @@ native-source assertions. Their aggregate declaration facts are not a
 granular substitute and include shared immutable policy in their payloads.
 Accepted [ADR-0102](../adr/0102-granular-memory-native-source-authority.md)
 defines the separate
-[EV01-C04 binding contract](memory-native-source-authority.md): 328
+[EV01-C04 binding contract](../archive/architecture/memory-native-source-authority.md): 328
 additional precise assertions, unchanged predecessor records and unchanged
 current source admission. Separate design #213 and independently reviewed
 implementation #214 are merged. All 4,282 records, seventeen fingerprints,
@@ -559,7 +559,7 @@ oracle, that implementation stops and returns to a corrective design task.
 
 - [ADR-0082](../adr/0082-evidence-authority-transition.md)
 - [ADR-0080](../adr/0080-minix-structural-and-algorithmic-baseline.md)
-- [B14 evidence audit](../research/minix-complete-baseline-b14-evidence.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B14 evidence audit](../archive/research/minix-complete-baseline-b14-evidence.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Testing strategy](../testing-strategy.md)
 - [AI-native workflow](../development/ai-native-workflow.md)

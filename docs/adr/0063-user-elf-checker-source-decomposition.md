@@ -23,14 +23,14 @@ tooling family. This is a maintenance prerequisite, not a new runtime-DAG
 node or a redesign of either ELF contract.
 
 The fixed MINIX trace and classifications are recorded in the
-[ELF checker source-organization study](../research/minix-user-elf-checker-source-organization.md).
+[ELF checker source-organization study](../archive/research/minix-user-elf-checker-source-organization.md).
 Accepted ADR-0042 remains authoritative for service images; ADR-0050 remains
 authoritative for the later application checker.
 
 ## Decision
 
 Apply the exact
-[user ELF checker source contract](../architecture/user-elf-checker-source-organization.md).
+[user ELF checker source contract](../archive/architecture/user-elf-checker-source-organization.md).
 
 The implementation exposes six production Python owners:
 

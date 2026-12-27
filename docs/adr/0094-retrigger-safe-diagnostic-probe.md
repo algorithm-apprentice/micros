@@ -23,7 +23,7 @@ diagnostic-read hook, an exact debugger observation found:
 - two claims, one completion and one accepted readiness; and
 - UART `IER=0x05`, with transmit interrupts already disabled.
 
-The [source and artifact record](../research/minix-diagnostic-history.md#observed-startup-irq-retrigger)
+The [source and artifact record](../archive/research/minix-diagnostic-history.md#observed-startup-irq-retrigger)
 distinguishes this observation from acceptance. No Green event, terminal
 retirement, complete author gate or implementation review is claimed.
 The implementation branch is abandoned and its patch is reference only.
@@ -180,5 +180,5 @@ the separate corrective-design merge.
 
 - [Diagnostic histories](0093-minix-diagnostic-histories.md)
 - [Console and IRQ protocol](0047-tty-console-handoff-and-serial-protocol.md)
-- [Fixed baseline and observed blocker](../research/minix-diagnostic-history.md)
+- [Fixed baseline and observed blocker](../archive/research/minix-diagnostic-history.md)
 - [Correction contract](../architecture/diagnostic-history.md#retrigger-safe-target-probe-correction)

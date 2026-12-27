@@ -17,7 +17,7 @@ executed genuine native and target Red, then current Green. It measured a
 
 The complete B14 gate retained the earlier memory/object executions, then
 rejected historical source and recipe consumers. The
-[fixed-source investigation](../research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts)
+[fixed-source investigation](../archive/research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts)
 records the exact failures. Three required existing test owners are absent
 from the Accepted immutable-adapter list. Editing them silently, deleting
 their checks, hiding the new reporting token, or automatically treating old
@@ -155,6 +155,6 @@ merge still precedes the fresh implementation and its renewed full evidence.
 
 - [OBJ02 runtime decision](0121-bounded-common-scheduler-return.md)
 - [Exact corrected consumer contract](../architecture/common-scheduler-return.md#obj02-c01-complete-evidence-consumer-scope)
-- [Observed B14 conflicts](../research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts)
+- [Observed B14 conflicts](../archive/research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts)
 - [Accepted transcript reporting](0108-qemu-accepted-transcript-reporting.md)
 - [Checked stack evidence](0084-checked-stack-bound-evidence.md)

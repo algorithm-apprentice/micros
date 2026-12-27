@@ -10,7 +10,7 @@ evidence owners are described below.
 
 Own B09-F004/F005/F006: one physical-output FIFO, refillable writes and
 their cancellation/lifetime, full canonical admission, and opaque request
-IDs. The [fixed study](../research/minix-tty-output-and-request-lifetimes.md)
+IDs. The [fixed study](../archive/research/minix-tty-output-and-request-lifetimes.md)
 owns reference and current-source evidence.
 
 Keep TTY01's raw input, selected validation, successful per-claim

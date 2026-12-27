@@ -19,7 +19,7 @@ ownership, exact lowest-address allocation and all existing limits.
 
 MEM02 is now the next preferred dependency-ready correction. It owns only
 B02-F003/B02-F004 and B02-E003. The
-[fixed-source study](../research/minix-kernel-mapping-topology.md) establishes:
+[fixed-source study](../archive/research/minix-kernel-mapping-topology.md) establishes:
 
 - MINIX uses large bootstrap/kernel leaves and directory-indexed software
   table pointers;
@@ -187,8 +187,8 @@ design merge.
 
 ## References
 
-- [Fixed MINIX and current-source study](../research/minix-kernel-mapping-topology.md)
+- [Fixed MINIX and current-source study](../archive/research/minix-kernel-mapping-topology.md)
 - [Exact kernel mapping contract](../architecture/kernel-mapping-topology.md)
-- [B02 memory audit](../research/minix-complete-baseline-b02-memory.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B02 memory audit](../archive/research/minix-complete-baseline-b02-memory.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Sv39 specification](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html#sv39)

@@ -74,9 +74,9 @@ outside a live stack. A success transcript for another input cannot waive it.
 The local reference remains MINIX
 `4db99f4012570a577414fe2a43697b2f239b699e`; it was read locally, not copied
 from a web source. The earlier behavioral study in
-[the VM source-organization note](minix-vm-service-source-organization.md)
+[the VM source-organization note](../archive/research/minix-vm-service-source-organization.md)
 is supplemented by the later
-[B07 structural audit](minix-complete-baseline-b07-vm.md), which remains
+[B07 structural audit](../archive/research/minix-complete-baseline-b07-vm.md), which remains
 authoritative for its unresolved divergences.
 
 | Fixed source | Behavioral, structural, and storage fact |

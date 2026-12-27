@@ -14,9 +14,9 @@
   [ADR-0041](0041-unified-risc-v-grant-syscalls.md),
   [ADR-0042](0042-freestanding-user-service-runtime.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [exact source contract](../architecture/trap-syscall-source-organization.md),
-  [fixed MINIX baseline](../research/minix-trap-syscall-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [exact source contract](../archive/architecture/trap-syscall-source-organization.md),
+  [fixed MINIX baseline](../archive/research/minix-trap-syscall-source-organization.md)
 
 ## Context
 
@@ -43,7 +43,7 @@ from a returning helper.
 
 Apply the exact ownership, phase, storage, build, migration and acceptance
 contract in
-[Trap and Syscall Source Organization](../architecture/trap-syscall-source-organization.md).
+[Trap and Syscall Source Organization](../archive/architecture/trap-syscall-source-organization.md).
 Implementation begins only after independent design review, Acceptance, and
 the separate design merge.
 

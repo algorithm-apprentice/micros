@@ -250,5 +250,5 @@ and preserves the exact task scope.
 ## References
 
 - [Bounded VM validation decision](0077-bounded-complete-vm-boot-database-validation.md)
-- [VM service source contract](../architecture/vm-service-source-organization.md)
+- [VM service source contract](../archive/architecture/vm-service-source-organization.md)
 - [Testing strategy](../testing-strategy.md)

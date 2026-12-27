@@ -5,11 +5,11 @@
 This is the independently reviewed IPC02 contract Accepted by
 [ADR-0125](../adr/0125-linear-ipc-deadlock.md).
 Design #252 and its independently reviewed implementation #253 are separately
-merged. The [correction register](../research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress)
+merged. The [correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress)
 records B04-F003 closure; exact execution/review/publication records are in #253.
 
 The prerequisite is merged IPC01 #251. The
-[fixed study](../research/minix-linear-ipc-deadlock.md) traces its exact current
+[fixed study](../archive/research/minix-linear-ipc-deadlock.md) traces its exact current
 source and the local MINIX reference. IPC02 owns only B04-F003.
 
 The outcome replaces the per-hop thread-table scan and visited-prefix

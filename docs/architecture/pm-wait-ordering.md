@@ -5,7 +5,7 @@
 This is the Accepted PM02 contract under
 [ADR-0142](../adr/0142-pm-wait-and-exit-completion-order.md).
 PM01 #284 is its sole runtime predecessor. PM02 owns B08-F004 only.
-The [fixed study](../research/minix-pm-wait-ordering.md) distinguishes
+The [fixed study](../archive/research/minix-pm-wait-ordering.md) distinguishes
 MINIX's physical-slot wait scan from its event-bound original-parent offer.
 
 Independent design review is clean and separate design #285 is merged.

@@ -20,7 +20,7 @@ The fresh [implementation/evidence map](#implementation-and-evidence-map)
 uses its thirty-path envelope. The runtime algorithm remains unchanged;
 archived executions are not current acceptance.
 
-The [fixed MINIX/current study](../research/minix-selected-release-and-wired-handoff.md)
+The [fixed MINIX/current study](../archive/research/minix-selected-release-and-wired-handoff.md)
 owns the reference trace and current costs. The current source pin is:
 
 ```text
@@ -871,7 +871,7 @@ the same slot with the next encoded generation. That second query formerly
 returned `OK` and zero because the old implementation skipped the target
 check for a nonmatching generation. The original source and actual probe
 are recorded in the
-[fixed-source investigation](../research/minix-selected-release-and-wired-handoff.md#mem05-c01-same-slot-count-evidence-conflict).
+[fixed-source investigation](../archive/research/minix-selected-release-and-wired-handoff.md#mem05-c01-same-slot-count-evidence-conflict).
 
 After this corrective design merges, change only that second current
 expectation in `tests/host/selected_ownership_test.c`:
@@ -1701,7 +1701,7 @@ Completed refs were removed without changing purposeful archives.
 
 This closes B02-F006/F007 only. The next preferred OBJ01 research found the
 separate [native-source authority gap](../research/selected-release-handoff-native-source-authority-gap.md).
-[Accepted EV01-C08](selected-release-handoff-native-source-authority.md)
+[Accepted EV01-C08](../archive/architecture/selected-release-handoff-native-source-authority.md)
 names those existing comparisons without changing this runtime contract,
 source admission or retirement. OBJ01 design resumes after that separate
 metadata prerequisite merges.

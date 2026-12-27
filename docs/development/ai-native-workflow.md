@@ -75,7 +75,7 @@ Accepted under ADR-0123, removes
 historical source catalogs, metadata-only naming prerequisites and duplicate
 recertification executions. Preserve real Red, independent expectations,
 current input/observation checks and the required native, target, integration
-and stack evidence. Run one sufficient final planner gate and obtain
+and stack evidence. Run the applicable final validation gates and obtain
 independent review; do not recreate the retired author protocol.
 
 ### Independent review

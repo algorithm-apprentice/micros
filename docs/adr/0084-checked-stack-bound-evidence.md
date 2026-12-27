@@ -19,7 +19,7 @@ B01/B02 platform and memory callees are included in those paths and the
 boot/fatal roots. B13-E007 cannot be certified before production node Q exists.
 
 The fixed local MINIX trace is
-[the stack-evidence study](../research/minix-stack-bound-evidence.md).
+[the stack-evidence study](../archive/research/minix-stack-bound-evidence.md).
 MINIX's architecture stacks and task guard word are not a compiler-derived
 proof for the distinct RV64 stacks accepted by `micros`.
 
@@ -182,7 +182,7 @@ auditable artifact and edge closure.
 ## References
 
 - [Stack-bound contract](../architecture/stack-bound-evidence.md)
-- [Fixed MINIX study](../research/minix-stack-bound-evidence.md)
-- [B14 evidence audit](../research/minix-complete-baseline-b14-evidence.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX study](../archive/research/minix-stack-bound-evidence.md)
+- [B14 evidence audit](../archive/research/minix-complete-baseline-b14-evidence.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Testing strategy](../testing-strategy.md)

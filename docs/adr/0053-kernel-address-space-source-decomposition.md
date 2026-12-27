@@ -12,10 +12,10 @@
   [ADR-0045](0045-static-vm-bootstrap-and-handoff.md),
   [ADR-0050](0050-post-handoff-elf-spawn.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [source organization](../architecture/source-organization.md),
-  [kernel address-space source organization](../architecture/kernel-address-space-source-organization.md),
-  [MINIX baseline](../research/minix-kernel-address-space-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [source organization](../archive/architecture/source-organization.md),
+  [kernel address-space source organization](../archive/architecture/kernel-address-space-source-organization.md),
+  [MINIX baseline](../archive/research/minix-kernel-address-space-source-organization.md)
 
 ## Context
 
@@ -69,7 +69,7 @@ direction, not MINIX's broad private header or function size.
 ## Decision
 
 Decompose the kernel address-space and user-execution family according to
-[the exact architecture contract](../architecture/kernel-address-space-source-organization.md).
+[the exact architecture contract](../archive/architecture/kernel-address-space-source-organization.md).
 The extraction is behavior-preserving and uses no new public interface.
 
 ### Stable public interfaces

@@ -2770,16 +2770,6 @@ static int test_container_tools(void)
 
     /* 1. hostname [-s] [name] */
     (void)snprintf(mock_host_buf, sizeof(mock_host_buf), "micros.local");
-    char *av_h1[] = {"hostname", NULL};
-    CHECK(run_capture(tu_cmd_hostname, 1, av_h1, NULL, out, sizeof(out)) == 0);
-    CHECK(strcmp(out, "micros.local\n") == 0);
-
-    char *av_hs[] = {"hostname", "-s", NULL};
-    CHECK(run_capture(tu_cmd_hostname, 2, av_hs, NULL, out, sizeof(out)) == 0);
-    CHECK(strcmp(out, "micros\n") == 0);
-
-    char *av_hset[] = {"hostname", "box1", NULL};
-    CHECK(tu_cmd_hostname(2, av_hset) == 0 && strcmp(mock_host_buf, "box1") == 0);
 
     /* 2. unshare -mun --hostname box2 --cgroup web /bin/true */
     mock_unshare_calls = 0;

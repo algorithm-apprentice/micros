@@ -6,7 +6,7 @@ This is the independently reviewed IPC01 contract Accepted by
 [ADR-0124](../adr/0124-selected-ipc-validation.md). Its implementation follows
 separately merged design #250. The current implementation and evidence owners
 are described below; the correction register owns acceptance and finding
-closure. The [fixed study](../research/minix-selected-ipc-validation.md)
+closure. The [fixed study](../archive/research/minix-selected-ipc-validation.md)
 pins current `micros` at `c8b8a26766f4908016d0aeedc8af95f990eca283` and the
 local MINIX reference at `4db99f4012570a577414fe2a43697b2f239b699e`.
 

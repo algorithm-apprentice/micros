@@ -19,7 +19,7 @@ buffering and selected/per-claim IRQ boundaries, but deliberately leaves
 output, canonical admission and request identity with TTY02.
 GRANT03 supplies its other actual predecessor.
 
-The [fixed study](../research/minix-tty-output-and-request-lifetimes.md)
+The [fixed study](../archive/research/minix-tty-output-and-request-lifetimes.md)
 finds a shared physical FIFO, retained write grant/remnant, one-byte TX,
 full canonical admission and opaque IDs in MINIX. It also identifies
 non-obvious reference behavior: the nominal output-low-water branch tests
@@ -158,6 +158,6 @@ finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical TTY output/lifetime contract](../architecture/tty-output-and-request-lifetimes.md)
-- [Fixed MINIX/current study](../research/minix-tty-output-and-request-lifetimes.md)
+- [Fixed MINIX/current study](../archive/research/minix-tty-output-and-request-lifetimes.md)
 - [Selected TTY/raw input](../architecture/selected-tty-input.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

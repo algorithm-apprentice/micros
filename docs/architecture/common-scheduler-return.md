@@ -4,7 +4,7 @@
 
 This is the Accepted OBJ02 contract under
 [ADR-0121](../adr/0121-bounded-common-scheduler-return.md), following the
-[fixed-source study](../research/minix-common-scheduler-return.md).
+[fixed-source study](../archive/research/minix-common-scheduler-return.md).
 Complete independent design review is clean.
 Design #244 is separately merged. Its uncommitted implementation is archived
 after B14 exposed incomplete historical-consumer bindings.
@@ -549,7 +549,7 @@ build scaffold or reusable prototype.
 
 This correction is Accepted under
 [ADR-0122](../adr/0122-obj02-evidence-consumer-scope.md), after the
-[observed B14 conflicts](../research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts).
+[observed B14 conflicts](../archive/research/minix-common-scheduler-return.md#obj02-c01-observed-consumer-scope-conflicts).
 The existing runtime contract and exact 58-key/28-path selection remain
 unchanged. Complete independent design review is clean. Only this design is
 active; its code does not precede the separate design merge.

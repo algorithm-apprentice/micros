@@ -12,10 +12,10 @@
   [ADR-0050](0050-post-handoff-elf-spawn.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
   [ADR-0054](0054-frame-ownership-source-decomposition.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [source organization](../architecture/source-organization.md),
-  [kernel VM-handoff source organization](../architecture/kernel-vm-handoff-source-organization.md),
-  [MINIX baseline](../research/minix-kernel-vm-handoff-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [source organization](../archive/architecture/source-organization.md),
+  [kernel VM-handoff source organization](../archive/architecture/kernel-vm-handoff-source-organization.md),
+  [MINIX baseline](../archive/research/minix-kernel-vm-handoff-source-organization.md)
 
 ## Context
 
@@ -66,7 +66,7 @@ and non-failing commits.
 ## Decision
 
 Decompose the kernel VM-handoff production and evidence sources according to
-[the exact architecture contract](../architecture/kernel-vm-handoff-source-organization.md).
+[the exact architecture contract](../archive/architecture/kernel-vm-handoff-source-organization.md).
 The extraction is behavior-preserving and introduces no new supported
 interface.
 

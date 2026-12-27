@@ -38,7 +38,7 @@ It verifies grant authority, uses the current process mappings, and may suspend
 the request while VM resolves a fault. `micros` deliberately defers that fault
 callback and dynamic mapping lifecycle, but it must preserve runtime access to
 resident initial-service mappings. The canonical evidence is
-[the MINIX runtime safe-copy and post-handoff resolution study](../research/minix-post-handoff-wired-address-resolution.md).
+[the MINIX runtime safe-copy and post-handoff resolution study](../archive/research/minix-post-handoff-wired-address-resolution.md).
 
 This decision defines the smallest dependency-ready replacement: a
 wired-only, read-only handed-off address-space authority. It does not implement
@@ -544,6 +544,6 @@ must continue afterward.
 - [ADR-0035: RISC-V IPC Syscall and Bootstrap Buffers](0035-riscv-ipc-syscall-and-bootstrap-buffers.md)
 - [ADR-0038: Kernel-Managed Direct Grant Registry](0038-kernel-managed-direct-grant-registry.md)
 - [ADR-0039: Page-Bounded Checked Grant Copy](0039-page-bounded-checked-grant-copy.md)
-- [MINIX runtime safe-copy and post-handoff resolution study](../research/minix-post-handoff-wired-address-resolution.md)
+- [MINIX runtime safe-copy and post-handoff resolution study](../archive/research/minix-post-handoff-wired-address-resolution.md)
 - [System overview](../architecture/system-overview.md)
 - [Development dependency DAG](../architecture/development-dag.md)

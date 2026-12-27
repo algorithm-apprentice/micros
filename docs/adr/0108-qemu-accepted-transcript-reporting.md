@@ -21,7 +21,7 @@ not print that result's output. The failure branch prints diagnostic lines.
 An aggregate pass therefore cannot supply MEM04's independent return-value,
 SATP and state witnesses.
 
-The [fixed-source investigation](../research/minix-qemu-runner-source-organization.md#mem04-successful-output-boundary)
+The [fixed-source investigation](../archive/research/minix-qemu-runner-source-organization.md#mem04-successful-output-boundary)
 also identifies the original runner/interpreter requirement in stack
 evidence and the existing source/recipe projection chain. A new wrapper,
 second guest execution, relaxed witness parser or candidate-derived hash
@@ -30,7 +30,7 @@ would not repair the accepted boundary.
 ## Decision
 
 Implement a separate evidence prerequisite, `MEM04-C01`, according to the
-[QEMU reporting contract](../architecture/qemu-runner-source-organization.md#mem04-c01-accepted-transcript-reporting).
+[QEMU reporting contract](../archive/architecture/qemu-runner-source-organization.md#mem04-c01-accepted-transcript-reporting).
 It has its own sequential design and implementation pull requests.
 MEM04 remains blocked until both are separately reviewed and merged.
 

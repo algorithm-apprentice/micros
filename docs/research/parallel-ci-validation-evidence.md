@@ -81,7 +81,7 @@ the Accepted contract yields weights 32, 32, 32, 32 and 31, with exactly
 Placement weights are scheduling heuristics, not correctness expectations.
 
 The fixed
-[MINIX validation-driver study](minix-validation-driver-baseline.md)
+[MINIX validation-driver study](../archive/research/minix-validation-driver-baseline.md)
 remains the behavioral/structural baseline: named tests, explicit selection
 and per-test results. The local reference stays at
 `4db99f4012570a577414fe2a43697b2f239b699e`.

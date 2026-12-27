@@ -174,7 +174,7 @@ exact old inventory extension and frozen adapter bytes. Adding inventory
 registration and authority regressions would make it fail before its
 intended negative cases.
 
-The [bounded contract](../architecture/selected-release-handoff-native-source-authority.md#catalog-and-historical-scaffold-compatibility)
+The [bounded contract](../archive/architecture/selected-release-handoff-native-source-authority.md#catalog-and-historical-scaffold-compatibility)
 provides the complete forty-four-path fixed #236 scaffold-read domain to
 that historical test, with an original positive control and all eight
 existing mutations. The actual scaffold and frozen declarations stay

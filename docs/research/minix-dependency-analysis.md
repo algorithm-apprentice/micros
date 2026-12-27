@@ -12,7 +12,7 @@ This dependency analysis predates
 Its substitutions define development order, not permission to replace MINIX
 subsystem behavior without a parity analysis. The current merged-foundation
 assessment is
-[the MINIX baseline parity audit](minix-baseline-parity-audit.md).
+[the MINIX baseline parity audit](../archive/research/minix-baseline-parity-audit.md).
 
 ## Source baseline
 

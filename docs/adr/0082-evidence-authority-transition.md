@@ -247,8 +247,8 @@ Rejected. Inconsistent retirement rules would recreate the authority gap.
 ## References
 
 - [Structural and algorithmic baseline](0080-minix-structural-and-algorithmic-baseline.md)
-- [Complete findings and correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
-- [B14 executable-evidence audit](../research/minix-complete-baseline-b14-evidence.md)
+- [Complete findings and correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B14 executable-evidence audit](../archive/research/minix-complete-baseline-b14-evidence.md)
 - [Evidence authority design](../architecture/evidence-authority-transition.md)
 - [Testing strategy](../testing-strategy.md)
 - [AI-native workflow](../development/ai-native-workflow.md)

@@ -14,7 +14,7 @@ before its foreground line/grant/notification work.
 Actual merged predecessors are PLAT02, MEM04, OBJ01, IPC01, BOOT02 and VM01.
 PM04 #290 is preceding preferred work, not an added edge.
 
-The [fixed study](../research/minix-selected-tty-input.md) owns reference
+The [fixed study](../archive/research/minix-selected-tty-input.md) owns reference
 and inspected-baseline evidence. The subsequent
 [TTY02 contract](tty-output-and-request-lifetimes.md) owns current
 output/admission/request policy and supersedes this outcome's original

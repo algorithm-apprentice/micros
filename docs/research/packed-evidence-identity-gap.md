@@ -127,5 +127,5 @@ documentation-first, test-first correction is reviewed and merged.
 - [Evidence authority contract](../architecture/evidence-authority-transition.md)
 - [Packed identity contract](../architecture/packed-evidence-identities.md)
 - [ADR-0082](../adr/0082-evidence-authority-transition.md)
-- [Scheduler source contract](../architecture/kernel-scheduler-source-organization.md)
-- [Correction queue](minix-complete-baseline-findings-and-correction-dag.md)
+- [Scheduler source contract](../archive/architecture/kernel-scheduler-source-organization.md)
+- [Correction queue](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

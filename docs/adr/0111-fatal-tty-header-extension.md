@@ -15,7 +15,7 @@ ordinary/metadata `riscv64-debug` pair then passed the repaired actual
 callback binding and assembly collection, but stopped in
 `require_fatal_source_units()` before complete stack certification.
 
-The [source census](../research/minix-selected-user-address-space.md#fatal-tty-header-certificate-gap)
+The [source census](../archive/research/minix-selected-user-address-space.md#fatal-tty-header-certificate-gap)
 finds exactly one mismatch in the complete fatal source-unit register:
 `kernel/tty/tty_handoff_runtime.h`. Removing only the already required
 ordinary binding-inspector prototype recovers the fixed EV03 header

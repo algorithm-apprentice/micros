@@ -19,7 +19,7 @@ algorithm.
 The fixed current source is #221,
 `f28377decc0d20533e05330f2f2211db3f230910`, tree
 `4b56076479ac53092c4c83d9c9b52829b66139ba`.
-The [source study](../research/minix-selected-user-address-space.md) traces
+The [source study](../archive/research/minix-selected-user-address-space.md) traces
 the fixed MINIX walk/bind mechanisms and actual current callers.
 
 An ordinary user-address-space operation currently clears two capacity-sized

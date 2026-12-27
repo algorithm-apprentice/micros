@@ -14,7 +14,7 @@ Close B07-F005 only: use the existing shared memory provider for VM-owned
 copy/clear helpers, preserving every caller's data extent and authority.
 No new runtime dependency or parallel task is introduced.
 
-The [fixed study](../research/minix-vm-memory-transfers.md) owns current
+The [fixed study](../archive/research/minix-vm-memory-transfers.md) owns current
 source/reference provenance and caller analysis. Existing Accepted
 contracts still own allocation, mappings, scratch, grants, stack layout,
 prepared generations, faults, publication and release.

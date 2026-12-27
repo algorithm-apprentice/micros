@@ -12,7 +12,7 @@ implements both contracts; its exact acceptance and publication are
 recorded in that PR.
 
 GRANT02 owns B05-F003/F004. The
-[fixed local study](../research/minix-grant-free-lists-and-targeted-cancellation.md)
+[fixed local study](../archive/research/minix-grant-free-lists-and-targeted-cancellation.md)
 traces the reference, current callers and storage/work costs.
 This proposal changes allocation/reclamation structures, not direct grant
 authority or the checked-copy algorithm.

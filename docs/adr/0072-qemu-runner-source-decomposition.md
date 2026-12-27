@@ -27,7 +27,7 @@ and serial ownership, argument construction and CLI orchestration.
 Source organization must expose those boundaries without changing any
 existing observation or failure precedence.
 
-The [fixed MINIX responsibility trace](../research/minix-qemu-runner-source-organization.md)
+The [fixed MINIX responsibility trace](../archive/research/minix-qemu-runner-source-organization.md)
 classifies this as development tooling, not a new kernel subsystem.
 Accepted marker, default-configuration, coverage and evidence rules remain
 authoritative.
@@ -35,7 +35,7 @@ authoritative.
 ## Decision
 
 Only after independent review, acceptance and separate merge, implement the
-exact [QEMU runner source contract](../architecture/qemu-runner-source-organization.md).
+exact [QEMU runner source contract](../archive/architecture/qemu-runner-source-organization.md).
 
 The outcome has ten production Python owners, eight existing/focused test
 owners and one host-only structural gate. All 46 original functions, two

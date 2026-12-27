@@ -16,7 +16,7 @@
 PM04 #290 is complete. TTY01 owns B09-F001/F002/F003 and has its actual
 PLAT02, MEM04, OBJ01, IPC01, BOOT02 and VM01 predecessors.
 
-The [fixed study](../research/minix-selected-tty-input.md) identifies
+The [fixed study](../archive/research/minix-selected-tty-input.md) identifies
 repeated complete canonical/staging scans in byte, UART, service and
 ordinary diagnostic progress. Kernel IRQ dispatch/completion also repeat
 whole bootstrap, TTY and root admission.
@@ -197,7 +197,7 @@ precedes implementation.
 ## References
 
 - [Selected TTY contract](../architecture/selected-tty-input.md)
-- [Fixed MINIX/current study](../research/minix-selected-tty-input.md)
+- [Fixed MINIX/current study](../archive/research/minix-selected-tty-input.md)
 - [Original console and IRQ contract](0012-console-and-irq-handoff.md)
 - [Original TTY protocol](0047-tty-console-handoff-and-serial-protocol.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

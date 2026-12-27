@@ -12,10 +12,10 @@
   [ADR-0051](0051-responsibility-based-source-modules.md),
   [ADR-0055](0055-kernel-vm-handoff-source-decomposition.md),
   [ADR-0056](0056-kernel-pm-control-source-decomposition.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [source organization](../architecture/source-organization.md),
-  [VM service source organization](../architecture/vm-service-source-organization.md),
-  [MINIX baseline](../research/minix-vm-service-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [source organization](../archive/architecture/source-organization.md),
+  [VM service source organization](../archive/architecture/vm-service-source-organization.md),
+  [MINIX baseline](../archive/research/minix-vm-service-source-organization.md)
 
 ## Context
 
@@ -70,7 +70,7 @@ and fatal VM self-faults.
 
 Decompose the VM service production, adapter, fixture, and evidence sources
 according to
-[the exact architecture contract](../architecture/vm-service-source-organization.md).
+[the exact architecture contract](../archive/architecture/vm-service-source-organization.md).
 The extraction is behavior-preserving and introduces no new supported
 interface.
 

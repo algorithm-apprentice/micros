@@ -147,4 +147,4 @@ or broad fallback exception is justified by this finding.
 - [Kernel directory layout](../architecture/kernel-directory-layout.md)
 - [Object reconstruction authority](../adr/0068-kernel-object-source-decomposition.md)
 - [Packed identity contract](../architecture/packed-evidence-identities.md)
-- [Correction queue](minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction queue](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

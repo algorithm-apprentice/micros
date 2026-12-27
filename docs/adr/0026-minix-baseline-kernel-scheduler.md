@@ -891,6 +891,6 @@ or success-shaped inconsistent state.
 - [ADR-0022: User Execution Contexts and U-Mode Entry](0022-user-execution-contexts-and-u-mode-entry.md)
 - [ADR-0023: Canonical User Status Summary Bits](0023-canonical-user-status-summary-bits.md)
 - [ADR-0025: MINIX Behavioral Baseline Before Optimization](0025-minix-behavioral-baseline-before-optimization.md)
-- [MINIX scheduler and context-switch study](../research/minix-scheduler-and-context-switch.md)
-- [MINIX baseline parity audit](../research/minix-baseline-parity-audit.md)
+- [MINIX scheduler and context-switch study](../archive/research/minix-scheduler-and-context-switch.md)
+- [MINIX baseline parity audit](../archive/research/minix-baseline-parity-audit.md)
 - [Development dependency DAG](../architecture/development-dag.md)

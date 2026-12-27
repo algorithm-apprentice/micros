@@ -12,7 +12,7 @@
 
 PM03 #288 is independently reviewed and merged. PM04 owns B08-F006 and
 has its actual COPY01, BOOT03, VM05 and PM01 predecessors.
-The [fixed study](../research/minix-pm-memory-transfers.md) identifies
+The [fixed study](../archive/research/minix-pm-memory-transfers.md) identifies
 eight helpers with 90 direct PM-family calls and one guarded coordinator
 snapshot loop in six translation units.
 
@@ -154,6 +154,6 @@ or B08-F006 closure. The separate design merge still precedes implementation.
 ## References
 
 - [PM transfer contract](../architecture/pm-memory-transfers.md)
-- [Fixed MINIX/current study](../research/minix-pm-memory-transfers.md)
+- [Fixed MINIX/current study](../archive/research/minix-pm-memory-transfers.md)
 - [Shared memory provider](../architecture/runtime-memory-primitives.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
