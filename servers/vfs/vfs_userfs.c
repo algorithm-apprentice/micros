@@ -2280,7 +2280,7 @@ static enum vfs_core_error ufs_check_unveil(
 )
 {
     const struct vfs_mount *m = &state->mounts[mount_id];
-    uint8_t eff_req = (uint8_t)(required_perms | state->active_unveil_req);
+    uint8_t eff_req = required_perms;
 
     if ((state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
         && ((state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U
@@ -2932,6 +2932,10 @@ bool vfs_userfs_try_handle_request(
                 *err_out = VFS_CORE_OK;
                 return true;
             }
+            uv_req = 0U;
+            if ((oflags & VFS_OPEN_READ) != 0U) {
+                uv_req |= SANDBOX_UNVEIL_READ;
+            }
             if ((oflags & VFS_OPEN_EXEC) != 0U) {
                 uv_req |= SANDBOX_UNVEIL_EXEC;
             }
@@ -2946,6 +2950,9 @@ bool vfs_userfs_try_handle_request(
                 if ((oflags & VFS_OPEN_CREATE) != 0U) {
                     uv_req |= SANDBOX_UNVEIL_CREATE;
                 }
+            }
+            if (uv_req == 0U) {
+                uv_req = SANDBOX_UNVEIL_READ;
             }
         } else if (request->type == VFS_MESSAGE_STAT) {
             op = USERFS_OP_STAT;
