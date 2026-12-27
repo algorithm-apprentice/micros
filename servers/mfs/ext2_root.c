@@ -16,14 +16,6 @@ enum {
     E2R_OPEN_MASK = EXT2_ROOT_OPEN_CAP - 1U,
 };
 
-struct e2r_dir_loc {
-    uint32_t ino;
-    uint32_t phys_blk;
-    uint32_t off;
-    uint32_t prev_off;
-    bool has_prev;
-};
-
 static uint16_t e2r_r16(const uint8_t *p)
 {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
@@ -107,36 +99,6 @@ static bool e2r_mode_supported(uint32_t mode)
         || type == MFS_MODE_SOCKET;
 }
 
-static bool e2r_inode_valid(const struct ext2_root_state *e2, const struct ext2_inode *in)
-{
-    uint32_t type = in->mode & MFS_MODE_TYPE_MASK;
-
-    if (!e2r_mode_supported(in->mode) || in->size > MFS_FILE_SIZE_MAX) {
-        return false;
-    }
-    if ((type == MFS_MODE_FIFO || type == MFS_MODE_SOCKET) && in->size != 0U) {
-        return false;
-    }
-    if (type == MFS_MODE_SYMLINK
-        && (in->size == 0U || in->size > MFS_SYMLINK_MAX)) {
-        return false;
-    }
-    if (type == MFS_MODE_DIRECTORY
-        && (in->size == 0U || (in->size % e2->sb.block_size) != 0U
-            || in->size > E2R_DIR_SIZE_MAX)) {
-        return false;
-    }
-    return true;
-}
-
-static bool e2r_is_fast_symlink(const struct ext2_inode *in)
-{
-    return (in->mode & MFS_MODE_TYPE_MASK) == MFS_MODE_SYMLINK
-        && in->blocks_512 == 0U
-        && in->size <= EXT2_FAST_SYMLINK_MAX;
-}
-
-/* Open-addressed hash table with backward-shift deletion (O(1), zero tombstones). */
 static uint32_t e2r_open_hash(uint32_t ino)
 {
     return (ino * UINT32_C(2654435761)) & E2R_OPEN_MASK;
@@ -279,19 +241,40 @@ static uint32_t e2r_open_dec(struct ext2_root_state *e2, uint32_t ino)
     return 0U;
 }
 
-/* Block I/O routed through mfs_state's shared O(1) hashed 4 KiB LRU page cache. */
-static enum mfs_result e2r_read_blk(
-    struct mfs_request *request, uint32_t e2_blk, uint8_t *dst
-)
+static enum mfs_result e2r_map_err(enum ext2_core_err err)
 {
-    struct mfs_state *state = request->state;
-    uint32_t bs = state->ext2.sb.block_size;
-
-    if (e2_blk >= state->ext2.sb.blocks_count) {
-        return MFS_RESULT_IO;
+    switch (err) {
+    case EXT2_CORE_OK: return MFS_RESULT_OK;
+    case EXT2_CORE_IO: return MFS_RESULT_IO;
+    case EXT2_CORE_CORRUPT: return MFS_RESULT_CORRUPT;
+    case EXT2_CORE_NOENT: return MFS_RESULT_NOT_FOUND;
+    case EXT2_CORE_NOSPC: return MFS_RESULT_NO_SPACE;
+    case EXT2_CORE_RANGE: return MFS_RESULT_RANGE;
+    case EXT2_CORE_ROFS: return MFS_RESULT_IO;
+    case EXT2_CORE_NODE: return MFS_RESULT_NODE;
     }
+    return MFS_RESULT_IO;
+}
+
+static bool e2r_is_fast_symlink(const struct ext2_inode *in)
+{
+    return ext2_vol_is_fast_symlink(in);
+}
+
+static bool e2r_inode_valid(const struct ext2_root_state *e2, const struct ext2_inode *in)
+{
+    return e2r_mode_supported(in->mode) && ext2_vol_inode_valid(&e2->vol, in);
+}
+
+/* Block I/O callbacks routed through mfs_state's shared O(1) hashed 4 KiB LRU page cache. */
+static bool e2r_io_read_block(void *ctx, uint32_t e2_blk, uint8_t *dst)
+{
+    struct mfs_request *request = (struct mfs_request *)ctx;
+    struct mfs_state *state = request->state;
+    uint32_t bs = state->ext2.vol.sb.block_size;
+
     if (bs == MFS_BLOCK_SIZE) {
-        return mfs_cache_read_page(request, e2_blk, dst) ? MFS_RESULT_OK : MFS_RESULT_IO;
+        return mfs_cache_read_page(request, e2_blk, dst);
     }
     {
         uint32_t bpp = MFS_BLOCK_SIZE / bs;
@@ -299,160 +282,125 @@ static enum mfs_result e2r_read_blk(
         uint32_t off = (e2_blk % bpp) * bs;
 
         if (!mfs_cache_read_page(request, page, state->scratch.bytes)) {
-            return MFS_RESULT_IO;
+            return false;
         }
         micros_runtime_memcpy(dst, state->scratch.bytes + off, bs);
-        return MFS_RESULT_OK;
+        return true;
     }
 }
 
-static enum mfs_result e2r_write_blk(
-    struct mfs_request *request, uint32_t e2_blk, const uint8_t *src, bool fua
-)
+static bool e2r_io_write_block(void *ctx, uint32_t e2_blk, const uint8_t *src, bool fua)
 {
+    struct mfs_request *request = (struct mfs_request *)ctx;
     struct mfs_state *state = request->state;
-    uint32_t bs = state->ext2.sb.block_size;
-    bool ok;
+    uint32_t bs = state->ext2.vol.sb.block_size;
 
-    if (e2_blk >= state->ext2.sb.blocks_count) {
-        return MFS_RESULT_IO;
-    }
     if (bs == MFS_BLOCK_SIZE) {
-        ok = mfs_cache_write_page(request, e2_blk, src, fua);
-    } else {
+        return mfs_cache_write_page(request, e2_blk, src, fua);
+    }
+    {
         uint32_t bpp = MFS_BLOCK_SIZE / bs;
         uint32_t page = e2_blk / bpp;
         uint32_t off = (e2_blk % bpp) * bs;
 
         if (!mfs_cache_read_page(request, page, state->scratch.bytes)) {
-            return MFS_RESULT_IO;
+            return false;
         }
         micros_runtime_memcpy(state->scratch.bytes + off, src, bs);
-        ok = mfs_cache_write_page(request, page, state->scratch.bytes, fua);
+        return mfs_cache_write_page(request, page, state->scratch.bytes, fua);
     }
-    if (!ok) {
-        return MFS_RESULT_IO;
-    }
-    state->ext2.dirty = !fua;
-    return MFS_RESULT_OK;
 }
 
-static enum mfs_result e2r_flush_super(struct mfs_request *request, bool fua)
+static bool e2r_io_write_super(void *ctx, const uint8_t raw_sb[EXT2_SUPER_SIZE], bool fua)
 {
+    struct mfs_request *request = (struct mfs_request *)ctx;
     struct mfs_state *state = request->state;
-    struct ext2_root_state *e2 = &state->ext2;
 
     if (!mfs_cache_read_page(request, 0U, state->scratch.bytes)) {
-        return MFS_RESULT_IO;
+        return false;
     }
-    ext2_patch_super(e2->raw_sb, &e2->sb);
-    micros_runtime_memcpy(state->scratch.bytes + EXT2_SUPER_OFFSET, e2->raw_sb, EXT2_SUPER_SIZE);
-    if (!mfs_cache_write_page(request, 0U, state->scratch.bytes, fua)) {
-        return MFS_RESULT_IO;
-    }
-    e2->sb_dirty = false;
-    if (fua) {
-        e2->dirty = false;
-    }
-    return MFS_RESULT_OK;
+    micros_runtime_memcpy(state->scratch.bytes + EXT2_SUPER_OFFSET, raw_sb, EXT2_SUPER_SIZE);
+    return mfs_cache_write_page(request, 0U, state->scratch.bytes, fua);
 }
 
-static enum mfs_result e2r_write_bgd(struct mfs_request *request, uint32_t group)
+static struct ext2_vol_io e2r_make_io(struct mfs_request *request)
 {
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t per_blk = e2->sb.block_size / EXT2_BGD_SIZE;
-    uint32_t b = e2->sb.bgdt_first_block + (group / per_blk);
-    uint32_t off = (group % per_blk) * EXT2_BGD_SIZE;
-    enum mfs_result r;
+    struct ext2_vol_io io = {
+        .ctx = request,
+        .read_block = e2r_io_read_block,
+        .write_block = e2r_io_write_block,
+        .write_super = e2r_io_write_super,
+    };
 
-    if (group >= e2->sb.group_count) {
-        return MFS_RESULT_IO;
-    }
-    r = e2r_read_blk(request, b, e2->blk2);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ext2_encode_bgd(e2->blk2 + off, &e2->bgds[group]);
-    return e2r_write_blk(request, b, e2->blk2, false);
+    return io;
 }
 
-static enum mfs_result e2r_inode_allocated(
-    struct mfs_request *request, uint32_t ino, bool *allocated_out
+#define E2R_VOL(req) (&(req)->state->ext2.vol)
+#define e2r_read_blk(req, b, d) e2r_map_err(ext2_vol_read_block(E2R_VOL(req), (b), (d)))
+#define e2r_write_blk(req, b, s, f) e2r_map_err(ext2_vol_write_block(E2R_VOL(req), (b), (s), (f)))
+#define e2r_flush_super(req, f) e2r_map_err(ext2_vol_flush_super(E2R_VOL(req), (f)))
+#define e2r_inode_allocated(req, i, o) e2r_map_err(ext2_vol_inode_allocated(E2R_VOL(req), (i), (o)))
+#define e2r_read_inode(req, i, o) e2r_map_err(ext2_vol_read_inode(E2R_VOL(req), (i), (o)))
+#define e2r_write_inode(req, i, in) e2r_map_err(ext2_vol_write_inode(E2R_VOL(req), (i), (in)))
+#define e2r_alloc_inode(req, g, d, o) e2r_map_err(ext2_vol_alloc_inode(E2R_VOL(req), (g), (d), (o)))
+#define e2r_bmap_ex(req, i, in, l, a, init, p, d, la) e2r_map_err(ext2_vol_bmap_ex(E2R_VOL(req), (i), (in), (l), (a), (init), (p), (d), (la)))
+#define e2r_bmap(req, i, in, l, a, p, d) e2r_map_err(ext2_vol_bmap(E2R_VOL(req), (i), (in), (l), (a), (p), (d)))
+#define e2r_truncate_blocks(req, i, in, sz) e2r_map_err(ext2_vol_truncate_blocks(E2R_VOL(req), (i), (in), (sz)))
+static enum mfs_result e2r_reclaim_inode(
+    struct mfs_request *request, uint32_t ino, struct ext2_inode *in, uint64_t ts_ns
 )
 {
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t group;
-    uint32_t bit;
-    enum mfs_result r;
+    struct ext2_vol *vol = E2R_VOL(request);
 
-    if (ino == 0U || ino > e2->sb.inodes_count) {
-        *allocated_out = false;
-        return MFS_RESULT_OK;
-    }
-    group = (ino - 1U) / e2->sb.inodes_per_group;
-    bit = (ino - 1U) % e2->sb.inodes_per_group;
-    r = e2r_read_blk(request, e2->bgds[group].inode_bitmap, e2->blk2);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    *allocated_out = mfs_bitmap_get(e2->blk2, bit);
-    return MFS_RESULT_OK;
+    return e2r_map_err(ext2_vol_reclaim_inode(vol, ino, in, e2r_nonzero_sec(ts_ns, vol->sb.wtime)));
 }
-
-static enum mfs_result e2r_read_inode(
-    struct mfs_request *request, uint32_t ino, struct ext2_inode *out
+#define e2r_dir_find(req, di, din, n, nl, loc) e2r_map_err(ext2_vol_dir_find(E2R_VOL(req), (di), (din), (n), (nl), (loc)))
+#define e2r_dir_is_empty(req, di, din, o) e2r_map_err(ext2_vol_dir_is_empty(E2R_VOL(req), (di), (din), (o)))
+#define e2r_dir_add(req, di, din, ci, cm, n, nl) e2r_map_err(ext2_vol_dir_add(E2R_VOL(req), (di), (din), (ci), (cm), (n), (nl)))
+#define e2r_dir_remove_loc(req, loc) e2r_map_err(ext2_vol_dir_remove_loc(E2R_VOL(req), (loc)))
+#define e2r_dir_update_dotdot(req, di, din, np) e2r_map_err(ext2_vol_dir_update_dotdot(E2R_VOL(req), (di), (din), (np)))
+#define e2r_init_dir(req, i, in, p) e2r_map_err(ext2_vol_init_dir(E2R_VOL(req), (i), (in), (p)))
+static enum mfs_result e2r_read_data(
+    struct mfs_request *request, uint32_t ino, struct ext2_inode *in,
+    uint64_t offset, uint32_t length, uint8_t *dst
 )
 {
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t group;
-    uint32_t idx;
-    uint32_t ipb;
-    uint32_t blk;
-    uint32_t off;
-    enum mfs_result r;
+    size_t done = 0U;
+    enum mfs_result r = e2r_map_err(
+        ext2_vol_read_data(E2R_VOL(request), ino, in, offset, dst, length, &done)
+    );
 
-    if (ino == 0U || ino > e2->sb.inodes_count) {
-        return MFS_RESULT_NODE;
+    if (r == MFS_RESULT_OK && done < length) {
+        micros_runtime_memset(dst + done, 0, length - done);
     }
-    group = (ino - 1U) / e2->sb.inodes_per_group;
-    idx = (ino - 1U) % e2->sb.inodes_per_group;
-    ipb = e2->sb.block_size / e2->sb.inode_size;
-    blk = e2->bgds[group].inode_table + (idx / ipb);
-    off = (idx % ipb) * e2->sb.inode_size;
-    r = e2r_read_blk(request, blk, e2->blk2);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ext2_decode_inode(e2->blk2 + off, e2->sb.inode_size, out);
-    return MFS_RESULT_OK;
+    return r;
 }
 
-static enum mfs_result e2r_write_inode(
-    struct mfs_request *request, uint32_t ino, const struct ext2_inode *in
+static enum mfs_result e2r_write_data(
+    struct mfs_request *request, uint32_t ino, struct ext2_inode *in,
+    uint64_t offset, uint32_t length, const uint8_t *src, uint64_t ts_ns
 )
 {
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t group;
-    uint32_t idx;
-    uint32_t ipb;
-    uint32_t blk;
-    uint32_t off;
-    enum mfs_result r;
+    bool in_dirty = false;
+    uint32_t now_s = e2r_ts_sec(ts_ns);
+    enum mfs_result r = e2r_map_err(
+        ext2_vol_write_data(E2R_VOL(request), ino, in, offset, src, length, &in_dirty, NULL)
+    );
 
-    if (ino == 0U || ino > e2->sb.inodes_count) {
-        return MFS_RESULT_NODE;
-    }
-    group = (ino - 1U) / e2->sb.inodes_per_group;
-    idx = (ino - 1U) % e2->sb.inodes_per_group;
-    ipb = e2->sb.block_size / e2->sb.inode_size;
-    blk = e2->bgds[group].inode_table + (idx / ipb);
-    off = (idx % ipb) * e2->sb.inode_size;
-    r = e2r_read_blk(request, blk, e2->blk2);
     if (r != MFS_RESULT_OK) {
+        if (in_dirty) {
+            (void)e2r_write_inode(request, ino, in);
+        }
         return r;
     }
-    ext2_encode_inode(e2->blk2 + off, e2->sb.inode_size, in);
-    return e2r_write_blk(request, blk, e2->blk2, false);
+    if (offset + length > in->size) {
+        in->size = offset + length;
+    }
+    if (now_s != 0U) {
+        in->mtime = now_s;
+        in->ctime = now_s;
+    }
+    return e2r_write_inode(request, ino, in);
 }
 
 static enum mfs_result e2r_get_node(
@@ -466,7 +414,7 @@ static enum mfs_result e2r_get_node(
     const struct ext2_root_open *open_ent;
     enum mfs_result r;
 
-    if (ino == 0U || ino > e2->sb.inodes_count || gen == 0U) {
+    if (ino == 0U || ino > e2->vol.sb.inodes_count || gen == 0U) {
         return MFS_RESULT_NODE;
     }
     open_ent = e2r_open_find(e2, ino);
@@ -530,1129 +478,6 @@ static enum mfs_result e2r_copy_name(
     return MFS_RESULT_OK;
 }
 
-static bool e2r_find_free_bit(
-    const uint8_t *bitmap, uint32_t start_bit, uint32_t limit_bits, uint32_t *bit_out
-)
-{
-    uint32_t bit = start_bit;
-
-    while (bit < limit_bits && (bit & 63U) != 0U) {
-        if (!mfs_bitmap_get(bitmap, bit)) {
-            *bit_out = bit;
-            return true;
-        }
-        ++bit;
-    }
-    while (bit + 64U <= limit_bits) {
-        uint64_t word;
-
-        __builtin_memcpy_inline(&word, bitmap + (bit >> 3), sizeof(word));
-        if (word != UINT64_MAX) {
-            *bit_out = bit + (uint32_t)__builtin_ctzll(~word);
-            return true;
-        }
-        bit += 64U;
-    }
-    while (bit < limit_bits) {
-        if (!mfs_bitmap_get(bitmap, bit)) {
-            *bit_out = bit;
-            return true;
-        }
-        ++bit;
-    }
-    return false;
-}
-
-static enum mfs_result e2r_alloc_block(
-    struct mfs_request *request,
-    uint32_t pref_group,
-    const uint8_t *init_data,
-    uint32_t *blk_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-
-    if (e2->sb.free_blocks_count == 0U) {
-        return MFS_RESULT_NO_SPACE;
-    }
-    for (uint32_t step = 0U; step < e2->sb.group_count; ++step) {
-        uint32_t g = (pref_group + step) % e2->sb.group_count;
-        uint32_t g_start;
-        uint32_t g_len;
-        uint32_t bit = 0U;
-        enum mfs_result r;
-
-        if (e2->bgds[g].free_blocks_count == 0U) {
-            continue;
-        }
-        g_start = e2->sb.first_data_block + g * e2->sb.blocks_per_group;
-        g_len = (g + 1U == e2->sb.group_count)
-            ? (e2->sb.blocks_count - g_start)
-            : e2->sb.blocks_per_group;
-        r = e2r_read_blk(request, e2->bgds[g].block_bitmap, e2->blk2);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (e2r_find_free_bit(e2->blk2, 0U, g_len, &bit)) {
-            uint32_t phys = g_start + bit;
-
-            mfs_bitmap_set(e2->blk2, bit);
-            r = e2r_write_blk(request, e2->bgds[g].block_bitmap, e2->blk2, false);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            --e2->bgds[g].free_blocks_count;
-            r = e2r_write_bgd(request, g);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            --e2->sb.free_blocks_count;
-            e2->sb_dirty = true;
-            if (init_data != NULL) {
-                r = e2r_write_blk(request, phys, init_data, false);
-            } else {
-                micros_runtime_memset(e2->blk2, 0, e2->sb.block_size);
-                r = e2r_write_blk(request, phys, e2->blk2, false);
-            }
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            *blk_out = phys;
-            return MFS_RESULT_OK;
-        }
-    }
-    return MFS_RESULT_NO_SPACE;
-}
-
-static enum mfs_result e2r_free_block(struct mfs_request *request, uint32_t phys)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t rel;
-    uint32_t g;
-    uint32_t bit;
-    enum mfs_result r;
-
-    if (phys < e2->sb.first_data_block || phys >= e2->sb.blocks_count) {
-        return MFS_RESULT_IO;
-    }
-    rel = phys - e2->sb.first_data_block;
-    g = rel / e2->sb.blocks_per_group;
-    bit = rel % e2->sb.blocks_per_group;
-    r = e2r_read_blk(request, e2->bgds[g].block_bitmap, e2->blk2);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    if (!mfs_bitmap_get(e2->blk2, bit)) {
-        return MFS_RESULT_OK;
-    }
-    mfs_bitmap_clear(e2->blk2, bit);
-    r = e2r_write_blk(request, e2->bgds[g].block_bitmap, e2->blk2, false);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ++e2->bgds[g].free_blocks_count;
-    r = e2r_write_bgd(request, g);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ++e2->sb.free_blocks_count;
-    e2->sb_dirty = true;
-    return MFS_RESULT_OK;
-}
-
-static enum mfs_result e2r_alloc_inode(
-    struct mfs_request *request, uint32_t pref_group, bool is_dir, uint32_t *ino_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-
-    if (e2->sb.free_inodes_count == 0U) {
-        return MFS_RESULT_NO_SPACE;
-    }
-    for (uint32_t step = 0U; step < e2->sb.group_count; ++step) {
-        uint32_t g = (pref_group + step) % e2->sb.group_count;
-        uint32_t start_bit;
-        enum mfs_result r;
-
-        if (e2->bgds[g].free_inodes_count == 0U) {
-            continue;
-        }
-        r = e2r_read_blk(request, e2->bgds[g].inode_bitmap, e2->blk2);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        start_bit = (g == 0U && e2->sb.first_ino > 1U) ? (e2->sb.first_ino - 1U) : 0U;
-        {
-            uint32_t bit = 0U;
-
-            if (e2r_find_free_bit(e2->blk2, start_bit, e2->sb.inodes_per_group, &bit)) {
-                uint32_t ino = g * e2->sb.inodes_per_group + bit + 1U;
-
-                mfs_bitmap_set(e2->blk2, bit);
-                r = e2r_write_blk(request, e2->bgds[g].inode_bitmap, e2->blk2, false);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                --e2->bgds[g].free_inodes_count;
-                if (is_dir) {
-                    ++e2->bgds[g].used_dirs_count;
-                }
-                r = e2r_write_bgd(request, g);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                --e2->sb.free_inodes_count;
-                e2->sb_dirty = true;
-                *ino_out = ino;
-                return MFS_RESULT_OK;
-            }
-        }
-    }
-    return MFS_RESULT_NO_SPACE;
-}
-
-static enum mfs_result e2r_free_inode_bitmap(
-    struct mfs_request *request, uint32_t ino, bool was_dir
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t g;
-    uint32_t bit;
-    enum mfs_result r;
-
-    if (ino < EXT2_GOOD_OLD_FIRST_INO || ino > e2->sb.inodes_count) {
-        return MFS_RESULT_IO;
-    }
-    g = (ino - 1U) / e2->sb.inodes_per_group;
-    bit = (ino - 1U) % e2->sb.inodes_per_group;
-    r = e2r_read_blk(request, e2->bgds[g].inode_bitmap, e2->blk2);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    if (!mfs_bitmap_get(e2->blk2, bit)) {
-        return MFS_RESULT_OK;
-    }
-    mfs_bitmap_clear(e2->blk2, bit);
-    r = e2r_write_blk(request, e2->bgds[g].inode_bitmap, e2->blk2, false);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ++e2->bgds[g].free_inodes_count;
-    if (was_dir && e2->bgds[g].used_dirs_count > 0U) {
-        --e2->bgds[g].used_dirs_count;
-    }
-    r = e2r_write_bgd(request, g);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    ++e2->sb.free_inodes_count;
-    e2->sb_dirty = true;
-    return MFS_RESULT_OK;
-}
-
-/* Direct, single, double, and triple indirect block lookup / allocation. */
-static void e2r_clear_ind_entry(
-    struct mfs_request *request, uint32_t parent_blk, uint32_t entry_idx
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-
-    if (e2r_read_blk(request, parent_blk, e2->blk1) == MFS_RESULT_OK) {
-        e2r_w32(e2->blk1 + entry_idx * 4U, 0U);
-        (void)e2r_write_blk(request, parent_blk, e2->blk1, false);
-    }
-}
-
-static enum mfs_result e2r_bmap_step(
-    struct mfs_request *request,
-    struct ext2_inode *in,
-    uint32_t *ptr_slot,
-    uint32_t pref_group,
-    bool allocate,
-    const uint8_t *init_data,
-    bool *in_dirty,
-    bool *alloc_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t sec_per_blk = e2->sb.block_size / BLK_SECTOR_SIZE;
-
-    if (alloc_out != NULL) {
-        *alloc_out = false;
-    }
-    if (*ptr_slot != 0U) {
-        return MFS_RESULT_OK;
-    }
-    if (!allocate) {
-        return MFS_RESULT_OK;
-    }
-    {
-        uint32_t nb = 0U;
-        enum mfs_result r = e2r_alloc_block(request, pref_group, init_data, &nb);
-
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        *ptr_slot = nb;
-        in->blocks_512 += sec_per_blk;
-        *in_dirty = true;
-        if (alloc_out != NULL) {
-            *alloc_out = true;
-        }
-        return MFS_RESULT_OK;
-    }
-}
-
-static enum mfs_result e2r_bmap_indirect_level(
-    struct mfs_request *request,
-    struct ext2_inode *in,
-    uint32_t parent_blk,
-    uint32_t entry_idx,
-    uint32_t pref_group,
-    bool allocate,
-    const uint8_t *init_data,
-    uint32_t *child_out,
-    bool *in_dirty,
-    bool *alloc_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t sec_per_blk = e2->sb.block_size / BLK_SECTOR_SIZE;
-    enum mfs_result r = e2r_read_blk(request, parent_blk, e2->blk1);
-    uint32_t child;
-
-    if (alloc_out != NULL) {
-        *alloc_out = false;
-    }
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    child = e2r_r32(e2->blk1 + entry_idx * 4U);
-    if (child == 0U && allocate) {
-        r = e2r_alloc_block(request, pref_group, init_data, &child);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        r = e2r_read_blk(request, parent_blk, e2->blk1);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        e2r_w32(e2->blk1 + entry_idx * 4U, child);
-        r = e2r_write_blk(request, parent_blk, e2->blk1, false);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        in->blocks_512 += sec_per_blk;
-        *in_dirty = true;
-        if (alloc_out != NULL) {
-            *alloc_out = true;
-        }
-    }
-    *child_out = child;
-    return MFS_RESULT_OK;
-}
-
-static enum mfs_result e2r_bmap_ex(
-    struct mfs_request *request,
-    uint32_t ino,
-    struct ext2_inode *in,
-    uint32_t logical,
-    bool allocate,
-    const uint8_t *leaf_init_data,
-    uint32_t *phys_out,
-    bool *in_dirty,
-    bool *leaf_alloc_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t ppb = e2->sb.block_size / 4U;
-    uint32_t sec_per_blk = e2->sb.block_size / BLK_SECTOR_SIZE;
-    uint32_t pref_g = (ino - 1U) / e2->sb.inodes_per_group;
-    uint64_t ppb2 = (uint64_t)ppb * (uint64_t)ppb;
-    uint64_t ppb3 = ppb2 * (uint64_t)ppb;
-    bool prev_dirty = *in_dirty;
-    enum mfs_result r;
-
-    *phys_out = 0U;
-    if (leaf_alloc_out != NULL) {
-        *leaf_alloc_out = false;
-    }
-    if (logical < EXT2_NDIR_BLOCKS) {
-        r = e2r_bmap_step(
-            request, in, &in->block[logical], pref_g, allocate, leaf_init_data,
-            in_dirty, leaf_alloc_out
-        );
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        *phys_out = in->block[logical];
-        return MFS_RESULT_OK;
-    }
-    logical -= EXT2_NDIR_BLOCKS;
-    if (logical < ppb) {
-        bool ind_new = false;
-
-        r = e2r_bmap_step(
-            request, in, &in->block[EXT2_IND_BLOCK], pref_g, allocate, NULL, in_dirty, &ind_new
-        );
-        if (r != MFS_RESULT_OK || in->block[EXT2_IND_BLOCK] == 0U) {
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_IND_BLOCK], logical, pref_g, allocate, leaf_init_data,
-            phys_out, in_dirty, leaf_alloc_out
-        );
-        if (r != MFS_RESULT_OK && ind_new) {
-            (void)e2r_free_block(request, in->block[EXT2_IND_BLOCK]);
-            in->block[EXT2_IND_BLOCK] = 0U;
-            in->blocks_512 -= sec_per_blk;
-            *in_dirty = prev_dirty;
-        }
-        return r;
-    }
-    logical -= ppb;
-    if ((uint64_t)logical < ppb2) {
-        uint32_t l1 = logical / ppb;
-        uint32_t l2 = logical % ppb;
-        uint32_t ind = 0U;
-        bool dind_new = false;
-        bool ind_new = false;
-
-        r = e2r_bmap_step(
-            request, in, &in->block[EXT2_DIND_BLOCK], pref_g, allocate, NULL, in_dirty, &dind_new
-        );
-        if (r != MFS_RESULT_OK || in->block[EXT2_DIND_BLOCK] == 0U) {
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_DIND_BLOCK], l1, pref_g, allocate, NULL,
-            &ind, in_dirty, &ind_new
-        );
-        if (r != MFS_RESULT_OK || ind == 0U) {
-            if (r != MFS_RESULT_OK && dind_new) {
-                (void)e2r_free_block(request, in->block[EXT2_DIND_BLOCK]);
-                in->block[EXT2_DIND_BLOCK] = 0U;
-                in->blocks_512 -= sec_per_blk;
-                *in_dirty = prev_dirty;
-            }
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, ind, l2, pref_g, allocate, leaf_init_data,
-            phys_out, in_dirty, leaf_alloc_out
-        );
-        if (r != MFS_RESULT_OK) {
-            if (ind_new) {
-                if (!dind_new) {
-                    e2r_clear_ind_entry(request, in->block[EXT2_DIND_BLOCK], l1);
-                }
-                (void)e2r_free_block(request, ind);
-                in->blocks_512 -= sec_per_blk;
-            }
-            if (dind_new) {
-                (void)e2r_free_block(request, in->block[EXT2_DIND_BLOCK]);
-                in->block[EXT2_DIND_BLOCK] = 0U;
-                in->blocks_512 -= sec_per_blk;
-            }
-            if (ind_new || dind_new) {
-                *in_dirty = prev_dirty;
-            }
-        }
-        return r;
-    }
-    if ((uint64_t)logical - ppb2 < ppb3) {
-        uint64_t rem = (uint64_t)logical - ppb2;
-        uint32_t l1 = (uint32_t)(rem / ppb2);
-        uint32_t rem2 = (uint32_t)(rem % ppb2);
-        uint32_t l2 = rem2 / ppb;
-        uint32_t l3 = rem2 % ppb;
-        uint32_t dind = 0U;
-        uint32_t ind = 0U;
-        bool tind_new = false;
-        bool dind_new = false;
-        bool ind_new = false;
-
-        r = e2r_bmap_step(
-            request, in, &in->block[EXT2_TIND_BLOCK], pref_g, allocate, NULL, in_dirty, &tind_new
-        );
-        if (r != MFS_RESULT_OK || in->block[EXT2_TIND_BLOCK] == 0U) {
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, in->block[EXT2_TIND_BLOCK], l1, pref_g, allocate, NULL,
-            &dind, in_dirty, &dind_new
-        );
-        if (r != MFS_RESULT_OK || dind == 0U) {
-            if (r != MFS_RESULT_OK && tind_new) {
-                (void)e2r_free_block(request, in->block[EXT2_TIND_BLOCK]);
-                in->block[EXT2_TIND_BLOCK] = 0U;
-                in->blocks_512 -= sec_per_blk;
-                *in_dirty = prev_dirty;
-            }
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, dind, l2, pref_g, allocate, NULL, &ind, in_dirty, &ind_new
-        );
-        if (r != MFS_RESULT_OK || ind == 0U) {
-            if (r != MFS_RESULT_OK) {
-                if (dind_new) {
-                    if (!tind_new) {
-                        e2r_clear_ind_entry(request, in->block[EXT2_TIND_BLOCK], l1);
-                    }
-                    (void)e2r_free_block(request, dind);
-                    in->blocks_512 -= sec_per_blk;
-                }
-                if (tind_new) {
-                    (void)e2r_free_block(request, in->block[EXT2_TIND_BLOCK]);
-                    in->block[EXT2_TIND_BLOCK] = 0U;
-                    in->blocks_512 -= sec_per_blk;
-                }
-                if (dind_new || tind_new) {
-                    *in_dirty = prev_dirty;
-                }
-            }
-            return r;
-        }
-        r = e2r_bmap_indirect_level(
-            request, in, ind, l3, pref_g, allocate, leaf_init_data,
-            phys_out, in_dirty, leaf_alloc_out
-        );
-        if (r != MFS_RESULT_OK) {
-            if (ind_new) {
-                if (!dind_new) {
-                    e2r_clear_ind_entry(request, dind, l2);
-                }
-                (void)e2r_free_block(request, ind);
-                in->blocks_512 -= sec_per_blk;
-            }
-            if (dind_new) {
-                if (!tind_new) {
-                    e2r_clear_ind_entry(request, in->block[EXT2_TIND_BLOCK], l1);
-                }
-                (void)e2r_free_block(request, dind);
-                in->blocks_512 -= sec_per_blk;
-            }
-            if (tind_new) {
-                (void)e2r_free_block(request, in->block[EXT2_TIND_BLOCK]);
-                in->block[EXT2_TIND_BLOCK] = 0U;
-                in->blocks_512 -= sec_per_blk;
-            }
-            if (ind_new || dind_new || tind_new) {
-                *in_dirty = prev_dirty;
-            }
-        }
-        return r;
-    }
-    return MFS_RESULT_RANGE;
-}
-
-static enum mfs_result e2r_bmap(
-    struct mfs_request *request,
-    uint32_t ino,
-    struct ext2_inode *in,
-    uint32_t logical,
-    bool allocate,
-    uint32_t *phys_out,
-    bool *in_dirty
-)
-{
-    return e2r_bmap_ex(request, ino, in, logical, allocate, NULL, phys_out, in_dirty, NULL);
-}
-
-static enum mfs_result e2r_free_indirect_tree(
-    struct mfs_request *request,
-    struct ext2_inode *in,
-    uint32_t blk,
-    uint32_t depth,
-    uint32_t first_keep,
-    bool *empty_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint32_t ppb = bs / 4U;
-    uint32_t sec_per_blk = bs / BLK_SECTOR_SIZE;
-    bool all_zero = true;
-    bool modified = false;
-    enum mfs_result r;
-
-    if (blk == 0U) {
-        *empty_out = true;
-        return MFS_RESULT_OK;
-    }
-    if (depth == 1U) {
-        bool batch_valid = false;
-        uint32_t batch_group = 0U;
-
-        r = e2r_read_blk(request, blk, e2->ind_free);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        for (uint32_t i = 0U; i < ppb; ++i) {
-            uint32_t child = e2r_r32(e2->ind_free + i * 4U);
-
-            if (child == 0U) {
-                continue;
-            }
-            if (i >= first_keep) {
-                uint32_t rel;
-                uint32_t g;
-                uint32_t bit;
-
-                if (child < e2->sb.first_data_block || child >= e2->sb.blocks_count) {
-                    r = MFS_RESULT_IO;
-                    break;
-                }
-                rel = child - e2->sb.first_data_block;
-                g = rel / e2->sb.blocks_per_group;
-                bit = rel % e2->sb.blocks_per_group;
-                if (!batch_valid || g != batch_group) {
-                    if (batch_valid) {
-                        r = e2r_write_blk(request, e2->bgds[batch_group].block_bitmap, e2->blk2, false);
-                        if (r == MFS_RESULT_OK) {
-                            r = e2r_write_bgd(request, batch_group);
-                        }
-                        if (r != MFS_RESULT_OK) {
-                            batch_valid = false;
-                            break;
-                        }
-                    }
-                    r = e2r_read_blk(request, e2->bgds[g].block_bitmap, e2->blk2);
-                    if (r != MFS_RESULT_OK) {
-                        batch_valid = false;
-                        break;
-                    }
-                    batch_group = g;
-                    batch_valid = true;
-                }
-                if (mfs_bitmap_get(e2->blk2, bit)) {
-                    mfs_bitmap_clear(e2->blk2, bit);
-                    ++e2->bgds[g].free_blocks_count;
-                    ++e2->sb.free_blocks_count;
-                    e2->sb_dirty = true;
-                }
-                if (in->blocks_512 >= sec_per_blk) {
-                    in->blocks_512 -= sec_per_blk;
-                }
-                e2r_w32(e2->ind_free + i * 4U, 0U);
-                modified = true;
-            } else {
-                all_zero = false;
-            }
-        }
-        if (batch_valid) {
-            enum mfs_result fr = e2r_write_blk(
-                request, e2->bgds[batch_group].block_bitmap, e2->blk2, false
-            );
-
-            if (fr == MFS_RESULT_OK) {
-                fr = e2r_write_bgd(request, batch_group);
-            }
-            if (r == MFS_RESULT_OK) {
-                r = fr;
-            }
-        }
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (all_zero) {
-            r = e2r_free_block(request, blk);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            if (in->blocks_512 >= sec_per_blk) {
-                in->blocks_512 -= sec_per_blk;
-            }
-            *empty_out = true;
-            return MFS_RESULT_OK;
-        }
-        if (modified) {
-            r = e2r_write_blk(request, blk, e2->ind_free, false);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-        }
-        *empty_out = false;
-        return MFS_RESULT_OK;
-    }
-    /* Depth 2 (dind) or 3 (tind): re-read parent per entry to keep stack flat. */
-    {
-        uint64_t span = (depth == 2U) ? (uint64_t)ppb : ((uint64_t)ppb * (uint64_t)ppb);
-
-        for (uint32_t i = 0U; i < ppb; ++i) {
-            uint32_t child;
-            uint64_t child_start = (uint64_t)i * span;
-            uint64_t child_end = child_start + span;
-
-            r = e2r_read_blk(request, blk, e2->blk1);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            child = e2r_r32(e2->blk1 + i * 4U);
-            if (child == 0U) {
-                continue;
-            }
-            if (child_end <= first_keep) {
-                all_zero = false;
-                continue;
-            }
-            {
-                uint32_t sub_keep = (first_keep > child_start)
-                    ? (uint32_t)(first_keep - child_start) : 0U;
-                bool sub_empty = false;
-
-                r = e2r_free_indirect_tree(request, in, child, depth - 1U, sub_keep, &sub_empty);
-                if (r != MFS_RESULT_OK) {
-                    return r;
-                }
-                if (sub_empty) {
-                    r = e2r_read_blk(request, blk, e2->blk1);
-                    if (r != MFS_RESULT_OK) {
-                        return r;
-                    }
-                    e2r_w32(e2->blk1 + i * 4U, 0U);
-                    r = e2r_write_blk(request, blk, e2->blk1, false);
-                    if (r != MFS_RESULT_OK) {
-                        return r;
-                    }
-                } else {
-                    all_zero = false;
-                }
-            }
-        }
-        if (all_zero) {
-            r = e2r_free_block(request, blk);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            if (in->blocks_512 >= sec_per_blk) {
-                in->blocks_512 -= sec_per_blk;
-            }
-            *empty_out = true;
-            return MFS_RESULT_OK;
-        }
-        *empty_out = false;
-        return MFS_RESULT_OK;
-    }
-}
-
-static enum mfs_result e2r_truncate_blocks(
-    struct mfs_request *request, uint32_t ino, struct ext2_inode *in, uint64_t new_size
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint32_t ppb = bs / 4U;
-    uint32_t sec_per_blk = bs / BLK_SECTOR_SIZE;
-    uint64_t old_size = in->size;
-    uint32_t keep_blocks = (uint32_t)((new_size + bs - 1U) / bs);
-    enum mfs_result r;
-
-    if (new_size < old_size && (new_size % bs) != 0U) {
-        uint32_t last_lb = (uint32_t)(new_size / bs);
-        uint32_t pb = 0U;
-        bool dummy = false;
-
-        r = e2r_bmap(request, ino, in, last_lb, false, &pb, &dummy);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (pb != 0U) {
-            uint32_t tail_off = (uint32_t)(new_size % bs);
-
-            r = e2r_read_blk(request, pb, e2->blk0);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            micros_runtime_memset(e2->blk0 + tail_off, 0, bs - tail_off);
-            r = e2r_write_blk(request, pb, e2->blk0, false);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-        }
-    }
-    for (uint32_t i = keep_blocks; i < EXT2_NDIR_BLOCKS; ++i) {
-        if (in->block[i] != 0U) {
-            r = e2r_free_block(request, in->block[i]);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            in->block[i] = 0U;
-            if (in->blocks_512 >= sec_per_blk) {
-                in->blocks_512 -= sec_per_blk;
-            }
-        }
-    }
-    if (in->block[EXT2_IND_BLOCK] != 0U) {
-        uint32_t sub = keep_blocks > EXT2_NDIR_BLOCKS ? (keep_blocks - EXT2_NDIR_BLOCKS) : 0U;
-        bool empty = false;
-
-        if (sub < ppb) {
-            r = e2r_free_indirect_tree(request, in, in->block[EXT2_IND_BLOCK], 1U, sub, &empty);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            if (empty) {
-                in->block[EXT2_IND_BLOCK] = 0U;
-            }
-        }
-    }
-    if (in->block[EXT2_DIND_BLOCK] != 0U) {
-        uint32_t dind_start = EXT2_NDIR_BLOCKS + ppb;
-        uint32_t sub = keep_blocks > dind_start ? (keep_blocks - dind_start) : 0U;
-        bool empty = false;
-
-        if ((uint64_t)sub < (uint64_t)ppb * (uint64_t)ppb) {
-            r = e2r_free_indirect_tree(request, in, in->block[EXT2_DIND_BLOCK], 2U, sub, &empty);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            if (empty) {
-                in->block[EXT2_DIND_BLOCK] = 0U;
-            }
-        }
-    }
-    if (in->block[EXT2_TIND_BLOCK] != 0U) {
-        uint64_t tind_start = (uint64_t)EXT2_NDIR_BLOCKS + ppb + (uint64_t)ppb * ppb;
-        uint32_t sub = (uint64_t)keep_blocks > tind_start
-            ? (uint32_t)((uint64_t)keep_blocks - tind_start) : 0U;
-        bool empty = false;
-
-        r = e2r_free_indirect_tree(request, in, in->block[EXT2_TIND_BLOCK], 3U, sub, &empty);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (empty) {
-            in->block[EXT2_TIND_BLOCK] = 0U;
-        }
-    }
-    in->size = new_size;
-    return MFS_RESULT_OK;
-}
-
-static enum mfs_result e2r_reclaim_inode(
-    struct mfs_request *request, uint32_t ino, struct ext2_inode *in, uint64_t ts_ns
-)
-{
-    bool was_dir = mfs_dirent_type(in->mode) == MFS_DTYPE_DIR;
-    enum mfs_result r;
-
-    if (!e2r_is_fast_symlink(in)) {
-        r = e2r_truncate_blocks(request, ino, in, 0U);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-    } else {
-        micros_runtime_memset(in->block, 0, sizeof(in->block));
-        in->size = 0U;
-    }
-    in->links_count = 0U;
-    in->dtime = e2r_nonzero_sec(ts_ns, request->state->ext2.sb.wtime);
-    in->blocks_512 = 0U;
-    in->mode = 0U;
-    r = e2r_write_inode(request, ino, in);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    return e2r_free_inode_bitmap(request, ino, was_dir);
-}
-
-/* Directory helpers (ext2 variable-length records). */
-static enum mfs_result e2r_dir_find(
-    struct mfs_request *request,
-    uint32_t dir_ino,
-    struct ext2_inode *dir_in,
-    const char *name,
-    size_t nlen,
-    struct e2r_dir_loc *loc_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint64_t capped = dir_in->size > E2R_DIR_SIZE_MAX ? E2R_DIR_SIZE_MAX : dir_in->size;
-    uint32_t nblks = (uint32_t)(capped / bs);
-
-    for (uint32_t lb = 0U; lb < nblks; ++lb) {
-        uint32_t pb = 0U;
-        bool dirty = false;
-        enum mfs_result r = e2r_bmap(request, dir_ino, dir_in, lb, false, &pb, &dirty);
-        uint32_t off = 0U;
-        uint32_t prev_off = 0U;
-        bool has_prev = false;
-
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (pb == 0U) {
-            continue;
-        }
-        r = e2r_read_blk(request, pb, e2->blk0);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        while (off + 8U <= bs) {
-            uint32_t de_ino = e2r_r32(e2->blk0 + off);
-            uint16_t rec_len = e2r_r16(e2->blk0 + off + 4U);
-            uint8_t d_nlen = e2->blk0[off + 6U];
-
-            if (rec_len < 8U || (rec_len & 3U) != 0U || off + rec_len > bs) {
-                return MFS_RESULT_CORRUPT;
-            }
-            if (de_ino != 0U && d_nlen == nlen && 8U + (uint32_t)d_nlen <= rec_len) {
-                bool match = true;
-
-                for (size_t i = 0U; i < nlen; ++i) {
-                    if (e2->blk0[off + 8U + i] != (uint8_t)name[i]) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    if (loc_out != NULL) {
-                        loc_out->ino = de_ino;
-                        loc_out->phys_blk = pb;
-                        loc_out->off = off;
-                        loc_out->prev_off = prev_off;
-                        loc_out->has_prev = has_prev;
-                    }
-                    return MFS_RESULT_OK;
-                }
-            }
-            prev_off = off;
-            has_prev = true;
-            off += rec_len;
-        }
-    }
-    return MFS_RESULT_NOT_FOUND;
-}
-
-static enum mfs_result e2r_dir_is_empty(
-    struct mfs_request *request, uint32_t dir_ino, struct ext2_inode *dir_in, bool *empty_out
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint64_t capped = dir_in->size > E2R_DIR_SIZE_MAX ? E2R_DIR_SIZE_MAX : dir_in->size;
-    uint32_t nblks = (uint32_t)(capped / bs);
-
-    *empty_out = true;
-    for (uint32_t lb = 0U; lb < nblks; ++lb) {
-        uint32_t pb = 0U;
-        bool dirty = false;
-        enum mfs_result r = e2r_bmap(request, dir_ino, dir_in, lb, false, &pb, &dirty);
-        uint32_t off = 0U;
-
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (pb == 0U) {
-            continue;
-        }
-        r = e2r_read_blk(request, pb, e2->blk0);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        while (off + 8U <= bs) {
-            uint32_t de_ino = e2r_r32(e2->blk0 + off);
-            uint16_t rec_len = e2r_r16(e2->blk0 + off + 4U);
-            uint8_t d_nlen = e2->blk0[off + 6U];
-
-            if (rec_len < 8U || (rec_len & 3U) != 0U || off + rec_len > bs) {
-                return MFS_RESULT_CORRUPT;
-            }
-            if (de_ino != 0U && 8U + (uint32_t)d_nlen <= rec_len) {
-                const uint8_t *dn = e2->blk0 + off + 8U;
-                bool is_dot = (d_nlen == 1U && dn[0] == (uint8_t)'.')
-                    || (d_nlen == 2U && dn[0] == (uint8_t)'.' && dn[1] == (uint8_t)'.');
-
-                if (!is_dot) {
-                    *empty_out = false;
-                    return MFS_RESULT_OK;
-                }
-            }
-            off += rec_len;
-        }
-    }
-    return MFS_RESULT_OK;
-}
-
-static enum mfs_result e2r_dir_add(
-    struct mfs_request *request,
-    uint32_t dir_ino,
-    struct ext2_inode *dir_in,
-    uint32_t child_ino,
-    uint16_t child_mode,
-    const char *name,
-    size_t nlen
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint64_t capped = dir_in->size > E2R_DIR_SIZE_MAX ? E2R_DIR_SIZE_MAX : dir_in->size;
-    uint32_t nblks = (uint32_t)(capped / bs);
-    uint16_t need = ext2_dirent_min_rec_len((uint8_t)nlen);
-    uint8_t ft = (e2->sb.feature_incompat & EXT2_FEATURE_INCOMPAT_FILETYPE) != 0U
-        ? ext2_mode_to_ft(child_mode)
-        : EXT2_FT_UNKNOWN;
-
-    /* Clear EXT2_INDEX_FL (0x1000) when mutating a dir_index directory linearly. */
-    dir_in->flags &= ~UINT32_C(0x1000);
-
-    for (uint32_t lb = 0U; lb < nblks; ++lb) {
-        uint32_t pb = 0U;
-        bool dirty = false;
-        enum mfs_result r = e2r_bmap(request, dir_ino, dir_in, lb, false, &pb, &dirty);
-        uint32_t off = 0U;
-
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (pb == 0U) {
-            continue;
-        }
-        r = e2r_read_blk(request, pb, e2->blk0);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        while (off + 8U <= bs) {
-            uint32_t de_ino = e2r_r32(e2->blk0 + off);
-            uint16_t rec_len = e2r_r16(e2->blk0 + off + 4U);
-            uint8_t d_nlen = e2->blk0[off + 6U];
-
-            if (rec_len < 8U || (rec_len & 3U) != 0U || off + rec_len > bs) {
-                return MFS_RESULT_CORRUPT;
-            }
-            if (de_ino == 0U && rec_len >= need) {
-                e2r_w32(e2->blk0 + off, child_ino);
-                e2r_w16(e2->blk0 + off + 4U, rec_len);
-                e2->blk0[off + 6U] = (uint8_t)nlen;
-                e2->blk0[off + 7U] = ft;
-                micros_runtime_memcpy(e2->blk0 + off + 8U, name, nlen);
-                return e2r_write_blk(request, pb, e2->blk0, false);
-            }
-            if (de_ino != 0U) {
-                uint16_t actual = ext2_dirent_min_rec_len(d_nlen);
-
-                if (rec_len >= (uint32_t)actual + (uint32_t)need) {
-                    uint16_t rem = (uint16_t)(rec_len - actual);
-                    uint32_t noff = off + actual;
-
-                    e2r_w16(e2->blk0 + off + 4U, actual);
-                    e2r_w32(e2->blk0 + noff, child_ino);
-                    e2r_w16(e2->blk0 + noff + 4U, rem);
-                    e2->blk0[noff + 6U] = (uint8_t)nlen;
-                    e2->blk0[noff + 7U] = ft;
-                    micros_runtime_memcpy(e2->blk0 + noff + 8U, name, nlen);
-                    return e2r_write_blk(request, pb, e2->blk0, false);
-                }
-            }
-            off += rec_len;
-        }
-    }
-    if (dir_in->size + bs > E2R_DIR_SIZE_MAX) {
-        return MFS_RESULT_NO_SPACE;
-    }
-    {
-        uint32_t new_pb = 0U;
-        bool idirty = false;
-        enum mfs_result r = e2r_bmap(request, dir_ino, dir_in, nblks, true, &new_pb, &idirty);
-
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        micros_runtime_memset(e2->blk0, 0, bs);
-        e2r_w32(e2->blk0 + 0U, child_ino);
-        e2r_w16(e2->blk0 + 4U, (uint16_t)bs);
-        e2->blk0[6U] = (uint8_t)nlen;
-        e2->blk0[7U] = ft;
-        micros_runtime_memcpy(e2->blk0 + 8U, name, nlen);
-        r = e2r_write_blk(request, new_pb, e2->blk0, false);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        dir_in->size += bs;
-        return MFS_RESULT_OK;
-    }
-}
-
-static enum mfs_result e2r_dir_remove_loc(
-    struct mfs_request *request, const struct e2r_dir_loc *loc
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    enum mfs_result r = e2r_read_blk(request, loc->phys_blk, e2->blk0);
-
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    if (loc->has_prev) {
-        uint16_t prev_rl = e2r_r16(e2->blk0 + loc->prev_off + 4U);
-        uint16_t cur_rl = e2r_r16(e2->blk0 + loc->off + 4U);
-
-        e2r_w16(e2->blk0 + loc->prev_off + 4U, (uint16_t)(prev_rl + cur_rl));
-    } else {
-        e2r_w32(e2->blk0 + loc->off, 0U);
-    }
-    return e2r_write_blk(request, loc->phys_blk, e2->blk0, false);
-}
-
-static enum mfs_result e2r_dir_update_dotdot(
-    struct mfs_request *request, uint32_t dir_ino, struct ext2_inode *dir_in, uint32_t new_parent
-)
-{
-    struct e2r_dir_loc loc;
-    struct ext2_root_state *e2 = &request->state->ext2;
-    enum mfs_result r = e2r_dir_find(request, dir_ino, dir_in, "..", 2U, &loc);
-
-    if (r != MFS_RESULT_OK) {
-        return r == MFS_RESULT_NOT_FOUND ? MFS_RESULT_CORRUPT : r;
-    }
-    r = e2r_read_blk(request, loc.phys_blk, e2->blk0);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    e2r_w32(e2->blk0 + loc.off, new_parent);
-    return e2r_write_blk(request, loc.phys_blk, e2->blk0, false);
-}
-
-static enum mfs_result e2r_init_dir(
-    struct mfs_request *request, uint32_t ino, struct ext2_inode *in, uint32_t parent_ino
-)
-{
-    struct ext2_root_state *e2 = &request->state->ext2;
-    uint32_t bs = e2->sb.block_size;
-    uint32_t pb = 0U;
-    bool idirty = false;
-    uint8_t ft = (e2->sb.feature_incompat & EXT2_FEATURE_INCOMPAT_FILETYPE) != 0U
-        ? EXT2_FT_DIR : EXT2_FT_UNKNOWN;
-    enum mfs_result r = e2r_bmap(request, ino, in, 0U, true, &pb, &idirty);
-
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    micros_runtime_memset(e2->blk0, 0, bs);
-    /* "." entry (12 bytes) */
-    e2r_w32(e2->blk0 + 0U, ino);
-    e2r_w16(e2->blk0 + 4U, 12U);
-    e2->blk0[6U] = 1U;
-    e2->blk0[7U] = ft;
-    e2->blk0[8U] = (uint8_t)'.';
-    /* ".." entry (remainder of block) */
-    e2r_w32(e2->blk0 + 12U, parent_ino);
-    e2r_w16(e2->blk0 + 16U, (uint16_t)(bs - 12U));
-    e2->blk0[18U] = 2U;
-    e2->blk0[19U] = ft;
-    e2->blk0[20U] = (uint8_t)'.';
-    e2->blk0[21U] = (uint8_t)'.';
-    r = e2r_write_blk(request, pb, e2->blk0, false);
-    if (r != MFS_RESULT_OK) {
-        return r;
-    }
-    in->size = bs;
-    return MFS_RESULT_OK;
-}
-
 static enum mfs_result e2r_reply_node(
     struct mfs_request *request, uint32_t ino, const struct ext2_inode *in
 )
@@ -1672,152 +497,28 @@ static enum mfs_result e2r_reply_node(
 }
 
 /* File data read/write helpers across arbitrary offsets and block boundaries. */
-static enum mfs_result e2r_read_data(
-    struct mfs_request *request,
-    uint32_t ino,
-    struct ext2_inode *in,
-    uint64_t offset,
-    uint32_t length,
-    uint8_t *dst
-)
-{
-    uint32_t bs = request->state->ext2.sb.block_size;
-    uint32_t done = 0U;
-
-    while (done < length) {
-        uint64_t pos = offset + done;
-        uint32_t lb = (uint32_t)(pos / bs);
-        uint32_t boff = (uint32_t)(pos % bs);
-        uint32_t take = bs - boff;
-        uint32_t pb = 0U;
-        bool dummy = false;
-        enum mfs_result r;
-
-        if (take > length - done) {
-            take = length - done;
-        }
-        r = e2r_bmap(request, ino, in, lb, false, &pb, &dummy);
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        if (pb == 0U) {
-            micros_runtime_memset(dst + done, 0, take);
-        } else {
-            r = e2r_read_blk(request, pb, request->state->ext2.blk0);
-            if (r != MFS_RESULT_OK) {
-                return r;
-            }
-            micros_runtime_memcpy(dst + done, request->state->ext2.blk0 + boff, take);
-        }
-        done += take;
-    }
-    return MFS_RESULT_OK;
-}
-
-static enum mfs_result e2r_write_data(
-    struct mfs_request *request,
-    uint32_t ino,
-    struct ext2_inode *in,
-    uint64_t offset,
-    uint32_t length,
-    const uint8_t *src,
-    uint64_t ts_ns
-)
-{
-    uint32_t bs = request->state->ext2.sb.block_size;
-    uint32_t done = 0U;
-    bool in_dirty = false;
-    uint32_t now_s = e2r_ts_sec(ts_ns);
-
-    while (done < length) {
-        uint64_t pos = offset + done;
-        uint32_t lb = (uint32_t)(pos / bs);
-        uint32_t boff = (uint32_t)(pos % bs);
-        uint32_t take = bs - boff;
-        uint32_t pb = 0U;
-        enum mfs_result r;
-
-        if (take > length - done) {
-            take = length - done;
-        }
-        bool full_block = (boff == 0U && take == bs);
-        bool leaf_alloc = false;
-
-        r = e2r_bmap_ex(
-            request, ino, in, lb, true, full_block ? (src + done) : NULL,
-            &pb, &in_dirty, &leaf_alloc
-        );
-        if (r != MFS_RESULT_OK) {
-            if (in_dirty) {
-                (void)e2r_write_inode(request, ino, in);
-            }
-            return r;
-        }
-        if (full_block) {
-            if (!leaf_alloc) {
-                r = e2r_write_blk(request, pb, src + done, false);
-            }
-        } else {
-            r = e2r_read_blk(request, pb, request->state->ext2.blk0);
-            if (r == MFS_RESULT_OK) {
-                micros_runtime_memcpy(request->state->ext2.blk0 + boff, src + done, take);
-                r = e2r_write_blk(request, pb, request->state->ext2.blk0, false);
-            }
-        }
-        if (r != MFS_RESULT_OK) {
-            return r;
-        }
-        done += take;
-    }
-    if (offset + length > in->size) {
-        in->size = offset + length;
-    }
-    if (now_s != 0U) {
-        in->mtime = now_s;
-        in->ctime = now_s;
-    }
-    return e2r_write_inode(request, ino, in);
-}
-
 /* Top-level ext2 root handlers matching the MFS wire protocol. */
-enum mfs_result ext2_root_mount(
+static enum mfs_result ext2_root_mount_inner(
     struct mfs_request *request, const uint8_t block0[MFS_BLOCK_SIZE]
 )
 {
     struct mfs_state *state = request->state;
     struct ext2_root_state *e2 = &state->ext2;
-    struct ext2_super sb;
     struct ext2_inode root_in;
     uint64_t dev_bytes = (uint64_t)state->device_blocks * MFS_BLOCK_SIZE;
     bool dirty;
     enum mfs_result r;
 
-    if (!ext2_parse_super(block0 + EXT2_SUPER_OFFSET, dev_bytes, &sb)) {
-        return MFS_RESULT_CORRUPT;
-    }
-    if (sb.has_unknown_ro_compat || sb.group_count == 0U || sb.group_count > EXT2_MAX_GROUPS) {
-        return MFS_RESULT_CORRUPT;
-    }
-    mfs_invalidate_cache(state);
-    micros_runtime_memset(e2, 0, sizeof(*e2));
-    micros_runtime_memcpy(&e2->sb, &sb, sizeof(sb));
-    micros_runtime_memcpy(e2->raw_sb, block0 + EXT2_SUPER_OFFSET, EXT2_SUPER_SIZE);
-    state->is_ext2 = true;
-
-    for (uint32_t g = 0U; g < e2->sb.group_count; ++g) {
-        uint32_t per_blk = e2->sb.block_size / EXT2_BGD_SIZE;
-        uint32_t b = e2->sb.bgdt_first_block + (g / per_blk);
-        uint32_t off = (g % per_blk) * EXT2_BGD_SIZE;
-
-        r = e2r_read_blk(request, b, e2->blk2);
-        if (r != MFS_RESULT_OK) {
+    {
+        mfs_invalidate_cache(state);
+        micros_runtime_memset(e2, 0, sizeof(*e2));
+        state->is_ext2 = true;
+        r = e2r_map_err(ext2_vol_init(
+            &e2->vol, e2r_make_io(request), block0 + EXT2_SUPER_OFFSET, dev_bytes, false
+        ));
+        if (r != MFS_RESULT_OK || e2->vol.readonly) {
             state->is_ext2 = false;
-            return r;
-        }
-        ext2_decode_bgd(e2->blk2 + off, &e2->bgds[g]);
-        if (!ext2_validate_bgd(&e2->sb, g, &e2->bgds[g])) {
-            state->is_ext2 = false;
-            return MFS_RESULT_CORRUPT;
+            return r != MFS_RESULT_OK ? r : MFS_RESULT_CORRUPT;
         }
     }
     r = e2r_read_inode(request, EXT2_ROOT_INO, &root_in);
@@ -1832,10 +533,10 @@ enum mfs_result ext2_root_mount(
         return MFS_RESULT_CORRUPT;
     }
 
-    dirty = (e2->sb.state & EXT2_VALID_FS) == 0U;
-    ++e2->sb.mnt_count;
-    e2->sb.state &= (uint16_t)~EXT2_VALID_FS;
-    e2->mount_gen = (uint64_t)(e2->sb.mnt_count != 0U ? e2->sb.mnt_count : 1U);
+    dirty = (e2->vol.sb.state & EXT2_VALID_FS) == 0U;
+    ++e2->vol.sb.mnt_count;
+    e2->vol.sb.state &= (uint16_t)~EXT2_VALID_FS;
+    e2->mount_gen = (uint64_t)(e2->vol.sb.mnt_count != 0U ? e2->vol.sb.mnt_count : 1U);
     e2->gen_counter = 1U;
     r = e2r_flush_super(request, true);
     if (r != MFS_RESULT_OK) {
@@ -1856,10 +557,20 @@ enum mfs_result ext2_root_mount(
     request->reply.aux[0] = EXT2_ROOT_INO;
     request->reply.aux[1] = e2r_wire_gen(root_in.generation);
     request->reply.aux[2] = MFS_MOUNT_FLAG_EXT2 | (dirty ? MFS_MOUNT_FLAG_RECOVERED : 0U);
-    request->reply.value[0] = (uint64_t)e2->sb.inodes_count | ((uint64_t)e2->sb.block_size << 32);
+    request->reply.value[0] = (uint64_t)e2->vol.sb.inodes_count | ((uint64_t)e2->vol.sb.block_size << 32);
     request->reply.value[1] = 0U;
     request->reply.value[2] = e2->mount_gen;
     return MFS_RESULT_OK;
+}
+
+enum mfs_result ext2_root_mount(
+    struct mfs_request *request, const uint8_t block0[MFS_BLOCK_SIZE]
+)
+{
+    enum mfs_result r = ext2_root_mount_inner(request, block0);
+
+    request->state->ext2.vol.io.ctx = NULL;
+    return r;
 }
 
 static enum mfs_result e2r_unmount(struct mfs_request *request)
@@ -1877,8 +588,8 @@ static enum mfs_result e2r_unmount(struct mfs_request *request)
         || root_ent == NULL || root_ent->refs != 1U) {
         return MFS_RESULT_BUSY;
     }
-    if ((e2->sb.state & EXT2_ERROR_FS) == 0U) {
-        e2->sb.state |= EXT2_VALID_FS;
+    if ((e2->vol.sb.state & EXT2_ERROR_FS) == 0U) {
+        e2->vol.sb.state |= EXT2_VALID_FS;
     }
     r = e2r_flush_super(request, true);
     if (r != MFS_RESULT_OK) {
@@ -1930,7 +641,7 @@ static enum mfs_result e2r_lookup(struct mfs_request *request)
     uint32_t dir_ino;
     struct ext2_inode dir_in;
     struct ext2_inode child_in;
-    struct e2r_dir_loc loc;
+    struct ext2_dir_loc loc;
     size_t nlen = 0U;
     enum mfs_result r;
 
@@ -1969,7 +680,7 @@ static enum mfs_result e2r_create(struct mfs_request *request)
     bool sock = request->message->type == MFS_MESSAGE_MKSOCK;
     uint32_t permissions = mfs_read_u32_le(payload + 4U);
     uint64_t ts_ns = mfs_read_u64_le(payload + (symlink ? 40U : 32U));
-    uint32_t now_s = e2r_nonzero_sec(ts_ns, e2->sb.wtime);
+    uint32_t now_s = e2r_nonzero_sec(ts_ns, e2->vol.sb.wtime);
     uint32_t mode = directory ? MFS_MODE_DIRECTORY
         : (fifo ? MFS_MODE_FIFO
             : (sock ? MFS_MODE_SOCKET : MFS_MODE_REGULAR));
@@ -2026,7 +737,7 @@ static enum mfs_result e2r_create(struct mfs_request *request)
     if (e2->open_count >= EXT2_ROOT_OPEN_CAP - 1U) {
         return MFS_RESULT_NO_SPACE;
     }
-    r = e2r_alloc_inode(request, (dir_ino - 1U) / e2->sb.inodes_per_group, directory, &new_ino);
+    r = e2r_alloc_inode(request, (dir_ino - 1U) / e2->vol.sb.inodes_per_group, directory, &new_ino);
     if (r != MFS_RESULT_OK) {
         return r;
     }
@@ -2187,7 +898,7 @@ static enum mfs_result e2r_unlink(struct mfs_request *request)
     uint32_t dir_ino;
     struct ext2_inode dir_in;
     struct ext2_inode child_in;
-    struct e2r_dir_loc loc;
+    struct ext2_dir_loc loc;
     size_t nlen = 0U;
     enum mfs_result r;
 
@@ -2246,7 +957,7 @@ static enum mfs_result e2r_check_move_cycle(
 
     for (uint32_t depth = 0U; depth < 256U; ++depth) {
         struct ext2_inode cur_in;
-        struct e2r_dir_loc dotdot;
+        struct ext2_dir_loc dotdot;
         enum mfs_result r;
 
         if (cur == src_ino) {
@@ -2280,8 +991,8 @@ static enum mfs_result e2r_rename(struct mfs_request *request)
     struct ext2_inode new_dir_in;
     struct ext2_inode src_in;
     struct ext2_inode dst_in;
-    struct e2r_dir_loc src_loc;
-    struct e2r_dir_loc dst_loc;
+    struct ext2_dir_loc src_loc;
+    struct ext2_dir_loc dst_loc;
     size_t old_nlen = 0U;
     size_t new_nlen = 0U;
     bool directory;
@@ -2358,16 +1069,16 @@ static enum mfs_result e2r_rename(struct mfs_request *request)
     }
 
     if (replacing) {
-        uint8_t ft = (e2->sb.feature_incompat & EXT2_FEATURE_INCOMPAT_FILETYPE) != 0U
+        uint8_t ft = (e2->vol.sb.feature_incompat & EXT2_FEATURE_INCOMPAT_FILETYPE) != 0U
             ? ext2_mode_to_ft(src_in.mode) : EXT2_FT_UNKNOWN;
 
-        r = e2r_read_blk(request, dst_loc.phys_blk, e2->blk0);
+        r = e2r_read_blk(request, dst_loc.phys_blk, e2->vol.blk0);
         if (r != MFS_RESULT_OK) {
             return r;
         }
-        e2r_w32(e2->blk0 + dst_loc.off, src_loc.ino);
-        e2->blk0[dst_loc.off + 7U] = ft;
-        r = e2r_write_blk(request, dst_loc.phys_blk, e2->blk0, false);
+        e2r_w32(e2->vol.blk0 + dst_loc.off, src_loc.ino);
+        e2->vol.blk0[dst_loc.off + 7U] = ft;
+        r = e2r_write_blk(request, dst_loc.phys_blk, e2->vol.blk0, false);
         if (r != MFS_RESULT_OK) {
             return r;
         }
@@ -2654,7 +1365,7 @@ static enum mfs_result e2r_stat(struct mfs_request *request)
 
 static enum mfs_result e2r_statvfs(struct mfs_request *request)
 {
-    const struct ext2_super *sb = &request->state->ext2.sb;
+    const struct ext2_super *sb = &request->state->ext2.vol.sb;
 
     if (mfs_read_u32_le(request->message->payload + 4U) != 0U
         || !mfs_bytes_are_zero(request->message->payload + 8U, 40U)) {
@@ -2719,7 +1430,7 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
     uint32_t cursor = mfs_read_u32_le(payload + 16U);
     grant_t grant = mfs_read_u32_le(payload + 20U);
     uint32_t capacity = mfs_read_u32_le(payload + 24U);
-    uint32_t bs = e2->sb.block_size;
+    uint32_t bs = e2->vol.sb.block_size;
     uint32_t dir_ino;
     struct ext2_inode dir_in;
     uint64_t capped;
@@ -2761,7 +1472,7 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
             pos = (lb + 1U) * bs;
             continue;
         }
-        r = e2r_read_blk(request, pb, e2->blk0);
+        r = e2r_read_blk(request, pb, e2->vol.blk0);
         if (r != MFS_RESULT_OK) {
             return r;
         }
@@ -2773,9 +1484,9 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
             if (cur + 8U > bs) {
                 return MFS_RESULT_CORRUPT;
             }
-            de_ino = e2r_r32(e2->blk0 + cur);
-            rec_len = e2r_r16(e2->blk0 + cur + 4U);
-            d_nlen = e2->blk0[cur + 6U];
+            de_ino = e2r_r32(e2->vol.blk0 + cur);
+            rec_len = e2r_r16(e2->vol.blk0 + cur + 4U);
+            d_nlen = e2->vol.blk0[cur + 6U];
 
             if (rec_len < 8U || (rec_len & 3U) != 0U || cur + rec_len > bs) {
                 return MFS_RESULT_CORRUPT;
@@ -2791,7 +1502,7 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
                     uint8_t *dst = request->state->bounce + written;
 
                     if (d_nlen == 0U || 8U + (uint32_t)d_nlen > rec_len
-                        || !e2r_name_valid((const char *)(e2->blk0 + cur + 8U), d_nlen)) {
+                        || !e2r_name_valid((const char *)(e2->vol.blk0 + cur + 8U), d_nlen)) {
                         return MFS_RESULT_CORRUPT;
                     }
                     r = e2r_read_inode(request, de_ino, &child_in);
@@ -2808,7 +1519,7 @@ static enum mfs_result e2r_getdents(struct mfs_request *request)
                     e2r_w16(dst + 8U, d_nlen);
                     e2r_w16(dst + 10U, ftype);
                     e2r_w32(dst + 12U, 0U);
-                    micros_runtime_memcpy(dst + 16U, e2->blk0 + cur + 8U, d_nlen);
+                    micros_runtime_memcpy(dst + 16U, e2->vol.blk0 + cur + 8U, d_nlen);
                     written += MFS_DIRENT_EXT256_SIZE;
                 }
             }
@@ -2942,7 +1653,7 @@ static enum mfs_result e2r_swap_map(struct mfs_request *request)
                || start_slot >= total_slots || chunk_pages > total_slots - start_slot) {
         return MFS_RESULT_MALFORMED;
     }
-    if (e2->sb.block_size != MFS_BLOCK_SIZE) {
+    if (e2->vol.sb.block_size != MFS_BLOCK_SIZE) {
         return MFS_RESULT_INVALID_OP;
     }
     if (request->state->swap_pinned_ino != 0U) {
@@ -2966,7 +1677,7 @@ static enum mfs_result e2r_swap_map(struct mfs_request *request)
         if (r != MFS_RESULT_OK) {
             return r;
         }
-        if (phys == 0U || phys < e2->sb.first_data_block || phys >= e2->sb.blocks_count) {
+        if (phys == 0U || phys < e2->vol.sb.first_data_block || phys >= e2->vol.sb.blocks_count) {
             return MFS_RESULT_INVALID_OP;
         }
         e2r_w32(request->state->bounce + (size_t)i * 4U, phys);
@@ -3028,7 +1739,7 @@ static enum mfs_result e2r_reopen(struct mfs_request *request)
         || !mfs_bytes_are_zero(payload + 20U, 28U)) {
         return MFS_RESULT_MALFORMED;
     }
-    if (ino == 0U || ino > e2->sb.inodes_count || gen == 0U) {
+    if (ino == 0U || ino > e2->vol.sb.inodes_count || gen == 0U) {
         return MFS_RESULT_NODE;
     }
     r = e2r_inode_allocated(request, ino, &allocated);
@@ -3084,7 +1795,7 @@ bool ext2_root_putnode_needs_io(
     return ent != NULL && ent->gen == gen && ent->refs == 1U && ino != EXT2_ROOT_INO;
 }
 
-enum mfs_result ext2_root_dispatch(struct mfs_request *request)
+static enum mfs_result ext2_root_dispatch_inner(struct mfs_request *request)
 {
     enum mfs_result r;
 
@@ -3120,19 +1831,28 @@ enum mfs_result ext2_root_dispatch(struct mfs_request *request)
     if (!request->state->failed && r != MFS_RESULT_IO) {
         struct ext2_root_state *e2 = &request->state->ext2;
 
-        if (e2->sb_dirty) {
+        if (e2->vol.sb_dirty) {
             enum mfs_result fr = e2r_flush_super(request, true);
 
             if (fr != MFS_RESULT_OK) {
                 return fr;
             }
-        } else if (e2->dirty) {
+        } else if (e2->vol.dirty) {
             if (!request->backend->flush(request->backend->context)) {
                 request->state->failed = true;
                 return MFS_RESULT_IO;
             }
-            e2->dirty = false;
+            e2->vol.dirty = false;
         }
     }
+    return r;
+}
+enum mfs_result ext2_root_dispatch(struct mfs_request *request)
+{
+    enum mfs_result r;
+
+    request->state->ext2.vol.io = e2r_make_io(request);
+    r = ext2_root_dispatch_inner(request);
+    request->state->ext2.vol.io.ctx = NULL;
     return r;
 }

@@ -2266,6 +2266,7 @@ add_executable(
     ext2fs_test
     lib/fs/ext2.c
     lib/fs/ext2_fs.c
+    lib/fs/ext2_core.c
     tests/host/ext2fs_test.c
 )
 add_executable(

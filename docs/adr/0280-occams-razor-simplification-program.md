@@ -52,7 +52,7 @@ by incremental migrations:
 
 ## Decision
 
-Execute a five-phase, green, bisectable **Occam's Razor simplification program**
+Execute a six-phase, green, bisectable **Occam's Razor simplification program**
 that removes accidental dual-track complexity without weakening any microkernel
 isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
 
@@ -74,10 +74,9 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
     (`MICROS_VFS_BUILTIN_SECONDARY_FS=1`) through a thin synchronous `USERFS`
     bridge (`servers/vfs/vfs_builtin_fs.c`) directly over the single-source-of-truth
     `lib/fs/{ext2_fs,vfat_fs,p9_fs}.c` engines (zero bytes in `FULL_OS`).
-  - Retain `servers/mfs/ext2_root.c` as the specialized root-FS server sharing
-    `lib/fs/ext2.c` codecs, because its O(1) 512-slot LRU block cache,
-    triple-indirect files, open-then-unlink `open_table`, and VM swap pinning
-    are essential root-FS complexity that must not bloat stateless `ext2_fs.c`.
+  - Keep `servers/mfs/ext2_root.c`'s root-FS protocol, O(1) 512-slot LRU block
+    cache, open-then-unlink `open_table`, and VM swap pinning decoupled from
+    `USERFS` path resolution (with on-disk `ext2` core logic unified in Phase P5).
 - **Phase P2 (Microkernel TCB Slimming & Preset Convergence)**:
   - Gate 19 whole-table kernel invariant validators (object/scheduler/endpoint,
     async/filter IPC, grant/grant-ext, frame-ownership, user-address-space,
@@ -120,6 +119,19 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
     `docs/architecture/development-dag.md` so every remaining Markdown document
     in `docs/` reflects the live v2.0 system with zero dead links or retired
     ceremony instructions.
+- **Phase P5 (Single-Source-of-Truth On-Disk `ext2` Engine)**:
+  - Extract the shared freestanding `ext2` Rev 0/1 volume core into
+    `lib/fs/ext2_core.{h,c}` (cached `bgds[]`, 64-bit word bitmap allocator,
+    unified iterative direct/single/double/triple-indirect `bmap` with failure
+    rollback, batched indirect-tree truncation, inode reclamation, shared data
+    read/write, and variable-length directory record operations over caller
+    `struct ext2_vol_io` callbacks).
+  - Refactor both `servers/mfs/ext2_root.c` (root filesystem over MFS's O(1)
+    512-slot LRU page cache, open-then-unlink table, and VM swap pinning) and
+    `lib/fs/ext2_fs.c` (`USERFS` path-based `/sbin/ext2fsd` and builtin VFS
+    test bridge) onto `lib/fs/ext2_core.c`, removing the last duplicated on-disk
+    `ext2` engine (`-525` net LOC across `ext2` sources) while upgrading
+    `/sbin/ext2fsd` to triple-indirect support and 64-bit bitmap allocation.
 
 ## Non-Negotiable Preservation Rules
 

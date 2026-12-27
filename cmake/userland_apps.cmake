@@ -810,6 +810,7 @@ if(
                 ext2fsd
                 lib/application/sef_lu.c
                 lib/fs/ext2.c
+                lib/fs/ext2_core.c
                 lib/fs/ext2_fs.c
                 user/fs/ext2fsd.c
             )
