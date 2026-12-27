@@ -115,9 +115,9 @@ enum vm_handoff_error vm_handoff_runtime_validate(
 )
 {
 #if !MICROS_ENABLE_KERNEL_VALIDATORS
-    (void)bootstrap;
-    (void)registry;
-    (void)objects;
+    if (bootstrap == NULL || registry == NULL || objects == NULL) {
+        return VM_HANDOFF_ERROR_ARGUMENT;
+    }
     return vm_handoff_runtime_state() != NULL ? VM_HANDOFF_OK : VM_HANDOFF_ERROR_INVARIANT;
 #else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS

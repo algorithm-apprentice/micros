@@ -325,9 +325,9 @@ enum tty_handoff_error tty_handoff_runtime_validate(
 )
 {
 #if !MICROS_ENABLE_KERNEL_VALIDATORS
-    (void)bootstrap;
-    (void)registry;
-    (void)objects;
+    if (bootstrap == NULL || registry == NULL || objects == NULL) {
+        return TTY_HANDOFF_ERROR_ARGUMENT;
+    }
     return tty_handoff_runtime_state() != NULL ? TTY_HANDOFF_OK : TTY_HANDOFF_ERROR_INVARIANT;
 #else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS

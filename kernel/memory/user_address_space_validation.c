@@ -1222,7 +1222,8 @@ user_address_space_validate(
 )
 {
 #if !MICROS_ENABLE_KERNEL_VALIDATORS
-    return process.generation != 0U ? USER_ADDRESS_SPACE_OK : USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    return (process.slot < PROCESS_CAPACITY && process.generation != 0U)
+        ? USER_ADDRESS_SPACE_OK : USER_ADDRESS_SPACE_ERROR_ARGUMENT;
 #else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-root", WORK_OWNER_KERNEL_MEMORY,
