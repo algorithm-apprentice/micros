@@ -34,7 +34,7 @@ model, test, fixture or executable prototype has been authored.
 ## Decision
 
 After separate review, Acceptance and merge, implement the
-[selected release/handoff authority contract](../architecture/selected-release-handoff-native-source-authority.md)
+[selected release/handoff authority contract](../archive/architecture/selected-release-handoff-native-source-authority.md)
 as the sole EV01-C08 prerequisite.
 
 ### Name existing comparisons without changing them

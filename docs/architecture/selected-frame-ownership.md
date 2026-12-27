@@ -7,7 +7,7 @@ This is the Accepted MEM03 contract under
 The evidence-envelope amendment below is Accepted under
 [ADR-0104](../adr/0104-precise-complete-validator-token-authority.md).
 Its independent design review and separate merge #216 are complete.
-The [fixed-source study](../research/minix-selected-frame-ownership.md)
+The [fixed-source study](../archive/research/minix-selected-frame-ownership.md)
 records the MINIX baseline, complete caller census and consumer assumptions.
 The following runtime contract remains authoritative. Its later
 validation-efficiency amendment separately merged as design #217 and

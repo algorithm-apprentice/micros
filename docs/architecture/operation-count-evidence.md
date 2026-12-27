@@ -524,9 +524,9 @@ the inherited work gaps belong to their owning correction tasks.
 ## References
 
 - [ADR-0083](../adr/0083-test-only-operation-count-evidence.md)
-- [Fixed MINIX study](../research/minix-operation-count-evidence.md)
-- [B14 evidence audit](../research/minix-complete-baseline-b14-evidence.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX study](../archive/research/minix-operation-count-evidence.md)
+- [B14 evidence audit](../archive/research/minix-complete-baseline-b14-evidence.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Evidence authority transition](evidence-authority-transition.md)
 - [Testing strategy](../testing-strategy.md)
 - [Build and author validation guide](../development/building.md)

@@ -5,7 +5,7 @@
 This is the PM03 contract under
 [Accepted ADR-0143](../adr/0143-selected-kernel-pm-control-validation.md).
 Implementation follows separately merged design #287.
-The [fixed study](../research/minix-selected-kernel-pm-control.md)
+The [fixed study](../archive/research/minix-selected-kernel-pm-control.md)
 owns reference evidence and the old call ledger.
 
 Own B08-F005 only: prepare one exact operation-13 command without repeating

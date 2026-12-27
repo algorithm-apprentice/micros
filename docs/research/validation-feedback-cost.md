@@ -211,7 +211,7 @@ The local reference revision and the inspected
 No MINIX runner, cleanup operation or shell expansion was executed or copied.
 
 The existing
-[validation-driver study](minix-validation-driver-baseline.md) traces the
+[validation-driver study](../archive/research/minix-validation-driver-baseline.md) traces the
 exact reference files. The relevant mechanisms remain:
 
 - named programs and explicit build dependencies;

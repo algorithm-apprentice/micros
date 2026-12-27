@@ -19,7 +19,7 @@ The native and target evidence likewise combines fixture setup, actions,
 denial proofs, model transitions, and cleanup.
 
 The fixed
-[MINIX endpoint source study](../research/minix-kernel-endpoint-source-organization.md)
+[MINIX endpoint source study](../archive/research/minix-kernel-endpoint-source-organization.md)
 traces the corresponding representation, resolution, privilege, inhibition,
 and teardown owners. The existing endpoint/IPC study remains the behavioral
 classification ledger. Accepted endpoint, IPC, grant, bootstrap, and PM
@@ -28,7 +28,7 @@ contracts remain authoritative.
 ## Decision
 
 Apply the exact
-[kernel endpoint source contract](../architecture/kernel-endpoint-source-organization.md)
+[kernel endpoint source contract](../archive/architecture/kernel-endpoint-source-organization.md)
 in a separate implementation after this design is reviewed and merged.
 
 The implementation exposes ten portable owners, seven deterministic-native

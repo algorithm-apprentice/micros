@@ -8,8 +8,8 @@
   - [ADR-0033](0033-reviewed-design-before-implementation.md)
   - [ADR-0049](0049-vfs-service-and-application-io-protocol.md)
   - [ADR-0050](0050-post-handoff-elf-spawn.md)
-  - [Source organization](../architecture/source-organization.md)
-  - [MINIX VFS source-organization baseline](../research/minix-vfs-source-organization.md)
+  - [Source organization](../archive/architecture/source-organization.md)
+  - [MINIX VFS source-organization baseline](../archive/research/minix-vfs-source-organization.md)
 
 ## Context
 
@@ -43,7 +43,7 @@ unrelated behavior merely because it already has access to the subsystem
 state.
 
 The canonical operational rules and review signals are documented in
-[Responsibility-Based Source Organization](../architecture/source-organization.md).
+[Responsibility-Based Source Organization](../archive/architecture/source-organization.md).
 Line count and function count are review signals, not definitions of
 correctness. A large cohesive algorithm may remain intact; a smaller file that
 mixes independent authorities is still incorrectly organized.
@@ -72,7 +72,7 @@ be split unless it implements one intrinsically cohesive algorithm or state
 transition whose correctness would be obscured by further extraction.
 
 The complete current VFS disposition is recorded in
-[Responsibility-Based Source Organization](../architecture/source-organization.md).
+[Responsibility-Based Source Organization](../archive/architecture/source-organization.md).
 Every current over-limit VFS function is a required split; none receives an
 algorithmic exception.
 

@@ -236,7 +236,7 @@ seizure, and panic stack-trace coverage are provided by `test-qemu-panic`,
 
 ### Required QEMU matrix
 
-The planner checks this complete matrix against the registered workflows.
+Hosted CI and `tools/check_posix_conformance.py` verify the registered workflows.
 Run a row with the [build guide's tool environment](development/building.md#tool-discovery).
 Each command configures, builds and executes its own target; do not borrow
 another configuration's result. The actual recipe and exact markers remain

@@ -17,7 +17,7 @@ The selected kernel/root authority and key-workspace bounds here remain.
 Close only B02-F008, B02-F009 and B07-F004: replace all-process VM mapping
 audits and pairwise uniqueness searches with selected-root/owner indexes
 and bounded ordered key proofs. The
-[fixed study](../research/minix-vm-mapping-plan-uniqueness.md) owns reference
+[fixed study](../archive/research/minix-vm-mapping-plan-uniqueness.md) owns reference
 provenance and current measurements.
 
 Preserve the boot transport, digests, public message/fixed-object layouts,

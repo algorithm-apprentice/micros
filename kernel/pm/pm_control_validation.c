@@ -13,6 +13,10 @@
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define PM_USER_SSTATUS_UBE (UINT64_C(1) << 6)
 #define PM_USER_SSTATUS_VS (UINT64_C(3) << 9)
 #define PM_USER_SSTATUS_FS (UINT64_C(3) << 13)
@@ -88,11 +92,14 @@ bool pm_control_sstatus_is_canonical(uint64_t status)
     );
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool prepared_status_is_canonical(uint64_t status)
 {
     return pm_control_sstatus_is_canonical(status);
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool prepared_state_is_zero(
     const struct pm_control_state *state
 )
@@ -102,7 +109,9 @@ static bool prepared_state_is_zero(
         sizeof(state->prepared)
     );
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool exit_state_is_zero(
     const struct pm_control_state *state
 )
@@ -112,7 +121,9 @@ static bool exit_state_is_zero(
         sizeof(state->exit)
     );
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool exec_state_is_zero(
     const struct pm_control_state *state
 )
@@ -122,11 +133,19 @@ static bool exec_state_is_zero(
         sizeof(state->exec)
     );
 }
+#endif
 
 enum pm_control_error pm_control_state_validate(
     const struct pm_control_state *state
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (state == NULL) {
+        return PM_CONTROL_ERROR_ARGUMENT;
+    }
+    return state->initialization_magic == PM_CONTROL_MAGIC
+        ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
+#else
     if (
         state == NULL
         || !pm_control_pointer_is_aligned(
@@ -276,6 +295,7 @@ enum pm_control_error pm_control_state_validate(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     return PM_CONTROL_OK;
+#endif
 }
 
 static enum pm_control_error validate_stopped_objects(
@@ -544,6 +564,13 @@ enum pm_control_error pm_control_state_validate_objects(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (state == NULL || objects == NULL) {
+        return PM_CONTROL_ERROR_ARGUMENT;
+    }
+    return state->initialization_magic == PM_CONTROL_MAGIC
+        ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
+#else
     if (state == NULL || objects == NULL
         || !pm_control_pointer_is_aligned(objects, _Alignof(struct kernel_objects))) {
         return PM_CONTROL_ERROR_ARGUMENT;
@@ -553,6 +580,7 @@ enum pm_control_error pm_control_state_validate_objects(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     return pm_control_validate_vm_objects(state, objects);
+#endif
 }
 
 enum pm_control_error pm_control_validate_selected_objects(

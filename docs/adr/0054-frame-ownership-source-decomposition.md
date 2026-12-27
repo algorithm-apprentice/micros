@@ -12,10 +12,10 @@
   [ADR-0045](0045-static-vm-bootstrap-and-handoff.md),
   [ADR-0050](0050-post-handoff-elf-spawn.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [source organization](../architecture/source-organization.md),
-  [frame-ownership source organization](../architecture/frame-ownership-source-organization.md),
-  [MINIX baseline](../research/minix-frame-ownership-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [source organization](../archive/architecture/source-organization.md),
+  [frame-ownership source organization](../archive/architecture/frame-ownership-source-organization.md),
+  [MINIX baseline](../archive/research/minix-frame-ownership-source-organization.md)
 
 ## Context
 
@@ -61,7 +61,7 @@ availability/ownership validation remains below lifecycle transitions.
 ## Decision
 
 Decompose the frame-ownership production and evidence sources according to
-[the exact architecture contract](../architecture/frame-ownership-source-organization.md).
+[the exact architecture contract](../archive/architecture/frame-ownership-source-organization.md).
 The extraction is behavior-preserving and introduces no new public interface.
 
 ### Stable public interface

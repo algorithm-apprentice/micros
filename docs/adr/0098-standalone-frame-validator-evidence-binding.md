@@ -147,4 +147,4 @@ before separate review, Acceptance and design merge.
 - [Fixed-source gap study](../research/standalone-frame-validator-payload-gap.md)
 - [Relocated bindings](0092-relocated-evidence-payload-bindings.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

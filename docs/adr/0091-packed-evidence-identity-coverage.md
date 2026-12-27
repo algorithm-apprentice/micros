@@ -139,4 +139,4 @@ until this design is separately merged.
 - [Packed identity contract](../architecture/packed-evidence-identities.md)
 - [Fixed source study](../research/packed-evidence-identity-gap.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
-- [Correction queue](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction queue](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

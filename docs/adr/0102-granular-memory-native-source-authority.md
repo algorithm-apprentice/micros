@@ -33,7 +33,7 @@ design is blocked; its implementation has not started.
 ## Decision
 
 After separate review, Acceptance and merge, implement the
-[granular source-authority contract](../architecture/memory-native-source-authority.md)
+[granular source-authority contract](../archive/architecture/memory-native-source-authority.md)
 as the sole EV01-C04 prerequisite.
 
 ### Materialize existing assertions, not a new runtime policy
@@ -159,8 +159,8 @@ pending the separate design merge.
 ## References
 
 - [Fixed-source gap and census](../research/memory-native-source-authority-gap.md)
-- [Exact declaration and acceptance contract](../architecture/memory-native-source-authority.md)
+- [Exact declaration and acceptance contract](../archive/architecture/memory-native-source-authority.md)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
 - [Bootstrap allocation decision](0100-minix-bootstrap-allocation.md)
 - [Kernel mapping decision](0101-minix-kernel-mapping-topology.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

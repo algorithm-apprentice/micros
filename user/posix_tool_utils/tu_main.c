@@ -574,7 +574,7 @@ int main(int argc, char **argv)
         if (argc < 2) {
             (void)fprintf(
                 stderr,
-                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|mkfs.vfat|mkfs.ext2|shutdown|mkswap|swapon|swapoff|hostname|unshare|cgctl|taskset|losetup|cryptsetup> [args...]\n"
+                "usage: tutils <ar|nm|strings|strip|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|mkfs.vfat|mkfs.ext2|shutdown|mkswap|swapon|swapoff|unshare|nsenter|cgctl|taskset|losetup|cryptsetup> [args...]\n"
             );
             return 1;
         }
@@ -586,10 +586,6 @@ int main(int argc, char **argv)
     if (strcmp(prog, "nm") == 0) return tu_cmd_nm(argc, argv);
     if (strcmp(prog, "strings") == 0) return tu_cmd_strings(argc, argv);
     if (strcmp(prog, "strip") == 0) return tu_cmd_strip(argc, argv);
-    if (strcmp(prog, "gzip") == 0) return tu_cmd_gzip(argc, argv);
-    if (strcmp(prog, "gunzip") == 0) return tu_cmd_gunzip(argc, argv);
-    if (strcmp(prog, "zcat") == 0) return tu_cmd_zcat(argc, argv);
-    if (strcmp(prog, "tar") == 0) return tu_cmd_tar(argc, argv);
     if (strcmp(prog, "sha256sum") == 0) return tu_cmd_sha256sum(argc, argv);
     if (strcmp(prog, "base64") == 0) return tu_cmd_base64(argc, argv);
     if (strcmp(prog, "free") == 0) return tu_cmd_free(argc, argv);
@@ -609,7 +605,6 @@ int main(int argc, char **argv)
     if (strcmp(prog, "mkswap") == 0) return tu_cmd_mkswap(argc, argv);
     if (strcmp(prog, "swapon") == 0) return tu_cmd_swapon(argc, argv);
     if (strcmp(prog, "swapoff") == 0) return tu_cmd_swapoff(argc, argv);
-    if (strcmp(prog, "hostname") == 0) return tu_cmd_hostname(argc, argv);
     if (strcmp(prog, "unshare") == 0) return tu_cmd_unshare(argc, argv);
     if (strcmp(prog, "nsenter") == 0) return tu_cmd_nsenter(argc, argv);
     if (strcmp(prog, "cgctl") == 0) return tu_cmd_cgctl(argc, argv);

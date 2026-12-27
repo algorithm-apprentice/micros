@@ -4,7 +4,7 @@
 
 This Accepted OBJ01 contract follows
 [ADR-0119](../adr/0119-selected-object-and-hart-validation.md) and its
-[fixed-source study](../research/minix-selected-object-and-hart-validation.md).
+[fixed-source study](../archive/research/minix-selected-object-and-hart-validation.md).
 Complete independent design review preceded its separate merge as #241.
 The first uncommitted implementation is archived. The separately reviewed
 [OBJ01-C01 source-authority correction](#obj01-c01-complete-source-authority)
@@ -536,7 +536,7 @@ ninety-four-key selection and derived 279-retirement total above.
 All runtime, complexity, storage, failure and ownership requirements remain
 unchanged.
 
-The [fixed-source investigation](../research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
+The [fixed-source investigation](../archive/research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
 identifies exactly one omitted active record:
 
 | Field | Fixed value |

@@ -191,7 +191,7 @@ rewrite or remove merged code. Earlier ADR-0025 ledgers are behavioral
 evidence, not automatic structural certification.
 
 The complete audit is the documentation-only phase defined by
-[the pinned audit contract](../research/minix-complete-baseline-audit.md). It
+[the pinned audit contract](../archive/research/minix-complete-baseline-audit.md). It
 reviews exact `micros` commit `da0bd95148f2704d5347c2af4c64085b90132746`
 and tree `3b90c7716d69efd68930b3f8ab86a32813bdd6c3`. Its closed path and
 operation inventories assign every runtime/evidence path and meaningful
@@ -249,9 +249,9 @@ Measured optimization follows from that baseline through a separate decision.
 ## References
 
 - [Superseded behavioral baseline](0025-minix-behavioral-baseline-before-optimization.md)
-- [Node-Q MINIX study](../research/minix-init-shell-basic-commands.md)
-- [Structural-baseline transition audit](../research/minix-structural-algorithm-transition.md)
-- [Complete baseline audit contract](../research/minix-complete-baseline-audit.md)
+- [Node-Q MINIX study](../archive/research/minix-init-shell-basic-commands.md)
+- [Structural-baseline transition audit](../archive/research/minix-structural-algorithm-transition.md)
+- [Complete baseline audit contract](../archive/research/minix-complete-baseline-audit.md)
 - [Node-Q architecture](../architecture/init-shell.md)
 - [Development dependency DAG](../architecture/development-dag.md)
 - [Testing strategy](../testing-strategy.md)

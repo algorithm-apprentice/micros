@@ -18,7 +18,7 @@ selected, but ordinary endpoint/IPC operations still reconstruct complete
 endpoint/profile/object relations repeatedly. One pending completion pays
 the same audit before delivering one message or result.
 
-The [fixed local study](../research/minix-selected-ipc-validation.md) traces
+The [fixed local study](../archive/research/minix-selected-ipc-validation.md) traces
 MINIX's direct endpoint/privilege checks and affected queue/delivery state.
 The current `micros` source contains 31 direct production complete-audit
 call sites; nineteen belong to this correction and twelve remain explicit
@@ -196,6 +196,6 @@ an implemented correction or a closed runtime finding.
 ## References
 
 - [Selected IPC contract](../architecture/selected-ipc-validation.md)
-- [Fixed MINIX/current study](../research/minix-selected-ipc-validation.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX/current study](../archive/research/minix-selected-ipc-validation.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Current validation](0123-current-contract-validation.md)

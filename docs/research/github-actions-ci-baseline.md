@@ -9,7 +9,7 @@ The initial project base is merged EV03 #184,
 
 The local MINIX reference remains
 `4db99f4012570a577414fe2a43697b2f239b699e`.
-The existing [validation-driver study](minix-validation-driver-baseline.md)
+The existing [validation-driver study](../archive/research/minix-validation-driver-baseline.md)
 is supplemented by read-only inspection of:
 
 - `minix/tests/Makefile:23-27,78-103`: explicit test identities, architecture

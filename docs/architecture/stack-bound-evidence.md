@@ -6,7 +6,7 @@ EV03 is the stack-evidence foundation following merged EV02 #179.
 This Accepted contract supplies the implementation boundary for B14-F003
 under [ADR-0084](../adr/0084-checked-stack-bound-evidence.md).
 The fixed-reference mapping is in
-[the MINIX study](../research/minix-stack-bound-evidence.md).
+[the MINIX study](../archive/research/minix-stack-bound-evidence.md).
 
 The outcome is a fail-closed static stack certificate plus authenticated
 target high-water observations for the ten current B01-B12 path families.
@@ -183,7 +183,7 @@ This is the Accepted exception under
 merged as design #226. Its two existing implementation owners are frozen
 with the restarted MEM04 scaffold; native admission success alone is not
 a complete stack certificate.
-The [observed header conflict](../research/minix-selected-user-address-space.md#kernel-visitor-header-certificate-gap)
+The [observed header conflict](../archive/research/minix-selected-user-address-space.md#kernel-visitor-header-certificate-gap)
 blocked the uncommitted MEM04 full gate after native, QEMU and standalone
 image acceptance passed.
 
@@ -476,7 +476,7 @@ fatal effects, all stack epochs and budgets remain unchanged; see the
 [current proof boundary](current-contract-validation.md#narrow-proof-critical-source-qualifications).
 
 [Accepted ADR-0111](../adr/0111-fatal-tty-header-extension.md) addresses the
-[next observed source-unit rejection](../research/minix-selected-user-address-space.md#fatal-tty-header-certificate-gap)
+[next observed source-unit rejection](../archive/research/minix-selected-user-address-space.md#fatal-tty-header-certificate-gap)
 after the repaired visitor binding passed in a fresh ordinary/metadata
 image pair. The corrective design separately merged as #227. Its existing
 fatal predicate and regression owner join the fresh immutable scaffold;
@@ -930,8 +930,8 @@ No regex subset or prior successful rows can hide a malformed report.
 - [Accepted ADR-0084](../adr/0084-checked-stack-bound-evidence.md)
 - [Accepted VM temporary-lifetime correction](../adr/0087-phase-bounded-vm-load-temporaries.md)
 - [VM stack failure evidence](../research/vm-load-temporary-stack-evidence.md)
-- [Fixed MINIX study](../research/minix-stack-bound-evidence.md)
-- [B14 evidence](../research/minix-complete-baseline-b14-evidence.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX study](../archive/research/minix-stack-bound-evidence.md)
+- [B14 evidence](../archive/research/minix-complete-baseline-b14-evidence.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Testing strategy](../testing-strategy.md)
 - [Authoring workflow](../development/ai-native-workflow.md)

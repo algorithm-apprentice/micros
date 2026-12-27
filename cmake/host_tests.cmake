@@ -1872,11 +1872,8 @@ add_executable(
     user/posix_tool_utils/tu_main.c
     user/posix_tool_utils/tu_ar.c
     user/posix_tool_utils/tu_nm_str_strip.c
-    user/posix_tool_utils/tu_deflate.c
-    user/posix_tool_utils/tu_gzip.c
     user/posix_tool_utils/tu_sha256.c
     user/posix_tool_utils/tu_base64.c
-    user/posix_tool_utils/tu_tar.c
     user/posix_tool_utils/tu_sys.c
     user/posix_tool_utils/tu_top.c
     user/posix_tool_utils/tu_syslogd.c

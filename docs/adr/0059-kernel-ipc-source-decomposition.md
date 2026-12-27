@@ -12,9 +12,9 @@
   [ADR-0036](0036-reply-authority-begins-at-request-return.md),
   [ADR-0037](0037-kernel-origin-ipc-notification-injection.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [IPC source contract](../architecture/kernel-ipc-source-organization.md),
-  [MINIX baseline](../research/minix-kernel-ipc-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [IPC source contract](../archive/architecture/kernel-ipc-source-organization.md),
+  [MINIX baseline](../archive/research/minix-kernel-ipc-source-organization.md)
 
 ## Context
 
@@ -38,7 +38,7 @@ exists. This decision changes source and task ownership, not those contracts.
 
 Apply the exact source sets, helper ownership, dependency direction, storage,
 evidence identities, and function dispositions in
-[Kernel IPC Source Organization](../architecture/kernel-ipc-source-organization.md).
+[Kernel IPC Source Organization](../archive/architecture/kernel-ipc-source-organization.md).
 
 ### Portable mechanisms
 

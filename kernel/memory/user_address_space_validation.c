@@ -12,6 +12,10 @@
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static void clear_bytes(void *storage, size_t size)
 {
     (void)micros_runtime_memset(storage, 0, size);
@@ -131,6 +135,7 @@ static enum user_address_space_error decode_pte(
     return user_address_space_decode_pte(pte, decoded);
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static enum user_address_space_error acquire_scratch(
     const struct user_address_space_runtime_view *view,
     struct user_address_space_scratch_lease *lease
@@ -138,13 +143,16 @@ static enum user_address_space_error acquire_scratch(
 {
     return user_address_space_acquire_scratch(view, lease);
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static void release_scratch(
     struct user_address_space_scratch_lease *lease
 )
 {
     user_address_space_release_scratch(lease);
 }
+#endif
 
 static enum user_address_space_error mark_owned_frame(
     const struct frame_ownership *ledger,
@@ -1213,6 +1221,10 @@ user_address_space_validate(
     struct process_handle process
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    return (process.slot < PROCESS_CAPACITY && process.generation != 0U)
+        ? USER_ADDRESS_SPACE_OK : USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-root", WORK_OWNER_KERNEL_MEMORY,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -1260,6 +1272,7 @@ done:
     (void)resolved;
     user_address_space_runtime_unlock(saved_status);
     return error;
+#endif
 }
 
 static bool vm_table_plan_matches_memory(

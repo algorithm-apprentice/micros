@@ -14,7 +14,7 @@ console repair. It closes B01-F001/F003/F005, not the absent panic trace.
 
 PLAT03 is the next preferred dependency-ready correction and owns
 B01-F004/B01-E004. The
-[fixed-source study](../research/minix-panic-stack-trace.md) traces the
+[fixed-source study](../archive/research/minix-panic-stack-trace.md) traces the
 MINIX current-kernel frame-chain algorithm, raw PC output, null/progress
 termination and `O(s)` time/`O(1)` storage.
 
@@ -152,7 +152,7 @@ remains pending until this design is separately merged.
 ## References
 
 - [Canonical trace contract](../architecture/panic-stack-trace.md)
-- [Fixed MINIX and RV64 study](../research/minix-panic-stack-trace.md)
+- [Fixed MINIX and RV64 study](../archive/research/minix-panic-stack-trace.md)
 - [Terminal-failure prerequisite](../architecture/terminal-failure.md)
-- [B01 findings](../research/minix-complete-baseline-b01-platform.md)
-- [Sequential correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [B01 findings](../archive/research/minix-complete-baseline-b01-platform.md)
+- [Sequential correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

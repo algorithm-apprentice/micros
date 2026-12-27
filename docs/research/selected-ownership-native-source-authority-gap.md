@@ -4,7 +4,7 @@
 
 This read-only study supports Accepted
 [ADR-0106](../adr/0106-granular-selected-ownership-native-source-authority.md)
-and the [EV01-C05 contract](../architecture/selected-ownership-native-source-authority.md).
+and the [EV01-C05 contract](../archive/architecture/selected-ownership-native-source-authority.md).
 It does not specify MEM04's runtime algorithm or authorize a source waiver.
 
 The inspected source is independently reviewed MEM03 #219:

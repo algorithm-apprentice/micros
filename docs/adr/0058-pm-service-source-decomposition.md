@@ -12,9 +12,9 @@
   [ADR-0051](0051-responsibility-based-source-modules.md),
   [ADR-0056](0056-kernel-pm-control-source-decomposition.md),
   [ADR-0057](0057-vm-service-source-decomposition.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [PM service source organization](../architecture/pm-service-source-organization.md),
-  [MINIX baseline](../research/minix-pm-service-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [PM service source organization](../archive/architecture/pm-service-source-organization.md),
+  [MINIX baseline](../archive/research/minix-pm-service-source-organization.md)
 
 ## Context
 
@@ -50,7 +50,7 @@ coordinator; its target self-test remains the existing synthetic lifecycle.
 
 Apply the exact owners, dependencies, preservation contracts, source sets,
 and evidence sequence in
-[PM Service Source Organization](../architecture/pm-service-source-organization.md).
+[PM Service Source Organization](../archive/architecture/pm-service-source-organization.md).
 
 ### Portable lifecycle
 

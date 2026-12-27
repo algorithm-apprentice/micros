@@ -6,23 +6,11 @@
 #ifdef MICROS_BUILD_SHELL_TEST
 #include "kernel/tests/shell/shell_test.h"
 #endif
-#ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-#include "kernel/tests/memory/address_space_handoff_test.h"
-#endif
 #ifdef MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
 #include "kernel/tests/boot/bootstrap_test.h"
 #endif
-#ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-#include "kernel/tests/ipc/ipc_ecall_test.h"
-#endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
 #include "kernel/tests/ipc/ipc_syscall_test.h"
-#endif
-#ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-#include "kernel/tests/ipc/ipc_syscall_panic_test.h"
-#endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-#include "kernel/tests/grant/grant_syscall_test.h"
 #endif
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
 #include "kernel/tests/pm/pm_service_test.h"
@@ -66,13 +54,8 @@
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
 #include "kernel/tests/mfs/mfs_service_test.h"
 #endif
-#if defined(MICROS_BUILD_VM_HANDOFF_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
+#ifdef MICROS_BUILD_VM_HANDOFF_TEST
 #include "kernel/tests/vm/vm_handoff_test.h"
-#endif
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-#include "kernel/tests/vm/vm_scratch_preemption_test.h"
 #endif
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
@@ -107,42 +90,6 @@ bool trap_test_hooks_scratch_fault(
     uint64_t cause_code
 )
 {
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    if (
-        !user_timer
-        && !user_external
-        && cause_code != EXCEPTION_USER_ECALL
-    ) {
-        enum vm_scratch_preemption_test_trap_result
-            result =
-                vm_scratch_preemption_test_handle_trap(
-                    hart,
-                    frame
-                );
-
-        if (
-            result
-                == VM_SCRATCH_PREEMPTION_TEST_TRAP_USER_RETURN
-        ) {
-            if (
-                scheduler_select_user_return(hart, frame)
-                    != SCHEDULER_OK
-            ) {
-                TRAP_PANIC(
-                    hart->hardware_id,
-                    "vm-scratch-preemption-return",
-                    frame
-                );
-            }
-            return true;
-        }
-        TRAP_PANIC(
-            hart->hardware_id,
-            "vm-scratch-preemption-trap",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
     (void)user_timer;
@@ -408,54 +355,6 @@ bool trap_test_hooks_control_ecall(
     uint64_t cause_code
 )
 {
-#ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-    if (
-        !user_timer
-        && cause_code == EXCEPTION_USER_ECALL
-        && frame->a7 == UINT64_MAX
-    ) {
-        if (
-            !ipc_ecall_core_test_finish_trap(
-                hart,
-                frame
-            )
-        ) {
-            TRAP_PANIC(
-                hart->hardware_id,
-                "ipc-ecall-core-finish",
-                frame
-            );
-        }
-        return true;
-    }
-#endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    if (
-        !user_timer
-        && cause_code == EXCEPTION_USER_ECALL
-        && frame->a7 == UINT64_MAX
-    ) {
-        enum grant_syscall_test_control_result result =
-            grant_syscall_test_handle_control_trap(
-                hart,
-                frame
-            );
-
-        if (
-            result
-                == GRANT_SYSCALL_TEST_CONTROL_USER_RETURN
-            || result
-                == GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN
-        ) {
-            return true;
-        }
-        TRAP_PANIC(
-            hart->hardware_id,
-            "grant-syscall-test-control",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
     (void)user_timer;
@@ -470,97 +369,6 @@ bool trap_test_hooks_address_space_handoff(
     uint64_t cause_code
 )
 {
-#ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-    if (!user_timer) {
-        if (cause_code == EXCEPTION_USER_ECALL) {
-            if (frame->a7 == UINT64_MAX) {
-                enum address_space_handoff_test_trap_result
-                    result =
-                        address_space_handoff_test_handle_trap(
-                            hart,
-                            frame
-                        );
-
-                if (
-                    result
-                        == ADDRESS_SPACE_HANDOFF_TEST_TRAP_USER_RETURN
-                    || result
-                        == ADDRESS_SPACE_HANDOFF_TEST_TRAP_SUPERVISOR_RETURN
-                ) {
-                    return true;
-                }
-            } else {
-                enum syscall_return syscall_return;
-
-                if (
-                    !address_space_handoff_test_before_ecall(
-                        hart,
-                        frame
-                    )
-                ) {
-                    TRAP_PANIC(
-                        hart->hardware_id,
-                        "address-space-handoff-syscall-before",
-                        frame
-                    );
-                }
-                syscall_return =
-                    syscall_handle_user_ecall(hart, frame);
-                if (
-                    !address_space_handoff_test_after_dispatch(
-                        hart,
-                        frame,
-                        syscall_return
-                    )
-                ) {
-                    TRAP_PANIC(
-                        hart->hardware_id,
-                        "address-space-handoff-syscall-dispatch",
-                        frame
-                    );
-                }
-                if (
-                    (
-                        syscall_return
-                            == SYSCALL_RETURN_CAPTURED
-                            ? scheduler_select_captured_user_return(
-                                hart,
-                                frame
-                            )
-                            : scheduler_select_user_return(
-                                hart,
-                                frame
-                            )
-                    ) != SCHEDULER_OK
-                ) {
-                    TRAP_PANIC(
-                        hart->hardware_id,
-                        "address-space-handoff-syscall-return",
-                        frame
-                    );
-                }
-                if (
-                    !address_space_handoff_test_after_return(
-                        hart,
-                        frame
-                    )
-                ) {
-                    TRAP_PANIC(
-                        hart->hardware_id,
-                        "address-space-handoff-syscall-after",
-                        frame
-                    );
-                }
-                return true;
-            }
-        }
-        TRAP_PANIC(
-            hart->hardware_id,
-            "address-space-handoff-test-mismatch",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
     (void)user_timer;
@@ -573,35 +381,6 @@ void trap_test_hooks_before_user_timer(
     struct trap_frame *frame
 )
 {
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    if (
-        !vm_scratch_preemption_test_before_user_timer(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "vm-scratch-preemption-timer-entry",
-            frame
-        );
-    }
-#endif
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    if (
-        !scheduler_invalid_test_before_user_timer(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "scheduler-invalid-timer-snapshot",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
 }
@@ -620,21 +399,6 @@ void trap_test_hooks_after_user_timer(
         TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-timer-prepare",
-            frame
-        );
-    }
-#endif
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    if (
-        !scheduler_invalid_test_after_user_timer(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "scheduler-invalid-timer-mutation",
             frame
         );
     }
@@ -676,20 +440,6 @@ void trap_test_hooks_before_ecall(
         );
     }
 #endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    if (
-        !grant_syscall_test_before_ecall(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "grant-syscall-test-before",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
 }
@@ -715,36 +465,6 @@ void trap_test_hooks_after_dispatch(
         );
     }
 #endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    if (
-        !grant_syscall_test_after_dispatch(
-            hart,
-            frame,
-            syscall_return
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "grant-syscall-test-dispatch",
-            frame
-        );
-    }
-#endif
-#ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-    if (
-        !ipc_syscall_panic_test_before_return(
-            hart,
-            frame,
-            syscall_return
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "ipc-syscall-panic-test",
-            frame
-        );
-    }
-#endif
     (void)hart;
     (void)frame;
     (void)syscall_return;
@@ -756,21 +476,6 @@ void trap_test_hooks_after_syscall_return(
     enum syscall_return syscall_return
 )
 {
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    if (
-        !vm_scratch_preemption_test_after_syscall_return(
-            hart,
-            frame,
-            syscall_return
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "vm-scratch-preemption-syscall-return",
-            frame
-        );
-    }
-#endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
         !ipc_syscall_test_after_return(
@@ -781,20 +486,6 @@ void trap_test_hooks_after_syscall_return(
         TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-after",
-            frame
-        );
-    }
-#endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    if (
-        !grant_syscall_test_after_return(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "grant-syscall-test-after",
             frame
         );
     }
@@ -810,21 +501,6 @@ void trap_test_hooks_after_user_return(
     bool user_timer
 )
 {
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    if (
-        user_timer
-        && !vm_scratch_preemption_test_after_user_timer(
-            hart,
-            frame
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "vm-scratch-preemption-timer-return",
-            frame
-        );
-    }
-#endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
         user_timer
@@ -845,29 +521,7 @@ void trap_test_hooks_after_user_return(
     (void)user_timer;
 }
 
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-void trap_test_hooks_invalid_user_trap(
-    struct hart *hart,
-    struct trap_frame *frame,
-    bool user_timer
-)
-{
-    if (
-        !scheduler_invalid_test_handle_user_trap(
-            hart,
-            frame,
-            user_timer
-        )
-    ) {
-        TRAP_PANIC(
-            hart->hardware_id,
-            "scheduler-invalid-test-mismatch",
-            frame
-        );
-    }
-}
-#elif defined(MICROS_BUILD_SCHEDULER_TEST)
+#if defined(MICROS_BUILD_SCHEDULER_TEST)
 bool trap_test_hooks_scheduler_user_trap(
     struct hart *hart,
     struct trap_frame *frame,

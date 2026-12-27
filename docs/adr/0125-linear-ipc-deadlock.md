@@ -15,7 +15,7 @@ IPC audits while preserving the original dependency projection. B04-F003
 therefore remains: every hop scans all thread slots and the visited prefix,
 costing `O(d*T + d^2)` before one caller blocks.
 
-The [fixed local study](../research/minix-linear-ipc-deadlock.md) traces MINIX's
+The [fixed local study](../archive/research/minix-linear-ipc-deadlock.md) traces MINIX's
 direct process-table dependency chain and the required distinct-object
 adaptation. It also identifies production PM publications that bypass the
 portable thread creator/releaser. An index maintained only in those portable
@@ -180,6 +180,6 @@ completion.
 ## References
 
 - [Canonical contract](../architecture/linear-ipc-deadlock.md)
-- [Fixed local research](../research/minix-linear-ipc-deadlock.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed local research](../archive/research/minix-linear-ipc-deadlock.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Current selected IPC contract](../architecture/selected-ipc-validation.md)

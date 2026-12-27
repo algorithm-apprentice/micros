@@ -20,7 +20,7 @@ authority checks passed. It closes B01-F002, not the remaining platform
 findings.
 
 PLAT02 now owns B01-F001, B01-F003 and B01-F005. The
-[fixed-reference study](../research/minix-terminal-failure-baseline.md)
+[fixed-reference study](../archive/research/minix-terminal-failure-baseline.md)
 establishes a 100,000-attempt serial polling baseline and a separate
 one-way panic sentinel. It also distinguishes reference best-effort writes
 after exhaustion from successful physical drain.
@@ -215,6 +215,6 @@ fresh author evidence before independent implementation review.
   ## References
 
 - [Terminal-failure contract](../architecture/terminal-failure.md)
-- [Fixed MINIX baseline](../research/minix-terminal-failure-baseline.md)
-- [B01 findings](../research/minix-complete-baseline-b01-platform.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX baseline](../archive/research/minix-terminal-failure-baseline.md)
+- [B01 findings](../archive/research/minix-complete-baseline-b01-platform.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

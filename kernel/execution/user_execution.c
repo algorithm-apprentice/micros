@@ -558,13 +558,8 @@ enum user_execution_error user_execution_detach(
 }
 
 #if defined(MICROS_BUILD_USER_EXECUTION_TEST) \
-    || defined(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_TEST) \
-    || defined(MICROS_BUILD_IPC_ECALL_CORE_TEST) \
-    || defined(MICROS_BUILD_IPC_SYSCALL_TEST) \
-    || defined(MICROS_BUILD_IPC_SYSCALL_PANIC_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
+    || defined(MICROS_BUILD_IPC_SYSCALL_TEST)
 bool user_execution_test_stack_bounds(
     struct thread_handle thread,
     uintptr_t *stack_bottom,

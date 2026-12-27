@@ -232,7 +232,7 @@ initial-free bitmap tail would weaken corruption detection.
 ## MINIX behavioral baseline
 
 The canonical
-[MINIX VM bootstrap study](minix-vm-bootstrap-and-handoff.md) records:
+[MINIX VM bootstrap study](../archive/research/minix-vm-bootstrap-and-handoff.md) records:
 
 - VM imports bounded kernel boot information;
 - validates counts and alignment;

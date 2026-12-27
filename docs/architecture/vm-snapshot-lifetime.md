@@ -5,7 +5,7 @@
 This is the Accepted VM06 contract under
 [ADR-0140](../adr/0140-page-bounded-vm-snapshot-transport.md).
 BOOT02 #268, VM03 #276 and VM05 #280 satisfy its actual predecessors.
-The [fixed study](../research/minix-vm-snapshot-lifetime.md) owns provenance,
+The [fixed study](../archive/research/minix-vm-snapshot-lifetime.md) owns provenance,
 current lifetime and the alternatives.
 Design #281 is merged. The implementation and its current evidence owners
 are recorded below; the implementation PR owns exact execution and review

@@ -4,7 +4,7 @@
 
 This is the Accepted MEM01 contract under
 [ADR-0100](../adr/0100-minix-bootstrap-allocation.md). Its
-[fixed-source study](../research/minix-bootstrap-allocation.md) records the
+[fixed-source study](../archive/research/minix-bootstrap-allocation.md) records the
 MINIX phase distinction, current work defect and directly dependent mutation
 paths. It closes only B01-F006/B01-E006 and B02-F001/B02-E001 after separate
 implementation acceptance.

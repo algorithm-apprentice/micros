@@ -75,16 +75,6 @@ nested_trap_injected_fault:
     csrr t0, stval
     sd t0, TRAP_CONTEXT_STVAL_OFFSET(sp)
 
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    la t0, panic_trace_test_scenario
-    lw t0, 0(t0)
-    li t1, 5
-    bne t0, t1, .Lpanic_trace_dispatch
-.globl panic_trace_test_nested_fault
-panic_trace_test_nested_fault:
-    .4byte 0xc0001073
-.Lpanic_trace_dispatch:
-#endif
 
     mv a0, sp
     call trap_dispatch

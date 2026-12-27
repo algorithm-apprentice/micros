@@ -174,7 +174,7 @@ can fail an actual successful command in profile postflight.
 
 The fixed local reference remains
 `4db99f4012570a577414fe2a43697b2f239b699e`.
-The existing [driver study](minix-validation-driver-baseline.md) traces
+The existing [driver study](../archive/research/minix-validation-driver-baseline.md) traces
 `minix/tests/Makefile` and `minix/tests/run`. It supplies named tests,
 explicit dependencies/selections, individual outcomes and aggregate failure,
 not a per-private-function historical source registry.

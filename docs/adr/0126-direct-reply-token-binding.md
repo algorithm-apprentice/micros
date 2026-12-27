@@ -17,7 +17,7 @@ IPC03 is the next sequential preferred correction and owns only B04-F004.
 Current allocation, reply and selected completion still scan every thread
 for one token or request.
 
-The [fixed local study](../research/minix-direct-reply-token-binding.md)
+The [fixed local study](../archive/research/minix-direct-reply-token-binding.md)
 traces MINIX's direct endpoint destination and selected reply-wait state.
 MINIX does not have the one-shot token extension. `micros` must retain exact
 caller-thread/callee-generation authority and ADR-0036's request-return
@@ -161,6 +161,6 @@ closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical direct binding](../architecture/direct-reply-token-binding.md)
-- [Fixed local research](../research/minix-direct-reply-token-binding.md)
+- [Fixed local research](../archive/research/minix-direct-reply-token-binding.md)
 - [Current selected IPC contract](../architecture/selected-ipc-validation.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

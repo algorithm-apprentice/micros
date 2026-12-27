@@ -50,7 +50,7 @@ supersedes the earlier behavioral-only rule in ADR-0025.
 Accepted subsystem ADRs remain authoritative until explicitly superseded.
 The source-organization rules and current VFS module map are defined by
 [ADR-0051](../adr/0051-responsibility-based-source-modules.md) and
-[Responsibility-Based Source Organization](source-organization.md).
+[Responsibility-Based Source Organization](../archive/architecture/source-organization.md).
 
 ## Target environment
 

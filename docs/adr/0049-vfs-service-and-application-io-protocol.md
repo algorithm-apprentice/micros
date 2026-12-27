@@ -52,9 +52,9 @@ roadmap already require VFS to own:
 - translation between application records and RAMFS records.
 
 The fixed MINIX baseline is recorded in
-[the VFS process, descriptor, and device-routing study](../research/minix-vfs-process-descriptor-and-device-routing.md).
+[the VFS process, descriptor, and device-routing study](../archive/research/minix-vfs-process-descriptor-and-device-routing.md).
 The already accepted VFS-to-filesystem baseline remains in
-[the VFS/MFS protocol study](../research/minix-vfs-mfs-filesystem-protocol.md).
+[the VFS/MFS protocol study](../archive/research/minix-vfs-mfs-filesystem-protocol.md).
 
 MINIX relies on transitive magic grants: VFS authorizes a filesystem or
 character driver to copy directly to or from an application buffer. `micros`

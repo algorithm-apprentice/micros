@@ -332,6 +332,23 @@ def check_graphs(root, errors):
     )
 
 
+LIB_BSD_MAX_LOC = 5000
+
+
+def check_lib_bsd_budget(root, errors):
+    bsd_dir = root / "lib" / "bsd"
+    if not bsd_dir.is_dir():
+        return 0
+    total = 0
+    for path in sorted(bsd_dir.glob("*.[ch]")):
+        total += len(path.read_bytes().splitlines())
+    if total > LIB_BSD_MAX_LOC:
+        errors.append(
+            f"lib/bsd/ exceeds ADR-0268 ceiling: {total} LOC > {LIB_BSD_MAX_LOC} LOC"
+        )
+    return total
+
+
 def validate_repository(root):
     errors = []
     markdown_files = collect_markdown_files(root)
@@ -346,6 +363,7 @@ def validate_repository(root):
 
     adr_files, adr_statuses = check_adrs(root, errors)
     graph_summary = check_graphs(root, errors)
+    check_lib_bsd_budget(root, errors)
     return {
         "errors": errors,
         "markdown_files": markdown_files,

@@ -26,7 +26,7 @@ micros tree:   cb472a9262b9d6f22c42c4c9e1182bf1da069d78
 MINIX commit:  4db99f4012570a577414fe2a43697b2f239b699e
 ```
 
-The [reference study](../research/minix-terminal-failure-baseline.md)
+The [reference study](../archive/research/minix-terminal-failure-baseline.md)
 records the actual source and complexity differences. PLAT01 history
 algorithms, reader/notification authority and TTY arbitration remain
 unchanged. PLAT03 owns tracing. This outcome does not repair other runtime

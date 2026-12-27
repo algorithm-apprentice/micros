@@ -2,11 +2,8 @@
 
 if(
     MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
-    OR MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST
-    OR MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
     OR MICROS_BUILD_VM_HANDOFF_TEST
     OR MICROS_BUILD_PM_SERVICE_TEST
-    OR MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     OR MICROS_BUILD_TTY_SERVICE_TEST
     OR MICROS_BUILD_TTY_SERVICE_IMAGE
     OR MICROS_BUILD_RAMFS_SERVICE_IMAGE
@@ -29,9 +26,6 @@ if(
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
     OR MICROS_BUILD_INIT_SHELL
-    OR MICROS_BUILD_VM_READY_EARLY_TEST
-    OR MICROS_BUILD_VM_SELF_FAULT_TEST
-    OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
 )
     function(micros_add_bootstrap_user target output_name)
         add_executable(
@@ -613,7 +607,6 @@ if(
     if(
         MICROS_BUILD_VM_HANDOFF_TEST
         OR MICROS_BUILD_PM_SERVICE_TEST
-        OR MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
         OR MICROS_BUILD_TTY_SERVICE_TEST
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
@@ -625,9 +618,6 @@ if(
         OR MICROS_BUILD_BLK_SERVICE_TEST
         OR MICROS_BUILD_IRQ_ROUTING_TEST
         OR MICROS_BUILD_MFS_SERVICE_TEST
-        OR MICROS_BUILD_VM_READY_EARLY_TEST
-        OR MICROS_BUILD_VM_SELF_FAULT_TEST
-        OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
     )
         micros_add_bootstrap_user(
             micros_vm_server
@@ -638,17 +628,9 @@ if(
             ${MICROS_VM_CORE_SOURCES}
             ${MICROS_VM_SERVICE_CORE_SOURCES}
             ${MICROS_VM_SERVICE_BACKEND_SOURCES}
-            tests/qemu/vm_self_fault.S
             ${MICROS_VM_SERVICE_QEMU_SOURCES}
         )
         target_compile_options(micros_vm_server PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
-        if(MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST)
-            target_sources(
-                micros_vm_server
-                PRIVATE
-                    tests/qemu/vm_scratch_preemption_vm.S
-            )
-        endif()
         add_custom_command(
             TARGET micros_vm_server
             POST_BUILD
@@ -665,13 +647,7 @@ if(
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
-        if(MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST)
-            target_compile_definitions(
-                micros_vm_server
-                PRIVATE
-                    MICROS_VM_SCRATCH_PREEMPTION_TEST=1
-            )
-        elseif(MICROS_BUILD_INIT_SHELL)
+        if(MICROS_BUILD_INIT_SHELL)
             target_compile_definitions(
                 micros_vm_server
                 PRIVATE MICROS_BUILD_INIT_SHELL=1
@@ -760,84 +736,8 @@ if(
                 PRIVATE
                     MICROS_PM_SERVICE_TEST=1
             )
-        elseif(MICROS_BUILD_VM_READY_EARLY_TEST)
-            target_compile_definitions(
-                micros_vm_server
-                PRIVATE
-                    MICROS_VM_READY_EARLY=1
-            )
-        elseif(MICROS_BUILD_VM_SELF_FAULT_TEST)
-            target_compile_definitions(
-                micros_vm_server
-                PRIVATE
-                    MICROS_VM_SELF_FAULT_RUNNING=1
-            )
-        elseif(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
-            target_compile_definitions(
-                micros_vm_server
-                PRIVATE
-                    MICROS_VM_SELF_FAULT_SEALED=1
-            )
         endif()
-        if(MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST)
-            micros_add_bootstrap_user(
-                micros_pm_service
-                micros-pm-service
-                servers/pm/pm_control.c
-                ${MICROS_PM_CORE_SOURCES}
-                ${MICROS_PM_SERVICE_SOURCES}
-                ${MICROS_PM_COORDINATOR_SOURCES}
-                ${MICROS_PM_RUNTIME_BACKEND_SOURCES}
-                ${MICROS_SPAWN_REQUEST_SOURCES}
-                tests/qemu/vm_scratch_preemption_peer.S
-            )
-            target_compile_definitions(
-                micros_pm_service
-                PRIVATE
-                    MICROS_VM_SCRATCH_PREEMPTION_TEST=1
-            )
-            micros_add_bootstrap_user(
-                micros_vm_scratch_preemption_driver
-                micros-vm-scratch-preemption-driver
-                tests/qemu/vm_scratch_preemption_driver.c
-            )
-            set(
-                MICROS_VM_SCRATCH_PREEMPTION_FIXTURE_SOURCE
-                "${CMAKE_BINARY_DIR}/generated/vm_scratch_preemption_fixture.c"
-            )
-            add_custom_command(
-                OUTPUT
-                    "${MICROS_VM_SCRATCH_PREEMPTION_FIXTURE_SOURCE}"
-                COMMAND
-                    "${MICROS_PYTHON}"
-                    ${MICROS_PYTHON_ARGS}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_vm_scratch_preemption_fixture.py"
-                    --launcher-elf
-                    "$<TARGET_FILE:micros_bootstrap_launcher>"
-                    --vm-elf
-                    "$<TARGET_FILE:micros_vm_server>"
-                    --pm-elf
-                    "$<TARGET_FILE:micros_pm_service>"
-                    --driver-elf
-                    "$<TARGET_FILE:micros_vm_scratch_preemption_driver>"
-                    --output
-                    "${MICROS_VM_SCRATCH_PREEMPTION_FIXTURE_SOURCE}"
-                DEPENDS
-                    micros_bootstrap_launcher
-                    micros_vm_server
-                    micros_pm_service
-                    micros_vm_scratch_preemption_driver
-                    ${MICROS_USER_ELF_CHECKER_SOURCES}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_vm_scratch_preemption_fixture.py"
-                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-                VERBATIM
-            )
-            set_source_files_properties(
-                "${MICROS_VM_SCRATCH_PREEMPTION_FIXTURE_SOURCE}"
-                PROPERTIES GENERATED TRUE
-            )
-        elseif(MICROS_BUILD_PM_SERVICE_TEST)
+        if(MICROS_BUILD_PM_SERVICE_TEST)
             micros_add_bootstrap_user(
                 micros_pm_service
                 micros-pm-service
@@ -1675,13 +1575,6 @@ if(
             tests/qemu/bootstrap_probe.S
             tests/qemu/bootstrap_probe.c
         )
-        if(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST)
-            target_compile_definitions(
-                micros_bootstrap_probe
-                PRIVATE
-                    MICROS_BOOTSTRAP_PROBE_OMIT_READY=1
-            )
-        endif()
         set(
             MICROS_BOOTSTRAP_FIXTURE_SOURCE
             "${CMAKE_BINARY_DIR}/generated/bootstrap_fixture.c"

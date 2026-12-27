@@ -43,7 +43,7 @@ prove that it is ready to own policy, and trigger the irreversible commit
 before the launcher may acknowledge VM's ordinary readiness.
 
 The fixed MINIX baseline is documented in
-[the VM bootstrap and handoff study](../research/minix-vm-bootstrap-and-handoff.md).
+[the VM bootstrap and handoff study](../archive/research/minix-vm-bootstrap-and-handoff.md).
 MINIX makes VM an exceptional boot process, supplies kernel boot memory and
 process metadata, initializes a VM-owned free-page bitmap, reconstructs VM's
 pre-mapped page tables from wired spare pages, and leaves privileged mapping

@@ -181,6 +181,6 @@ The separate merge remains the prerequisite for implementation restart.
 
 - [Measured VM stack evidence](../research/vm-load-temporary-stack-evidence.md)
 - [Stack contract](../architecture/stack-bound-evidence.md)
-- [VM source ownership](../architecture/vm-service-source-organization.md)
-- [B07 audit](../research/minix-complete-baseline-b07-vm.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [VM source ownership](../archive/architecture/vm-service-source-organization.md)
+- [B07 audit](../archive/research/minix-complete-baseline-b07-vm.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

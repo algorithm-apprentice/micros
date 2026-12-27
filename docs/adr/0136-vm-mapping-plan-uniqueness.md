@@ -17,7 +17,7 @@ ordinary complete VM/BOOT/PM audits while retaining the real authority and
 memory checks. VM02 now has its actual VM01 and MEM04 predecessors and
 owns B02-F008, B02-F009 and B07-F004.
 
-The [fixed study](../research/minix-vm-mapping-plan-uniqueness.md) traces
+The [fixed study](../archive/research/minix-vm-mapping-plan-uniqueness.md) traces
 MINIX's endpoint-slot selection, selected page-table updates, indexed
 physical ownership and separate diagnostic used-page map. Current
 `micros` still visits every process root on VM mutations and performs
@@ -158,8 +158,8 @@ finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical mapping-plan contract](../architecture/vm-mapping-plan-uniqueness.md)
-- [Fixed MINIX/current study](../research/minix-vm-mapping-plan-uniqueness.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX/current study](../archive/research/minix-vm-mapping-plan-uniqueness.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [Selected VM validation](../architecture/selected-vm-validation.md)
 - [Selected address spaces](../architecture/selected-user-address-space.md)
 - [Maintained owner indexes](../architecture/selected-release-and-wired-handoff.md)

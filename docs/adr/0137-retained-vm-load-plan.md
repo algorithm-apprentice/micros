@@ -13,7 +13,7 @@
 VM02 #274 is independently reviewed and merged. VM03 has its actual VM01
 and VM02 predecessors and owns B07-F002.
 
-The [fixed study](../research/minix-retained-vm-load-plan.md) traces the
+The [fixed study](../archive/research/minix-retained-vm-load-plan.md) traces the
 reference's retained exec context, segment callbacks and separate stack
 construction. It also identifies what remains after VM01/VM02: ordinary
 global audits are already zero, but each page step rebuilds ELF/stack plans,
@@ -139,7 +139,7 @@ B07-F002 closure. The separate design merge still precedes implementation.
 ## References
 
 - [Retained load-plan contract](../architecture/retained-vm-load-plan.md)
-- [Fixed MINIX/current study](../research/minix-retained-vm-load-plan.md)
+- [Fixed MINIX/current study](../archive/research/minix-retained-vm-load-plan.md)
 - [Selected VM validation](../architecture/selected-vm-validation.md)
 - [VM mapping-plan uniqueness](../architecture/vm-mapping-plan-uniqueness.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

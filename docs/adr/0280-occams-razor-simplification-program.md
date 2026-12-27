@@ -79,23 +79,30 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
     triple-indirect files, open-then-unlink `open_table`, and VM swap pinning
     are essential root-FS complexity that must not bloat stateless `ext2_fs.c`.
 - **Phase P2 (Microkernel TCB Slimming & Preset Convergence)**:
-  - Exclude whole-table `*_validation.c` / `*_validate.c` scanners from
-    production `micros` kernel builds (retaining them in host ASan/UBSan and
-    explicit validator test builds behind `MICROS_ENABLE_KERNEL_VALIDATORS`).
-  - Consolidate trivial thin-wrapper splits in `kernel/diagnostic/`,
-    `kernel/tty/`, and early `kernel/` control layers, and converge redundant
-    non-CI single-purpose presets and `MICROS_BUILD_*_TEST` kernel `#ifdef`
-    branches while preserving all active CI QEMU gates and core component tests.
-- **Phase P3 (ADR-0267 Userland Completion, `lib/bsd/` Freeze, & Docs Archival)**:
-  - Separate `micros`-native OS control/diagnostic utilities into clean
-    standalone `user/` tools and retire superseded custom userland suites
-    duplicated by NetBSD 10 / upstream ports while preserving full-OS CI
-    coverage.
-  - Enforce the ADR-0268 `5,000` LOC ceiling on `lib/bsd/` (no new hand-written
-    BSD utility subsystems).
-  - Archive completed pre-ADR-0147 historical audit ledgers and retired
-    source-authority documents cleanly under `docs/archive/` while keeping
-    `tools/check_docs.py` and all relative links 100% green.
+  - Gate 19 whole-table kernel invariant validators (object/scheduler/endpoint,
+    async/filter IPC, grant/grant-ext, frame-ownership, user-address-space,
+    PM/VM/TTY/bootstrap control, and PLIC scanners) behind
+    `MICROS_ENABLE_KERNEL_VALIDATORS=0` in `FULL_OS` production kernels
+    (retaining `1` in all 129 host ASan/UBSan CTests and kernel component
+    tests), cutting `~21 KiB` of whole-table scanner code from production
+    `micros.elf`.
+  - Fold `kernel/diagnostic/panic_history.c` into `panic.c`, delete dead
+    `terminal_failure_kernel` / `panic_trace_kernel` stubs (`6` files,
+    `~1.0k` LOC), and retire `12` non-CI legacy single-scenario presets plus
+    `53` exclusive kernel/QEMU test files (`-12.5k` LOC) while preserving all
+    CI gates and POSIX conformance workflows.
+- **Phase P3 (Dead Userland Removal, `lib/bsd/` Budget Gate, & Docs Archival)**:
+  - Retire dead self-authored `user/posix_tool_utils/tu_{deflate,gzip,tar}.c`
+    and `tu_cmd_hostname` (`-4.0k` LOC) already superseded by unmodified
+    NetBSD 10 `gzip`/`gunzip`/`zcat`/`tar`/`hostname` (`POSIX-UT-06`) while
+    retaining all `micros`-native OS control/diagnostic suites verified by
+    `test-qemu-os-full-{core,net,toolchain}`.
+  - Enforce ADR-0268's `5,000` LOC ceiling on `lib/bsd/` automatically via
+    `tools/check_docs.py` (`check_lib_bsd_budget`) with unit test coverage.
+  - Archive `115` completed pre-ADR-0147 historical audit ledgers (`90`
+    `docs/research/minix-*.md`) and source-decomposition specs (`25`
+    `docs/architecture/*-source-*.md`) under `docs/archive/` (`871` relative
+    links rewritten, `tools/check_docs.py` 100% green).
 
 ## Non-Negotiable Preservation Rules
 

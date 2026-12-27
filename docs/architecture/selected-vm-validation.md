@@ -10,7 +10,7 @@ The independently reviewed design is merged as #271. Its separate
 implementation is active; B07-F001 closes only after the required final
 evidence, independent implementation review and merge.
 
-The [fixed study](../research/minix-selected-vm-validation.md) owns current
+The [fixed study](../archive/research/minix-selected-vm-validation.md) owns current
 source/reference provenance, caller counts and hidden audit paths.
 Do not apply the original audit's nested-cost formulas to already
 corrected memory/object/IPC/grant leaves without tracing current code.

@@ -21,7 +21,7 @@ in several of these owners.
 
 Accepted ADR-0047 already defines the terminal, device, grant, PLIC and
 bootstrap behavior. The fixed
-[MINIX source study](../research/minix-tty-source-organization.md) traces the
+[MINIX source study](../archive/research/minix-tty-source-organization.md) traces the
 corresponding responsibility boundaries without importing MINIX's terminal
 breadth or changing those Accepted adaptations.
 
@@ -29,7 +29,7 @@ breadth or changing those Accepted adaptations.
 
 Only after this proposal is independently reviewed, Accepted and separately
 merged, implement the exact
-[TTY source contract](../architecture/tty-source-organization.md).
+[TTY source contract](../archive/architecture/tty-source-organization.md).
 
 The outcome has 26 C owners, five private headers, five ordered source sets
 and eight consumer operands. Exactly 116 original C definitions move. Every

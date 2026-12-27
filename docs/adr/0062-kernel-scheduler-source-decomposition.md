@@ -11,9 +11,9 @@
   [ADR-0034](0034-author-validation-before-review.md),
   [ADR-0035](0035-riscv-ipc-syscall-and-bootstrap-buffers.md),
   [ADR-0051](0051-responsibility-based-source-modules.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [exact source contract](../architecture/kernel-scheduler-source-organization.md),
-  [fixed MINIX trace](../research/minix-kernel-scheduler-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [exact source contract](../archive/architecture/kernel-scheduler-source-organization.md),
+  [fixed MINIX trace](../archive/research/minix-kernel-scheduler-source-organization.md)
 
 ## Context
 
@@ -39,7 +39,7 @@ restore, VM suspension, SCHED policy, or SMP machinery.
 
 Apply the exact ownership, storage, phase, build, migration, and acceptance
 contract in
-[Kernel Scheduler Source Organization](../architecture/kernel-scheduler-source-organization.md).
+[Kernel Scheduler Source Organization](../archive/architecture/kernel-scheduler-source-organization.md).
 Implementation starts only after independent design review, Acceptance, and
 the separate design merge.
 

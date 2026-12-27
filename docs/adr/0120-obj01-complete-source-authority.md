@@ -18,7 +18,7 @@ transaction. The complete native workflow then passed 46 CTests but failed
 three of 1,667 host tests. No implementation commit, pull request, independent
 implementation review or complete author acceptance followed.
 
-The [fixed-source investigation](../research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
+The [fixed-source investigation](../archive/research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
 identifies an existing active identity omitted from the accepted selection:
 
 ```text
@@ -165,6 +165,6 @@ OBJ01 implementation and its complete renewed evidence.
 
 - [Original OBJ01 decision](0119-selected-object-and-hart-validation.md)
 - [Corrected closure contract](../architecture/selected-object-and-hart-validation.md#obj01-c01-complete-source-authority)
-- [Observed source-authority gap](../research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
+- [Observed source-authority gap](../archive/research/minix-selected-object-and-hart-validation.md#obj01-c01-complete-source-authority-gap)
 - [Evidence authority transition](0082-evidence-authority-transition.md)
 - [Corrective design barrier](0033-reviewed-design-before-implementation.md)

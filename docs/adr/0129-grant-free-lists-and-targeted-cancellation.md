@@ -17,7 +17,7 @@ complete validation, but deliberately retains lowest-free allocation and
 capacity-wide cancellation. GRANT02 is now dependency-ready through GRANT01
 and IPC03 #255, and owns B05-F003/F004.
 
-The [fixed local study](../research/minix-grant-free-lists-and-targeted-cancellation.md)
+The [fixed local study](../archive/research/minix-grant-free-lists-and-targeted-cancellation.md)
 traces MINIX's embedded free list, revoke-time sequence advance and
 endpoint-bound table authority. A fixed kernel-owned registry does not need
 MINIX's heap growth. It does need explicit two-party reclamation, which
@@ -176,6 +176,6 @@ finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical contract](../architecture/grant-free-lists-and-targeted-cancellation.md)
-- [Fixed local study](../research/minix-grant-free-lists-and-targeted-cancellation.md)
+- [Fixed local study](../archive/research/minix-grant-free-lists-and-targeted-cancellation.md)
 - [Selected grant validation](../architecture/selected-grant-validation.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

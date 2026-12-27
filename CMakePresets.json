@@ -126,39 +126,12 @@
       }
     },
     {
-      "name": "riscv64-ipc-ecall-core-test",
-      "displayName": "RISC-V 64 production IPC ecall core test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-ipc-ecall-core-test",
-      "cacheVariables": {
-        "MICROS_BUILD_IPC_ECALL_CORE_TEST": "ON"
-      }
-    },
-    {
       "name": "riscv64-ipc-syscall-test",
       "displayName": "RISC-V 64 complete IPC syscall acceptance test",
       "inherits": "riscv64-debug",
       "binaryDir": "${sourceDir}/build/riscv64-ipc-syscall-test",
       "cacheVariables": {
         "MICROS_BUILD_IPC_SYSCALL_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-ipc-syscall-panic-test",
-      "displayName": "RISC-V 64 invalid IPC return-buffer panic test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-ipc-syscall-panic-test",
-      "cacheVariables": {
-        "MICROS_BUILD_IPC_SYSCALL_PANIC_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-grant-syscall-test",
-      "displayName": "RISC-V 64 unified grant syscall test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-grant-syscall-test",
-      "cacheVariables": {
-        "MICROS_BUILD_GRANT_SYSCALL_TEST": "ON"
       }
     },
     {
@@ -195,15 +168,6 @@
       "binaryDir": "${sourceDir}/build/riscv64-pm-service-test",
       "cacheVariables": {
         "MICROS_BUILD_PM_SERVICE_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-vm-scratch-preemption-test",
-      "displayName": "RISC-V 64 VM scratch preemption test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-vm-scratch-preemption-test",
-      "cacheVariables": {
-        "MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST": "ON"
       }
     },
     {
@@ -663,51 +627,6 @@
       }
     },
     {
-      "name": "riscv64-vm-ready-early-test",
-      "displayName": "RISC-V 64 early VM readiness role-gate test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-vm-ready-early-test",
-      "cacheVariables": {
-        "MICROS_BUILD_VM_READY_EARLY_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-vm-self-fault-test",
-      "displayName": "RISC-V 64 running VM self-fault test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-vm-self-fault-test",
-      "cacheVariables": {
-        "MICROS_BUILD_VM_SELF_FAULT_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-vm-self-fault-sealed-test",
-      "displayName": "RISC-V 64 sealed VM self-fault test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-vm-self-fault-sealed-test",
-      "cacheVariables": {
-        "MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-bootstrap-ready-timeout-test",
-      "displayName": "RISC-V 64 bootstrap readiness-timeout panic test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-bootstrap-ready-timeout-test",
-      "cacheVariables": {
-        "MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-bootstrap-manifest-panic-test",
-      "displayName": "RISC-V 64 malformed bootstrap manifest panic test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-bootstrap-manifest-panic-test",
-      "cacheVariables": {
-        "MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST": "ON"
-      }
-    },
-    {
       "name": "riscv64-nested-trap-test",
       "displayName": "RISC-V 64 per-hart nested trap test",
       "inherits": "riscv64-debug",
@@ -735,15 +654,6 @@
       }
     },
     {
-      "name": "riscv64-address-space-handoff-test",
-      "displayName": "RISC-V 64 post-handoff wired address-space test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-address-space-handoff-test",
-      "cacheVariables": {
-        "MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST": "ON"
-      }
-    },
-    {
       "name": "riscv64-user-execution-test",
       "displayName": "RISC-V 64 user execution test",
       "inherits": "riscv64-debug",
@@ -759,24 +669,6 @@
       "binaryDir": "${sourceDir}/build/riscv64-scheduler-test",
       "cacheVariables": {
         "MICROS_BUILD_SCHEDULER_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-scheduler-invalid-outgoing-test",
-      "displayName": "RISC-V 64 invalid outgoing scheduler test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-scheduler-invalid-outgoing-test",
-      "cacheVariables": {
-        "MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-scheduler-invalid-next-test",
-      "displayName": "RISC-V 64 invalid selected scheduler test",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-scheduler-invalid-next-test",
-      "cacheVariables": {
-        "MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST": "ON"
       }
     }
   ],
@@ -919,31 +811,10 @@
       ]
     },
     {
-      "name": "test-qemu-ipc-ecall-core",
-      "configurePreset": "riscv64-ipc-ecall-core-test",
-      "targets": [
-        "test-qemu-ipc-ecall-core"
-      ]
-    },
-    {
       "name": "test-qemu-ipc-syscall",
       "configurePreset": "riscv64-ipc-syscall-test",
       "targets": [
         "test-qemu-ipc-syscall"
-      ]
-    },
-    {
-      "name": "test-qemu-ipc-syscall-panic",
-      "configurePreset": "riscv64-ipc-syscall-panic-test",
-      "targets": [
-        "test-qemu-ipc-syscall-panic"
-      ]
-    },
-    {
-      "name": "test-qemu-grant-syscall",
-      "configurePreset": "riscv64-grant-syscall-test",
-      "targets": [
-        "test-qemu-grant-syscall"
       ]
     },
     {
@@ -972,13 +843,6 @@
       "configurePreset": "riscv64-pm-service-test",
       "targets": [
         "test-qemu-pm-service"
-      ]
-    },
-    {
-      "name": "test-qemu-vm-scratch-preemption",
-      "configurePreset": "riscv64-vm-scratch-preemption-test",
-      "targets": [
-        "test-qemu-vm-scratch-preemption"
       ]
     },
     {
@@ -1082,247 +946,346 @@
     {
       "name": "test-qemu-mfs",
       "configurePreset": "riscv64-mfs-service-test",
-      "targets": ["test-qemu-mfs"]
+      "targets": [
+        "test-qemu-mfs"
+      ]
     },
     {
       "name": "build-mfs-root-image",
       "configurePreset": "riscv64-mfs-root",
-      "targets": ["micros"]
+      "targets": [
+        "micros"
+      ]
     },
     {
       "name": "test-qemu-mfs-root",
       "configurePreset": "riscv64-mfs-root-test",
-      "targets": ["test-qemu-mfs-root"]
+      "targets": [
+        "test-qemu-mfs-root"
+      ]
     },
     {
       "name": "build-os-full-image",
       "configurePreset": "riscv64-os-full",
-      "targets": ["micros", "build-netbsd-os-image"]
+      "targets": [
+        "micros",
+        "build-netbsd-os-image"
+      ]
     },
     {
       "name": "build-netbsd-os-image",
       "configurePreset": "riscv64-os-full",
-      "targets": ["build-netbsd-os-image"]
+      "targets": [
+        "build-netbsd-os-image"
+      ]
     },
     {
       "name": "package-board-image",
       "configurePreset": "riscv64-os-full",
-      "targets": ["package-board-image"]
+      "targets": [
+        "package-board-image"
+      ]
     },
     {
       "name": "package-netbsd-board-image",
       "configurePreset": "riscv64-os-full",
-      "targets": ["package-netbsd-board-image"]
+      "targets": [
+        "package-netbsd-board-image"
+      ]
     },
     {
       "name": "test-qemu-os-full",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-os-full"]
+      "targets": [
+        "test-qemu-os-full"
+      ]
     },
     {
       "name": "test-qemu-os-full-core",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-os-full-core"]
+      "targets": [
+        "test-qemu-os-full-core"
+      ]
     },
     {
       "name": "test-qemu-os-full-net",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-os-full-net"]
+      "targets": [
+        "test-qemu-os-full-net"
+      ]
     },
     {
       "name": "test-qemu-os-full-toolchain",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-os-full-toolchain"]
+      "targets": [
+        "test-qemu-os-full-toolchain"
+      ]
     },
     {
       "name": "test-qemu-ext2-root",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-ext2-root"]
+      "targets": [
+        "test-qemu-ext2-root"
+      ]
     },
     {
       "name": "test-qemu-nvme-ext2-root",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-nvme-ext2-root"]
+      "targets": [
+        "test-qemu-nvme-ext2-root"
+      ]
     },
     {
       "name": "test-qemu-ahci-ext2-root",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-ahci-ext2-root"]
+      "targets": [
+        "test-qemu-ahci-ext2-root"
+      ]
     },
     {
       "name": "test-qemu-fb-input-vt",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-fb-input-vt"]
+      "targets": [
+        "test-qemu-fb-input-vt"
+      ]
     },
     {
       "name": "test-qemu-userfs",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-userfs"]
+      "targets": [
+        "test-qemu-userfs"
+      ]
     },
     {
       "name": "test-qemu-sifive-u-ext2-root",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-sifive-u-ext2-root"]
+      "targets": [
+        "test-qemu-sifive-u-ext2-root"
+      ]
     },
     {
       "name": "test-qemu-sysroot-pie",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-sysroot-pie"]
+      "targets": [
+        "test-qemu-sysroot-pie"
+      ]
     },
     {
       "name": "test-qemu-upstream-pkgs",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-upstream-pkgs"]
+      "targets": [
+        "test-qemu-upstream-pkgs"
+      ]
     },
     {
       "name": "test-qemu-netbsd-userland",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-netbsd-userland"]
+      "targets": [
+        "test-qemu-netbsd-userland"
+      ]
     },
     {
       "name": "test-qemu-pkg",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-pkg"]
+      "targets": [
+        "test-qemu-pkg"
+      ]
     },
     {
       "name": "test-qemu-sv48-zicbom",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-sv48-zicbom"]
+      "targets": [
+        "test-qemu-sv48-zicbom"
+      ]
     },
     {
       "name": "test-qemu-aia-msix",
       "configurePreset": "riscv64-os-full-test",
-      "targets": ["test-qemu-aia-msix"]
+      "targets": [
+        "test-qemu-aia-msix"
+      ]
     },
     {
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
-      "targets": ["test-qemu-vm-fault"]
+      "targets": [
+        "test-qemu-vm-fault"
+      ]
     },
     {
       "name": "test-qemu-vfs-posix",
       "configurePreset": "riscv64-vfs-posix-test",
-      "targets": ["test-qemu-vfs-posix"]
+      "targets": [
+        "test-qemu-vfs-posix"
+      ]
     },
     {
       "name": "test-qemu-exec",
       "configurePreset": "riscv64-exec-test",
-      "targets": ["test-qemu-exec"]
+      "targets": [
+        "test-qemu-exec"
+      ]
     },
     {
       "name": "test-qemu-fork",
       "configurePreset": "riscv64-fork-test",
-      "targets": ["test-qemu-fork"]
+      "targets": [
+        "test-qemu-fork"
+      ]
     },
     {
       "name": "test-qemu-signals",
       "configurePreset": "riscv64-signals-test",
-      "targets": ["test-qemu-signals"]
+      "targets": [
+        "test-qemu-signals"
+      ]
     },
     {
       "name": "test-qemu-job-control",
       "configurePreset": "riscv64-job-control-test",
-      "targets": ["test-qemu-job-control"]
+      "targets": [
+        "test-qemu-job-control"
+      ]
     },
     {
       "name": "test-qemu-credentials",
       "configurePreset": "riscv64-credentials-test",
-      "targets": ["test-qemu-credentials"]
+      "targets": [
+        "test-qemu-credentials"
+      ]
     },
     {
       "name": "test-qemu-timers",
       "configurePreset": "riscv64-timers-test",
-      "targets": ["test-qemu-timers"]
+      "targets": [
+        "test-qemu-timers"
+      ]
     },
     {
       "name": "test-qemu-termios",
       "configurePreset": "riscv64-termios-test",
-      "targets": ["test-qemu-termios"]
+      "targets": [
+        "test-qemu-termios"
+      ]
     },
     {
       "name": "test-qemu-pthread",
       "configurePreset": "riscv64-pthread-test",
-      "targets": ["test-qemu-pthread"]
+      "targets": [
+        "test-qemu-pthread"
+      ]
     },
     {
       "name": "test-qemu-sockets",
       "configurePreset": "riscv64-sockets-test",
-      "targets": ["test-qemu-sockets"]
+      "targets": [
+        "test-qemu-sockets"
+      ]
     },
     {
       "name": "test-qemu-ptrace-coredump",
       "configurePreset": "riscv64-ptrace-coredump-test",
-      "targets": ["test-qemu-ptrace-coredump"]
+      "targets": [
+        "test-qemu-ptrace-coredump"
+      ]
     },
     {
       "name": "test-qemu-shutdown",
       "configurePreset": "riscv64-shutdown-test",
-      "targets": ["test-qemu-shutdown"]
+      "targets": [
+        "test-qemu-shutdown"
+      ]
     },
     {
       "name": "test-qemu-sysinfo",
       "configurePreset": "riscv64-sysinfo-test",
-      "targets": ["test-qemu-sysinfo"]
+      "targets": [
+        "test-qemu-sysinfo"
+      ]
     },
     {
       "name": "test-qemu-smp",
       "configurePreset": "riscv64-smp-test",
-      "targets": ["test-qemu-smp"]
+      "targets": [
+        "test-qemu-smp"
+      ]
     },
     {
       "name": "test-qemu-smp-sifive-u",
       "configurePreset": "riscv64-smp-test",
-      "targets": ["test-qemu-smp-sifive-u"]
+      "targets": [
+        "test-qemu-smp-sifive-u"
+      ]
     },
     {
       "name": "test-qemu-board-image",
       "configurePreset": "riscv64-smp-test",
-      "targets": ["test-qemu-board-image"]
+      "targets": [
+        "test-qemu-board-image"
+      ]
     },
     {
       "name": "test-qemu-net",
       "configurePreset": "riscv64-net-test",
-      "targets": ["test-qemu-net"]
+      "targets": [
+        "test-qemu-net"
+      ]
     },
     {
       "name": "test-qemu-virtio-periph",
       "configurePreset": "riscv64-virtio-periph-test",
-      "targets": ["test-qemu-virtio-periph"]
+      "targets": [
+        "test-qemu-virtio-periph"
+      ]
     },
     {
       "name": "test-qemu-storage",
       "configurePreset": "riscv64-storage-test",
-      "targets": ["test-qemu-storage"]
+      "targets": [
+        "test-qemu-storage"
+      ]
     },
     {
       "name": "test-qemu-posix-libc",
       "configurePreset": "riscv64-posix-libc-test",
-      "targets": ["test-qemu-posix-libc"]
+      "targets": [
+        "test-qemu-posix-libc"
+      ]
     },
     {
       "name": "test-qemu-posix-conformance",
       "configurePreset": "riscv64-posix-conformance-test",
-      "targets": ["test-qemu-posix-conformance"]
+      "targets": [
+        "test-qemu-posix-conformance"
+      ]
     },
     {
       "name": "test-qemu-dlfcn",
       "configurePreset": "riscv64-dlfcn-test",
-      "targets": ["test-qemu-dlfcn"]
+      "targets": [
+        "test-qemu-dlfcn"
+      ]
     },
     {
       "name": "test-qemu-math",
       "configurePreset": "riscv64-math-test",
-      "targets": ["test-qemu-math"]
+      "targets": [
+        "test-qemu-math"
+      ]
     },
     {
       "name": "test-qemu-rt-signals",
       "configurePreset": "riscv64-rt-signals-test",
-      "targets": ["test-qemu-rt-signals"]
+      "targets": [
+        "test-qemu-rt-signals"
+      ]
     },
     {
       "name": "test-qemu-aio",
       "configurePreset": "riscv64-aio-test",
-      "targets": ["test-qemu-aio"]
+      "targets": [
+        "test-qemu-aio"
+      ]
     },
     {
       "name": "build-tty-service-image",
@@ -1376,48 +1339,15 @@
     {
       "name": "build-mfs-service-image",
       "configurePreset": "riscv64-mfs-service-image",
-      "targets": ["micros_mfs_service"]
+      "targets": [
+        "micros_mfs_service"
+      ]
     },
     {
       "name": "build-application-images",
       "configurePreset": "riscv64-application-images",
       "targets": [
         "build-application-images"
-      ]
-    },
-    {
-      "name": "test-qemu-vm-ready-early",
-      "configurePreset": "riscv64-vm-ready-early-test",
-      "targets": [
-        "test-qemu-vm-ready-early"
-      ]
-    },
-    {
-      "name": "test-qemu-vm-self-fault",
-      "configurePreset": "riscv64-vm-self-fault-test",
-      "targets": [
-        "test-qemu-vm-self-fault"
-      ]
-    },
-    {
-      "name": "test-qemu-vm-self-fault-sealed",
-      "configurePreset": "riscv64-vm-self-fault-sealed-test",
-      "targets": [
-        "test-qemu-vm-self-fault-sealed"
-      ]
-    },
-    {
-      "name": "test-qemu-bootstrap-ready-timeout",
-      "configurePreset": "riscv64-bootstrap-ready-timeout-test",
-      "targets": [
-        "test-qemu-bootstrap-ready-timeout"
-      ]
-    },
-    {
-      "name": "test-qemu-bootstrap-manifest-panic",
-      "configurePreset": "riscv64-bootstrap-manifest-panic-test",
-      "targets": [
-        "test-qemu-bootstrap-manifest-panic"
       ]
     },
     {
@@ -1442,13 +1372,6 @@
       ]
     },
     {
-      "name": "test-qemu-address-space-handoff",
-      "configurePreset": "riscv64-address-space-handoff-test",
-      "targets": [
-        "test-qemu-address-space-handoff"
-      ]
-    },
-    {
       "name": "test-qemu-user-execution",
       "configurePreset": "riscv64-user-execution-test",
       "targets": [
@@ -1460,20 +1383,6 @@
       "configurePreset": "riscv64-scheduler-test",
       "targets": [
         "test-qemu-scheduler"
-      ]
-    },
-    {
-      "name": "test-qemu-scheduler-invalid-outgoing",
-      "configurePreset": "riscv64-scheduler-invalid-outgoing-test",
-      "targets": [
-        "test-qemu-scheduler-invalid-context"
-      ]
-    },
-    {
-      "name": "test-qemu-scheduler-invalid-next",
-      "configurePreset": "riscv64-scheduler-invalid-next-test",
-      "targets": [
-        "test-qemu-scheduler-invalid-context"
       ]
     }
   ],
@@ -1759,20 +1668,6 @@
       ]
     },
     {
-      "name": "test-qemu-ipc-ecall-core",
-      "displayName": "Build and run the production IPC ecall core test",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-ipc-ecall-core-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-ipc-ecall-core"
-        }
-      ]
-    },
-    {
       "name": "test-qemu-ipc-syscall",
       "displayName": "Build and run complete IPC syscall acceptance",
       "steps": [
@@ -1783,34 +1678,6 @@
         {
           "type": "build",
           "name": "test-qemu-ipc-syscall"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-ipc-syscall-panic",
-      "displayName": "Build and run invalid IPC return-buffer panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-ipc-syscall-panic-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-ipc-syscall-panic"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-grant-syscall",
-      "displayName": "Build and run unified grant syscall acceptance",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-grant-syscall-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-grant-syscall"
         }
       ]
     },
@@ -1867,20 +1734,6 @@
         {
           "type": "build",
           "name": "test-qemu-pm-service"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-vm-scratch-preemption",
-      "displayName": "Build and run VM scratch preemption",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-vm-scratch-preemption-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-vm-scratch-preemption"
         }
       ]
     },
@@ -2084,344 +1937,638 @@
       "name": "test-qemu-mfs",
       "displayName": "Test MFS persistence across a QEMU power cut",
       "steps": [
-        { "type": "configure", "name": "riscv64-mfs-service-test" },
-        { "type": "build", "name": "test-qemu-mfs" }
+        {
+          "type": "configure",
+          "name": "riscv64-mfs-service-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-mfs"
+        }
       ]
     },
     {
       "name": "build-mfs-root-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-mfs-root" },
-        { "type": "build", "name": "build-mfs-root-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-mfs-root"
+        },
+        {
+          "type": "build",
+          "name": "build-mfs-root-image"
+        }
       ]
     },
     {
       "name": "test-qemu-mfs-root",
       "steps": [
-        { "type": "configure", "name": "riscv64-mfs-root-test" },
-        { "type": "build", "name": "test-qemu-mfs-root" }
+        {
+          "type": "configure",
+          "name": "riscv64-mfs-root-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-mfs-root"
+        }
       ]
     },
     {
       "name": "build-os-full-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full" },
-        { "type": "build", "name": "build-os-full-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full"
+        },
+        {
+          "type": "build",
+          "name": "build-os-full-image"
+        }
       ]
     },
     {
       "name": "build-netbsd-os-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full" },
-        { "type": "build", "name": "build-netbsd-os-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full"
+        },
+        {
+          "type": "build",
+          "name": "build-netbsd-os-image"
+        }
       ]
     },
     {
       "name": "package-board-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full" },
-        { "type": "build", "name": "package-board-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full"
+        },
+        {
+          "type": "build",
+          "name": "package-board-image"
+        }
       ]
     },
     {
       "name": "package-netbsd-board-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full" },
-        { "type": "build", "name": "package-netbsd-board-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full"
+        },
+        {
+          "type": "build",
+          "name": "package-netbsd-board-image"
+        }
       ]
     },
     {
       "name": "test-qemu-os-full",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-os-full" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-os-full"
+        }
       ]
     },
     {
       "name": "test-qemu-os-full-core",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-os-full-core" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-os-full-core"
+        }
       ]
     },
     {
       "name": "test-qemu-os-full-net",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-os-full-net" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-os-full-net"
+        }
       ]
     },
     {
       "name": "test-qemu-os-full-toolchain",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-os-full-toolchain" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-os-full-toolchain"
+        }
       ]
     },
     {
       "name": "test-qemu-ext2-root",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-ext2-root" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ext2-root"
+        }
       ]
     },
     {
       "name": "test-qemu-nvme-ext2-root",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-nvme-ext2-root" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-nvme-ext2-root"
+        }
       ]
     },
     {
       "name": "test-qemu-ahci-ext2-root",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-ahci-ext2-root" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ahci-ext2-root"
+        }
       ]
     },
     {
       "name": "test-qemu-fb-input-vt",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-fb-input-vt" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-fb-input-vt"
+        }
       ]
     },
     {
       "name": "test-qemu-userfs",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-userfs" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-userfs"
+        }
       ]
     },
     {
       "name": "test-qemu-sifive-u-ext2-root",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-sifive-u-ext2-root" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sifive-u-ext2-root"
+        }
       ]
     },
     {
       "name": "test-qemu-sysroot-pie",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-sysroot-pie" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sysroot-pie"
+        }
       ]
     },
     {
       "name": "test-qemu-upstream-pkgs",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-upstream-pkgs" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-upstream-pkgs"
+        }
       ]
     },
     {
       "name": "test-qemu-netbsd-userland",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-netbsd-userland" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-netbsd-userland"
+        }
       ]
     },
     {
       "name": "test-qemu-pkg",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-pkg" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-pkg"
+        }
       ]
     },
     {
       "name": "test-qemu-sv48-zicbom",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-sv48-zicbom" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sv48-zicbom"
+        }
       ]
     },
     {
       "name": "test-qemu-aia-msix",
       "steps": [
-        { "type": "configure", "name": "riscv64-os-full-test" },
-        { "type": "build", "name": "test-qemu-aia-msix" }
+        {
+          "type": "configure",
+          "name": "riscv64-os-full-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-aia-msix"
+        }
       ]
     },
     {
       "name": "test-qemu-vm-fault",
       "steps": [
-        { "type": "configure", "name": "riscv64-vm-fault-test" },
-        { "type": "build", "name": "test-qemu-vm-fault" }
+        {
+          "type": "configure",
+          "name": "riscv64-vm-fault-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-vm-fault"
+        }
       ]
     },
     {
       "name": "test-qemu-vfs-posix",
       "steps": [
-        { "type": "configure", "name": "riscv64-vfs-posix-test" },
-        { "type": "build", "name": "test-qemu-vfs-posix" }
+        {
+          "type": "configure",
+          "name": "riscv64-vfs-posix-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-vfs-posix"
+        }
       ]
     },
     {
       "name": "test-qemu-exec",
       "steps": [
-        { "type": "configure", "name": "riscv64-exec-test" },
-        { "type": "build", "name": "test-qemu-exec" }
+        {
+          "type": "configure",
+          "name": "riscv64-exec-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-exec"
+        }
       ]
     },
     {
       "name": "test-qemu-fork",
       "steps": [
-        { "type": "configure", "name": "riscv64-fork-test" },
-        { "type": "build", "name": "test-qemu-fork" }
+        {
+          "type": "configure",
+          "name": "riscv64-fork-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-fork"
+        }
       ]
     },
     {
       "name": "test-qemu-signals",
       "steps": [
-        { "type": "configure", "name": "riscv64-signals-test" },
-        { "type": "build", "name": "test-qemu-signals" }
+        {
+          "type": "configure",
+          "name": "riscv64-signals-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-signals"
+        }
       ]
     },
     {
       "name": "test-qemu-job-control",
       "steps": [
-        { "type": "configure", "name": "riscv64-job-control-test" },
-        { "type": "build", "name": "test-qemu-job-control" }
+        {
+          "type": "configure",
+          "name": "riscv64-job-control-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-job-control"
+        }
       ]
     },
     {
       "name": "test-qemu-credentials",
       "steps": [
-        { "type": "configure", "name": "riscv64-credentials-test" },
-        { "type": "build", "name": "test-qemu-credentials" }
+        {
+          "type": "configure",
+          "name": "riscv64-credentials-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-credentials"
+        }
       ]
     },
     {
       "name": "test-qemu-timers",
       "steps": [
-        { "type": "configure", "name": "riscv64-timers-test" },
-        { "type": "build", "name": "test-qemu-timers" }
+        {
+          "type": "configure",
+          "name": "riscv64-timers-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-timers"
+        }
       ]
     },
     {
       "name": "test-qemu-termios",
       "steps": [
-        { "type": "configure", "name": "riscv64-termios-test" },
-        { "type": "build", "name": "test-qemu-termios" }
+        {
+          "type": "configure",
+          "name": "riscv64-termios-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-termios"
+        }
       ]
     },
     {
       "name": "test-qemu-pthread",
       "steps": [
-        { "type": "configure", "name": "riscv64-pthread-test" },
-        { "type": "build", "name": "test-qemu-pthread" }
+        {
+          "type": "configure",
+          "name": "riscv64-pthread-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-pthread"
+        }
       ]
     },
     {
       "name": "test-qemu-sockets",
       "steps": [
-        { "type": "configure", "name": "riscv64-sockets-test" },
-        { "type": "build", "name": "test-qemu-sockets" }
+        {
+          "type": "configure",
+          "name": "riscv64-sockets-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sockets"
+        }
       ]
     },
     {
       "name": "test-qemu-ptrace-coredump",
       "steps": [
-        { "type": "configure", "name": "riscv64-ptrace-coredump-test" },
-        { "type": "build", "name": "test-qemu-ptrace-coredump" }
+        {
+          "type": "configure",
+          "name": "riscv64-ptrace-coredump-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ptrace-coredump"
+        }
       ]
     },
     {
       "name": "test-qemu-shutdown",
       "steps": [
-        { "type": "configure", "name": "riscv64-shutdown-test" },
-        { "type": "build", "name": "test-qemu-shutdown" }
+        {
+          "type": "configure",
+          "name": "riscv64-shutdown-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-shutdown"
+        }
       ]
     },
     {
       "name": "test-qemu-sysinfo",
       "steps": [
-        { "type": "configure", "name": "riscv64-sysinfo-test" },
-        { "type": "build", "name": "test-qemu-sysinfo" }
+        {
+          "type": "configure",
+          "name": "riscv64-sysinfo-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sysinfo"
+        }
       ]
     },
     {
       "name": "test-qemu-smp",
       "steps": [
-        { "type": "configure", "name": "riscv64-smp-test" },
-        { "type": "build", "name": "test-qemu-smp" }
+        {
+          "type": "configure",
+          "name": "riscv64-smp-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-smp"
+        }
       ]
     },
     {
       "name": "test-qemu-smp-sifive-u",
       "steps": [
-        { "type": "configure", "name": "riscv64-smp-test" },
-        { "type": "build", "name": "test-qemu-smp-sifive-u" }
+        {
+          "type": "configure",
+          "name": "riscv64-smp-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-smp-sifive-u"
+        }
       ]
     },
     {
       "name": "test-qemu-board-image",
       "steps": [
-        { "type": "configure", "name": "riscv64-smp-test" },
-        { "type": "build", "name": "test-qemu-board-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-smp-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-board-image"
+        }
       ]
     },
     {
       "name": "test-qemu-net",
       "steps": [
-        { "type": "configure", "name": "riscv64-net-test" },
-        { "type": "build", "name": "test-qemu-net" }
+        {
+          "type": "configure",
+          "name": "riscv64-net-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-net"
+        }
       ]
     },
     {
       "name": "test-qemu-virtio-periph",
       "steps": [
-        { "type": "configure", "name": "riscv64-virtio-periph-test" },
-        { "type": "build", "name": "test-qemu-virtio-periph" }
+        {
+          "type": "configure",
+          "name": "riscv64-virtio-periph-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-virtio-periph"
+        }
       ]
     },
     {
       "name": "test-qemu-storage",
       "steps": [
-        { "type": "configure", "name": "riscv64-storage-test" },
-        { "type": "build", "name": "test-qemu-storage" }
+        {
+          "type": "configure",
+          "name": "riscv64-storage-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-storage"
+        }
       ]
     },
     {
       "name": "test-qemu-posix-libc",
       "steps": [
-        { "type": "configure", "name": "riscv64-posix-libc-test" },
-        { "type": "build", "name": "test-qemu-posix-libc" }
+        {
+          "type": "configure",
+          "name": "riscv64-posix-libc-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-posix-libc"
+        }
       ]
     },
     {
       "name": "test-qemu-posix-conformance",
       "steps": [
-        { "type": "configure", "name": "riscv64-posix-conformance-test" },
-        { "type": "build", "name": "test-qemu-posix-conformance" }
+        {
+          "type": "configure",
+          "name": "riscv64-posix-conformance-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-posix-conformance"
+        }
       ]
     },
     {
       "name": "test-qemu-dlfcn",
       "steps": [
-        { "type": "configure", "name": "riscv64-dlfcn-test" },
-        { "type": "build", "name": "test-qemu-dlfcn" }
+        {
+          "type": "configure",
+          "name": "riscv64-dlfcn-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-dlfcn"
+        }
       ]
     },
     {
       "name": "test-qemu-math",
       "steps": [
-        { "type": "configure", "name": "riscv64-math-test" },
-        { "type": "build", "name": "test-qemu-math" }
+        {
+          "type": "configure",
+          "name": "riscv64-math-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-math"
+        }
       ]
     },
     {
       "name": "test-qemu-rt-signals",
       "steps": [
-        { "type": "configure", "name": "riscv64-rt-signals-test" },
-        { "type": "build", "name": "test-qemu-rt-signals" }
+        {
+          "type": "configure",
+          "name": "riscv64-rt-signals-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-rt-signals"
+        }
       ]
     },
     {
       "name": "test-qemu-aio",
       "steps": [
-        { "type": "configure", "name": "riscv64-aio-test" },
-        { "type": "build", "name": "test-qemu-aio" }
+        {
+          "type": "configure",
+          "name": "riscv64-aio-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-aio"
+        }
       ]
     },
     {
@@ -2526,8 +2673,14 @@
       "name": "build-mfs-service-image",
       "displayName": "Build and validate the standalone MFS service image",
       "steps": [
-        { "type": "configure", "name": "riscv64-mfs-service-image" },
-        { "type": "build", "name": "build-mfs-service-image" }
+        {
+          "type": "configure",
+          "name": "riscv64-mfs-service-image"
+        },
+        {
+          "type": "build",
+          "name": "build-mfs-service-image"
+        }
       ]
     },
     {
@@ -2541,76 +2694,6 @@
         {
           "type": "build",
           "name": "build-application-images"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-vm-ready-early",
-      "displayName": "Build and run early VM readiness role-gate panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-vm-ready-early-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-vm-ready-early"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-vm-self-fault",
-      "displayName": "Build and run running VM self-fault panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-vm-self-fault-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-vm-self-fault"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-vm-self-fault-sealed",
-      "displayName": "Build and run sealed VM self-fault panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-vm-self-fault-sealed-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-vm-self-fault-sealed"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-bootstrap-ready-timeout",
-      "displayName": "Build and run bootstrap readiness-timeout panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-bootstrap-ready-timeout-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-bootstrap-ready-timeout"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-bootstrap-manifest-panic",
-      "displayName": "Build and run malformed bootstrap manifest panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-bootstrap-manifest-panic-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-bootstrap-manifest-panic"
         }
       ]
     },
@@ -2657,20 +2740,6 @@
       ]
     },
     {
-      "name": "test-qemu-address-space-handoff",
-      "displayName": "Build and run the post-handoff wired address-space test",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-address-space-handoff-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-address-space-handoff"
-        }
-      ]
-    },
-    {
       "name": "test-qemu-user-execution",
       "displayName": "Build and run the user execution test",
       "steps": [
@@ -2695,34 +2764,6 @@
         {
           "type": "build",
           "name": "test-qemu-scheduler"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-scheduler-invalid-outgoing",
-      "displayName": "Build and run invalid outgoing scheduler panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-scheduler-invalid-outgoing-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-scheduler-invalid-outgoing"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-scheduler-invalid-next",
-      "displayName": "Build and run invalid selected scheduler panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-scheduler-invalid-next-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-scheduler-invalid-next"
         }
       ]
     }

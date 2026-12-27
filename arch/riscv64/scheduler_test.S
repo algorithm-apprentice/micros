@@ -10,9 +10,6 @@ scheduler_payload_ecall:
 .globl scheduler_payload_loop
 scheduler_payload_loop:
     amoadd.d zero, t1, (s0)
-#ifdef MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST
-    li sp, 1
-#endif
     j scheduler_payload_loop
 .globl scheduler_payload_end
 scheduler_payload_end:

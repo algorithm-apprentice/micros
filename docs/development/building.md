@@ -155,7 +155,7 @@ Focused selection may repeat `--test`; it does not establish PR coverage.
 Listing executes no test or source proof. The runner reports each selected
 test's start, outcome and duration, then the slowest ten. Workflow execution
 forwards those records live while retaining exact raw logs and source-drift
-checks. Only explicit receipt modes collect reusable profiles.
+checks. All local workflows run fresh.
 
 Direct `python -m unittest` remains available for isolated host Python tests
 and cold-path diagnosis. No host test result substitutes for the affected QEMU
@@ -237,7 +237,7 @@ ok 1 - QEMU smoke test observed expected pass
 ## QEMU workflow catalog
 
 The [complete required matrix](../testing-strategy.md#required-qemu-matrix)
-is kept in the planner's existing documentation owner, the testing strategy.
+is kept in the testing strategy.
 Run the command for the affected mechanism; every workflow configures and
 builds its own target. Do not retry until success, raise a deadline, borrow
 another image's result or infer hardware evidence from a unit test.

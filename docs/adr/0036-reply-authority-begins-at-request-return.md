@@ -226,4 +226,4 @@ must be able to hand a delivered request to another authorized worker.
 - [ADR-0029: Endpoint and Privilege Substrate](0029-endpoint-and-privilege-substrate.md)
 - [ADR-0030: MINIX-Baseline Blocking IPC](0030-minix-baseline-blocking-ipc.md)
 - [ADR-0035: RISC-V IPC Syscall and Bootstrap Buffers](0035-riscv-ipc-syscall-and-bootstrap-buffers.md)
-- [MINIX endpoint and blocking IPC study](../research/minix-endpoint-and-ipc.md)
+- [MINIX endpoint and blocking IPC study](../archive/research/minix-endpoint-and-ipc.md)

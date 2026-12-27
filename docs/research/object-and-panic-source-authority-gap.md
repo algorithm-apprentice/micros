@@ -19,7 +19,7 @@ OBJ01 owns only B03-F001/F003/F004. Its MEM04 runtime prerequisite and
 EV01-C08 naming prerequisite are merged. Direct source research has not
 authored an OBJ01 runtime, test, model, fixture or executable prototype.
 The next prerequisite is the bounded
-[EV01-C09 contract](../architecture/object-and-panic-source-authority.md).
+[EV01-C09 contract](../archive/architecture/object-and-panic-source-authority.md).
 
 ## Object identities exist, but bind the wrong subjects
 
@@ -198,7 +198,7 @@ dependency and creates no current source permission.
 
 The fixed MINIX behavioral/algorithmic reference remains
 `4db99f4012570a577414fe2a43697b2f239b699e`, as traced by the
-[B03 audit](minix-complete-baseline-b03-objects-scheduler.md).
+[B03 audit](../archive/research/minix-complete-baseline-b03-objects-scheduler.md).
 This host-only correction has no MINIX runtime counterpart. It is the
 existing compatible evidence extension under ADR-0082/0092, not another
 kernel algorithm or a structural-parity claim.
@@ -220,7 +220,7 @@ execution or persistent unchecked cache.
 ## References
 
 - [Accepted ADR-0118](../adr/0118-precise-object-and-panic-source-authority.md)
-- [Exact EV01-C09 contract](../architecture/object-and-panic-source-authority.md)
+- [Exact EV01-C09 contract](../archive/architecture/object-and-panic-source-authority.md)
 - [Relocated evidence binding study](relocated-evidence-payload-gap.md)
 - [Granular MEM05 source authority](selected-release-handoff-native-source-authority-gap.md)
 - [Evidence transition](../architecture/evidence-authority-transition.md)

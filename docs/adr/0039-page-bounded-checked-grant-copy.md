@@ -38,7 +38,7 @@ plans for fixed 64-byte messages, but checked grant copy has different range,
 direction, error, and participant authority and does not change that IPC API.
 
 The canonical baseline evidence is
-[the MINIX direct grant and safe-copy study](../research/minix-direct-grants-and-safecopy.md).
+[the MINIX direct grant and safe-copy study](../archive/research/minix-direct-grants-and-safecopy.md).
 
 ## Decision
 
@@ -509,5 +509,5 @@ freestanding runtime ABI.
 - [ADR-0025: MINIX Behavioral Baseline Before Optimization](0025-minix-behavioral-baseline-before-optimization.md)
 - [ADR-0033: Reviewed Design Before Implementation](0033-reviewed-design-before-implementation.md)
 - [ADR-0038: Kernel-Managed Direct Grant Registry](0038-kernel-managed-direct-grant-registry.md)
-- [MINIX direct grant and safe-copy study](../research/minix-direct-grants-and-safecopy.md)
+- [MINIX direct grant and safe-copy study](../archive/research/minix-direct-grants-and-safecopy.md)
 - [Development dependency DAG](../architecture/development-dag.md)

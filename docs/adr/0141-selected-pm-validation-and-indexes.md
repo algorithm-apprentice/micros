@@ -15,7 +15,7 @@
 VM06 #282 is complete. PM01 has its actual BOOT02, OBJ01, IPC01, GRANT01
 and VM01 predecessors and owns B08-F001/F002/F003.
 
-The [fixed study](../research/minix-selected-pm-validation.md) identifies
+The [fixed study](../archive/research/minix-selected-pm-validation.md) identifies
 22 ordinary complete-audit sites, including the service post-dispatch check.
 The complete validator is quadratic; a coordinator request reaches it many
 times. Caller lookup also scans the table, and allocation restarts at zero.
@@ -155,7 +155,7 @@ Acceptance records that design result, not implementation or finding closure.
 ## References
 
 - [Selected PM contract](../architecture/selected-pm-validation.md)
-- [Fixed MINIX/current study](../research/minix-selected-pm-validation.md)
+- [Fixed MINIX/current study](../archive/research/minix-selected-pm-validation.md)
 - [PM lifecycle](0046-pm-process-lifecycle-and-spawn-metadata.md)
 - [Directed coordinator](../architecture/pm-spawn-coordinator.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

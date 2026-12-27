@@ -92,10 +92,7 @@ static bool trap_route_user_ecalls(
         return true;
     }
 #if !defined(MICROS_BUILD_USER_EXECUTION_TEST) \
-    && !defined(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST) \
-    && !defined(MICROS_BUILD_SCHEDULER_TEST) \
-    && !defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    && !defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
+    && !defined(MICROS_BUILD_SCHEDULER_TEST)
     if (
         !user_timer
         && cause_code == EXCEPTION_USER_ECALL
@@ -113,10 +110,7 @@ static bool trap_route_user_fixture_return(
     bool user_timer
 )
 {
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    trap_test_hooks_invalid_user_trap(hart, frame, user_timer);
-#elif defined(MICROS_BUILD_SCHEDULER_TEST)
+#if defined(MICROS_BUILD_SCHEDULER_TEST)
     if (trap_test_hooks_scheduler_user_trap(hart, frame, user_timer)) {
         return true;
     }

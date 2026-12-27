@@ -40,7 +40,7 @@ TTY is the next dependency-ready service. ADR-0012 already requires:
 - fatal owner loss before RS recovery exists.
 
 The fixed MINIX baseline is documented in
-[the TTY, console, and IRQ study](../research/minix-tty-console-and-irq.md).
+[the TTY, console, and IRQ study](../archive/research/minix-tty-console-and-irq.md).
 MINIX keeps line discipline and retained character requests in a user TTY,
 copies terminal bytes through grants, uses bounded device rings, treats a
 hardware notification as an invitation to inspect all device state, and

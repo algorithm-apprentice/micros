@@ -38,7 +38,7 @@ PM is the next dependency-ready service. It must become the sole owner of:
 - the decision to publish a prepared application.
 
 The fixed MINIX baseline is documented in
-[the PM process-lifecycle study](../research/minix-pm-process-lifecycle.md).
+[the PM process-lifecycle study](../archive/research/minix-pm-process-lifecycle.md).
 MINIX PM tracks semantic lifecycle independently from kernel, VM, and VFS
 cleanup; retains a table entry until both cleanup and parent collection allow
 reuse; reparents children to init; and coordinates creation across VM, VFS,

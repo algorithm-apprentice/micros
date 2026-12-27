@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static enum frame_ownership_error validate_process_chain(
     const struct frame_ownership *ownership,
     uint16_t slot,
@@ -73,6 +77,7 @@ static enum frame_ownership_error validate_process_chain(
     return FRAME_OWNERSHIP_OK;
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool index_storage_is_valid(
     const struct frame_ownership *ownership,
     uint64_t expected_owned,
@@ -122,6 +127,7 @@ static bool index_storage_is_valid(
     }
     return true;
 }
+#endif
 
 enum frame_ownership_error frame_ownership_lookup(
     const struct frame_ownership *ownership,
@@ -230,6 +236,7 @@ frame_ownership_count_process(
     return validate_process_chain(ownership, process.slot, process.generation, true, count);
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static enum frame_ownership_error validate_active_frames(
     const struct frame_ownership *ownership,
     uint64_t observed_counts[FRAME_OWNER_KIND_COUNT],
@@ -312,7 +319,9 @@ static enum frame_ownership_error validate_active_frames(
     }
     return FRAME_OWNERSHIP_OK;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool inactive_state_is_zero(
     const struct frame_ownership *ownership
 )
@@ -367,7 +376,9 @@ static bool inactive_state_is_zero(
     }
     return true;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool allocated_prefix_is_valid(
     const struct frame_ownership *ownership
 )
@@ -392,11 +403,15 @@ static bool allocated_prefix_is_valid(
     }
     return true;
 }
+#endif
 
 enum frame_ownership_error frame_ownership_validate(
     const struct frame_ownership *ownership
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    return frame_ownership_require_initialized(ownership);
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-owner-complete", WORK_OWNER_KERNEL_MEMORY,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -468,6 +483,7 @@ enum frame_ownership_error frame_ownership_validate(
         return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     return FRAME_OWNERSHIP_OK;
+#endif
 }
 
 enum frame_ownership_error
@@ -911,6 +927,9 @@ enum frame_ownership_error frame_ownership_validate_active(
     const struct frame_ownership *ownership
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    return frame_ownership_require_initialized(ownership);
+#else
     uint64_t observed_counts[FRAME_OWNER_KIND_COUNT];
     uint64_t observed_owned_count = 0;
     uint64_t observed_allocated_count = 0;
@@ -948,4 +967,5 @@ enum frame_ownership_error frame_ownership_validate_active(
         return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     return FRAME_OWNERSHIP_OK;
+#endif
 }

@@ -32,7 +32,7 @@ safely use the smaller plan.
 
 The corresponding fixed MINIX test-driver baseline and required development
 adaptations are recorded in
-[the validation-driver study](../research/minix-validation-driver-baseline.md).
+[the validation-driver study](../archive/research/minix-validation-driver-baseline.md).
 No MINIX source or execution-reuse mechanism is imported.
 
 ## Decision

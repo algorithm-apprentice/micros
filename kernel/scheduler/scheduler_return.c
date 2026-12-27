@@ -26,26 +26,9 @@
 
 static _Noreturn void panic_invalid_context(
     struct hart *hart,
-    struct trap_frame *frame,
-    bool outgoing
+    struct trap_frame *frame
 )
 {
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    if (!scheduler_invalid_test_report(
-        hart,
-        frame,
-        outgoing
-    )) {
-        TRAP_PANIC(
-            hart == NULL ? 0 : hart->hardware_id,
-            "scheduler-invalid-context-diagnostic",
-            frame
-        );
-    }
-#else
-    (void)outgoing;
-#endif
     TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         "invalid-bootstrap-user-context",
@@ -83,7 +66,7 @@ static enum scheduler_error capture_outgoing_custody(
             OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
                 != USER_EXECUTION_OK
         ) {
-            panic_invalid_context(hart, frame, true);
+            panic_invalid_context(hart, frame);
         }
         if (
             user_execution_store_context(current, &outgoing->context)
@@ -582,7 +565,7 @@ static enum scheduler_error select_user_return(
                 runtime, hart, plan.selected
             );
             if (scheduler_error != SCHEDULER_OK) {
-                panic_invalid_context(hart, frame, false);
+                panic_invalid_context(hart, frame);
             }
         }
         scheduler_error = scheduler_runtime_validate_selected_thread(
@@ -592,7 +575,7 @@ static enum scheduler_error select_user_return(
             plan.selected
         );
         if (scheduler_error != SCHEDULER_OK) {
-            panic_invalid_context(hart, frame, false);
+            panic_invalid_context(hart, frame);
         }
         if (!scheduler_runtime_preflight_completion(
             objects,

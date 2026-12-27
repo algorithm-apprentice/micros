@@ -144,14 +144,7 @@ void trap_test_hooks_after_user_return(
     struct trap_frame *frame,
     bool user_timer
 );
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-void trap_test_hooks_invalid_user_trap(
-    struct hart *hart,
-    struct trap_frame *frame,
-    bool user_timer
-);
-#elif defined(MICROS_BUILD_SCHEDULER_TEST)
+#if defined(MICROS_BUILD_SCHEDULER_TEST)
 bool trap_test_hooks_scheduler_user_trap(
     struct hart *hart,
     struct trap_frame *frame,

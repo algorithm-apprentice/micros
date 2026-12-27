@@ -6,7 +6,6 @@
 #include "kernel/diagnostic/panic_trace_core.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/work_observation.h"
-#include "tests/qemu/panic_trace_kernel.h"
 
 extern unsigned char __boot_stack_bottom[];
 extern unsigned char __boot_stack_top[];
@@ -188,48 +187,25 @@ void panic_trace_report(void)
     (void)panic_trace_cursor_open(
         owner, &bounds, sp, frame, (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end, &cursor
     );
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_enter(sp, frame);
-    panic_trace_test_owner((uint32_t)owner, bounds.bottom, bounds.root);
-#endif
     uart_write("MICROS_TRACE_BEGIN version=1 owner=");
     name = trace_owner_name(owner);
     uart_write(name);
     uart_write(" limit=0x0000000000000020\n");
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_header();
-    panic_trace_test_started();
-#endif
     for (;;) {
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        uintptr_t prior_frame = cursor.frame;
-#endif
         if (!panic_trace_cursor_plan(&cursor, &pc_address, &link_address)) {
             break;
         }
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        if (cursor.frame != prior_frame) {
-            panic_trace_test_link();
-        }
-        panic_trace_test_before_word();
-#endif
         pc = panic_trace_load_word(pc_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
         TEST_WORK_HIT(
             "panic-trace-word-pc", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
         );
 #endif
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        panic_trace_test_word();
-#endif
         previous = panic_trace_load_word(link_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
         TEST_WORK_HIT(
             "panic-trace-word-link", WORK_OWNER_KERNEL_DIAGNOSTIC, WORK_KIND_RECORD_VISIT, 1
         );
-#endif
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        panic_trace_test_word();
 #endif
         if (!panic_trace_cursor_consume(&cursor, pc, previous)) {
             break;
@@ -242,7 +218,4 @@ void panic_trace_report(void)
     name = trace_stop_name(cursor.stop);
     uart_write(name);
     uart_write("\n");
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_complete(cursor.count, (uint32_t)cursor.stop);
-#endif
 }

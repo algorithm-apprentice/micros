@@ -15,7 +15,7 @@ GRANT02 #262 is independently reviewed and merged. The next preferred
 outcome, GRANT03, owns B05-F005 and has merged GRANT01, COPY01 and MEM04
 prerequisites.
 
-The [fixed local study](../research/minix-grant-copy-spans.md) distinguishes
+The [fixed local study](../archive/research/minix-grant-copy-spans.md) distinguishes
 the remaining defect from work already completed. Copy already retains
 both complete translated plans and advances their cursors without
 retranslation. Its inner transfer still moves every byte separately.
@@ -152,7 +152,7 @@ or B05-F005 closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical retained-span contract](../architecture/grant-copy-spans.md)
-- [Fixed local study](../research/minix-grant-copy-spans.md)
+- [Fixed local study](../archive/research/minix-grant-copy-spans.md)
 - [Existing memory primitive](../architecture/runtime-memory-primitives.md)
-- [Grant source ownership](../architecture/grant-data-plane-source-organization.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Grant source ownership](../archive/architecture/grant-data-plane-source-organization.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

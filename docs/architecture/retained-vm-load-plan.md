@@ -4,7 +4,7 @@
 
 This is the Accepted VM03 contract under
 [ADR-0137](../adr/0137-retained-vm-load-plan.md). VM01 #272 and VM02 #274
-are merged. The [fixed study](../research/minix-retained-vm-load-plan.md)
+are merged. The [fixed study](../archive/research/minix-retained-vm-load-plan.md)
 owns current/reference provenance and resource measurements.
 Design #275 and independently reviewed implementation #276 are separately
 merged. Complete acceptance closes B07-F002. VM04's allocator correction

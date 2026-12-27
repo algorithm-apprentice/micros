@@ -44,7 +44,7 @@ replicas, restart, backoff, scripts, state transfer, and live update.
 
 The canonical trace and the sole ADR-0025 classification ledger for this
 outcome are in
-[the MINIX RS and SEF bootstrap study](../research/minix-rs-sef-bootstrap.md).
+[the MINIX RS and SEF bootstrap study](../archive/research/minix-rs-sef-bootstrap.md).
 
 `micros` already requires stricter boundaries:
 
@@ -1878,7 +1878,7 @@ state transfer, and live update depend on later stable services and protocols.
 
 ## Specification basis
 
-- [MINIX RS and SEF bootstrap study](../research/minix-rs-sef-bootstrap.md)
+- [MINIX RS and SEF bootstrap study](../archive/research/minix-rs-sef-bootstrap.md)
 - [System overview](../architecture/system-overview.md)
 - [Development dependency DAG](../architecture/development-dag.md)
 - [Roadmap](../roadmap.md)

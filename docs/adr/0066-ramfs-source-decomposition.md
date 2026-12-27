@@ -21,14 +21,14 @@ cases, and authenticated target evidence should not share monolithic owners.
 The correction is not another filesystem feature or a new runtime-DAG node.
 
 The fixed MINIX source-organization trace is recorded in the
-[RAMFS organization study](../research/minix-ramfs-source-organization.md).
+[RAMFS organization study](../archive/research/minix-ramfs-source-organization.md).
 The existing VFS/MFS study remains the sole classification ledger for initial
 RAMFS behavior. Accepted ADR-0048 remains authoritative.
 
 ## Decision
 
 Apply the exact
-[RAMFS source contract](../architecture/ramfs-source-organization.md).
+[RAMFS source contract](../archive/architecture/ramfs-source-organization.md).
 
 The separate implementation exposes eight portable production owners and
 keeps the existing seed parser and target service adapter unchanged.

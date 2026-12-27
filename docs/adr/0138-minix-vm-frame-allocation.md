@@ -14,7 +14,7 @@
 MEM01 #210 and VM03 #276 are merged. VM04 owns B07-F003; kernel bootstrap
 allocation remains MEM01's distinct lowest-address policy.
 
-The [fixed study](../research/minix-vm-frame-allocation.md) traces MINIX's
+The [fixed study](../archive/research/minix-vm-frame-allocation.md) traces MINIX's
 current-free bitmap, bounded LIFO page cache, retained descending scan
 origin, empty-word skipping and release. Current VM still restarts from
 frame zero and constructs a global temporary membership view for selection.
@@ -159,6 +159,6 @@ B07-F003 closure. Separate design merge still precedes implementation.
 ## References
 
 - [VM allocation contract](../architecture/vm-frame-allocation.md)
-- [Fixed MINIX/current study](../research/minix-vm-frame-allocation.md)
+- [Fixed MINIX/current study](../archive/research/minix-vm-frame-allocation.md)
 - [Retained load plan](../architecture/retained-vm-load-plan.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

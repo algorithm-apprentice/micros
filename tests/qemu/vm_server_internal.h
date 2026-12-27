@@ -14,7 +14,6 @@
 #include "tests/qemu/vm_validation_work.h"
 
 #if defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
-#include "tests/qemu/vm_scratch_preemption_protocol.h"
 #define VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID \
     VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID
 #define VM_HANDOFF_TEST_VM_SERVICE_ID \
@@ -153,13 +152,8 @@ struct vm_server_context {
 #if defined(MICROS_TEST_VM_COMMAND_COUNTS)
     struct vm01_work_capture work;
 #endif
-#if !defined(MICROS_PM_SERVICE_TEST) \
-    && !defined(VM_TTY_HANDOFF_TEST) \
-    && !defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
+#if !defined(MICROS_PM_SERVICE_TEST) && !defined(VM_TTY_HANDOFF_TEST)
     uint8_t grant_buffer[VM_HANDOFF_TEST_DATA_SIZE];
-#endif
-#ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
-    struct vm_load_begin_result scratch_begin_result;
 #endif
 #ifdef VM_TTY_HANDOFF_TEST
     struct vm_tty_mapping_descriptor tty_mapping;
@@ -197,11 +191,6 @@ bool vm_server_serve_probe(struct vm_server_context *context);
 #endif
 #ifdef VM_TTY_HANDOFF_TEST
 bool vm_server_map_tty_uart(struct vm_server_context *context);
-#endif
-#ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
-_Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *context);
-void vm_scratch_preemption_vm_hook(uint64_t magic);
-_Noreturn void vm_scratch_preemption_stale_load(uint64_t virtual_address);
 #endif
 #ifdef MICROS_PM_SERVICE_TEST
 bool pm_test_serve_request(

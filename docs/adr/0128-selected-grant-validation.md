@@ -15,7 +15,7 @@
 IPC04 #257 is independently reviewed and merged. GRANT01 is the next preferred
 correction, owning B05-F001 and B05-F002; its actual prerequisite is IPC01 #251.
 
-The [fixed local study](../research/minix-selected-grant-validation.md)
+The [fixed local study](../archive/research/minix-selected-grant-validation.md)
 traces MINIX's selected grant entry and the current complete-audit wrappers.
 IPC01 has already made endpoint resolution local, so the current cost is
 `O(G + Vep)`, not the original audit's per-record multiplication.
@@ -155,7 +155,7 @@ or B05 finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Canonical selected-grant contract](../architecture/selected-grant-validation.md)
-- [Fixed local research](../research/minix-selected-grant-validation.md)
+- [Fixed local research](../archive/research/minix-selected-grant-validation.md)
 - [Committed-binding inspection](../architecture/selected-user-address-space.md#bounded-committed-binding-inspection)
-- [Grant source ownership](../architecture/grant-data-plane-source-organization.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Grant source ownership](../archive/architecture/grant-data-plane-source-organization.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

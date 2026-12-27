@@ -16,7 +16,7 @@ BOOT01 #266 is independently reviewed and merged. BOOT02 owns
 B06-F002/F003 and has its six registered predecessors. It must not be
 combined with BOOT03 or later VM/PM/TTY command corrections.
 
-The [fixed local study](../research/minix-selected-bootstrap-command-validation.md)
+The [fixed local study](../archive/research/minix-selected-bootstrap-command-validation.md)
 traces MINIX's selected service and privilege admission. The current
 bootstrap still runs a complete runtime audit before every command,
 complete control checks inside ordinary transitions, and another complete
@@ -164,6 +164,6 @@ implementation.
 ## References
 
 - [Selected command contract](../architecture/selected-bootstrap-command-validation.md)
-- [Fixed local study](../research/minix-selected-bootstrap-command-validation.md)
+- [Fixed local study](../archive/research/minix-selected-bootstrap-command-validation.md)
 - [Indexed transitions](../architecture/indexed-bootstrap-transitions.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

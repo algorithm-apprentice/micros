@@ -153,5 +153,5 @@ blocked in `MICROS_THREAD_RTS_IPC_REPLY` calling PM:
 - [Asynchronous file-backed VM](0154-asynchronous-file-backed-vm.md)
 - [Dynamic VM regions and user page faults](0155-dynamic-vm-regions-and-user-page-faults.md)
 - [VFS POSIX descriptors and pipes](0156-vfs-posix-descriptors-and-pipes.md)
-- [MINIX exec and spawn baseline](../research/minix-elf-exec-and-spawn.md)
+- [MINIX exec and spawn baseline](../archive/research/minix-elf-exec-and-spawn.md)
 - [Staged omissions](../research/posix-staged-omission-manifest.md)

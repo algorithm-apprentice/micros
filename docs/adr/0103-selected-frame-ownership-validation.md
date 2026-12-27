@@ -17,7 +17,7 @@ topology. Separately reviewed EV01-C04 #213/#214 now supplies granular
 current-native source identities without weakening any existing check.
 
 MEM03 owns B02-F002/B02-E002. The
-[fixed-source study](../research/minix-selected-frame-ownership.md)
+[fixed-source study](../archive/research/minix-selected-frame-ownership.md)
 shows that ordinary ownership operations still inspect configured inactive
 capacity and can invoke complete object/scheduler validation before selected
 metadata access. MINIX uses selected region/page relations, exact process
@@ -155,8 +155,8 @@ remains pending the separate design merge.
 
 ## References
 
-- [Fixed MINIX and current-source study](../research/minix-selected-frame-ownership.md)
+- [Fixed MINIX and current-source study](../archive/research/minix-selected-frame-ownership.md)
 - [Exact operation and evidence contract](../architecture/selected-frame-ownership.md)
 - [Granular source identities](0102-granular-memory-native-source-authority.md)
 - [Complete frame validator](0076-bounded-complete-frame-ownership-validation.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

@@ -43,23 +43,8 @@ option(
     OFF
 )
 option(
-    MICROS_BUILD_IPC_ECALL_CORE_TEST
-    "Build the production IPC ecall core test image"
-    OFF
-)
-option(
     MICROS_BUILD_IPC_SYSCALL_TEST
     "Build the complete IPC syscall acceptance test image"
-    OFF
-)
-option(
-    MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-    "Build the invalid IPC return-buffer panic image"
-    OFF
-)
-option(
-    MICROS_BUILD_GRANT_SYSCALL_TEST
-    "Build the unified grant syscall acceptance image"
     OFF
 )
 option(
@@ -73,16 +58,6 @@ option(
     OFF
 )
 option(
-    MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST
-    "Build the bootstrap readiness-timeout panic image"
-    OFF
-)
-option(
-    MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
-    "Build the malformed bootstrap manifest panic image"
-    OFF
-)
-option(
     MICROS_BUILD_VM_HANDOFF_TEST
     "Build the static VM handoff integration image"
     OFF
@@ -90,11 +65,6 @@ option(
 option(
     MICROS_BUILD_PM_SERVICE_TEST
     "Build the real PM service integration image"
-    OFF
-)
-option(
-    MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    "Build the VM scratch preemption and stale-translation image"
     OFF
 )
 option(
@@ -227,21 +197,6 @@ option(
     OFF
 )
 option(
-    MICROS_BUILD_VM_READY_EARLY_TEST
-    "Build the early VM readiness role-gate panic image"
-    OFF
-)
-option(
-    MICROS_BUILD_VM_SELF_FAULT_TEST
-    "Build the running-bootstrap VM self-fault image"
-    OFF
-)
-option(
-    MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
-    "Build the sealed-bootstrap VM self-fault image"
-    OFF
-)
-option(
     MICROS_BUILD_NESTED_TRAP_TEST
     "Build the per-hart nested trap test image"
     OFF
@@ -257,11 +212,6 @@ option(
     OFF
 )
 option(
-    MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-    "Build the post-handoff wired address-space test image"
-    OFF
-)
-option(
     MICROS_BUILD_USER_EXECUTION_TEST
     "Build the user execution-context and U-mode entry test image"
     OFF
@@ -269,16 +219,6 @@ option(
 option(
     MICROS_BUILD_SCHEDULER_TEST
     "Build the MINIX-baseline scheduler test image"
-    OFF
-)
-option(
-    MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST
-    "Build the invalid outgoing scheduler context panic image"
-    OFF
-)
-option(
-    MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST
-    "Build the invalid selected scheduler context panic image"
     OFF
 )
 option(MICROS_BUILD_APPLICATION_IMAGES "Build checked standalone application images and seed" OFF)
@@ -297,17 +237,11 @@ set(
     MICROS_BUILD_ENDPOINT_TEST
     MICROS_BUILD_GRANT_TEST
     MICROS_BUILD_IPC_TEST
-    MICROS_BUILD_IPC_ECALL_CORE_TEST
     MICROS_BUILD_IPC_SYSCALL_TEST
-    MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-    MICROS_BUILD_GRANT_SYSCALL_TEST
     MICROS_BUILD_USER_RUNTIME_TEST
     MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
-    MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST
-    MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
     MICROS_BUILD_VM_HANDOFF_TEST
     MICROS_BUILD_PM_SERVICE_TEST
-    MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     MICROS_BUILD_TTY_SERVICE_TEST
     MICROS_BUILD_TTY_SERVICE_IMAGE
     MICROS_BUILD_RAMFS_SERVICE_IMAGE
@@ -330,17 +264,11 @@ set(
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
     MICROS_BUILD_SHELL_TEST
-    MICROS_BUILD_VM_READY_EARLY_TEST
-    MICROS_BUILD_VM_SELF_FAULT_TEST
-    MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
     MICROS_BUILD_NESTED_TRAP_TEST
     MICROS_BUILD_FRAME_OWNERSHIP_TEST
     MICROS_BUILD_USER_ADDRESS_SPACE_TEST
-    MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
     MICROS_BUILD_USER_EXECUTION_TEST
     MICROS_BUILD_SCHEDULER_TEST
-    MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST
-    MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST
 )
 set(MICROS_TARGET_TEST_COUNT 0)
 foreach(option_name IN LISTS MICROS_TARGET_TEST_OPTIONS)

@@ -7,7 +7,7 @@
 #include "micros/timer.h"
 #include "micros/user_address_space.h"
 
-#if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST )
+#if defined ( MICROS_BUILD_USER_EXECUTION_TEST )
 _Noreturn void scheduler_test_enter_without_timer(
     struct thread_handle thread
 )
@@ -82,7 +82,7 @@ _Noreturn void scheduler_test_enter_without_timer(
 #endif
 
 
-#if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_SCHEDULER_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_IPC_SYSCALL_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST ) || defined ( MICROS_BUILD_USER_RUNTIME_TEST )
+#if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_SCHEDULER_TEST ) || defined ( MICROS_BUILD_IPC_SYSCALL_TEST ) || defined ( MICROS_BUILD_USER_RUNTIME_TEST )
 enum scheduler_error
 scheduler_test_prepare_supervisor_return(
     struct hart *hart,

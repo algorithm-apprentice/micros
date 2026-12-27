@@ -22,7 +22,7 @@ implementation pull request: #148
 QEMU implementation #146 is independently reviewed and merged with its
 identical reviewed squash tree and obsolete branches removed. Its
 pre-squash receipts are historical, never reusable across the new HEAD.
-The [fixed responsibility trace](../research/minix-kernel-directory-layout.md)
+The [fixed responsibility trace](../archive/research/minix-kernel-directory-layout.md)
 introduces no runtime-DAG node or new kernel authority.
 
 The measurable outcome is one navigable physical hierarchy for all 373

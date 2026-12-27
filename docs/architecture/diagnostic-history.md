@@ -8,7 +8,7 @@ implementation barrier was the separate design merge; the current
 corrective-design barrier is recorded below.
 The baseline is `32f19782075ab34ff2bd6992f80540b6bfd47a4f`, following
 EV04, COPY01 and both evidence-identity prerequisites. The
-[fixed study](../research/minix-diagnostic-history.md) distinguishes the
+[fixed study](../archive/research/minix-diagnostic-history.md) distinguishes the
 earlier runtime research pin from this evidence-complete authoring base.
 
 PLAT01 owns B01-F002: both retained history roles, record completion,
@@ -24,7 +24,7 @@ a separate outcome.
 
 Design #196 and collector-source correction #197 are separately merged.
 The subsequent uncommitted implementation is blocked and abandoned after
-the [observed startup IRQ retrigger](../research/minix-diagnostic-history.md#observed-startup-irq-retrigger).
+the [observed startup IRQ retrigger](../archive/research/minix-diagnostic-history.md#observed-startup-irq-retrigger).
 The [Accepted correction](../adr/0094-retrigger-safe-diagnostic-probe.md)
 below separately merged as #198. The restarted implementation follows
 both decisions and derives a fresh declaration from that merged design.
@@ -465,10 +465,10 @@ The implementation adds these responsibility owners:
 | `kernel/diagnostic/diagnostic_history.c` | The single history object, handoff cursor and pending producer flag |
 | `kernel/diagnostic/diagnostic_control_core.h` and `.c` | Portable exact reader tuple, three-page plan and copy-commit checks |
 | `kernel/diagnostic/diagnostic_control.c` | One reader binding, existing translation/TTY authority adaptation, copyout and safe-boundary notification |
-| `kernel/diagnostic/panic_history.c` | Read-only bounded terminal history formatting |
+| `kernel/diagnostic/panic.c` (`diagnostic_panic_report`) | Read-only bounded terminal history formatting |
 | `servers/tty/tty_diagnostic.h` and `.c` | Explicit consumer-state representation, cursor/spool transitions and ordinary terminal admission |
 
-The eight new kernel files join the existing diagnostic directory through
+The seven new kernel files join the existing diagnostic directory through
 one explicit membership extension. They are new implementation owners, not
 fictitious members with regenerated historical hashes. Keep all 373 old
 directory entries, old path/mode/include identities, directories and
@@ -923,7 +923,6 @@ kernel/diagnostic/diagnostic_history.c
 kernel/diagnostic/diagnostic_control_core.h
 kernel/diagnostic/diagnostic_control_core.c
 kernel/diagnostic/diagnostic_control.c
-kernel/diagnostic/panic_history.c
 servers/tty/tty_diagnostic.h
 servers/tty/tty_diagnostic.c
 ```

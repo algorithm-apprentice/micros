@@ -131,7 +131,7 @@ specified in the [MEM03 contract](../architecture/selected-frame-ownership.md).
 The fixed MINIX reference remains
 `4db99f4012570a577414fe2a43697b2f239b699e`. Selected metadata authority and
 separate diagnostics remain the unchanged
-[MEM03 baseline](minix-selected-frame-ownership.md). This correction is a
+[MEM03 baseline](../archive/research/minix-selected-frame-ownership.md). This correction is a
 compatible evidence extension: it restores the intended helper boundary
 without changing behavior, algorithms, complexity, stack or storage.
 

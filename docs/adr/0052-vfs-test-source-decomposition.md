@@ -12,8 +12,8 @@
   - [ADR-0049](0049-vfs-service-and-application-io-protocol.md)
   - [ADR-0050](0050-post-handoff-elf-spawn.md)
   - [ADR-0051](0051-responsibility-based-source-modules.md)
-  - [VFS test source organization](../architecture/vfs-test-source-organization.md)
-  - [MINIX VFS test-organization baseline](../research/minix-vfs-test-organization.md)
+  - [VFS test source organization](../archive/architecture/vfs-test-source-organization.md)
+  - [MINIX VFS test-organization baseline](../archive/research/minix-vfs-test-organization.md)
 
 ## Context
 
@@ -59,7 +59,7 @@ protocol layer, and evidence layer before adding exit-cleanup coverage.
 The exact target files, ownership, private dependency direction, future
 exit-cleanup homes, and disposition of every current over-limit function are
 defined in
-[VFS Test Source Organization](../architecture/vfs-test-source-organization.md).
+[VFS Test Source Organization](../archive/architecture/vfs-test-source-organization.md).
 
 ### Stable execution identities
 

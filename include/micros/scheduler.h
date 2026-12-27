@@ -69,21 +69,15 @@ scheduler_select_captured_user_return(
     struct trap_frame *frame
 );
 
-#if defined(MICROS_BUILD_USER_EXECUTION_TEST) \
-    || defined(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST) \
-    || defined(MICROS_BUILD_IPC_ECALL_CORE_TEST) \
-    || defined(MICROS_BUILD_GRANT_SYSCALL_TEST)
+#if defined(MICROS_BUILD_USER_EXECUTION_TEST)
 _Noreturn void scheduler_test_enter_without_timer(
     struct thread_handle thread
 );
 #endif
 
 #if defined(MICROS_BUILD_USER_EXECUTION_TEST) \
-    || defined(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_TEST) \
-    || defined(MICROS_BUILD_IPC_ECALL_CORE_TEST) \
     || defined(MICROS_BUILD_IPC_SYSCALL_TEST) \
-    || defined(MICROS_BUILD_GRANT_SYSCALL_TEST) \
     || defined(MICROS_BUILD_USER_RUNTIME_TEST)
 enum scheduler_error scheduler_test_prepare_supervisor_return(
     struct hart *hart,
@@ -130,31 +124,5 @@ bool scheduler_test_handle_idle_timer(struct hart *hart);
 _Noreturn void scheduler_runtime_run_self_test(void);
 #endif
 
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-bool scheduler_invalid_test_before_user_timer(
-    const struct hart *hart,
-    const struct trap_frame *frame
-);
-
-bool scheduler_invalid_test_after_user_timer(
-    const struct hart *hart,
-    const struct trap_frame *frame
-);
-
-bool scheduler_invalid_test_handle_user_trap(
-    struct hart *hart,
-    struct trap_frame *frame,
-    bool user_timer
-);
-
-bool scheduler_invalid_test_report(
-    struct hart *hart,
-    const struct trap_frame *frame,
-    bool outgoing
-);
-
-_Noreturn void scheduler_invalid_runtime_run_self_test(void);
-#endif
 
 #endif

@@ -10,6 +10,10 @@
 #include "kernel/endpoint/endpoint_internal.h"
 #include "micros/frame_ownership_runtime.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static struct vm_handoff_state handoff_state;
 
 static void clear_bytes(void *storage, size_t size)
@@ -110,6 +114,12 @@ enum vm_handoff_error vm_handoff_runtime_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (bootstrap == NULL || registry == NULL || objects == NULL) {
+        return VM_HANDOFF_ERROR_ARGUMENT;
+    }
+    return vm_handoff_runtime_state() != NULL ? VM_HANDOFF_OK : VM_HANDOFF_ERROR_INVARIANT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-vm-runtime", WORK_OWNER_KERNEL_VM,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -204,6 +214,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
         return VM_HANDOFF_ERROR_INVARIANT;
     }
     return VM_HANDOFF_OK;
+#endif
 }
 
 enum vm_handoff_error vm_handoff_runtime_validate_command(

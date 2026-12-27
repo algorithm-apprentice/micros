@@ -8,6 +8,10 @@
 #include "micros/platform_info.h"
 #include "micros/sv39.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static bool process_handles_equal(
     struct process_handle left,
     struct process_handle right
@@ -320,6 +324,12 @@ enum tty_handoff_error tty_handoff_runtime_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (bootstrap == NULL || registry == NULL || objects == NULL) {
+        return TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    return tty_handoff_runtime_state() != NULL ? TTY_HANDOFF_OK : TTY_HANDOFF_ERROR_INVARIANT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-tty-runtime", WORK_OWNER_KERNEL_TTY,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -333,4 +343,5 @@ enum tty_handoff_error tty_handoff_runtime_validate(
     return endpoint_registry_validate_objects(registry, objects) == ENDPOINT_OK
         ? TTY_HANDOFF_OK
         : TTY_HANDOFF_ERROR_INVARIANT;
+#endif
 }

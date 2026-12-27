@@ -350,7 +350,7 @@ The guest command and all required gates remain unchanged.
 Accepted
 [ADR-0072](../adr/0072-qemu-runner-source-decomposition.md) defines a
 separate, bounded source-organization transport for this reviewed argument
-builder. Its [exact source contract](qemu-runner-source-organization.md)
+builder. Its [exact source contract](../archive/architecture/qemu-runner-source-organization.md)
 requires complete original runner byte/AST restoration before the single
 file declaration becomes a fixed ten-member family with narrowly closed
 loader inputs. Namespace metadata must model the actual direct script:

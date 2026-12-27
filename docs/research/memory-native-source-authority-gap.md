@@ -182,7 +182,7 @@ performance oracles.
 
 ## Correction boundary
 
-The Accepted [exact contract](../architecture/memory-native-source-authority.md)
+The Accepted [exact contract](../archive/architecture/memory-native-source-authority.md)
 adds a closed, literal-only declaration and inventory materialization for
 those 328 assertions. It preserves all 3,954 predecessor complete records,
 all sixteen predecessor fingerprints, the original source declarations,

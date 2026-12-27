@@ -224,7 +224,7 @@ attributable.
 - [Roadmap](../roadmap.md)
 - [Development DAG](../architecture/development-dag.md)
 - [System overview](../architecture/system-overview.md)
-- [Complete MINIX baseline audit](../research/minix-complete-baseline-audit.md)
+- [Complete MINIX baseline audit](../archive/research/minix-complete-baseline-audit.md)
 - [Staged-omission manifest](../research/posix-staged-omission-manifest.md)
 - [ADR-0080](0080-minix-structural-and-algorithmic-baseline.md)
 - [ADR-0009](0009-spawn-before-fork.md)

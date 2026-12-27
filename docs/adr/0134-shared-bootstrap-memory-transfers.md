@@ -13,7 +13,7 @@ BOOT02 #268 is independently reviewed and merged. BOOT03 owns B06-F004
 and is next in the preferred sequence. Its actual DAG prerequisite is
 COPY01 #191, not an additional BOOT02 or GRANT03 edge.
 
-The [fixed study](../research/minix-bootstrap-memory-transfers.md) finds
+The [fixed study](../archive/research/minix-bootstrap-memory-transfers.md) finds
 three copy and four clear helpers in four bootstrap owners, reached by
 46 direct calls. They still move one byte per loop iteration. COPY01
 already supplies the Accepted MINIX-compatible word family; another copy
@@ -150,6 +150,6 @@ or finding closure. The separate design merge still precedes implementation.
 ## References
 
 - [Bootstrap transfer contract](../architecture/bootstrap-memory-transfers.md)
-- [Fixed MINIX/current study](../research/minix-bootstrap-memory-transfers.md)
+- [Fixed MINIX/current study](../archive/research/minix-bootstrap-memory-transfers.md)
 - [Shared memory provider](../architecture/runtime-memory-primitives.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

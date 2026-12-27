@@ -13,10 +13,10 @@
   [ADR-0053](0053-kernel-address-space-source-decomposition.md),
   [ADR-0054](0054-frame-ownership-source-decomposition.md),
   [ADR-0055](0055-kernel-vm-handoff-source-decomposition.md),
-  [source-module audit](../architecture/source-module-audit.md),
-  [source organization](../architecture/source-organization.md),
-  [kernel PM-control source organization](../architecture/kernel-pm-control-source-organization.md),
-  [MINIX baseline](../research/minix-kernel-pm-control-source-organization.md)
+  [source-module audit](../archive/architecture/source-module-audit.md),
+  [source organization](../archive/architecture/source-organization.md),
+  [kernel PM-control source organization](../archive/architecture/kernel-pm-control-source-organization.md),
+  [MINIX baseline](../archive/research/minix-kernel-pm-control-source-organization.md)
 
 ## Context
 
@@ -65,7 +65,7 @@ non-failing commits.
 
 Decompose the kernel PM-control production and native evidence sources
 according to
-[the exact architecture contract](../architecture/kernel-pm-control-source-organization.md).
+[the exact architecture contract](../archive/architecture/kernel-pm-control-source-organization.md).
 The extraction is behavior-preserving and introduces no new supported
 interface.
 

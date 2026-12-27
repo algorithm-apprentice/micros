@@ -11,7 +11,7 @@ commit `e12b2d6c163ac92282d380eff5be419fad7f7a30`, tree
 The outcome closes only B01-F004/B01-E004: reproduce the reference's
 current-kernel frame-chain walk, with bounded traversal and authenticated
 stack/entry-epoch reads. The
-[fixed-source study](../research/minix-panic-stack-trace.md) defines the
+[fixed-source study](../archive/research/minix-panic-stack-trace.md) defines the
 MINIX behavior, RV64 representation and complexity baseline.
 
 The design phase added no executable code, test, model, harness, build

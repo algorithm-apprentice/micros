@@ -34,7 +34,7 @@ is blocked on this evidence prerequisite; its implementation remains pending.
 ## Decision
 
 After separate review, Acceptance and merge, implement the
-[selected-ownership source-authority contract](../architecture/selected-ownership-native-source-authority.md)
+[selected-ownership source-authority contract](../archive/architecture/selected-ownership-native-source-authority.md)
 as the sole EV01-C05 prerequisite.
 
 ### Declare existing clauses without changing admission
@@ -152,8 +152,8 @@ Implementation remains pending the separate design merge.
 ## References
 
 - [Fixed-source gap and census](../research/selected-ownership-native-source-authority-gap.md)
-- [Exact metadata and acceptance contract](../architecture/selected-ownership-native-source-authority.md)
+- [Exact metadata and acceptance contract](../archive/architecture/selected-ownership-native-source-authority.md)
 - [Granular memory-native precedent](0102-granular-memory-native-source-authority.md)
 - [Selected ownership](0103-selected-frame-ownership-validation.md)
 - [Evidence transition](0082-evidence-authority-transition.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

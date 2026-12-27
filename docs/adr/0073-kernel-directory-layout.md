@@ -23,7 +23,7 @@ physical names mix portable mechanisms, privileged adapters, bootstrap,
 hardware, fatal diagnostics and sixteen target-evidence families.
 This is a directory-navigation outcome, not another function decomposition.
 
-The [fixed MINIX layout trace](../research/minix-kernel-directory-layout.md)
+The [fixed MINIX layout trace](../archive/research/minix-kernel-directory-layout.md)
 separates generic kernel entry, explicit kernel-call owners, architecture
 selection and qualified private includes. Its particular hierarchy, broad
 header surface, BSD make machinery and deferred functionality are not

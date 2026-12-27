@@ -27,7 +27,7 @@ its test VFS peer cannot substitute for production VFS here.
 
 The fixed local MINIX reference remains
 `4db99f4012570a577414fe2a43697b2f239b699e`.
-[The execution and spawn study](../research/minix-elf-exec-and-spawn.md)
+[The execution and spawn study](../archive/research/minix-elf-exec-and-spawn.md)
 records the complete trace. This integration rechecked PM stop/VFS/VM exit
 ordering and VFS descriptor/root/cwd release before process retirement.
 No MINIX source is copied.

@@ -304,7 +304,7 @@ behavioral boundary while removing the measured redundant execution shape.
 ## References
 
 - [Root-cause study](../research/elf-spawn-frame-validation-timeout.md)
-- [Frame-ownership source contract](../architecture/frame-ownership-source-organization.md)
+- [Frame-ownership source contract](../archive/architecture/frame-ownership-source-organization.md)
 - [Post-handoff address-space decision](0040-post-handoff-wired-address-space-resolution.md)
 - [MINIX baseline rule](0025-minix-behavioral-baseline-before-optimization.md)
 - [Testing strategy](../testing-strategy.md)

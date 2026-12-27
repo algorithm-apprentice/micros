@@ -6,6 +6,10 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/ipc_abi.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define IPC_ASYNC_REGISTRY_MAGIC UINT64_C(0x4950434153594e43)
 
 _Static_assert(
@@ -210,6 +214,12 @@ bool ipc_async_registry_validate_with_filter(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    (void)filter_reg;
+    (void)registry;
+    (void)objects;
+    return async_reg != NULL && async_reg->magic == IPC_ASYNC_REGISTRY_MAGIC;
+#else
     uint64_t seen_free = 0;
     uint64_t seen_dest = 0;
     uint64_t seen_sender = 0;
@@ -395,6 +405,7 @@ bool ipc_async_registry_validate_with_filter(
     }
 
     return seen_dest == expected_queued && seen_sender == expected_queued;
+#endif
 }
 
 bool ipc_async_registry_validate(

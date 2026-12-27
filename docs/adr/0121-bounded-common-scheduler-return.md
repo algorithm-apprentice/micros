@@ -15,7 +15,7 @@
 
 OBJ01 implementation #243 is independently reviewed and merged after MEM04.
 OBJ02 is the next preferred correction and owns only B03-F002/F005.
-The [fixed-source study](../research/minix-common-scheduler-return.md) pins
+The [fixed-source study](../archive/research/minix-common-scheduler-return.md) pins
 runtime and evidence policy to #243 and the original MINIX reference.
 
 Ordinary scheduler preflight is now selected, but return planning still
@@ -157,8 +157,8 @@ the fresh implementation and its complete renewed evidence.
 ## References
 
 - [Exact common-return contract](../architecture/common-scheduler-return.md)
-- [Fixed-source study](../research/minix-common-scheduler-return.md)
-- [Correction DAG](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed-source study](../archive/research/minix-common-scheduler-return.md)
+- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
 - [MINIX-baseline scheduler](0026-minix-baseline-kernel-scheduler.md)
 - [Return timer preparation](0027-return-boundary-timer-rearming.md)
 - [Selected object/hart predecessor](0119-selected-object-and-hart-validation.md)

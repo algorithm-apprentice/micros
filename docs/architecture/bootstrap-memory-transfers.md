@@ -11,7 +11,7 @@ Implementation #270 follows separately merged design #269 and closes
 B06-F004. The implementation PR owns the exact native, actual target,
 full stack, independent review and publication evidence.
 
-The [fixed study](../research/minix-bootstrap-memory-transfers.md) owns
+The [fixed study](../archive/research/minix-bootstrap-memory-transfers.md) owns
 the seven-helper, 28-caller, 38-caller/callee-row and 46-call census,
 reference provenance and current size/alignment evidence.
 This outcome changes the movement primitive, not bootstrap policy or

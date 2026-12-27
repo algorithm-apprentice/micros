@@ -5,7 +5,7 @@
 This Accepted COPY01 contract follows merged EV04 #189 and
 [ADR-0090](../adr/0090-minix-word-based-runtime-memory.md).
 It owns only B05-F006 and its runtime work-evidence row B05-E005.
-The [fixed MINIX ledger](../research/minix-runtime-memory-primitives.md)
+The [fixed MINIX ledger](../archive/research/minix-runtime-memory-primitives.md)
 defines the selected generic word family and all required adaptations.
 
 Independent design review and separate design merge #190 are complete.

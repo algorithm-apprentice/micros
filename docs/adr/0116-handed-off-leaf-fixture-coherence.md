@@ -19,7 +19,7 @@ user-address-space QEMU gate, then the handoff component failed at stage 8.
 No Green event, recertification, retirement or implementation publication
 occurred.
 
-The [fixed-source investigation](../research/minix-selected-release-and-wired-handoff.md#mem05-c02-handed-off-corruption-fixture-conflict)
+The [fixed-source investigation](../archive/research/minix-selected-release-and-wired-handoff.md#mem05-c02-handed-off-corruption-fixture-conflict)
 identifies an incompatible test-state construction.
 `reject_corrupt_frame_owners` changes one mapped `VM_WIRED` owner to
 ownerless `VM_TRANSFERABLE`, adjusts two counts, then requires complete

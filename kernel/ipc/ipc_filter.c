@@ -5,6 +5,10 @@
 #include "micros/bootstrap.h"
 #include "micros/platform_info.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define IPC_FILTER_REGISTRY_MAGIC UINT64_C(0x49504346494c5452)
 
 _Static_assert(
@@ -31,6 +35,7 @@ ipc_filter_bound_runtime_registry(void)
     return bound_runtime_filter_registry;
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool filter_bytes_are_zero(const void *storage, size_t size)
 {
     const uint8_t *bytes = storage;
@@ -42,6 +47,7 @@ static bool filter_bytes_are_zero(const void *storage, size_t size)
     }
     return true;
 }
+#endif
 
 static void canonicalize_alarm_message(struct ipc_message *message)
 {
@@ -678,6 +684,11 @@ bool ipc_filter_registry_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    (void)registry;
+    (void)objects;
+    return filter_reg != NULL && filter_reg->magic == IPC_FILTER_REGISTRY_MAGIC;
+#else
     uint32_t free_seen = 0;
     uint32_t chain_seen = 0;
     uint32_t active_slots = 0;
@@ -875,4 +886,5 @@ bool ipc_filter_registry_validate(
         }
     }
     return true;
+#endif
 }

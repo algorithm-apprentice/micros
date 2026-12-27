@@ -23,7 +23,7 @@ No native/QEMU/image execution or receipt-reuse success
 was inferred from the read-only metadata probes.
 
 This is a development-tool closure correction, not a MINIX runtime change.
-The fixed [MINIX validation baseline](../research/minix-validation-driver-baseline.md)
+The fixed [MINIX validation baseline](../archive/research/minix-validation-driver-baseline.md)
 and all coverage, source, ownership, freshness and phase rules remain intact.
 
 ## Decision

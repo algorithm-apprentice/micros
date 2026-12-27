@@ -144,9 +144,9 @@ the replacement. Uncommitted ADR-0024-derived scaffolding is not authoritative
 and may not be implemented.
 
 The canonical evidence is
-[the merged-foundation parity audit](../research/minix-baseline-parity-audit.md)
+[the merged-foundation parity audit](../archive/research/minix-baseline-parity-audit.md)
 and
-[the scheduler/context-switch study](../research/minix-scheduler-and-context-switch.md).
+[the scheduler/context-switch study](../archive/research/minix-scheduler-and-context-switch.md).
 
 ### Development DAG remains authoritative
 
@@ -202,8 +202,8 @@ authority boundaries sequentially.
 ## Specification basis
 
 - [MINIX dependency analysis](../research/minix-dependency-analysis.md)
-- [MINIX baseline parity audit](../research/minix-baseline-parity-audit.md)
-- [MINIX scheduler and context-switch study](../research/minix-scheduler-and-context-switch.md)
+- [MINIX baseline parity audit](../archive/research/minix-baseline-parity-audit.md)
+- [MINIX scheduler and context-switch study](../archive/research/minix-scheduler-and-context-switch.md)
 - [System overview](../architecture/system-overview.md)
 - [Development dependency DAG](../architecture/development-dag.md)
 - [AI-native development workflow](../development/ai-native-workflow.md)

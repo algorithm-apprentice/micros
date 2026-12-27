@@ -12,6 +12,10 @@
 #include "kernel/grant/grant_internal.h"
 #include "kernel/objects/kernel_object_private.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define GRANT_REGISTRY_MAGIC UINT64_C(0x4d4943524f534752)
 
 static bool bytes_are_zero(const void *storage, size_t size)
@@ -121,6 +125,7 @@ static size_t grant_slot(grant_t grant)
     return grant & ((UINT32_C(1) << GRANT_SLOT_BITS) - 1U);
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool link_token_has_shape(grant_t token)
 {
     size_t slot;
@@ -128,12 +133,16 @@ static bool link_token_has_shape(grant_t token)
 
     return token == GRANT_NONE || grant_unpack(token, &slot, &generation) == GRANT_OK;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool links_are_null(const struct grant_link *link)
 {
     return link->previous == GRANT_NONE && link->next == GRANT_NONE;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool links_have_shape(const struct grant_link *link, grant_t self)
 {
     return (
@@ -144,6 +153,7 @@ static bool links_have_shape(const struct grant_link *link, grant_t self)
         && (link->previous == GRANT_NONE || link->previous != link->next)
     );
 }
+#endif
 
 static void clear_record_links(struct grant_record *record)
 {
@@ -326,6 +336,7 @@ enum grant_error grant_registry_initialize(struct grant_registry *registry)
 
 /* ---- Diagnostic / test-only whole-table validation ---- */
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool authority_is_zero(const struct grant_record *record)
 {
     return bytes_are_zero(
@@ -333,7 +344,9 @@ static bool authority_is_zero(const struct grant_record *record)
         sizeof(*record) - offsetof(struct grant_record, grantor)
     );
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static enum grant_error validate_record_storage(
     const struct grant_record *record,
     size_t slot
@@ -389,7 +402,9 @@ static enum grant_error validate_record_storage(
     }
     return GRANT_OK;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool validate_registry_indexes(const struct grant_registry *registry)
 {
     uint64_t free_seen[GRANT_MASK_WORDS];
@@ -476,6 +491,7 @@ static bool validate_registry_indexes(const struct grant_registry *registry)
     }
     return true;
 }
+#endif
 
 enum grant_error grant_registry_validate(
     const struct grant_registry *registry,
@@ -483,6 +499,13 @@ enum grant_error grant_registry_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (registry == NULL || endpoint_registry == NULL || objects == NULL) {
+        return GRANT_ERROR_ARGUMENT;
+    }
+    return registry->initialization_magic == GRANT_REGISTRY_MAGIC
+        ? GRANT_OK : GRANT_ERROR_NOT_INITIALIZED;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-grant-registry", WORK_OWNER_KERNEL_GRANT,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -542,6 +565,7 @@ enum grant_error grant_registry_validate(
         }
     }
     return validate_registry_indexes(registry) ? GRANT_OK : GRANT_ERROR_INVARIANT;
+#endif
 }
 
 /* ---- Runtime O(1) grant operations ---- */

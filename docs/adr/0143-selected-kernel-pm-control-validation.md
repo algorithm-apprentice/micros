@@ -14,7 +14,7 @@
 ## Context
 
 PM02 #286 is complete. PM03 owns B08-F005, not PM04 movement or LIFE01
-cross-service plans. The [fixed study](../research/minix-selected-kernel-pm-control.md)
+cross-service plans. The [fixed study](../archive/research/minix-selected-kernel-pm-control.md)
 traces all eight kernel commands and their actual dependencies.
 
 The facade audits bootstrap, VM, PM and grants before dispatch. Portable
@@ -208,6 +208,6 @@ The separate design merge still precedes implementation.
 ## References
 
 - [Selected command contract](../architecture/selected-kernel-pm-control.md)
-- [Fixed MINIX/current study](../research/minix-selected-kernel-pm-control.md)
-- [Kernel PM source ownership](../architecture/kernel-pm-control-source-organization.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Fixed MINIX/current study](../archive/research/minix-selected-kernel-pm-control.md)
+- [Kernel PM source ownership](../archive/architecture/kernel-pm-control-source-organization.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

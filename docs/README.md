@@ -11,7 +11,7 @@ repeated as status narratives in every guide.
 | --- | --- | --- |
 | What is the project? | [Repository README](../README.md) | Detailed architecture, complete command catalogs |
 | What is delivered and what remains? | [Roadmap](roadmap.md#current-status) and [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) | Individual PR restart stories |
-| Which audit findings are closed and which correction is next? | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) | Copied finding counts in several guides |
+| Which audit findings are closed and which correction is next? | [Correction register](archive/research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) | Copied finding counts in several guides |
 | What invariants must every change preserve? | [System invariants](architecture/system-invariants.md) | Per-PR notes or informal chat checklists |
 | How do components and authorities interact? | [System overview](architecture/system-overview.md) | Implementation history and CLI instructions |
 | Which dependencies gate implementation? | [Development DAG](architecture/development-dag.md) | A second runtime/state-machine specification |
@@ -45,18 +45,18 @@ entry point. All committed project content is English.
 
 ### Source ownership
 
-[Responsibility-based organization](architecture/source-organization.md)
+[Responsibility-based organization](archive/architecture/source-organization.md)
 defines module boundaries and review signals.
-[The source-module audit](architecture/source-module-audit.md) records
+[The source-module audit](archive/architecture/source-module-audit.md) records
 the decomposition outcomes and before-next-touch obligations.
 
 | Family | Current ownership maps |
 | --- | --- |
-| Memory and VM boundary | [Address spaces](architecture/kernel-address-space-source-organization.md), [frame ownership](architecture/frame-ownership-source-organization.md), [kernel VM handoff](architecture/kernel-vm-handoff-source-organization.md), [PM control](architecture/kernel-pm-control-source-organization.md) |
-| Kernel control | [Bootstrap](architecture/kernel-bootstrap-source-organization.md), [trap/syscall](architecture/trap-syscall-source-organization.md), [scheduler](architecture/kernel-scheduler-source-organization.md), [objects](architecture/kernel-object-source-organization.md) |
-| Communication | [Endpoints](architecture/kernel-endpoint-source-organization.md), [IPC](architecture/kernel-ipc-source-organization.md), [grants](architecture/grant-data-plane-source-organization.md) |
-| Services and evidence | [VM](architecture/vm-service-source-organization.md), [PM](architecture/pm-service-source-organization.md), [TTY](architecture/tty-source-organization.md), [RAMFS](architecture/ramfs-source-organization.md), [VFS tests](architecture/vfs-test-source-organization.md) |
-| Host tools and physical layout | [ELF checker](architecture/user-elf-checker-source-organization.md), [QEMU runner](architecture/qemu-runner-source-organization.md), [kernel directories](architecture/kernel-directory-layout.md) |
+| Memory and VM boundary | [Address spaces](archive/architecture/kernel-address-space-source-organization.md), [frame ownership](archive/architecture/frame-ownership-source-organization.md), [kernel VM handoff](archive/architecture/kernel-vm-handoff-source-organization.md), [PM control](archive/architecture/kernel-pm-control-source-organization.md) |
+| Kernel control | [Bootstrap](archive/architecture/kernel-bootstrap-source-organization.md), [trap/syscall](archive/architecture/trap-syscall-source-organization.md), [scheduler](archive/architecture/kernel-scheduler-source-organization.md), [objects](archive/architecture/kernel-object-source-organization.md) |
+| Communication | [Endpoints](archive/architecture/kernel-endpoint-source-organization.md), [IPC](archive/architecture/kernel-ipc-source-organization.md), [grants](archive/architecture/grant-data-plane-source-organization.md) |
+| Services and evidence | [VM](archive/architecture/vm-service-source-organization.md), [PM](archive/architecture/pm-service-source-organization.md), [TTY](archive/architecture/tty-source-organization.md), [RAMFS](archive/architecture/ramfs-source-organization.md), [VFS tests](archive/architecture/vfs-test-source-organization.md) |
+| Host tools and physical layout | [ELF checker](archive/architecture/user-elf-checker-source-organization.md), [QEMU runner](archive/architecture/qemu-runner-source-organization.md), [kernel directories](architecture/kernel-directory-layout.md) |
 
 Completed decomposition records retain their original migration evidence.
 Current private dependencies, state/ABI ownership and independent models
@@ -82,9 +82,9 @@ supersession boundary, not the original historical freeze.
 - [MINIX dependency analysis](research/minix-dependency-analysis.md):
   fixed reference, cyclic runtime dependencies and bootstrap adaptations.
 - [Structural/algorithmic baseline](adr/0080-minix-structural-and-algorithmic-baseline.md)
-  and [transition study](research/minix-structural-algorithm-transition.md).
-- [Complete audit contract](research/minix-complete-baseline-audit.md),
-  [findings and correction DAG](research/minix-complete-baseline-findings-and-correction-dag.md):
+  and [transition study](archive/research/minix-structural-algorithm-transition.md).
+- [Complete audit contract](archive/research/minix-complete-baseline-audit.md),
+  [findings and correction DAG](archive/research/minix-complete-baseline-findings-and-correction-dag.md):
   fixed audit rows, links to all B01-B14 studies and current closure.
 - [Staged-omission manifest](research/posix-staged-omission-manifest.md):
   exactly-once replacement points for deferred MINIX/POSIX mechanisms.
@@ -97,12 +97,12 @@ supersession boundary, not the original historical freeze.
 
 | Family | Fixed-reference research |
 | --- | --- |
-| Platform | [Diagnostic history](research/minix-diagnostic-history.md), [UART/failure](research/minix-terminal-failure-baseline.md), [trace](research/minix-panic-stack-trace.md) |
-| Memory | [Allocation](research/minix-bootstrap-allocation.md), [kernel mapping](research/minix-kernel-mapping-topology.md), [ownership](research/minix-selected-frame-ownership.md), [address spaces](research/minix-selected-user-address-space.md), [release/handoff](research/minix-selected-release-and-wired-handoff.md) |
-| Objects/scheduler | [Original scheduler](research/minix-scheduler-and-context-switch.md), [selected object/hart](research/minix-selected-object-and-hart-validation.md), [common return](research/minix-common-scheduler-return.md) |
-| IPC/grants | [Endpoints/IPC](research/minix-endpoint-and-ipc.md), [selected IPC validation](research/minix-selected-ipc-validation.md), [linear deadlock](research/minix-linear-ipc-deadlock.md), [direct reply binding](research/minix-direct-reply-token-binding.md), [head-only sender queues](research/minix-head-only-ipc-sender-queues.md), [IRQ notification](research/minix-irq-notification.md), [grants/safe copy](research/minix-direct-grants-and-safecopy.md), [selected grant validation](research/minix-selected-grant-validation.md), [wired resolution](research/minix-post-handoff-wired-address-resolution.md), [user syscalls](research/minix-user-grant-syscall-boundary.md) |
-| Startup/services | [User runtime](research/minix-user-service-runtime.md), [RS/SEF](research/minix-rs-sef-bootstrap.md), [bootstrap indices](research/minix-indexed-bootstrap-transitions.md), [selected bootstrap commands](research/minix-selected-bootstrap-command-validation.md), [VM](research/minix-vm-bootstrap-and-handoff.md), [selected VM validation](research/minix-selected-vm-validation.md), [VM mapping-plan uniqueness](research/minix-vm-mapping-plan-uniqueness.md), [Retained VM load plan](research/minix-retained-vm-load-plan.md), [VM frame allocation](research/minix-vm-frame-allocation.md), [VM snapshot lifetime](research/minix-vm-snapshot-lifetime.md), [PM](research/minix-pm-process-lifecycle.md), [TTY raw input](research/minix-selected-tty-input.md), [filesystem protocol](research/minix-vfs-mfs-filesystem-protocol.md), [VFS routing](research/minix-vfs-process-descriptor-and-device-routing.md) |
-| Evidence and primitives | [Driver](research/minix-validation-driver-baseline.md), [operation counts](research/minix-operation-count-evidence.md), [stack bounds](research/minix-stack-bound-evidence.md), [copy/fill](research/minix-runtime-memory-primitives.md), [bootstrap transfers](research/minix-bootstrap-memory-transfers.md), [VM transfers](research/minix-vm-memory-transfers.md), [PM transfers](research/minix-pm-memory-transfers.md) |
+| Platform | [Diagnostic history](archive/research/minix-diagnostic-history.md), [UART/failure](archive/research/minix-terminal-failure-baseline.md), [trace](archive/research/minix-panic-stack-trace.md) |
+| Memory | [Allocation](archive/research/minix-bootstrap-allocation.md), [kernel mapping](archive/research/minix-kernel-mapping-topology.md), [ownership](archive/research/minix-selected-frame-ownership.md), [address spaces](archive/research/minix-selected-user-address-space.md), [release/handoff](archive/research/minix-selected-release-and-wired-handoff.md) |
+| Objects/scheduler | [Original scheduler](archive/research/minix-scheduler-and-context-switch.md), [selected object/hart](archive/research/minix-selected-object-and-hart-validation.md), [common return](archive/research/minix-common-scheduler-return.md) |
+| IPC/grants | [Endpoints/IPC](archive/research/minix-endpoint-and-ipc.md), [selected IPC validation](archive/research/minix-selected-ipc-validation.md), [linear deadlock](archive/research/minix-linear-ipc-deadlock.md), [direct reply binding](archive/research/minix-direct-reply-token-binding.md), [head-only sender queues](archive/research/minix-head-only-ipc-sender-queues.md), [IRQ notification](archive/research/minix-irq-notification.md), [grants/safe copy](archive/research/minix-direct-grants-and-safecopy.md), [selected grant validation](archive/research/minix-selected-grant-validation.md), [wired resolution](archive/research/minix-post-handoff-wired-address-resolution.md), [user syscalls](archive/research/minix-user-grant-syscall-boundary.md) |
+| Startup/services | [User runtime](archive/research/minix-user-service-runtime.md), [RS/SEF](archive/research/minix-rs-sef-bootstrap.md), [bootstrap indices](archive/research/minix-indexed-bootstrap-transitions.md), [selected bootstrap commands](archive/research/minix-selected-bootstrap-command-validation.md), [VM](archive/research/minix-vm-bootstrap-and-handoff.md), [selected VM validation](archive/research/minix-selected-vm-validation.md), [VM mapping-plan uniqueness](archive/research/minix-vm-mapping-plan-uniqueness.md), [Retained VM load plan](archive/research/minix-retained-vm-load-plan.md), [VM frame allocation](archive/research/minix-vm-frame-allocation.md), [VM snapshot lifetime](archive/research/minix-vm-snapshot-lifetime.md), [PM](archive/research/minix-pm-process-lifecycle.md), [TTY raw input](archive/research/minix-selected-tty-input.md), [filesystem protocol](archive/research/minix-vfs-mfs-filesystem-protocol.md), [VFS routing](archive/research/minix-vfs-process-descriptor-and-device-routing.md) |
+| Evidence and primitives | [Driver](archive/research/minix-validation-driver-baseline.md), [operation counts](archive/research/minix-operation-count-evidence.md), [stack bounds](archive/research/minix-stack-bound-evidence.md), [copy/fill](archive/research/minix-runtime-memory-primitives.md), [bootstrap transfers](archive/research/minix-bootstrap-memory-transfers.md), [VM transfers](archive/research/minix-vm-memory-transfers.md), [PM transfers](archive/research/minix-pm-memory-transfers.md) |
 
 Source-organization studies are linked from their corresponding ownership
 maps above. The full [research directory](research/) preserves audit manifests,
@@ -120,12 +120,12 @@ ADR-0123 retires the operational catalog/binding/journal protocols in
 [packed identities](architecture/packed-evidence-identities.md),
 [relocated payloads](architecture/relocated-evidence-payloads.md),
 [standalone validator binding](architecture/standalone-frame-validator-binding.md),
-[memory-native bindings](architecture/memory-native-source-authority.md),
-[selected-ownership bindings](architecture/selected-ownership-native-source-authority.md),
-[address-space bindings](architecture/selected-address-space-native-source-authority.md),
+[memory-native bindings](archive/architecture/memory-native-source-authority.md),
+[selected-ownership bindings](archive/architecture/selected-ownership-native-source-authority.md),
+[address-space bindings](archive/architecture/selected-address-space-native-source-authority.md),
 [ownership observations](architecture/selected-ownership-observation-authority.md),
-[release/handoff bindings](architecture/selected-release-handoff-native-source-authority.md),
-[object/panic bindings](architecture/object-and-panic-source-authority.md),
+[release/handoff bindings](archive/architecture/selected-release-handoff-native-source-authority.md),
+[object/panic bindings](archive/architecture/object-and-panic-source-authority.md),
 [old source-view providers](architecture/validation-feedback.md) and
 [historical trace execution scopes](architecture/panic-trace-execution-scopes.md).
 Those records remain available for provenance, not as prerequisites to replay.

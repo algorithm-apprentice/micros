@@ -14,7 +14,7 @@
 VM05 #280 is independently reviewed and merged. VM06 has its actual
 BOOT02 #268, VM03 #276 and VM05 #280 predecessors and owns B07-F006.
 
-The [fixed study](../research/minix-vm-snapshot-lifetime.md) confirms that
+The [fixed study](../archive/research/minix-vm-snapshot-lifetime.md) confirms that
 the kernel's 364,704-byte snapshot has no post-handoff authoritative use.
 The VM transport object and existing allocator/ledger/PTE mirrors already
 retain the required state.
@@ -168,7 +168,7 @@ storage or B07-F006 closure. Separate design merge still precedes code.
 ## References
 
 - [Bounded snapshot transport](../architecture/vm-snapshot-lifetime.md)
-- [Fixed MINIX/current study](../research/minix-vm-snapshot-lifetime.md)
+- [Fixed MINIX/current study](../archive/research/minix-vm-snapshot-lifetime.md)
 - [Existing VM handoff](0045-static-vm-bootstrap-and-handoff.md)
 - [Shared VM movement](../architecture/vm-memory-transfers.md)
-- [Correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)

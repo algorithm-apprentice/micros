@@ -15,6 +15,10 @@
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define VM_PAGE_DIGEST_OFFSET UINT64_C(14695981039346656037)
 #define VM_PAGE_DIGEST_PRIME UINT64_C(1099511628211)
 
@@ -588,6 +592,7 @@ static bool record_frames_are_unique(
     return finish_mapping_key_check(&keys);
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool mapping_keys_are_unique(const struct vm_handoff_state *state)
 {
     struct vm_key_view keys;
@@ -636,6 +641,7 @@ invalid:
     (void)vm_keys_end(&keys);
     return false;
 }
+#endif
 
 bool vm_handoff_record_header_is_valid(
     const struct vm_handoff_state *state,
@@ -788,6 +794,7 @@ bool vm_handoff_identity_is_valid(
     );
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool prepared_vm_handoff_state_is_valid(
     const struct vm_handoff_state *state
 )
@@ -815,7 +822,9 @@ static bool prepared_vm_handoff_state_is_valid(
     }
     return true;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool mapping_slots_are_valid(
     const struct vm_handoff_state *state,
     size_t *loading_slot,
@@ -852,6 +861,7 @@ static bool mapping_slots_are_valid(
     }
     return true;
 }
+#endif
 
 static bool active_load_identity_is_valid(
     const struct vm_handoff_state *state
@@ -948,6 +958,7 @@ enum vm_handoff_error vm_handoff_validate_load_plan(
     return VM_HANDOFF_OK;
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool loading_transaction_is_valid(
     const struct vm_handoff_state *state,
     size_t loading_slot,
@@ -999,7 +1010,9 @@ static bool loading_transaction_is_valid(
     }
     return true;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool frozen_transaction_is_valid(
     const struct vm_handoff_state *state,
     size_t loading_slot,
@@ -1022,11 +1035,19 @@ static bool frozen_transaction_is_valid(
             == state->load.load_token
     );
 }
+#endif
 
 enum vm_handoff_error vm_handoff_state_validate(
     const struct vm_handoff_state *state
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (state == NULL) {
+        return VM_HANDOFF_ERROR_ARGUMENT;
+    }
+    return state->initialization_magic == VM_HANDOFF_MAGIC
+        ? VM_HANDOFF_OK : VM_HANDOFF_ERROR_INVARIANT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-vm-state", WORK_OWNER_KERNEL_VM,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -1094,6 +1115,7 @@ enum vm_handoff_error vm_handoff_state_validate(
     )
         ? VM_HANDOFF_OK
         : VM_HANDOFF_ERROR_INVARIANT;
+#endif
 }
 
 static bool scratch_binding_record_is_valid(const struct vm_handoff_state *state)
