@@ -269,6 +269,7 @@ set(
     lib/fs/fat32.c
     lib/fs/ext2.c
     lib/fs/vfat_fs.c
+    lib/fs/ext2_core.c
     lib/fs/ext2_fs.c
     lib/p9/p9_wire.c
     lib/fs/p9_fs.c
@@ -965,6 +966,7 @@ set(
 set(
     MICROS_MFS_CORE_SOURCES
     lib/fs/ext2.c
+    lib/fs/ext2_core.c
     servers/mfs/ext2_root.c
     servers/mfs/mfs_core.c
     servers/mfs/mfs_inode.c

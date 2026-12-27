@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/fs/ext2_core.h"
 #include "micros/ext2.h"
 #include "micros/userfs.h"
 
@@ -13,6 +14,7 @@
  * filesystem engine (Milestone 24.3, ADR-0273) over generic byte I/O callbacks.
  * Uses stable on-disk ext2 inode numbers as node_ids so open file descriptors
  * survive SEF Live Update and RS crash recovery seamlessly.
+ * Shares the single-source-of-truth on-disk ext2 core in lib/fs/ext2_core.c.
  */
 
 struct ext2_fs_io {
@@ -24,15 +26,9 @@ struct ext2_fs_io {
 
 struct ext2_fs_state {
     bool initialized;
-    bool readonly;
     bool had_error;
     uint64_t image_bytes;
-    struct ext2_super sb;
-    uint8_t sb_raw[EXT2_SUPER_SIZE];
-    uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
-    uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
-    uint8_t blk2[EXT2_MAX_BLOCK_SIZE];
-    uint8_t blk3[EXT2_MAX_BLOCK_SIZE];
+    struct ext2_vol vol;
     struct ext2_inode ino0;
     struct ext2_inode ino1;
     struct ext2_inode ino2;

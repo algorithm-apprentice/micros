@@ -4160,8 +4160,8 @@ static void test_ext2_root_edge_cases(void)
             root_node.generation = mfs_test_get32(&rep.payload[16]);
 
             /* Locate root inode's first directory block from inode table on disk */
-            uint32_t itbl_blk = ext2_mfs_state.ext2.bgds[0].inode_table;
-            uint32_t ino_sz = ext2_mfs_state.ext2.sb.inode_size;
+            uint32_t itbl_blk = ext2_mfs_state.ext2.vol.bgds[0].inode_table;
+            uint32_t ino_sz = ext2_mfs_state.ext2.vol.sb.inode_size;
             const uint8_t *rin_raw = ext2_disk_global.bytes + (size_t)itbl_blk * MFS_BLOCK_SIZE + ino_sz;
             root_dir_blk = mfs_test_get32(rin_raw + 40U);
             memcpy(saved_blk, ext2_disk_global.bytes + (size_t)root_dir_blk * MFS_BLOCK_SIZE, MFS_BLOCK_SIZE);
@@ -4303,7 +4303,7 @@ static void test_ext2_root_edge_cases(void)
         CHECK(ext2_grant_create(NULL, endpoint, page, sizeof(page), GRANT_PERMISSION_READ, &pg)
               == VFS_BACKEND_GRANT_OK);
         uint64_t fill_off = 0U;
-        while (ext2_mfs_state.ext2.sb.free_blocks_count > 1U) {
+        while (ext2_mfs_state.ext2.vol.sb.free_blocks_count > 1U) {
             req = mfs_test_request(MFS_MESSAGE_WRITE, filler);
             mfs_test_put64(&req.payload[16], fill_off);
             mfs_test_put32(&req.payload[24], MFS_BLOCK_SIZE);
@@ -4312,7 +4312,7 @@ static void test_ext2_root_edge_cases(void)
             CHECK(ext2_disk_global.dirty_writes == 0U);
             fill_off += MFS_BLOCK_SIZE;
         }
-        CHECK(ext2_mfs_state.ext2.sb.free_blocks_count == 1U);
+        CHECK(ext2_mfs_state.ext2.vol.sb.free_blocks_count == 1U);
 
         /* Writing logical block 12 on victim needs 1 indirect + 1 data = 2 blocks -> NO_SPACE + rollback! */
         req = mfs_test_request(MFS_MESSAGE_WRITE, victim);
@@ -4321,7 +4321,7 @@ static void test_ext2_root_edge_cases(void)
         mfs_test_put32(&req.payload[28], pg);
         CHECK(mfs_test_call(&ext2_mfs_state, &ext2_mfs_backend, &req, &rep) == MFS_RESULT_NO_SPACE);
         CHECK(ext2_disk_global.dirty_writes == 0U);
-        CHECK(ext2_mfs_state.ext2.sb.free_blocks_count == 1U);
+        CHECK(ext2_mfs_state.ext2.vol.sb.free_blocks_count == 1U);
         CHECK(ext2_grant_revoke(NULL, pg) == VFS_BACKEND_OK);
 
         req = mfs_test_request(MFS_MESSAGE_PUTNODE, filler);

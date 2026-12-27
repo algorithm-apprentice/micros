@@ -275,7 +275,7 @@ enum vfs_result vfs_builtin_fs_mount_blk(
             return VFS_RESULT_NO_SPACE;
         }
         if (!ext2_fs_mount(&bf_ext2_vols[vidx], &eio, dev_bytes, readonly)) {
-            const uint8_t *raw = bf_ext2_vols[vidx].sb_raw;
+            const uint8_t *raw = bf_ext2_vols[vidx].vol.raw_sb;
             uint16_t magic = (uint16_t)((uint16_t)raw[56U] | ((uint16_t)raw[57U] << 8));
             uint32_t rev = (uint32_t)raw[76U] | ((uint32_t)raw[77U] << 8)
                 | ((uint32_t)raw[78U] << 16) | ((uint32_t)raw[79U] << 24);
@@ -288,7 +288,7 @@ enum vfs_result vfs_builtin_fs_mount_blk(
             vfs_zero_bytes(&bf_ext2_vols[vidx], sizeof(bf_ext2_vols[vidx]));
             return ferr;
         }
-        if (!readonly && bf_ext2_vols[vidx].sb.has_unknown_ro_compat) {
+        if (!readonly && bf_ext2_vols[vidx].vol.sb.has_unknown_ro_compat) {
             (void)ext2_fs_unmount(&bf_ext2_vols[vidx], &eio);
             return VFS_RESULT_READ_ONLY;
         }
@@ -521,7 +521,7 @@ enum vfs_result vfs_builtin_fs_set_readonly(
 
         if (!readonly
             && (vfs_blk_dev_is_readonly_ex(state, dk, sl->builtin_dev_slot)
-                || bf_ext2_vols[vidx].sb.has_unknown_ro_compat)) {
+                || bf_ext2_vols[vidx].vol.sb.has_unknown_ro_compat)) {
             return VFS_RESULT_READ_ONLY;
         }
         if (!ext2_fs_set_readonly(&bf_ext2_vols[vidx], &eio, readonly)) {

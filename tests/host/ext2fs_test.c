@@ -253,7 +253,7 @@ static bool test_ext2_fs_full_lifecycle(void)
 
     /* Partial indirect-block truncate frees indirect entries cleanly with zero block leaks */
     {
-        uint32_t free_before = fs2.sb.free_blocks_count;
+        uint32_t free_before = fs2.vol.sb.free_blocks_count;
         uint64_t big_ino;
 
         memset(&req, 0, sizeof(req));
@@ -285,7 +285,7 @@ static bool test_ext2_fs_full_lifecycle(void)
         memset(&req, 0, sizeof(req));
         req.op = USERFS_OP_UNLINK; strcpy(req.path, "/ind_trunc.bin");
         ext2_fs_handle_request(&fs2, &io, &req, &resp);
-        CHECK(resp.status == USERFS_OK && fs2.sb.free_blocks_count == free_before);
+        CHECK(resp.status == USERFS_OK && fs2.vol.sb.free_blocks_count == free_before);
     }
 
     /* High-offset write rejected with ERANGE instead of wrapping 32-bit block index */

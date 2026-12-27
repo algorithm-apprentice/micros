@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "micros/endpoint.h"
+#include "lib/fs/ext2_core.h"
 #include "micros/ext2.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
@@ -22,19 +23,11 @@ struct ext2_root_open {
 };
 
 struct ext2_root_state {
-    struct ext2_super sb;
-    uint8_t raw_sb[EXT2_SUPER_SIZE];
-    struct ext2_bgd bgds[EXT2_MAX_GROUPS];
+    struct ext2_vol vol;
     struct ext2_root_open open_table[EXT2_ROOT_OPEN_CAP];
     uint32_t open_count;
     uint32_t gen_counter;
     uint64_t mount_gen;
-    bool sb_dirty;
-    bool dirty;
-    uint8_t blk0[EXT2_MAX_BLOCK_SIZE];
-    uint8_t blk1[EXT2_MAX_BLOCK_SIZE];
-    uint8_t blk2[EXT2_MAX_BLOCK_SIZE];
-    uint8_t ind_free[EXT2_MAX_BLOCK_SIZE];
     char name_buf0[MFS_EXT2_NAME_MAX + 1];
     char name_buf1[MFS_EXT2_NAME_MAX + 1];
 };
