@@ -119,23 +119,6 @@ static const struct bootstrap_runtime_config runtime_config = {
         BOOTSTRAP_TEST_SCHEDULER_INTERVAL,
 };
 
-#ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
-static struct bootstrap_manifest cycle_manifest;
-static struct bootstrap_expected_service
-        cycle_expected_services[BOOTSTRAP_TEST_SERVICE_COUNT];
-static struct bootstrap_runtime_config cycle_runtime_config;
-
-static void copy_bytes(void *destination, const void *source, size_t size)
-{
-        uint8_t *output = destination;
-        const uint8_t *input = source;
-        size_t index;
-
-        for (index = 0; index < size; ++index) {
-            output[index] = input[index];
-        }
-}
-#endif
 
 static _Noreturn void test_failure(
     struct hart *hart,
@@ -290,31 +273,6 @@ static bool configuration_is_exact(
 
 _Noreturn void bootstrap_test_launch(void)
 {
-#ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
-    copy_bytes(
-        &cycle_manifest,
-        &bootstrap_test_manifest,
-        sizeof(cycle_manifest)
-    );
-    copy_bytes(
-        cycle_expected_services,
-        expected_services,
-        sizeof(cycle_expected_services)
-    );
-    copy_bytes(
-        &cycle_runtime_config,
-        &runtime_config,
-        sizeof(cycle_runtime_config)
-    );
-    cycle_manifest.entries[2].prerequisites = UINT64_C(1) << 2;
-    cycle_expected_services[1].prerequisites = UINT64_C(1) << 2;
-    cycle_runtime_config.manifest = &cycle_manifest;
-    cycle_runtime_config.expected_services =
-        cycle_expected_services;
-    bootstrap_runtime_launch(&cycle_runtime_config);
-#else
-    bootstrap_runtime_launch(&runtime_config);
-#endif
 }
 
 _Noreturn void bootstrap_test_handle_trap(

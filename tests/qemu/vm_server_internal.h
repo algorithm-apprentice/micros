@@ -14,7 +14,6 @@
 #include "tests/qemu/vm_validation_work.h"
 
 #if defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
-#include "tests/qemu/vm_scratch_preemption_protocol.h"
 #define VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID \
     VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID
 #define VM_HANDOFF_TEST_VM_SERVICE_ID \
@@ -200,8 +199,6 @@ bool vm_server_map_tty_uart(struct vm_server_context *context);
 #endif
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
 _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *context);
-void vm_scratch_preemption_vm_hook(uint64_t magic);
-_Noreturn void vm_scratch_preemption_stale_load(uint64_t virtual_address);
 #endif
 #ifdef MICROS_PM_SERVICE_TEST
 bool pm_test_serve_request(

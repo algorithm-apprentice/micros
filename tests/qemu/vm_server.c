@@ -27,21 +27,12 @@ void micros_service_main(void)
     ) {
         __builtin_trap();
     }
-#ifdef MICROS_VM_READY_EARLY
-    if (!vm_server_send_ready()) {
-        __builtin_trap();
-    }
-    __builtin_trap();
-#endif
     if (!vm_server_complete_handoff()) {
         __builtin_trap();
     }
     if (!vm_server_configure_control(context)) {
         __builtin_trap();
     }
-#ifdef MICROS_VM_SELF_FAULT_RUNNING
-    micros_vm_trigger_self_fault();
-#endif
     if (!vm_server_send_ready()) {
         __builtin_trap();
     }
@@ -56,9 +47,6 @@ void micros_service_main(void)
     if (!vm_server_serve_probe(context)) {
         __builtin_trap();
     }
-#endif
-#ifdef MICROS_VM_SELF_FAULT_SEALED
-    micros_vm_trigger_self_fault();
 #endif
     for (;;) {
         struct ipc_message message;

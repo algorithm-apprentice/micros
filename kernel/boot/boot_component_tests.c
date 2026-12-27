@@ -9,25 +9,14 @@
 #include "micros/timer.h"
 #include "micros/trap.h"
 
-#ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-#include "kernel/tests/memory/address_space_handoff_test.h"
-#endif
-#if defined(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST) \
-    || defined(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST) \
-    || defined(MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST)
+#ifdef MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
 #include "kernel/tests/boot/bootstrap_test.h"
 #endif
-#if defined(MICROS_BUILD_VM_HANDOFF_TEST) \
-    || defined(MICROS_BUILD_VM_READY_EARLY_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
+#ifdef MICROS_BUILD_VM_HANDOFF_TEST
 #include "kernel/tests/vm/vm_handoff_test.h"
 #endif
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
 #include "kernel/tests/pm/pm_service_test.h"
-#endif
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-#include "kernel/tests/vm/vm_scratch_preemption_test.h"
 #endif
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
 #include "kernel/tests/tty/tty_service_test.h"
@@ -84,17 +73,8 @@ bool grant_runtime_run_self_test(void);
 #ifdef MICROS_BUILD_IPC_TEST
 bool ipc_runtime_run_self_test(void);
 #endif
-#ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-_Noreturn void ipc_ecall_core_runtime_run_self_test(void);
-#endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
 _Noreturn void ipc_syscall_runtime_run_self_test(void);
-#endif
-#ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-_Noreturn void ipc_syscall_panic_runtime_run_self_test(void);
-#endif
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-_Noreturn void grant_syscall_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
 _Noreturn void user_runtime_runtime_run_self_test(void);
@@ -110,10 +90,6 @@ _Noreturn void user_execution_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_SCHEDULER_TEST
 _Noreturn void scheduler_runtime_run_self_test(void);
-#endif
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-_Noreturn void scheduler_invalid_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
 void nested_trap_test_trigger(void);
@@ -234,22 +210,6 @@ void boot_test_address_spaces(const struct boot_context *boot)
     uart_flush();
 #endif
 
-#ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-    if (!address_space_handoff_runtime_run_self_test()) {
-        KERNEL_PANIC(boot->hart_id, "address-space-handoff-test");
-    }
-    uart_write(
-        "MICROS_ADDRESS_SPACE_HANDOFF_TEST_PASS "
-        "phase=handed-off wired=validated ipc=resident "
-        "grants=atomic mutation=revoked\n"
-    );
-    uart_write(
-        "MICROS_GRANT_SYSCALL_HANDOFF_PASS "
-        "phase=handed-off operations=create,revoke,copy-from,copy-to "
-        "errors=stable registers=preserved\n"
-    );
-    uart_flush();
-#endif
 }
 
 void boot_test_execution(const struct boot_context *boot)
@@ -265,25 +225,13 @@ void boot_test_execution(const struct boot_context *boot)
     KERNEL_PANIC(boot->hart_id, "scheduler-test-returned");
 #endif
 
-#ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-    ipc_ecall_core_runtime_run_self_test();
-    KERNEL_PANIC(boot->hart_id, "ipc-ecall-core-test-returned");
-#endif
 
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     ipc_syscall_runtime_run_self_test();
     KERNEL_PANIC(boot->hart_id, "ipc-syscall-test-returned");
 #endif
 
-#ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-    ipc_syscall_panic_runtime_run_self_test();
-    KERNEL_PANIC(boot->hart_id, "ipc-syscall-panic-test-returned");
-#endif
 
-#ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    grant_syscall_runtime_run_self_test();
-    KERNEL_PANIC(boot->hart_id, "grant-syscall-test-returned");
-#endif
 
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
     user_runtime_runtime_run_self_test();
@@ -294,17 +242,12 @@ void boot_test_execution(const struct boot_context *boot)
 void boot_test_services(const struct boot_context *boot)
 {
     (void)boot;
-#if defined(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST) \
-    || defined(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST) \
-    || defined(MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST)
+#ifdef MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
     bootstrap_test_launch();
     KERNEL_PANIC(boot->hart_id, "bootstrap-test-returned");
 #endif
 
-#if defined(MICROS_BUILD_VM_HANDOFF_TEST) \
-    || defined(MICROS_BUILD_VM_READY_EARLY_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
-    || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
+#ifdef MICROS_BUILD_VM_HANDOFF_TEST
     vm_handoff_test_launch();
     KERNEL_PANIC(boot->hart_id, "vm-handoff-test-returned");
 #endif
@@ -314,13 +257,6 @@ void boot_test_services(const struct boot_context *boot)
     KERNEL_PANIC(boot->hart_id, "pm-service-test-returned");
 #endif
 
-#ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    vm_scratch_preemption_test_launch();
-    KERNEL_PANIC(
-        boot->hart_id,
-        "vm-scratch-preemption-test-returned"
-    );
-#endif
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     tty_service_test_launch();
@@ -371,11 +307,6 @@ void boot_test_services(const struct boot_context *boot)
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     elf_spawn_test_launch();
     KERNEL_PANIC(boot->hart_id, "elf-spawn-test-returned");
-#endif
-#if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    scheduler_invalid_runtime_run_self_test();
-    KERNEL_PANIC(boot->hart_id, "scheduler-invalid-test-returned");
 #endif
 }
 

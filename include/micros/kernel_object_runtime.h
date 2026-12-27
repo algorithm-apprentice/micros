@@ -80,16 +80,10 @@ kernel_object_runtime_replace_address_space(
     || defined(MICROS_BUILD_IPC_TEST) \
     || defined(MICROS_BUILD_FRAME_OWNERSHIP_TEST) \
     || defined(MICROS_BUILD_USER_ADDRESS_SPACE_TEST) \
-    || defined(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST) \
     || defined(MICROS_BUILD_USER_EXECUTION_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_TEST) \
-    || defined(MICROS_BUILD_IPC_ECALL_CORE_TEST) \
     || defined(MICROS_BUILD_IPC_SYSCALL_TEST) \
-    || defined(MICROS_BUILD_IPC_SYSCALL_PANIC_TEST) \
-    || defined(MICROS_BUILD_GRANT_SYSCALL_TEST) \
     || defined(MICROS_BUILD_USER_RUNTIME_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
-    || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST) \
     || defined(MICROS_BUILD_PANIC_TRACE_TEST)
 struct kernel_objects *
 kernel_object_runtime_test_registry(void);

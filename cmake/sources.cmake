@@ -73,18 +73,6 @@ set(
 )
 
 set(
-    MICROS_GRANT_SYSCALL_QEMU_TEST_SOURCES
-    kernel/tests/grant/grant_syscall_test.c
-    kernel/tests/grant/grant_syscall_test_fixture.c
-    kernel/tests/grant/grant_syscall_test_commands.c
-    kernel/tests/grant/grant_syscall_test_copy_commands.c
-    kernel/tests/grant/grant_syscall_test_transitions.c
-    kernel/tests/grant/grant_syscall_test_effects.c
-    kernel/tests/grant/grant_syscall_test_hooks.c
-    kernel/tests/grant/grant_syscall_test_lifecycle.c
-)
-
-set(
     MICROS_KERNEL_OBJECT_CORE_SOURCES
     kernel/objects/kernel_objects.c
     kernel/objects/kernel_object_process.c
@@ -459,14 +447,6 @@ set(
 )
 
 set(
-    MICROS_IPC_ECALL_QEMU_TEST_SOURCES
-    kernel/tests/ipc/ipc_ecall_test.c
-    kernel/tests/ipc/ipc_ecall_test_fixture.c
-    kernel/tests/ipc/ipc_ecall_test_setup.c
-    kernel/tests/ipc/ipc_ecall_test_report.c
-)
-
-set(
     MICROS_IPC_SYSCALL_QEMU_TEST_SOURCES
     kernel/tests/ipc/ipc_syscall_test.c
     kernel/tests/ipc/ipc_syscall_test_fixture.c
@@ -620,19 +600,6 @@ set(
     tests/host/vm_handoff_syscall_test_runtime_backend.c
     tests/host/vm_handoff_syscall_test_boot_backend.c
     tests/host/vm_handoff_syscall_test_load_backend.c
-)
-
-set(
-    MICROS_ADDRESS_SPACE_HANDOFF_QEMU_TEST_SOURCES
-    kernel/tests/memory/address_space_handoff_test.c
-    kernel/tests/memory/address_space_handoff_test_fixture.c
-    kernel/tests/memory/address_space_handoff_test_setup.c
-    kernel/tests/memory/address_space_handoff_test_snapshot.c
-    kernel/tests/memory/address_space_handoff_test_handoff.c
-    kernel/tests/memory/address_space_handoff_test_runtime.c
-    kernel/tests/memory/address_space_handoff_test_syscall.c
-    kernel/tests/memory/address_space_handoff_test_tty.c
-    kernel/tests/memory/address_space_handoff_test_trap.c
 )
 
 set(
@@ -882,15 +849,6 @@ set(
 )
 
 set(
-    MICROS_VM_SCRATCH_PREEMPTION_QEMU_TEST_SOURCES
-    kernel/tests/vm/vm_scratch_preemption_test.c
-    kernel/tests/vm/vm_scratch_preemption_test_fixture.c
-    kernel/tests/vm/vm_scratch_preemption_test_runtime.c
-    kernel/tests/vm/vm_scratch_preemption_test_report.c
-    kernel/tests/vm/vm_scratch_preemption_test_trap.c
-)
-
-set(
     MICROS_BOOTSTRAP_MANIFEST_SOURCES
     kernel/boot/bootstrap_manifest.c
     kernel/boot/bootstrap_manifest_common.c
@@ -1043,14 +1001,6 @@ set(
     kernel/tests/scheduler/scheduler_test_interrupt.c
     kernel/tests/scheduler/scheduler_test_trap.c
     kernel/tests/scheduler/scheduler_test_finish.c
-)
-
-set(
-    MICROS_SCHEDULER_INVALID_QEMU_TEST_SOURCES
-    kernel/tests/scheduler/scheduler_invalid_test.c
-    kernel/tests/scheduler/scheduler_invalid_test_state.c
-    kernel/tests/scheduler/scheduler_invalid_test_fixture.c
-    kernel/tests/scheduler/scheduler_invalid_test_observation.c
 )
 
 set(

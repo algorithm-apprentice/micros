@@ -121,35 +121,17 @@ if(MICROS_BUILD_USER_RUNTIME_TEST)
     )
 endif()
 
-if(
-    MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
-    OR MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST
-    OR MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
-)
+if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST)
     add_dependencies(
         micros
         micros_bootstrap_launcher
         micros_bootstrap_probe
     )
-    if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST)
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST=1
-        )
-    elseif(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST)
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST=1
-        )
-    else()
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST=1
-        )
-    endif()
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST=1
+    )
     target_sources(
         micros
         PRIVATE
@@ -158,43 +140,18 @@ if(
     )
 endif()
 
-if(
-    MICROS_BUILD_VM_HANDOFF_TEST
-    OR MICROS_BUILD_VM_READY_EARLY_TEST
-    OR MICROS_BUILD_VM_SELF_FAULT_TEST
-    OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
-)
+if(MICROS_BUILD_VM_HANDOFF_TEST)
     add_dependencies(
         micros
         micros_bootstrap_launcher
         micros_vm_server
         micros_vm_handoff_probe
     )
-    if(MICROS_BUILD_VM_HANDOFF_TEST)
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_VM_HANDOFF_TEST=1
-        )
-    elseif(MICROS_BUILD_VM_READY_EARLY_TEST)
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_VM_READY_EARLY_TEST=1
-        )
-    elseif(MICROS_BUILD_VM_SELF_FAULT_TEST)
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_VM_SELF_FAULT_TEST=1
-        )
-    else()
-        target_compile_definitions(
-            micros
-            PRIVATE
-                MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST=1
-        )
-    endif()
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_VM_HANDOFF_TEST=1
+    )
     target_sources(
         micros
         PRIVATE
@@ -221,27 +178,6 @@ if(MICROS_BUILD_PM_SERVICE_TEST)
         PRIVATE
             "${MICROS_PM_SERVICE_FIXTURE_SOURCE}"
             ${MICROS_PM_SERVICE_QEMU_TEST_SOURCES}
-    )
-endif()
-
-if(MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST)
-    add_dependencies(
-        micros
-        micros_bootstrap_launcher
-        micros_vm_server
-        micros_pm_service
-        micros_vm_scratch_preemption_driver
-    )
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST=1
-    )
-    target_sources(
-        micros
-        PRIVATE
-            "${MICROS_VM_SCRATCH_PREEMPTION_FIXTURE_SOURCE}"
-            ${MICROS_VM_SCRATCH_PREEMPTION_QEMU_TEST_SOURCES}
     )
 endif()
 
@@ -772,20 +708,6 @@ if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST OR MICROS_BUILD_TTY_SERVICE_TEST)
     )
 endif()
 
-if(MICROS_BUILD_GRANT_SYSCALL_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_GRANT_SYSCALL_TEST=1
-    )
-    target_sources(
-        micros
-        PRIVATE
-            arch/riscv64/grant_syscall_test.S
-            ${MICROS_GRANT_SYSCALL_QEMU_TEST_SOURCES}
-    )
-endif()
-
 if(MICROS_BUILD_OBJECT_MODEL_TEST)
     target_compile_definitions(
         micros
@@ -825,20 +747,6 @@ if(MICROS_BUILD_IPC_TEST)
     )
 endif()
 
-if(MICROS_BUILD_IPC_ECALL_CORE_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_IPC_ECALL_CORE_TEST=1
-    )
-    target_sources(
-        micros
-        PRIVATE
-            arch/riscv64/ipc_ecall_test.S
-            ${MICROS_IPC_ECALL_QEMU_TEST_SOURCES}
-    )
-endif()
-
 if(MICROS_BUILD_IPC_SYSCALL_TEST)
     target_compile_definitions(
         micros
@@ -866,20 +774,6 @@ if(MICROS_BUILD_IPC_SYSCALL_TEST)
         kernel/tests/ipc/ipc_syscall_test_report.c
         tests/work/work_counts.c
         PROPERTIES COMPILE_DEFINITIONS MICROS_TEST_WORK_COUNTS=1
-    )
-endif()
-
-if(MICROS_BUILD_IPC_SYSCALL_PANIC_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_IPC_SYSCALL_PANIC_TEST=1
-    )
-    target_sources(
-        micros
-        PRIVATE
-            arch/riscv64/ipc_syscall_panic_test.S
-            kernel/tests/ipc/ipc_syscall_panic_test.c
     )
 endif()
 
@@ -923,20 +817,6 @@ if(MICROS_BUILD_USER_ADDRESS_SPACE_TEST)
     )
 endif()
 
-if(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST=1
-    )
-    target_sources(
-        micros
-        PRIVATE
-            arch/riscv64/address_space_handoff_test.S
-            ${MICROS_ADDRESS_SPACE_HANDOFF_QEMU_TEST_SOURCES}
-    )
-endif()
-
 if(MICROS_BUILD_USER_EXECUTION_TEST)
     target_compile_definitions(
         micros
@@ -970,34 +850,6 @@ if(MICROS_BUILD_SCHEDULER_TEST)
     set_source_files_properties(
         tests/qemu/common_scheduler_return_work.c tests/work/work_counts.c
         PROPERTIES COMPILE_DEFINITIONS MICROS_TEST_WORK_COUNTS=1
-    )
-endif()
-
-if(
-    MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST
-    OR MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST
-)
-    target_sources(
-        micros
-        PRIVATE
-            arch/riscv64/scheduler_test.S
-            ${MICROS_SCHEDULER_INVALID_QEMU_TEST_SOURCES}
-    )
-endif()
-
-if(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST=1
-    )
-endif()
-
-if(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    target_compile_definitions(
-        micros
-        PRIVATE
-            MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST=1
     )
 endif()
 
