@@ -254,19 +254,6 @@ static enum vfs_core_error call_regular_read_backend(
         return map_read_failure(response)
             ? VFS_CORE_OK : VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_node_is_9p(state, vnode->node)) {
-        if (
-            response->node != 0
-            || response->mode != 0
-            || response->file_size > io_node_file_size_limit(state, vnode->node)
-            || response->count > request->count
-            || response->position != open_file->position + response->count
-        ) {
-            return VFS_CORE_ERROR_INVARIANT;
-        }
-        vnode->size = response->file_size;
-        return VFS_CORE_OK;
-    }
     if (
         response->node != 0
         || response->mode != 0
@@ -812,14 +799,6 @@ static enum vfs_core_error sync_regular_vnode(
                     (struct vfs_state *)state, io,
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
-#if MICROS_VFS_BUILTIN_SECONDARY_FS
-            } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
-                *result_out = vfs_9p_fsync((struct vfs_state *)state, io, vnode->node);
-            } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT) {
-                *result_out = vfs_vfat_fsync((struct vfs_state *)state, io, vnode->node);
-            } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
-                *result_out = vfs_ext2_fsync((struct vfs_state *)state, io, vnode->node);
-#endif
             }
         }
         return VFS_CORE_OK;
@@ -1896,8 +1875,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
         || response.mode != 0
         || response.count != write_count
         || response.position != expected_position
-        || (!vfs_node_is_9p(state, vnode->node) && response.file_size != expected_size)
-        || (vfs_node_is_9p(state, vnode->node) && response.file_size < expected_position)
+        || response.file_size != expected_size
         || response.file_size > io_node_file_size_limit(state, vnode->node)
     ) {
         state->backend_page_owner = VFS_PAGE_FREE;
@@ -2842,16 +2820,7 @@ static enum vfs_core_error map_io_pread(
     }
     uint64_t expected_count = request->count < vnode->size - offset
         ? request->count : vnode->size - offset;
-    if (vfs_node_is_9p(state, vnode->node)) {
-        if (
-            response.node != 0 || response.mode != 0
-            || response.file_size > io_node_file_size_limit(state, vnode->node)
-            || response.count > request->count || response.position != offset + response.count
-        ) {
-            return VFS_CORE_ERROR_INVARIANT;
-        }
-        ((struct vfs_vnode *)vnode)->size = response.file_size;
-    } else if (
+    if (
         response.node != 0 || response.mode != 0 || response.file_size != vnode->size
         || response.count != expected_count || response.position != offset + response.count
     ) {
@@ -2998,8 +2967,7 @@ static enum vfs_core_error map_io_pwrite(
         if (
             response.node != 0 || response.mode != 0 || response.count != write_count
             || response.position != expected_pos
-            || (!vfs_node_is_9p(state, vnode->node) && response.file_size != expected_size)
-            || (vfs_node_is_9p(state, vnode->node) && response.file_size < expected_pos)
+            || response.file_size != expected_size
             || response.file_size > io_node_file_size_limit(state, vnode->node)
         ) {
             return VFS_CORE_ERROR_INVARIANT;
@@ -3387,14 +3355,7 @@ enum vfs_core_error vfs_io_handle_map_io(
                 vfs_prepare_result(request, rresp.failure, action);
                 return VFS_CORE_OK;
             }
-            if (vfs_node_is_9p(state, vnode->node)) {
-                if (rresp.node != 0 || rresp.mode != 0
-                    || rresp.file_size > io_node_file_size_limit(state, vnode->node)
-                    || rresp.count > to_read || rresp.position != offset + rresp.count) {
-                    return VFS_CORE_ERROR_INVARIANT;
-                }
-                vnode->size = rresp.file_size;
-            } else if (rresp.node != 0 || rresp.mode != 0 || rresp.file_size != vnode->size
+            if (rresp.node != 0 || rresp.mode != 0 || rresp.file_size != vnode->size
                 || rresp.count != to_read || rresp.position != offset + to_read) {
                 return VFS_CORE_ERROR_INVARIANT;
             }

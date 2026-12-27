@@ -280,10 +280,11 @@ set(
     MICROS_VFS_BUILTIN_SECONDARY_FS_SOURCES
     lib/fs/fat32.c
     lib/fs/ext2.c
-    servers/vfs/vfs_vfat.c
-    servers/vfs/vfs_ext2.c
+    lib/fs/vfat_fs.c
+    lib/fs/ext2_fs.c
     lib/p9/p9_wire.c
-    servers/vfs/vfs_9p.c
+    lib/fs/p9_fs.c
+    servers/vfs/vfs_builtin_fs.c
 )
 
 set(

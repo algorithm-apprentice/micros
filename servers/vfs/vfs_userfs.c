@@ -16,10 +16,11 @@ _Static_assert(USERFS_SLOT_MAX <= 8U, "USERFS_SLOT_MAX must fit in uint8_t userf
 _Static_assert(USERFS_TXN_POOL_CAP < USERFS_TXN_NONE, "USERFS_TXN_POOL_CAP must fit before sentinel");
 static struct userfs_req vfs_userfs_req_bufs[USERFS_TXN_POOL_CAP];
 static struct userfs_req vfs_userfs_build_req;
-static char vfs_userfs_path_tmp0[USERFS_PATH_MAX];
-static char vfs_userfs_path_tmp1[USERFS_PATH_MAX];
-static char vfs_userfs_canon_tmp0[USERFS_PATH_MAX];
-static char vfs_userfs_canon_tmp1[USERFS_PATH_MAX];
+static char vfs_userfs_path_tmp0[VFS_PATH_MAX];
+static char vfs_userfs_path_tmp1[VFS_PATH_MAX];
+static char vfs_userfs_canon_tmp0[VFS_PATH_MAX];
+static char vfs_userfs_canon_tmp1[VFS_PATH_MAX];
+static char vfs_userfs_join_tmp[VFS_PATH_MAX];
 
 #define USERFS_SUB_POSITIONAL  UINT8_C(0x01)
 #define USERFS_SUB_CHDIR       UINT8_C(0x02)
@@ -432,7 +433,7 @@ static bool ufs_build_abs_path(
     size_t cap
 )
 {
-    char joined[USERFS_PATH_MAX];
+    char *joined = vfs_userfs_join_tmp;
     size_t pos = 0U;
 
     if (raw_path == NULL || raw_path[0] == '\0') {
@@ -469,12 +470,12 @@ static bool ufs_build_abs_path(
         if (m->kind != VFS_MOUNT_KIND_USERFS) {
             return false;
         }
-        ufs_str_copy(joined, sizeof(joined), m->target);
-        pos = ufs_str_len(joined, sizeof(joined));
+        ufs_str_copy(joined, sizeof(vfs_userfs_join_tmp), m->target);
+        pos = ufs_str_len(joined, sizeof(vfs_userfs_join_tmp));
         if (h->rel_path[0] != '\0' && !(h->rel_path[0] == '/' && h->rel_path[1] == '\0')) {
             size_t rlen = ufs_str_len(h->rel_path, sizeof(h->rel_path));
 
-            if (pos + rlen + 2U >= sizeof(joined)) {
+            if (pos + rlen + 2U >= sizeof(vfs_userfs_join_tmp)) {
                 return false;
             }
             vfs_copy_bytes(joined + pos, h->rel_path, rlen);
@@ -489,12 +490,12 @@ static bool ufs_build_abs_path(
             || state->mounts[mid].kind != VFS_MOUNT_KIND_USERFS) {
             return false;
         }
-        ufs_str_copy(joined, sizeof(joined), state->mounts[mid].target);
-        pos = ufs_str_len(joined, sizeof(joined));
+        ufs_str_copy(joined, sizeof(vfs_userfs_join_tmp), state->mounts[mid].target);
+        pos = ufs_str_len(joined, sizeof(vfs_userfs_join_tmp));
         if (rel[0] != '\0' && !(rel[0] == '/' && rel[1] == '\0')) {
             size_t rlen = ufs_str_len(rel, 96U);
 
-            if (pos + rlen + 2U >= sizeof(joined)) {
+            if (pos + rlen + 2U >= sizeof(vfs_userfs_join_tmp)) {
                 return false;
             }
             vfs_copy_bytes(joined + pos, rel, rlen);
@@ -502,13 +503,13 @@ static bool ufs_build_abs_path(
             joined[pos] = '\0';
         }
     }
-    if (pos + 1U + ufs_str_len(raw_path, USERFS_PATH_MAX) + 1U >= sizeof(joined)) {
+    if (pos + 1U + ufs_str_len(raw_path, VFS_PATH_MAX) + 1U >= sizeof(vfs_userfs_join_tmp)) {
         return false;
     }
     if (pos == 0U || joined[pos - 1U] != '/') {
         joined[pos++] = '/';
     }
-    ufs_str_copy(joined + pos, sizeof(joined) - pos, raw_path);
+    ufs_str_copy(joined + pos, sizeof(vfs_userfs_join_tmp) - pos, raw_path);
     return ufs_canonicalize(joined, canon_out, cap);
 }
 
@@ -526,7 +527,7 @@ static bool ufs_match_mount(
     uint8_t ns_bit = (uint8_t)(UINT8_C(1) << caller_ns);
     size_t best_len = 0U;
     uint8_t best_mid = 0U;
-    size_t clen = ufs_str_len(canon_abs, USERFS_PATH_MAX);
+    size_t clen = ufs_str_len(canon_abs, VFS_PATH_MAX);
 
     if (vfs_process_is_chrooted(state, process_slot)) {
         return false;
@@ -578,11 +579,16 @@ static enum vfs_core_error ufs_reply_waiter_full(
     struct vfs_state *state,
     size_t slot,
     const struct vfs_result_action *act,
-    const struct vfs_io *io
+    const struct vfs_io *io,
+    struct vfs_result_action *sync_out
 )
 {
     state->processes[slot].waiter_kind = VFS_WAITER_NONE;
     vfs_zero_bytes(&state->waiters[slot], sizeof(state->waiters[slot]));
+    if (sync_out != NULL) {
+        vfs_copy_bytes(sync_out, act, sizeof(*sync_out));
+        return VFS_CORE_OK;
+    }
     if (io == NULL || io->reply_application == NULL) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -608,7 +614,7 @@ static enum vfs_core_error ufs_reply_simple(
     act.request_type = w.orig_msg_type;
     act.result = res;
     act.transferred_count = xfer;
-    return ufs_reply_waiter_full(state, slot, &act, io);
+    return ufs_reply_waiter_full(state, slot, &act, io, NULL);
 }
 
 static uint8_t ufs_classify_barrier(
@@ -641,6 +647,7 @@ static uint8_t ufs_classify_barrier(
     case USERFS_OP_SETATTR:
         return req->node_id != 0U ? UFS_BARRIER_NODE : UFS_BARRIER_MOUNT;
     case USERFS_OP_MKDIR:
+    case USERFS_OP_MKFIFO:
     case USERFS_OP_UNLINK:
     case USERFS_OP_RMDIR:
     case USERFS_OP_RENAME:
@@ -1047,6 +1054,16 @@ static enum vfs_core_error ufs_wake_driver_reader(
     return vfs_poll_wake(state, io);
 }
 
+static enum vfs_core_error ufs_complete_client_reply(
+    struct vfs_state *state,
+    uint8_t slot_id,
+    uint16_t txn_idx,
+    size_t wslot,
+    const struct userfs_resp *resp,
+    const struct vfs_io *io,
+    struct vfs_result_action *sync_out
+);
+
 static enum vfs_core_error ufs_submit_req(
     struct vfs_state *state,
     size_t process_slot,
@@ -1120,6 +1137,21 @@ static enum vfs_core_error ufs_submit_req(
     w->extra_arg = extra_arg;
     w->orig_msg_type = request->type;
     vfs_zero_bytes(action, sizeof(*action));
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
+    if (sl->builtin_kind != VFS_BUILTIN_FS_NONE) {
+        struct userfs_resp *sresp = vfs_builtin_fs_sync_resp_buf();
+        enum vfs_core_error cerr;
+
+        vfs_zero_bytes(sresp, sizeof(*sresp));
+        vfs_builtin_fs_dispatch(state, io, slot_id, &vfs_userfs_req_bufs[txn_idx], sresp);
+        ufs_mark_txn_dispatched(state, slot_id, txn_idx);
+        cerr = ufs_complete_client_reply(
+            state, slot_id, txn_idx, process_slot, sresp, io, action
+        );
+        ufs_slot_queue_unlink(state, slot_id, txn_idx);
+        return cerr;
+    }
+#endif
     return ufs_wake_driver_reader(state, slot_id, io);
 }
 
@@ -1165,6 +1197,7 @@ static bool ufs_find_slot_by_driver_of(const struct vfs_state *state, uint16_t o
 {
     for (uint8_t i = 0U; i < USERFS_SLOT_MAX; ++i) {
         if (state->userfs_slots[i].in_use != 0U
+            && state->userfs_slots[i].builtin_kind == VFS_BUILTIN_FS_NONE
             && state->userfs_slots[i].connected != 0U
             && state->userfs_slots[i].driver_open_file_ref == of_ref) {
             *slot_out = i;
@@ -1180,7 +1213,8 @@ static enum vfs_core_error ufs_complete_client_reply(
     uint16_t txn_idx,
     size_t wslot,
     const struct userfs_resp *resp,
-    const struct vfs_io *io
+    const struct vfs_io *io,
+    struct vfs_result_action *sync_out
 )
 {
     struct vfs_userfs_waiter w;
@@ -1195,7 +1229,7 @@ static enum vfs_core_error ufs_complete_client_reply(
     act.result = res;
 
     if (res != VFS_RESULT_OK) {
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     switch ((enum userfs_op)w.op) {
@@ -1210,11 +1244,11 @@ static enum vfs_core_error ufs_complete_client_reply(
 
             if (!vfs_mode_is_directory(resp->mode)) {
                 act.result = VFS_RESULT_NOT_DIRECTORY;
-                return ufs_reply_waiter_full(state, wslot, &act, io);
+                return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
             }
             if (!vfs_cred_check_permission(proc, resp->mode, resp->uid, resp->gid, VFS_X_OK, false)) {
                 act.result = VFS_RESULT_ACCESS;
-                return ufs_reply_waiter_full(state, wslot, &act, io);
+                return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
             }
             {
                 enum vfs_result cwd_res = ufs_set_proc_cwd(
@@ -1222,7 +1256,7 @@ static enum vfs_core_error ufs_complete_client_reply(
                 );
                 if (cwd_res != VFS_RESULT_OK) {
                     act.result = cwd_res;
-                    return ufs_reply_waiter_full(state, wslot, &act, io);
+                    return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
                 }
             }
             if (old_vnode != mroot_vnode) {
@@ -1233,7 +1267,7 @@ static enum vfs_core_error ufs_complete_client_reply(
                 proc->working_directory_vnode = mroot_vnode;
             }
             proc->cwd_mount_id = w.mount_id;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((w.sub_flags & USERFS_SUB_ACCESS) != 0U) {
             const struct vfs_process_record *proc = &state->processes[wslot];
@@ -1245,7 +1279,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             } else if (!vfs_cred_check_permission(proc, resp->mode, resp->uid, resp->gid, want, use_real)) {
                 act.result = VFS_RESULT_ACCESS;
             }
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         uint32_t st_mode = resp->mode & (RAMFS_MODE_TYPE_MASK | RAMFS_MODE_PERMISSIONS);
         uint32_t ftype = st_mode & RAMFS_MODE_TYPE_MASK;
@@ -1256,7 +1290,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         } else if (ftype == RAMFS_MODE_SYMLINK) {
             if (w.op == USERFS_OP_FSTAT) {
                 act.result = VFS_RESULT_IO;
-                return ufs_reply_waiter_full(state, wslot, &act, io);
+                return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
             }
             if (wire_size == 0U) {
                 wire_size = 1U;
@@ -1270,7 +1304,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         } else {
             /* Disallow unknown/zero/char/block modes that cannot satisfy VFS wire invariants. */
             act.result = VFS_RESULT_IO;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (w.op == USERFS_OP_FSTAT && w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
             const struct vfs_open_file *of = &state->open_files[w.open_file_ref - 1U];
@@ -1301,7 +1335,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             info.dev = (uint32_t)w.mount_id;
             if (ufs_copy(io, w.endpoint, w.grant, w.grant_offset, &info, sizeof(info), true) != VFS_CLIENT_OK) {
                 act.result = VFS_RESULT_GRANT;
-                return ufs_reply_waiter_full(state, wslot, &act, io);
+                return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
             }
         }
         act.mode = st_mode;
@@ -1309,7 +1343,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         act.position = ino;
         act.uid = resp->uid;
         act.gid = resp->gid;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_OPEN: {
@@ -1325,32 +1359,32 @@ static enum vfs_core_error ufs_complete_client_reply(
 
         if ((acc & VFS_ACCESS_DEFINED_MASK) == 0U) {
             act.result = VFS_RESULT_MALFORMED;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (ftype == RAMFS_MODE_SYMLINK) {
             act.result = VFS_RESULT_LOOP;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (ftype == VFS_MODE_SOCK) {
             act.result = VFS_RESULT_NO_DEVICE;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (ftype != RAMFS_MODE_REGULAR && ftype != RAMFS_MODE_DIRECTORY) {
             act.result = VFS_RESULT_IO;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((oflags & VFS_OPEN_DIRECTORY) != 0U && ftype != RAMFS_MODE_DIRECTORY) {
             act.result = VFS_RESULT_NOT_DIRECTORY;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((acc & VFS_ACCESS_WRITE) != 0U && ftype == RAMFS_MODE_DIRECTORY) {
             act.result = VFS_RESULT_IS_DIRECTORY;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((acc & VFS_ACCESS_EXEC) != 0U && ftype != RAMFS_MODE_DIRECTORY
             && vfs_mount_is_noexec(state, w.mount_id)) {
             act.result = VFS_RESULT_ACCESS;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((acc & VFS_ACCESS_READ) != 0U) perm_want |= VFS_R_OK;
         if ((acc & VFS_ACCESS_WRITE) != 0U) perm_want |= VFS_W_OK;
@@ -1358,24 +1392,24 @@ static enum vfs_core_error ufs_complete_client_reply(
         if (!created && perm_want != 0U
             && !vfs_cred_check_permission(proc, omode, resp->uid, resp->gid, perm_want, false)) {
             act.result = VFS_RESULT_ACCESS;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (ftype == RAMFS_MODE_DIRECTORY
             && ufs_str_len(vfs_userfs_req_bufs[txn_idx].path, USERFS_PATH_MAX)
                 >= sizeof(state->userfs_handles[0].rel_path)) {
             act.result = VFS_RESULT_RANGE;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((oflags & VFS_OPEN_TRUNC) != 0U && ftype == RAMFS_MODE_REGULAR) {
             ufs_sync_node_size(state, w.mount_id, resp->node_id, clamped_size);
         }
         if (!ufs_find_free_fd_and_open_file(state, wslot, &fd, &of_slot)) {
             act.result = VFS_RESULT_NO_SPACE;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (!ufs_alloc_handle(state, &h_slot)) {
             act.result = VFS_RESULT_NO_SPACE;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         {
             struct vfs_userfs_handle *h = &state->userfs_handles[h_slot];
@@ -1408,7 +1442,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         proc->descriptor_flags[fd] = vfs_open_flags_to_fd_flags(oflags);
         act.descriptor = (uint32_t)fd;
         act.mode = omode;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_READ: {
@@ -1416,12 +1450,12 @@ static enum vfs_core_error ufs_complete_client_reply(
 
         if (n > USERFS_DATA_MAX || n > w.count) {
             act.result = VFS_RESULT_IO;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (n > 0U && ufs_copy(io, w.endpoint, w.grant, w.grant_offset,
                                (void *)(uintptr_t)resp->data, (size_t)n, true) != VFS_CLIENT_OK) {
             act.result = VFS_RESULT_GRANT;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if ((w.sub_flags & USERFS_SUB_POSITIONAL) == 0U
             && w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
@@ -1434,7 +1468,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             }
         }
         act.transferred_count = (uint64_t)n;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_WRITE: {
@@ -1469,7 +1503,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             }
         }
         act.transferred_count = (uint64_t)n;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_GETDENTS: {
@@ -1481,7 +1515,7 @@ static enum vfs_core_error ufs_complete_client_reply(
 
         if (resp->length > USERFS_DATA_MAX || (resp->length % sizeof(struct userfs_dirent)) != 0U) {
             act.result = VFS_RESULT_IO;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         n_ent = (size_t)resp->length / sizeof(struct userfs_dirent);
         if (w.open_file_ref >= 1U && w.open_file_ref <= VFS_OPEN_FILE_CAPACITY) {
@@ -1505,7 +1539,7 @@ static enum vfs_core_error ufs_complete_client_reply(
                 if (reclen > max_bytes - written) {
                     if (written == 0U) {
                         act.result = VFS_RESULT_RANGE;
-                        return ufs_reply_waiter_full(state, wslot, &act, io);
+                        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
                     }
                     break;
                 }
@@ -1529,7 +1563,7 @@ static enum vfs_core_error ufs_complete_client_reply(
             if (ufs_copy(io, w.endpoint, w.grant, w.grant_offset + written, rec, reclen, true)
                 != VFS_CLIENT_OK) {
                 act.result = VFS_RESULT_GRANT;
-                return ufs_reply_waiter_full(state, wslot, &act, io);
+                return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
             }
             written += reclen;
             last_cursor = (uint64_t)de.next_cursor;
@@ -1545,7 +1579,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         }
         act.transferred_count = (uint64_t)written;
         act.position = last_cursor;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_READLINK: {
@@ -1553,7 +1587,7 @@ static enum vfs_core_error ufs_complete_client_reply(
 
         if (n == 0U || n > USERFS_DATA_MAX) {
             act.result = VFS_RESULT_IO;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (n > VFS_SYMLINK_MAX) {
             n = VFS_SYMLINK_MAX;
@@ -1563,15 +1597,15 @@ static enum vfs_core_error ufs_complete_client_reply(
         }
         if (n == 0U) {
             act.result = VFS_RESULT_MALFORMED;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         if (ufs_copy(io, w.endpoint, w.grant, w.grant_offset,
                      (void *)(uintptr_t)resp->data, (size_t)n, true) != VFS_CLIENT_OK) {
             act.result = VFS_RESULT_GRANT;
-            return ufs_reply_waiter_full(state, wslot, &act, io);
+            return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
         }
         act.transferred_count = (uint64_t)n;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_STATVFS: {
@@ -1594,7 +1628,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         } else {
             act.transferred_count = sizeof(sv);
         }
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_TRUNCATE: {
@@ -1613,7 +1647,7 @@ static enum vfs_core_error ufs_complete_client_reply(
         } else if (resp->node_id != 0U) {
             ufs_sync_node_size(state, w.mount_id, resp->node_id, clamped_sz);
         }
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 
     case USERFS_OP_SETATTR:
@@ -1631,23 +1665,24 @@ static enum vfs_core_error ufs_complete_client_reply(
                 state->userfs_handles[of->special].gid = resp->gid;
             }
         }
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
 
     case USERFS_OP_MKDIR:
+    case USERFS_OP_MKFIFO:
     case USERFS_OP_UNLINK:
     case USERFS_OP_RMDIR:
     case USERFS_OP_RENAME:
     case USERFS_OP_SYMLINK:
     case USERFS_OP_LINK:
     case USERFS_OP_FSYNC:
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
 
     case USERFS_OP_NONE:
     case USERFS_DRV_OP_REGISTER:
     case USERFS_DRV_OP_DETACH_LU:
     default:
         act.result = VFS_RESULT_IO;
-        return ufs_reply_waiter_full(state, wslot, &act, io);
+        return ufs_reply_waiter_full(state, wslot, &act, io, sync_out);
     }
 }
 
@@ -1860,7 +1895,7 @@ enum vfs_core_error vfs_userfs_driver_transfer(
                             && state->waiters[wslot].userfs.req_id == resp->req_id
                             && (state->waiters[wslot].userfs.sub_flags & USERFS_SUB_DRIVER_RD) == 0U) {
                             completed = true;
-                            if (ufs_complete_client_reply(state, slot_id, found, wslot, resp, io)
+                            if (ufs_complete_client_reply(state, slot_id, found, wslot, resp, io, NULL)
                                 != VFS_CORE_OK) {
                                 ufs_slot_queue_unlink(state, slot_id, found);
                                 return VFS_CORE_ERROR_INVARIANT;
@@ -1908,7 +1943,7 @@ bool vfs_userfs_find_registered_for_mount(
     for (uint8_t i = 0U; i < USERFS_SLOT_MAX; ++i) {
         const struct vfs_userfs_slot *sl = &state->userfs_slots[i];
 
-        if (sl->in_use != 0U && sl->connected != 0U && sl->mount_id == 0U
+        if (sl->in_use != 0U && sl->connected != 0U && sl->mount_id == 0U && sl->builtin_kind == VFS_BUILTIN_FS_NONE
             && ufs_str_eq(sl->fs_type, fstype) && ufs_str_eq(sl->tag, source)) {
             *slot_out = i;
             if (readonly_out != NULL) {
@@ -1943,6 +1978,13 @@ enum vfs_core_error vfs_userfs_unbind_mount(
     }
     state->userfs_mount_mask &= (uint8_t)~(UINT8_C(1) << slot_id);
     sl->mount_id = 0U;
+#if MICROS_VFS_BUILTIN_SECONDARY_FS
+    if (sl->builtin_kind != VFS_BUILTIN_FS_NONE) {
+        vfs_builtin_fs_unmount(state, io, slot_id);
+        vfs_zero_bytes(sl, sizeof(*sl));
+        return VFS_CORE_OK;
+    }
+#endif
     if (sl->connected == 0U) {
         vfs_zero_bytes(sl, sizeof(*sl));
     }
@@ -2166,17 +2208,59 @@ bool vfs_userfs_state_names_process(const struct vfs_state *state, endpoint_t ep
     return false;
 }
 
-/* --- Sandbox unveil check on USERFS mountpoint --- */
+bool vfs_userfs_canonicalize_for_unveil(
+    const struct vfs_state *state,
+    size_t process_slot,
+    const uint8_t *raw_path,
+    uint32_t raw_len,
+    char *out,
+    size_t cap,
+    size_t *out_len
+)
+{
+    uint8_t mid = 0U;
+    uint8_t slot_id = 0U;
+    char raw_cstr[USERFS_PATH_MAX];
+    char rel_dummy[USERFS_PATH_MAX];
+    size_t clen;
+
+    if (state->userfs_mount_mask == 0U || raw_path == NULL || raw_len == 0U) {
+        return false;
+    }
+    clen = (size_t)raw_len;
+    if (raw_path[clen - 1U] == 0U) {
+        --clen;
+    }
+    if (clen == 0U || clen >= sizeof(raw_cstr)) {
+        return false;
+    }
+    vfs_copy_bytes(raw_cstr, raw_path, clen);
+    raw_cstr[clen] = '\0';
+    if (!ufs_build_abs_path(state, process_slot, false, 0U, raw_cstr, out, cap)) {
+        return false;
+    }
+    if (!ufs_match_mount(state, process_slot, out, &mid, &slot_id, rel_dummy, sizeof(rel_dummy))) {
+        return false;
+    }
+    if (out_len != NULL) {
+        *out_len = ufs_str_len(out, cap);
+    }
+    return true;
+}
+
+/* --- Sandbox unveil check on USERFS canonical path / mountpoint --- */
 static enum vfs_core_error ufs_check_unveil(
     struct vfs_state *state,
     size_t process_slot,
     uint8_t mount_id,
+    const char *canon_path,
     uint8_t required_perms,
     const struct vfs_io *io,
     enum vfs_result *result_out
 )
 {
     const struct vfs_mount *m = &state->mounts[mount_id];
+    uint8_t eff_req = (uint8_t)(required_perms | state->active_unveil_req);
 
     if ((state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
         && (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U
@@ -2184,10 +2268,21 @@ static enum vfs_core_error ufs_check_unveil(
         *result_out = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
         return VFS_CORE_OK;
     }
+    if ((state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
+        && vfs_sandbox_unveil_is_active(state, process_slot)
+        && canon_path != NULL) {
+        uint8_t vperms = 0U;
+        size_t clen = ufs_str_len(canon_path, VFS_PATH_MAX);
+
+        if (vfs_sandbox_lookup_virtual_prefix(state, process_slot, canon_path, clen, &vperms)) {
+            *result_out = (vperms & eff_req) == eff_req ? VFS_RESULT_OK : VFS_RESULT_ACCESS;
+            return VFS_CORE_OK;
+        }
+    }
     return vfs_namespace_check_unveil_node(
         state, process_slot, mount_id, m->root_node, true,
         false, mount_id, m->root_node, NULL, 0U,
-        (uint8_t)(required_perms | state->active_unveil_req), true, io, result_out
+        eff_req, true, io, result_out
     );
 }
 
@@ -2749,6 +2844,7 @@ bool vfs_userfs_try_handle_request(
     case VFS_MESSAGE_STAT:
     case VFS_MESSAGE_ACCESS:
     case VFS_MESSAGE_MKDIR:
+    case VFS_MESSAGE_MKFIFO:
     case VFS_MESSAGE_UNLINK:
     case VFS_MESSAGE_RMDIR:
     case VFS_MESSAGE_READLINK:
@@ -2850,6 +2946,11 @@ bool vfs_userfs_try_handle_request(
             is_mut = true;
             uv_req = SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE;
             ureq.mode = (request->mode & VFS_MODE_PERMISSIONS) & ~proc->umask;
+        } else if (request->type == VFS_MESSAGE_MKFIFO) {
+            op = USERFS_OP_MKFIFO;
+            is_mut = true;
+            uv_req = SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE;
+            ureq.mode = (request->mode & VFS_MODE_PERMISSIONS) & ~proc->umask;
         } else if (request->type == VFS_MESSAGE_UNLINK) {
             op = USERFS_OP_UNLINK;
             is_mut = true;
@@ -2921,7 +3022,7 @@ bool vfs_userfs_try_handle_request(
 
         {
             enum vfs_result ures = VFS_RESULT_OK;
-            enum vfs_core_error uerr = ufs_check_unveil(state, process_slot, mid, uv_req, io, &ures);
+            enum vfs_core_error uerr = ufs_check_unveil(state, process_slot, mid, vfs_userfs_canon_tmp0, uv_req, io, &ures);
 
             if (uerr != VFS_CORE_OK) {
                 *err_out = uerr;
@@ -2973,7 +3074,7 @@ bool vfs_userfs_try_handle_request(
         }
         {
             enum vfs_result ures = VFS_RESULT_OK;
-            enum vfs_core_error uerr = ufs_check_unveil(state, process_slot, mid,
+            enum vfs_core_error uerr = ufs_check_unveil(state, process_slot, mid, vfs_userfs_canon_tmp0,
                                                         SANDBOX_UNVEIL_WRITE, io, &ures);
             if (uerr != VFS_CORE_OK || ures != VFS_RESULT_OK) {
                 if (uerr == VFS_CORE_OK) {
@@ -3044,7 +3145,8 @@ bool vfs_userfs_try_handle_request(
         {
             enum vfs_result ures = VFS_RESULT_OK;
             enum vfs_core_error uerr = ufs_check_unveil(
-                state, process_slot, mid, SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
+                state, process_slot, mid, vfs_userfs_canon_tmp0,
+                SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
             );
             if (uerr != VFS_CORE_OK || ures != VFS_RESULT_OK) {
                 if (uerr == VFS_CORE_OK) {
@@ -3106,7 +3208,8 @@ bool vfs_userfs_try_handle_request(
         {
             enum vfs_result ures = VFS_RESULT_OK;
             enum vfs_core_error uerr = ufs_check_unveil(
-                state, process_slot, mid, SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
+                state, process_slot, mid, vfs_userfs_canon_tmp0,
+                SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
             );
             if (uerr != VFS_CORE_OK || ures != VFS_RESULT_OK) {
                 if (uerr == VFS_CORE_OK) {

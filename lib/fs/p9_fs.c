@@ -1217,7 +1217,11 @@ void p9_fs_handle_request(
             return;
         }
         if (!p9f_canonicalize_mode(ga.mode, &mode)) {
-            resp->status = USERFS_ERR_IO;
+            resp->status = USERFS_ERR_NOSYS;
+            return;
+        }
+        if ((mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_SYMLINK && ga.size > 255U) {
+            resp->status = USERFS_ERR_RANGE;
             return;
         }
         p9f_fill_stat_from_getattr(resp, p9f_qid_to_nid(ga.qid.path), &ga, mode);

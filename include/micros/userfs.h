@@ -29,10 +29,10 @@ enum {
     USERFS_TXN_NONE = 0xffffU,
     USERFS_TYPE_MAX = 16U,
     USERFS_TAG_MAX = 32U,
-    USERFS_PATH_MAX = 256U,
+    USERFS_PATH_MAX = 264U,
     USERFS_DATA_MAX = 2048U,
-    USERFS_DIRENT_NAME_MAX = 108U,
-    USERFS_DIRENT_SIZE = 128U,
+    USERFS_DIRENT_NAME_MAX = 256U,
+    USERFS_DIRENT_SIZE = 280U,
 };
 
 enum userfs_op {
@@ -117,7 +117,7 @@ struct userfs_dirent {
     char name[USERFS_DIRENT_NAME_MAX];
 };
 
-_Static_assert(sizeof(struct userfs_dirent) == USERFS_DIRENT_SIZE, "userfs_dirent is 128 B");
+_Static_assert(sizeof(struct userfs_dirent) == USERFS_DIRENT_SIZE, "userfs_dirent is 280 B");
 
 struct userfs_req {
     uint32_t magic;

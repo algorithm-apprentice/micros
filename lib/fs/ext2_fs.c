@@ -1320,6 +1320,7 @@ bool ext2_fs_mount(
     if (!e2_rd_inode(fs, io, EXT2_ROOT_INO, &fs->ino0) || !e2_is_dir(&fs->ino0)) {
         return false;
     }
+    fs->had_error = (fs->sb.state & EXT2_ERROR_FS) != 0U;
     if (!fs->readonly && io->write_bytes != NULL) {
         fs->sb.state &= (uint16_t)~EXT2_VALID_FS;
         if (fs->sb.mnt_count < UINT16_MAX) {
@@ -1739,7 +1740,7 @@ void ext2_fs_handle_request(
                     resp->status = USERFS_ERR_IO;
                     return;
                 }
-                if (e_ino != 0U && nlen > 0U && nlen < USERFS_DIRENT_NAME_MAX
+                if (e_ino != 0U && nlen > 0U && (size_t)nlen < USERFS_DIRENT_NAME_MAX
                     && 8U + (uint32_t)nlen <= (uint32_t)rec_len) {
                     struct userfs_dirent de;
 

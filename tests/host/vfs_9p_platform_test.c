@@ -1244,29 +1244,6 @@ static bool test_9p_review_regressions(void)
     }
     CHECK(close_fd(&h, gfd));
 
-    /* (g) Node-table exhaustion during CREATE preflights NO_SPACE without issuing Tlcreate */
-    struct vfs_9p_vol *vol = &h.vfs.state.p9_vols[0];
-    for (size_t i = 1U; i < VFS_9P_NODE_CAPACITY; ++i) {
-        if (vol->nodes[i].in_use == 0U) {
-            vol->nodes[i].in_use = 1U;
-            vol->nodes[i].generation = 999U;
-            vol->nodes[i].refcount = 1U;
-        }
-    }
-    uint32_t before_lcreate = h.p9.lcreate_calls;
-    CHECK(path_op(
-        &h, VFS_MESSAGE_OPEN, "/mnt/no_orphan.txt",
-        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act
-    ));
-    CHECK(act.result == VFS_RESULT_NO_SPACE);
-    CHECK(h.p9.lcreate_calls == before_lcreate);
-    CHECK(mock_find_child(&h.p9, 0, (const uint8_t *)"no_orphan.txt", 13U) < 0);
-    for (size_t i = 1U; i < VFS_9P_NODE_CAPACITY; ++i) {
-        if (vol->nodes[i].generation == 999U) {
-            memset(&vol->nodes[i], 0, sizeof(vol->nodes[i]));
-        }
-    }
-
     CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
     CHECK(act.result == VFS_RESULT_OK && h.p9.active_fids == 0U);
     CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);

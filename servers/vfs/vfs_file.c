@@ -216,11 +216,6 @@ static bool read_file_page(
         return response.failure != VFS_RESULT_OK;
     }
     *result = VM_FILE_OK;
-    if (vfs_node_is_9p(state, node->node)) {
-        return response.count <= count && response.position == offset + response.count
-            && response.file_size <= vfs_node_file_size_limit(state, node->node)
-            && response.node == 0 && response.mode == 0 && response.failure == VFS_RESULT_OK;
-    }
     return response.count == count && response.position == offset + count && response.file_size == node->size
         && response.node == 0 && response.mode == 0 && response.failure == VFS_RESULT_OK;
 }
