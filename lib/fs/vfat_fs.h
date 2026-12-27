@@ -60,4 +60,15 @@ void vfat_fs_handle_request(
     struct userfs_resp *resp
 );
 
+bool vfat_fs_set_readonly(
+    struct vfat_fs_state *fs,
+    const struct vfat_fs_io *io,
+    bool readonly
+);
+
+bool vfat_fs_unmount(
+    struct vfat_fs_state *fs,
+    const struct vfat_fs_io *io
+);
+
 #endif

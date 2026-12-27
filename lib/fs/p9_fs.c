@@ -1135,6 +1135,18 @@ uint64_t p9_fs_root_node_id(const struct p9_fs_state *fs)
     return fs->nodes[0].node_id;
 }
 
+bool p9_fs_set_readonly(
+    struct p9_fs_state *fs,
+    bool readonly
+)
+{
+    if (fs == NULL || !fs->initialized) {
+        return false;
+    }
+    fs->readonly = readonly;
+    return true;
+}
+
 void p9_fs_unmount(
     struct p9_fs_state *fs,
     const struct p9_fs_io *io

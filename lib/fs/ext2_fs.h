@@ -25,6 +25,7 @@ struct ext2_fs_io {
 struct ext2_fs_state {
     bool initialized;
     bool readonly;
+    bool had_error;
     uint64_t image_bytes;
     struct ext2_super sb;
     uint8_t sb_raw[EXT2_SUPER_SIZE];
@@ -49,6 +50,17 @@ void ext2_fs_handle_request(
     const struct ext2_fs_io *io,
     const struct userfs_req *req,
     struct userfs_resp *resp
+);
+
+bool ext2_fs_set_readonly(
+    struct ext2_fs_state *fs,
+    const struct ext2_fs_io *io,
+    bool readonly
+);
+
+bool ext2_fs_unmount(
+    struct ext2_fs_state *fs,
+    const struct ext2_fs_io *io
 );
 
 #endif

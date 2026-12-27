@@ -59,6 +59,7 @@ enum userfs_op {
     USERFS_OP_STATVFS = 24U,   /* -> statvfs fields */
     USERFS_OP_FSYNC = 25U,     /* node_id -> status */
     USERFS_OP_FSTAT = 26U,     /* node_id -> stat fields */
+    USERFS_OP_MKFIFO = 27U,    /* path, mode, uid, gid -> node_id + stat */
 };
 
 /* Standard negative errno status codes in struct userfs_resp.status */

@@ -82,6 +82,11 @@ bool p9_fs_mount(
 
 uint64_t p9_fs_root_node_id(const struct p9_fs_state *fs);
 
+bool p9_fs_set_readonly(
+    struct p9_fs_state *fs,
+    bool readonly
+);
+
 void p9_fs_unmount(
     struct p9_fs_state *fs,
     const struct p9_fs_io *io
