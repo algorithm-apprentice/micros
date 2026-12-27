@@ -13,10 +13,11 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 21 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
-(Phases S0-S4c across `kernel/` and `servers/`) are **complete** and verified
-by `118` host ASan/UBSan CTests (`112` fast + `6` slow), `tools/check_docs.py`
-(`268` ADRs), `tools/check_posix_conformance.py` (`30` pure-POSIX targets),
+Milestones 0 through 28 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phases S0-S4c across `kernel/` and `servers/`) and Phase P0 of
+[ADR-0280](adr/0280-occams-razor-simplification-program.md) are **complete**
+and verified by `127` host ASan/UBSan CTests, `tools/check_docs.py` (`280`
+ADRs), `tools/check_posix_conformance.py` (`26` pure-POSIX targets),
 hosted Ubuntu 24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across
 `virt` and `sifive_u` from the single-hart v0.1 shell baseline
 (`test-qemu-shell`, `test-qemu-shell-sifive-u`) through multi-GiB SMP and flat
