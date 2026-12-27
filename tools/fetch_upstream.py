@@ -20,15 +20,6 @@ import zipfile
 
 
 @dataclass(frozen=True)
-class SubmodulePackage:
-    name: str
-    version: str
-    license_name: str
-    rel_path: str
-    manifest_rel_path: str
-
-
-@dataclass(frozen=True)
 class ArchivePackage:
     name: str
     version: str
@@ -50,7 +41,7 @@ class GitSparsePackage:
     sparse_paths: tuple[str, ...]
 
 
-PackageSpec = SubmodulePackage | ArchivePackage | GitSparsePackage
+PackageSpec = ArchivePackage | GitSparsePackage
 
 
 def sha256_file(path: Path) -> str:
@@ -71,15 +62,7 @@ def parse_manifest(manifest_path: Path) -> dict[str, PackageSpec]:
     specs: dict[str, PackageSpec] = {}
     for name, entry in data["packages"].items():
         kind = entry.get("kind")
-        if kind == "submodule":
-            specs[name] = SubmodulePackage(
-                name=name,
-                version=str(entry["version"]),
-                license_name=str(entry["license"]),
-                rel_path=str(entry["path"]),
-                manifest_rel_path=str(entry["manifest"]),
-            )
-        elif kind == "archive":
+        if kind == "archive":
             urls = tuple(str(u) for u in entry["urls"])
             if not urls:
                 raise ValueError(f"package {name!r} has empty urls list")
@@ -134,39 +117,6 @@ def parse_manifest(manifest_path: Path) -> dict[str, PackageSpec]:
         else:
             raise ValueError(f"unsupported package kind {kind!r} for {name!r}")
     return specs
-
-
-def verify_submodule_package(repo_root: Path, pkg: SubmodulePackage) -> Path:
-    src_dir = (repo_root / pkg.rel_path).resolve()
-    manifest_file = (repo_root / pkg.manifest_rel_path).resolve()
-    if not src_dir.is_dir():
-        raise FileNotFoundError(
-            f"submodule directory missing for {pkg.name}: {src_dir} "
-            "(run 'git submodule update --init --recursive')"
-        )
-    if not manifest_file.is_file():
-        raise FileNotFoundError(f"checksum manifest missing for {pkg.name}: {manifest_file}")
-
-    checked = 0
-    for raw_line in manifest_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        parts = line.split()
-        if len(parts) == 2 and len(parts[0]) == 64 and all(c in "0123456789abcdef" for c in parts[0]):
-            expected, fname = parts
-            cand = src_dir / fname
-            if not cand.is_file() and (src_dir / "test" / fname).is_file():
-                cand = src_dir / "test" / fname
-            if not cand.is_file():
-                raise FileNotFoundError(f"manifest file missing in {src_dir}: {fname}")
-            actual = sha256_file(cand)
-            if actual != expected:
-                raise ValueError(
-                    f"SHA-256 mismatch for {pkg.name}/{fname}: expected {expected}, got {actual}"
-                )
-            checked += 1
-    if checked == 0:
-        raise ValueError(f"no SHA-256 entries found in {manifest_file}")
-    return src_dir
 
 
 def _clean_tls_env() -> dict[str, str]:
@@ -430,8 +380,6 @@ def ensure_package(
     if package_name not in specs:
         raise KeyError(f"unknown upstream package {package_name!r}; known: {sorted(specs)}")
     spec = specs[package_name]
-    if isinstance(spec, SubmodulePackage):
-        return verify_submodule_package(repo_root, spec)
     if isinstance(spec, GitSparsePackage):
         return fetch_git_sparse_package(spec, cache_dir, extract_root)
     return fetch_archive_package(spec, cache_dir, extract_root)

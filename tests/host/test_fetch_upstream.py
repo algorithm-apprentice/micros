@@ -19,7 +19,7 @@ from tools import fetch_upstream
 
 
 class FetchUpstreamTest(unittest.TestCase):
-    def test_parse_repo_manifest_and_verify_zlib_submodule(self) -> None:
+    def test_parse_repo_manifest_packages(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent.parent
         manifest = repo_root / "ports" / "upstream.json"
         specs = fetch_upstream.parse_manifest(manifest)
@@ -28,14 +28,12 @@ class FetchUpstreamTest(unittest.TestCase):
         self.assertIn("sqlite", specs)
         self.assertIn("bmake", specs)
         self.assertIn("netbsd", specs)
-        zlib_path = fetch_upstream.ensure_package(
-            repo_root,
-            manifest,
-            "zlib",
-            repo_root / "build",
-            repo_root / "build",
-        )
-        self.assertTrue((zlib_path / "zlib.h").is_file())
+        zlib_spec = specs["zlib"]
+        self.assertIsInstance(zlib_spec, fetch_upstream.ArchivePackage)
+        self.assertEqual(zlib_spec.version, "1.3.1")
+        self.assertEqual(zlib_spec.archive_format, "tar.gz")
+        self.assertEqual(zlib_spec.top_dir, "zlib-1.3.1")
+        self.assertEqual(len(zlib_spec.sha256), 64)
 
     def test_cached_archive_extracts_and_rejects_bad_digest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

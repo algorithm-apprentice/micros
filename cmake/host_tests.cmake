@@ -2206,25 +2206,46 @@ add_executable(
     lib/fs/memfs.c
     tests/host/memfs_test.c
 )
+set(MICROS_HOST_ZLIB_CACHE_DIR "${CMAKE_BINARY_DIR}/../upstream-cache")
+set(MICROS_HOST_ZLIB_EXTRACT_DIR "${CMAKE_BINARY_DIR}/upstream-src")
+execute_process(
+    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_upstream.py"
+        --repo-root "${CMAKE_CURRENT_SOURCE_DIR}"
+        --cache-dir "${MICROS_HOST_ZLIB_CACHE_DIR}"
+        --extract-dir "${MICROS_HOST_ZLIB_EXTRACT_DIR}"
+        --package zlib
+    RESULT_VARIABLE MICROS_HOST_ZLIB_FETCH_RC
+    OUTPUT_VARIABLE MICROS_HOST_ZLIB_FETCH_OUT
+    ERROR_VARIABLE MICROS_HOST_ZLIB_FETCH_ERR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(NOT MICROS_HOST_ZLIB_FETCH_RC EQUAL 0)
+    message(FATAL_ERROR "Failed to fetch upstream zlib via tools/fetch_upstream.py: ${MICROS_HOST_ZLIB_FETCH_ERR}")
+endif()
+string(REGEX REPLACE "^zlib=" "" MICROS_HOST_ZLIB_SRC_DIR "${MICROS_HOST_ZLIB_FETCH_OUT}")
+if(NOT EXISTS "${MICROS_HOST_ZLIB_SRC_DIR}/zlib.h")
+    message(FATAL_ERROR "Fetched upstream zlib missing zlib.h at: ${MICROS_HOST_ZLIB_SRC_DIR}")
+endif()
 add_library(
     micros_host_zlib STATIC
-    third_party/zlib/adler32.c
-    third_party/zlib/compress.c
-    third_party/zlib/crc32.c
-    third_party/zlib/deflate.c
-    third_party/zlib/gzclose.c
-    third_party/zlib/gzlib.c
-    third_party/zlib/gzread.c
-    third_party/zlib/gzwrite.c
-    third_party/zlib/infback.c
-    third_party/zlib/inffast.c
-    third_party/zlib/inflate.c
-    third_party/zlib/inftrees.c
-    third_party/zlib/trees.c
-    third_party/zlib/uncompr.c
-    third_party/zlib/zutil.c
+    "${MICROS_HOST_ZLIB_SRC_DIR}/adler32.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/compress.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/crc32.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/deflate.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/gzclose.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/gzlib.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/gzread.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/gzwrite.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/infback.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/inffast.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/inflate.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/inftrees.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/trees.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/uncompr.c"
+    "${MICROS_HOST_ZLIB_SRC_DIR}/zutil.c"
 )
-target_include_directories(micros_host_zlib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib")
+target_include_directories(micros_host_zlib PUBLIC "${MICROS_HOST_ZLIB_SRC_DIR}")
 target_compile_definitions(micros_host_zlib PRIVATE Z_HAVE_UNISTD_H)
 if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(micros_host_zlib PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
