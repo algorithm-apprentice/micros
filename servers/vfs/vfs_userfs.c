@@ -520,7 +520,8 @@ static bool ufs_match_mount(
     uint8_t *mount_id_out,
     uint8_t *slot_id_out,
     char *rel_out,
-    size_t rel_cap
+    size_t rel_cap,
+    bool *too_long_out
 )
 {
     uint8_t caller_ns = state->container[process_slot].mnt_ns;
@@ -566,9 +567,21 @@ static bool ufs_match_mount(
     }
     *mount_id_out = best_mid;
     *slot_id_out = state->mounts[best_mid].tmpfs_slot;
+    if (too_long_out != NULL) {
+        *too_long_out = false;
+    }
     if (clen == best_len) {
         ufs_str_copy(rel_out, rel_cap, "/");
     } else {
+        if (clen - best_len >= rel_cap) {
+            if (too_long_out != NULL) {
+                *too_long_out = true;
+            }
+            if (rel_cap > 0U) {
+                rel_out[0] = '\0';
+            }
+            return true;
+        }
         ufs_str_copy(rel_out, rel_cap, canon_abs + best_len);
     }
     return true;
@@ -2220,8 +2233,7 @@ bool vfs_userfs_canonicalize_for_unveil(
 {
     uint8_t mid = 0U;
     uint8_t slot_id = 0U;
-    char raw_cstr[USERFS_PATH_MAX];
-    char rel_dummy[USERFS_PATH_MAX];
+    bool too_long = false;
     size_t clen;
 
     if (state->userfs_mount_mask == 0U || raw_path == NULL || raw_len == 0U) {
@@ -2231,15 +2243,23 @@ bool vfs_userfs_canonicalize_for_unveil(
     if (raw_path[clen - 1U] == 0U) {
         --clen;
     }
-    if (clen == 0U || clen >= sizeof(raw_cstr)) {
+    if (clen == 0U || clen >= sizeof(vfs_userfs_path_tmp0)) {
         return false;
     }
-    vfs_copy_bytes(raw_cstr, raw_path, clen);
-    raw_cstr[clen] = '\0';
-    if (!ufs_build_abs_path(state, process_slot, false, 0U, raw_cstr, out, cap)) {
+    for (size_t i = 0U; i < clen; ++i) {
+        if (raw_path[i] == 0U) {
+            return false;
+        }
+    }
+    vfs_copy_bytes(vfs_userfs_path_tmp0, raw_path, clen);
+    vfs_userfs_path_tmp0[clen] = '\0';
+    if (!ufs_build_abs_path(state, process_slot, false, 0U, vfs_userfs_path_tmp0, out, cap)) {
         return false;
     }
-    if (!ufs_match_mount(state, process_slot, out, &mid, &slot_id, rel_dummy, sizeof(rel_dummy))) {
+    if (!ufs_match_mount(
+            state, process_slot, out, &mid, &slot_id,
+            vfs_userfs_path_tmp1, sizeof(vfs_userfs_path_tmp1), &too_long
+        ) || too_long) {
         return false;
     }
     if (out_len != NULL) {
@@ -2263,8 +2283,8 @@ static enum vfs_core_error ufs_check_unveil(
     uint8_t eff_req = (uint8_t)(required_perms | state->active_unveil_req);
 
     if ((state->active_sandbox_flags & VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
-        && (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U
-        && (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_TMPPATH) == 0U) {
+        && ((state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U
+            || (state->active_sandbox_flags & VFS_ACTIVE_SB_REQUIRE_TMPPATH) != 0U)) {
         *result_out = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
         return VFS_CORE_OK;
     }
@@ -2869,9 +2889,18 @@ bool vfs_userfs_try_handle_request(
                                 sizeof(vfs_userfs_canon_tmp0))) {
             return false;
         }
-        if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
-                             &mid, &slot_id, ureq.path, sizeof(ureq.path))) {
-            return false;
+        {
+            bool rel_too_long = false;
+
+            if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
+                                 &mid, &slot_id, ureq.path, sizeof(ureq.path), &rel_too_long)) {
+                return false;
+            }
+            if (rel_too_long) {
+                vfs_prepare_result(request, VFS_RESULT_RANGE, action);
+                *err_out = VFS_CORE_OK;
+                return true;
+            }
         }
         /* Matched an active USERFS mount! Enforce sandbox unveil & mount flags centrally. */
         if (request->type == VFS_MESSAGE_OPEN) {
@@ -3068,9 +3097,18 @@ bool vfs_userfs_try_handle_request(
                                 sizeof(vfs_userfs_canon_tmp0))) {
             return false;
         }
-        if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
-                             &mid, &slot_id, ureq.path, sizeof(ureq.path))) {
-            return false;
+        {
+            bool rel_too_long = false;
+
+            if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
+                                 &mid, &slot_id, ureq.path, sizeof(ureq.path), &rel_too_long)) {
+                return false;
+            }
+            if (rel_too_long) {
+                vfs_prepare_result(request, VFS_RESULT_RANGE, action);
+                *err_out = VFS_CORE_OK;
+                return true;
+            }
         }
         {
             enum vfs_result ures = VFS_RESULT_OK;
@@ -3138,9 +3176,18 @@ bool vfs_userfs_try_handle_request(
                                 sizeof(vfs_userfs_canon_tmp0))) {
             return false;
         }
-        if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
-                             &mid, &slot_id, ureq.path, sizeof(ureq.path))) {
-            return false;
+        {
+            bool rel_too_long = false;
+
+            if (!ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
+                                 &mid, &slot_id, ureq.path, sizeof(ureq.path), &rel_too_long)) {
+                return false;
+            }
+            if (rel_too_long) {
+                vfs_prepare_result(request, VFS_RESULT_RANGE, action);
+                *err_out = VFS_CORE_OK;
+                return true;
+            }
         }
         {
             enum vfs_result ures = VFS_RESULT_OK;
@@ -3158,6 +3205,11 @@ bool vfs_userfs_try_handle_request(
         }
         if (vfs_mount_is_readonly(state, mid)) {
             vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
+            *err_out = VFS_CORE_OK;
+            return true;
+        }
+        if (ufs_str_len(vfs_userfs_path_tmp1, sizeof(vfs_userfs_path_tmp1)) >= sizeof(ureq.path2)) {
+            vfs_prepare_result(request, VFS_RESULT_RANGE, action);
             *err_out = VFS_CORE_OK;
             return true;
         }
@@ -3185,17 +3237,19 @@ bool vfs_userfs_try_handle_request(
                                      sizeof(vfs_userfs_path_tmp1), &perr)) {
             return false;
         }
+        bool tl1 = false, tl2 = false;
+
         if (ufs_build_abs_path(state, process_slot, use_df1, request->dirfd,
                                vfs_userfs_path_tmp0, vfs_userfs_canon_tmp0,
                                sizeof(vfs_userfs_canon_tmp0))) {
             m1 = ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp0,
-                                 &mid, &slot_id, ureq.path, sizeof(ureq.path));
+                                 &mid, &slot_id, ureq.path, sizeof(ureq.path), &tl1);
         }
         if (ufs_build_abs_path(state, process_slot, use_df2, request->dirfd2,
                                vfs_userfs_path_tmp1, vfs_userfs_canon_tmp1,
                                sizeof(vfs_userfs_canon_tmp1))) {
             m2 = ufs_match_mount(state, process_slot, vfs_userfs_canon_tmp1,
-                                 &mid2, &slot2, ureq.path2, sizeof(ureq.path2));
+                                 &mid2, &slot2, ureq.path2, sizeof(ureq.path2), &tl2);
         }
         if (!m1 && !m2) {
             return false;
@@ -3205,12 +3259,25 @@ bool vfs_userfs_try_handle_request(
             *err_out = VFS_CORE_OK;
             return true;
         }
+        if (tl1 || tl2) {
+            vfs_prepare_result(request, VFS_RESULT_RANGE, action);
+            *err_out = VFS_CORE_OK;
+            return true;
+        }
         {
             enum vfs_result ures = VFS_RESULT_OK;
+            uint8_t req0 = request->type == VFS_MESSAGE_RENAME
+                ? (SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE)
+                : SANDBOX_UNVEIL_READ;
             enum vfs_core_error uerr = ufs_check_unveil(
-                state, process_slot, mid, vfs_userfs_canon_tmp0,
-                SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
+                state, process_slot, mid, vfs_userfs_canon_tmp0, req0, io, &ures
             );
+            if (uerr == VFS_CORE_OK && ures == VFS_RESULT_OK) {
+                uerr = ufs_check_unveil(
+                    state, process_slot, mid, vfs_userfs_canon_tmp1,
+                    SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, io, &ures
+                );
+            }
             if (uerr != VFS_CORE_OK || ures != VFS_RESULT_OK) {
                 if (uerr == VFS_CORE_OK) {
                     vfs_prepare_result(request, ures, action);

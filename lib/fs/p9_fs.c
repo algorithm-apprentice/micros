@@ -2217,6 +2217,7 @@ void p9_fs_handle_request(
         return;
     }
 
+    case USERFS_OP_MKFIFO:
     case USERFS_OP_NONE:
     case USERFS_DRV_OP_REGISTER:
     case USERFS_DRV_OP_DETACH_LU:

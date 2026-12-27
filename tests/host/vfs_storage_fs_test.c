@@ -1289,7 +1289,7 @@ static bool test_review_regressions(void)
 
     /* Finding 1 (unveil on vfat subdir) & Finding 7 (RESCAN blocked by unveil) */
     {
-        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE, 0U, &act)
+        CHECK(unveil_op(&h, "/mfat/a", SANDBOX_UNVEIL_READ | SANDBOX_UNVEIL_WRITE | SANDBOX_UNVEIL_CREATE, 0U, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(unveil_op(&h, NULL, 0U, SANDBOX_UNVEIL_FLAG_LOCK, &act)
               && act.result == VFS_RESULT_OK);
@@ -1297,8 +1297,10 @@ static bool test_review_regressions(void)
         CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt", VFS_OPEN_READ, 0U, &act)
               && act.result == VFS_RESULT_OK);
         CHECK(close_fd(&h, act.descriptor));
-        /* Outside unveiled /mfat/a -> MUST fail ENOENT */
+        /* Outside unveiled /mfat/a -> MUST fail ENOENT (including RENAME escape!) */
         CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mfat/rdst.txt", 0U, 0U, &act)
+              && act.result == VFS_RESULT_NOT_FOUND);
+        CHECK(two_path_op(&h, VFS_MESSAGE_RENAME, "/mfat/a/b/leaf.txt", "/mfat/escaped.txt", &act)
               && act.result == VFS_RESULT_NOT_FOUND);
         /* RESCAN on un-unveiled /dev/vdc MUST fail ENOENT */
         struct blkctl_wire w;

@@ -183,6 +183,7 @@ static bool e2_wr_bgd(const struct ext2_fs_state *fs, const struct ext2_fs_io *i
     if (fs->readonly || grp >= fs->sb.group_count || io->write_bytes == NULL) {
         return false;
     }
+    e2_zero(raw, sizeof(raw));
     ext2_encode_bgd(raw, bgd);
     off = (uint64_t)fs->sb.bgdt_first_block * (uint64_t)fs->sb.block_size
         + (uint64_t)grp * EXT2_BGD_SIZE;
