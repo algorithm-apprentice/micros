@@ -50,7 +50,7 @@ Read-only local probes found:
   without changing an expected digest.
 
 The exact baseline and inventory are recorded in
-[the Python 3.15 host-runtime study](../research/python-3-15-host-runtime.md).
+the Python 3.15 host-runtime study (`python-3-15-host-runtime.md`, git `655a4c24`).
 This is host tooling, not a MINIX runtime subsystem. ADR-0025 has no source
 behavior to reproduce here.
 

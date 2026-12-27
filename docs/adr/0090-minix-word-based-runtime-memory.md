@@ -13,7 +13,7 @@ correction and owns only B05-F006. The existing prefixed runtime copy/fill
 bodies use volatile byte assignments for every length. Semantic tests cannot
 distinguish them from the required MINIX word family.
 
-The [fixed-reference study](../archive/research/minix-runtime-memory-primitives.md)
+The fixed-reference study (`minix-runtime-memory-primitives.md`, git `655a4c24`)
 traces the actual generic and ARM implementations, alignment and access
 footprints, primitive work, C aliasing constraints and existing source
 authority. The generic reference supplies a suitable independently written
@@ -27,7 +27,7 @@ but removing it before independent Red/Green evidence is equally invalid.
 ## Decision
 
 After separate design review, Acceptance and merge, implement the bounded
-[runtime memory contract](../architecture/runtime-memory-primitives.md).
+runtime memory contract (`runtime-memory-primitives.md`, git `655a4c24`).
 
 ### Preserve the ABI and caller boundary
 
@@ -151,7 +151,7 @@ retirement event or hosted CI pass.
 
 ## References
 
-- [Runtime memory contract](../architecture/runtime-memory-primitives.md)
-- [Fixed MINIX study](../archive/research/minix-runtime-memory-primitives.md)
-- [B05 audit](../archive/research/minix-complete-baseline-b05-grants-user-execution.md)
-- [EV04 acceptance](../research/evidence-foundations-recertification.md)
+- Runtime memory contract (`runtime-memory-primitives.md`, git `655a4c24`)
+- Fixed MINIX study (`minix-runtime-memory-primitives.md`, git `655a4c24`)
+- B05 audit (`minix-complete-baseline-b05-grants-user-execution.md`, git `655a4c24`)
+- EV04 acceptance (`evidence-foundations-recertification.md`, git `655a4c24`)

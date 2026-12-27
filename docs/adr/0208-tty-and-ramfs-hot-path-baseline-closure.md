@@ -7,7 +7,7 @@
 ## Context
 
 Under [ADR-0080](0080-minix-structural-and-algorithmic-baseline.md) and the
-[MINIX baseline findings register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md),
+MINIX baseline findings register (`minix-complete-baseline-findings-and-correction-dag.md`, git `655a4c24`),
 37 correction nodes through `TTY02` were closed before v0.1, leaving 15
 post-v0.1 hot-path findings across B09-B12 (`TTY03`, `RAM01`-`RAM05`,
 `VFS01`-`VFS05`, `LIFE01`-`LIFE02`).

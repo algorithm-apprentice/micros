@@ -86,11 +86,8 @@ models and storage bounds. Analyze the logical input/capacity; a fixed array
 does not make a linear or quadratic algorithm constant-time.
 Elapsed time and model action coverage are not operation-count oracles.
 
-[Operation-count evidence](architecture/operation-count-evidence.md) owns
-passive test-only annotations, exact placement, complete composition,
-overflow failure and ordinary collector absence. Current reference fields
-retain their fixed independent provenance; candidate output cannot define
-its own expected behavior or loosen a work bound.
+Work-count regression CTests (`work-counts`, `work-observation-disabled`)
+verify bounded hot-path work and zero overhead when disabled.
 
 Stack frame bounds are enforced directly by the RISC-V compiler
 (`-Wframe-larger-than=`) across applications, static services, kernel code,
@@ -121,8 +118,7 @@ Feedback budgets remain review signals: incremental `test-unit-fast` normally
 below six seconds, QEMU smoke normally below ten seconds, and integrations
 short enough for applicable PRs. Persistent models stay outside the fast
 loop without reducing their seeds, transition counts or PR coverage.
-[Measured costs](research/current-validation-overhead.md) are diagnostic;
-do not hide coverage, sleep, retry a failed guest or raise a deadline to
+Do not hide coverage, sleep, retry a failed guest, or raise a deadline to
 manufacture a timing pass.
 
 ### Persistent model commands
@@ -255,12 +251,10 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-object-model` | Generation-safe object reuse and per-hart identity |
 | `cmake --workflow --preset test-qemu-endpoint` | Publication, privileges, generations and baseline cleanup |
 | `cmake --workflow --preset test-qemu-grant` | Exact participants, direction, cross-page copy and atomic denial |
-| `cmake --workflow --preset test-qemu-grant-syscall` | Actual operations 7-10, stable results, registers and teardown |
 | `cmake --workflow --preset test-qemu-user-runtime` | Independent checked ELF/startup/raw ecall/wrappers and actual linked memory transfers |
 | `cmake --workflow --preset test-qemu-bootstrap-launcher` | Held preparation, ordered release/readiness and sealed authority |
 | `cmake --workflow --preset test-qemu-vm-handoff` | Independent database validation, irreversible handoff and wired grant exchange |
 | `cmake --workflow --preset test-qemu-pm-service` | Reserve/abort/prepare/activate/exit/release, checked application, no leaked resources, linked operation-13 work closure and PM/kernel shared transfers in the same guest |
-| `cmake --workflow --preset test-qemu-vm-scratch-preemption` | Real root switch/reactivation and stale scratch-load fault after commit |
 | `cmake --workflow --preset test-qemu-tty` | Marker-paced canonical input, deferred IRQs, grant I/O, diagnostic forwarding, physical drain and the same guest's selected IRQ/completion and acknowledgment closure |
 | `cmake --workflow --preset test-qemu-ramfs` | Seed, mount, sparse I/O, cursor, balanced references and zero live grants |
 | `cmake --workflow --preset test-qemu-vfs` | Application descriptors, namespace, translated directories and two-hop file/console I/O |
@@ -316,26 +310,16 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-math` | Verifies IEEE-754 binary32/binary64 soft-float arithmetic, per-thread `<fenv.h>`, `<math.h>`, `strtod`/`strtof`/`strtold`/`atof`, `snprintf` `%f`/`%F`/`%e`/`%E`/`%g`/`%G`/`%a`/`%A` ([ADR-0190](adr/0190-posix-math-fenv-and-ieee754-softfp.md)), RV64 float/UTF-8 `*scanf`, `getdelim`, `open_memstream` `EMFILE` ([ADR-0200](adr/0200-complete-posix-stdio-scanf-memstreams.md)), and Issue 8 Base headers and libc utilities (`<endian.h>`, `<sys/endian.h>`, `<uchar.h>`, `<nl_types.h>`, `<monetary.h>`, `<net/if.h>`, `<tar.h>`, `<cpio.h>`, `<tgmath.h>`, `realpath`, `mkstemp`/`mkostemp`/`mkdtemp`, `confstr`, `getentropy`, `strlcpy`/`strlcat`, `memmem`, `stpcpy`/`stpncpy`, `strsignal`, `sig2str`/`str2sig`, `memccpy`, `strcoll`/`strxfrm`, `reallocarray`, `qsort_r`, `posix_memalign`/`aligned_alloc`, `at_quick_exit`/`quick_exit`, `scandir`/`alphasort`, [ADR-0201](adr/0201-posix-2024-issue8-headers-utilities-and-complete-conformance.md)) on RV64IMAC using `/sbin/mathtest` (`tests/qemu/math_fenv_probe.c`, pure standard POSIX C17) with exact post-init resource baseline equality |
 | `cmake --workflow --preset test-qemu-rt-signals` | Verifies POSIX.1-2024 realtime signals (`SIGRTMIN..SIGRTMAX`, `sigqueue`, `sigpending`, `sigwait`, `sigwaitinfo`, `sigtimedwait`, `SA_SIGINFO`), `SIGEV_THREAD` for POSIX timers and message queues, robust mutexes (`PTHREAD_MUTEX_ROBUST`, `EOWNERDEAD`, `ENOTRECOVERABLE`, `pthread_mutex_consistent`), `system()`/`popen()`/`pclose()` ([ADR-0191](adr/0191-posix-realtime-signals-sigev-thread-robust-mutex-and-shell-libc.md)), `<setjmp.h>`/`<wordexp.h>` ([ADR-0199](adr/0199-nonlocal-jumps-and-word-expansion.md)), and service/runtime Issue 8 Base interfaces (`F_OFD_*` OFD locks, `MSG_CMSG_CLOFORK`, `posix_getdents`/`struct posix_dent`, `fexecve`, `waitid`/`WNOWAIT`/`CLD_*`, `getres*id`/`setres*id`, `O_TTY_INIT`, `posix_close`, [ADR-0202](adr/0202-posix-2024-service-runtime-issue8-interfaces.md)) using `/sbin/rttest` (`tests/qemu/rt_signals_probe.c`, pure standard POSIX C17) with exact post-init resource baseline equality |
 | `cmake --workflow --preset test-qemu-aio` | Verifies POSIX.1-2024 Asynchronous I/O (`<aio.h>`: `aio_read`, `aio_write`, `aio_fsync(O_SYNC)`, `aio_error`, `aio_return`, `aio_cancel`, `aio_suspend`, `lio_listio` `LIO_WAIT`/`LIO_NOWAIT`, `SIGEV_SIGNAL` `SI_ASYNCIO`, `SIGEV_THREAD`, `O_APPEND`, concurrent pipe I/O, and `fork()` reset) ([ADR-0192](adr/0192-posix-asynchronous-io.md)) and `<wchar.h>` wide formatted I/O (`fwprintf`/`wprintf`/`vfwprintf`/`vwprintf`, `fwscanf`/`wscanf`/`swscanf`/`vfwscanf`/`vwscanf`/`vswscanf`, `open_wmemstream`, `wcscoll_l`/`wcsxfrm_l`/`wcscasecmp_l`/`wcsncasecmp_l`) using `/sbin/aiotest` (`tests/qemu/aio_probe.c`, pure standard POSIX C17) with exact post-init resource baseline equality |
-| `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
-| `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
-| `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
-| `cmake --workflow --preset test-qemu-bootstrap-ready-timeout` | Guest-owned missing-ready deadline |
-| `cmake --workflow --preset test-qemu-bootstrap-manifest-panic` | Invalid manifest rejection before publication |
 | `cmake --workflow --preset test-qemu-ipc` | Blocking, tokens, notify, deadlock, close and baseline restoration |
-| `cmake --workflow --preset test-qemu-ipc-ecall-core` | Real trap routing, guard commit/rollback and registers |
 | `cmake --workflow --preset test-qemu-ipc-syscall` | Complete six-operation cross-address-space acceptance and actual selected syscall/completion work |
 | `cmake --workflow --preset test-qemu-ipc-async` | Asynchronous and nonblocking microkernel IPC gate ([ADR-0180](adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md)): four isolated Sv39 U-mode processes verifying `SENDNB` (operation 21: immediate wake, `WOULD_BLOCK`, `UNAUTHORIZED`, `ARGUMENT`, `MEMORY_FAULT`, `DEAD_ENDPOINT`), `SENDA` (operation 22: immediate wake with strict priority preemption, mixed batch, `DONT_QUEUE`, `CAPACITY` backpressure, `CANCEL`/`CANCEL_DEST`, unauthorized/stale/foreign handle rejection, `STATUS`), notification-over-async FIFO precedence, selective source receive, `REPLY_RECEIVE` async pop, endpoint-close reclamation, and exact frame/object baseline cleanup |
 | `cmake --workflow --preset test-qemu-ipc-filter` | Receiver-owned IPC blacklist/whitelist filter and timed selective receive gate ([ADR-0181](adr/0181-receiver-owned-ipc-filters-and-timed-receive.md)): four isolated Sv39 U-mode processes (`RS`, `PEER`, `NOISE`, `UNPRIV`) verifying `IPC_FILTER` (operation 23: `UNAUTHORIZED` rejection across all 5 commands, argument/alignment/Sv39 `MEMORY_FAULT`/mixed-mode `STATE`/`CAPACITY` limits), blacklist and whitelist chains across `SEND`, `SENDNB`, `SENDA`, and `NOTIFY`, unfiltered `REPLY` bypass, `micros_runtime_receive_timed()` timely match and real hardware-timer `TIMED_OUT` (-14) expiry with zero lost noise messages, endpoint-close filter/alarm reclamation, and exact frame/object baseline cleanup |
 | `cmake --workflow --preset test-qemu-grant-ext` | Delegated, wildcard, fault-marked, and vectored grant gate ([ADR-0182](adr/0182-delegated-wildcard-fault-marked-and-vectored-grants.md)): four isolated Sv39 U-mode processes (`OWNER`, `DELEGATOR`, `TRUSTED`, `WORKER`) verifying `GRANT_EXT` (operation 24: `GRANT_MAGIC` and `GRANT_WILDCARD` privilege enforcement, alignment/Sv39 `MEMORY_FAULT` checks, indirect delegation with permission/sub-range narrowing, depth-5 pass, depth-6 `STATE`, 2-node cycle `STATE`, trusted `MAGIC` and `ANY` wildcard grants with self-copy prevention, real Sv39 unmapped/read-only `CPF_TRY` remote-fault marking with local-fault anti-spoof isolation and `REVOKE_FAULTED` = 1 vs clean 0, full 4-entry and partial-progress `VSAFECOPY` batches, endpoint-close reclamation, and exact frame/object baseline cleanup) |
-| `cmake --workflow --preset test-qemu-ipc-syscall-panic` | Revoked accepted receive mapping fails before return commit |
 | `cmake --workflow --preset test-qemu-nested-trap` | Per-hart emergency-stack route |
 | `cmake --workflow --preset test-qemu-frame-ownership` | Typed generation authority and failure-atomic handoff |
 | `cmake --workflow --preset test-qemu-user-address-space` | Isolation, selected paths, release/rollback and complete cleanup |
-| `cmake --workflow --preset test-qemu-address-space-handoff` | Wired/index obligations and handed-off grant/return behavior |
 | `cmake --workflow --preset test-qemu-user-execution` | Real U-mode round trip, isolation, registers and stack ownership |
 | `cmake --workflow --preset test-qemu-scheduler` | Queue/accounting/preemption/idle behavior and exact common-return work witnesses |
-| `cmake --workflow --preset test-qemu-scheduler-invalid-outgoing` | Invalid outgoing context panics before plan mutation |
-| `cmake --workflow --preset test-qemu-scheduler-invalid-next` | Invalid selected context panics before plan mutation |
 
 ## Integration tests
 
@@ -348,14 +332,13 @@ their actual authority boundaries.
 | Boundary | Required evidence and detailed contract |
 | --- | --- |
 | Bootstrap and VM | Exact manifest/profile release, ready ordering, irreversible wired handoff, early-ready rejection, running/sealed VM fault classification and launcher sealing: [ADR-0043](adr/0043-static-bootstrap-launcher.md), [ADR-0045](adr/0045-static-vm-bootstrap-and-handoff.md) |
-| PM | Hidden reservation, stale generations/tokens, byte-preserving rejection, reverse rollback, exit/zombie/wait/reparenting; the initial empty reserve/abort fixture is not successful spawn: [ADR-0046](adr/0046-pm-process-lifecycle-and-spawn-metadata.md), [coordinator](architecture/pm-spawn-coordinator.md) |
+| PM | Hidden reservation, stale generations/tokens, byte-preserving rejection, reverse rollback, exit/zombie/wait/reparenting; the initial empty reserve/abort fixture is not successful spawn: [ADR-0046](adr/0046-pm-process-lifecycle-and-spawn-metadata.md) |
 | TTY | Console begin -> exact VM mapping -> release -> commit -> ready, one unextended guest deadline, retained source-10 claim and explicit completion, grant-backed canonical input/output and physical drain: [ADR-0047](adr/0047-tty-console-handoff-and-serial-protocol.md) |
 | RAMFS | Seed/ELF budget, mount, generation-safe namespace, sparse grant-backed I/O, complete-record cursor, balanced references and zero live grants: [ADR-0048](adr/0048-ramfs-service-and-vfs-filesystem-protocol.md) |
 | VFS | Process/descriptor/open-file/vnode ownership, preflight before consuming reads, independent grant hops, translated directory records, asynchronous TTY completion/cancel/retry and resource cleanup: [ADR-0049](adr/0049-vfs-service-and-application-io-protocol.md) |
-| Executable lifecycle | Real PM/VFS/VM/kernel forward and reverse transactions, prepared mapping seal, lower-priority activation, source-only exit detach, release and wait: [ADR-0050](adr/0050-post-handoff-elf-spawn.md), [integration map](architecture/elf-spawn-integration.md) |
-| VM scratch preemption | Real timer switch to another root, inactive scratch validity, ASID-zero reactivation, commit and exact stale-load page fault: [ADR-0050](adr/0050-post-handoff-elf-spawn.md) |
-| Application runtime | Checked ELF, canonical argv/env/auxv, independent startup bytes, non-result registers and normal-return PM exit: [runtime map](architecture/application-runtime.md) |
-| Complete validators | Retain boundary/corruption and Clang-AST work-shape controls, including every inactive field, exact bitmap bounds and count domination: [ADR-0076](adr/0076-bounded-complete-frame-ownership-validation.md), [ADR-0077](adr/0077-bounded-complete-vm-boot-database-validation.md), [valid VM cases](adr/0078-valid-vm-boot-database-boundary-evidence.md) |
+| Executable lifecycle | Real PM/VFS/VM/kernel forward and reverse transactions, prepared mapping seal, lower-priority activation, source-only exit detach, release and wait: [ADR-0050](adr/0050-post-handoff-elf-spawn.md) |
+| Application runtime | Checked ELF, canonical argv/env/auxv, independent startup bytes, non-result registers, and normal-return PM exit: [ADR-0050](adr/0050-post-handoff-elf-spawn.md) |
+| Complete validators | Boundary and corruption coverage for whole-table kernel validators in host sanitizer and component builds (`MICROS_ENABLE_KERNEL_VALIDATORS=1`, [ADR-0280](adr/0280-occams-razor-simplification-program.md)) |
 
 The actual current VM boot object has twelve-address-space capacity and
 364,864 bytes ([ADR-0223](adr/0223-unified-11-service-resilient-control-plane.md));

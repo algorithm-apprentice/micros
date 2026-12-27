@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Refines: ADR-0032, ADR-0064, ADR-0065, ADR-0074, ADR-0123, ADR-0147, ADR-0188, ADR-0258, ADR-0266, ADR-0267, ADR-0268, ADR-0277
+- Refines: ADR-0032, ADR-0064, ADR-0065, ADR-0074, ADR-0123, ADR-0147, ADR-0188, ADR-0252, ADR-0258, ADR-0266, ADR-0267, ADR-0268, ADR-0277
 
 ## Context
 
@@ -52,7 +52,7 @@ by incremental migrations:
 
 ## Decision
 
-Execute a four-phase, green, bisectable **Occam's Razor simplification program**
+Execute a five-phase, green, bisectable **Occam's Razor simplification program**
 that removes accidental dual-track complexity without weakening any microkernel
 isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
 
@@ -103,6 +103,23 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
     `docs/research/minix-*.md`) and source-decomposition specs (`25`
     `docs/architecture/*-source-*.md`) under `docs/archive/` (`871` relative
     links rewritten, `tools/check_docs.py` 100% green).
+- **Phase P4 (Documentation Occam's Razor)**:
+  - Delete `docs/archive/` (`116` files, `41,749` LOC), `48` pre-ADR-0147
+    per-PR ceremony logs in `docs/architecture/` (`24,581` LOC), `23` obsolete
+    pre-ADR-0147 gap/evidence studies in `docs/research/` (`4,182` LOC), `2`
+    already-superseded macOS CI logs in `docs/development/` (`544` LOC), and
+    `86` retired pre-ADR-0147 process-ceremony / source-decomposition /
+    evidence-protocol ADRs in `docs/adr/` (`16,230` LOC), removing `275`
+    obsolete files (`87,286` LOC) while preserving every byte verbatim in Git
+    history at commit `655a4c24` and keeping all `194` durable architectural
+    ADRs (`0001`-`0050`, `0075`, `0079`-`0081`, `0090`, `0093`, `0095`-`0096`,
+    `0145`-`0280`) with monotonic numbering (next ADR `0281`).
+  - Streamline `docs/README.md`, `docs/development/building.md`,
+    `docs/testing-strategy.md`, `docs/development/ai-native-workflow.md`,
+    `docs/architecture/system-overview.md`, and
+    `docs/architecture/development-dag.md` so every remaining Markdown document
+    in `docs/` reflects the live v2.0 system with zero dead links or retired
+    ceremony instructions.
 
 ## Non-Negotiable Preservation Rules
 

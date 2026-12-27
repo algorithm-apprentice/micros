@@ -86,6 +86,5 @@ The complete MINIX baseline audit is not accepted until:
 ## References
 
 - [ADR-0081](../adr/0081-complete-posix-compatible-system-goal.md)
-- [Complete MINIX baseline audit](../archive/research/minix-complete-baseline-audit.md)
 - [Development DAG](../architecture/development-dag.md)
 - [Roadmap](../roadmap.md)

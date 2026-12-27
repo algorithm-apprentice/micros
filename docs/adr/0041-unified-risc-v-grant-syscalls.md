@@ -23,7 +23,7 @@ MINIX exposes direct IPC traps, creates and revokes individual grants in a
 user-managed table, and invokes safe copy through separate libsys kernel-call
 messages. `micros` deliberately has no mutable user grant table, hosted libc,
 `errno`, or second kernel-call message protocol. The canonical evidence is
-[the MINIX user grant and safe-copy syscall study](../archive/research/minix-user-grant-syscall-boundary.md).
+the MINIX user grant and safe-copy syscall study (`minix-user-grant-syscall-boundary.md`, git `655a4c24`).
 
 This decision defines only the kernel/user ABI and target acceptance boundary.
 The next design task adds the freestanding C runtime, raw assembly stub,
@@ -513,5 +513,5 @@ as ordinary saved state.
 - [ADR-0038: Kernel-Managed Direct Grant Registry](0038-kernel-managed-direct-grant-registry.md)
 - [ADR-0039: Page-Bounded Checked Grant Copy](0039-page-bounded-checked-grant-copy.md)
 - [ADR-0040: Post-Handoff Wired Address-Space Resolution](0040-post-handoff-wired-address-space-resolution.md)
-- [MINIX user grant and safe-copy syscall study](../archive/research/minix-user-grant-syscall-boundary.md)
+- MINIX user grant and safe-copy syscall study (`minix-user-grant-syscall-boundary.md`, git `655a4c24`)
 - [Development dependency DAG](../architecture/development-dag.md)

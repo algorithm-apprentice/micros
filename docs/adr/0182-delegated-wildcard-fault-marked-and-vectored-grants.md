@@ -10,13 +10,13 @@
   [ADR-0081](0081-complete-posix-compatible-system-goal.md),
   [ADR-0147](0147-pragmatic-delivery-and-v0-1-unblocking.md),
   [Staged omission manifest](../research/posix-staged-omission-manifest.md),
-  [B05 grant audit](../archive/research/minix-complete-baseline-b05-grants-user-execution.md)
+  B05 grant audit (`minix-complete-baseline-b05-grants-user-execution.md`, git `655a4c24`)
 
 ## Context
 
 `SOM-25` in [the staged-omission manifest](../research/posix-staged-omission-manifest.md)
 and `B05-O04`/`B05-O06`/`B05-E007` in
-[the B05 grant audit](../archive/research/minix-complete-baseline-b05-grants-user-execution.md)
+the B05 grant audit (`minix-complete-baseline-b05-grants-user-execution.md`, git `655a4c24`)
 track the remaining MINIX 3 safe-copy grant mechanisms beyond the direct
 non-transitive grant baseline:
 

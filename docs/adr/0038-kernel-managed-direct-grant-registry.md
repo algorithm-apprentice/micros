@@ -25,7 +25,7 @@ advances its sequence before the slot returns to a LIFO free list.
   grant identity and lifetime are implemented.
 
 The canonical evidence is
-[the MINIX direct grant and safe-copy study](../archive/research/minix-direct-grants-and-safecopy.md).
+the MINIX direct grant and safe-copy study (`minix-direct-grants-and-safecopy.md`, git `655a4c24`).
 
 This decision defines exactly one dependency-ready outcome: the direct-grant
 registry and lifecycle. It does not authorize checked-copy implementation.
@@ -558,5 +558,5 @@ chooses a unified syscall namespace.
 - [ADR-0025: MINIX Behavioral Baseline Before Optimization](0025-minix-behavioral-baseline-before-optimization.md)
 - [ADR-0029: Endpoint and Privilege Substrate](0029-endpoint-and-privilege-substrate.md)
 - [ADR-0033: Reviewed Design Before Implementation](0033-reviewed-design-before-implementation.md)
-- [MINIX direct grant and safe-copy study](../archive/research/minix-direct-grants-and-safecopy.md)
+- MINIX direct grant and safe-copy study (`minix-direct-grants-and-safecopy.md`, git `655a4c24`)
 - [Development dependency DAG](../architecture/development-dag.md)

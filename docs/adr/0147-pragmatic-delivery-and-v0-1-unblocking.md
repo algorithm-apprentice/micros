@@ -162,7 +162,7 @@ root `CMakeLists.txt` once v0.1 is green to keep build maintenance fast.
 - [ADR-0033](0033-reviewed-design-before-implementation.md)
 - [ADR-0079](0079-production-init-shell-and-basic-commands.md)
 - [ADR-0080](0080-minix-structural-and-algorithmic-baseline.md)
-- [ADR-0123](0123-current-contract-validation.md)
+- ADR-0123
 - [Roadmap](../roadmap.md)
 - [Testing strategy](../testing-strategy.md)
 - [AI-native workflow](../development/ai-native-workflow.md)

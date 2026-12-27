@@ -18,7 +18,7 @@ EV04 #189, COPY01 #191, the packed-identity prerequisite #192/#193 and
 relocated-payload prerequisite #194/#195 are merged. PLAT01 is the next
 preferred runtime correction and owns only B01-F002.
 
-The [fixed MINIX study](../archive/research/minix-diagnostic-history.md) establishes
+The fixed MINIX study (`minix-diagnostic-history.md`, git `655a4c24`) establishes
 two distinct histories, record-end notification, a sampled modulo cursor,
 TTY consumption and panic replay. The current kernel retains neither
 history and has no ordinary diagnostic path after console handoff.
@@ -32,7 +32,7 @@ contracts.
 ## Decision
 
 After separate review, Acceptance and merge, implement the complete bounded
-[diagnostic-history contract](../architecture/diagnostic-history.md).
+diagnostic-history contract (`diagnostic-history.md`, git `655a4c24`).
 
 ### Preserve both reference mechanisms
 
@@ -173,7 +173,7 @@ implementation begins only after the separate design merge.
 
 ## References
 
-- [Diagnostic-history contract](../architecture/diagnostic-history.md)
-- [Fixed MINIX baseline](../archive/research/minix-diagnostic-history.md)
-- [B01 audit](../archive/research/minix-complete-baseline-b01-platform.md)
-- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- Diagnostic-history contract (`diagnostic-history.md`, git `655a4c24`)
+- Fixed MINIX baseline (`minix-diagnostic-history.md`, git `655a4c24`)
+- B01 audit (`minix-complete-baseline-b01-platform.md`, git `655a4c24`)
+- Correction DAG (`minix-complete-baseline-findings-and-correction-dag.md`, git `655a4c24`)

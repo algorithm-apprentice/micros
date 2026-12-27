@@ -99,4 +99,4 @@ The normal timer component retains its original three-tick contract.
 
 - [ADR-0016: Supervisor Timer Interrupts](0016-supervisor-timer-interrupts.md)
 - [ADR-0026: MINIX-Baseline Kernel Scheduler](0026-minix-baseline-kernel-scheduler.md)
-- [MINIX scheduler and context-switch study](../archive/research/minix-scheduler-and-context-switch.md)
+- MINIX scheduler and context-switch study (`minix-scheduler-and-context-switch.md`, git `655a4c24`)

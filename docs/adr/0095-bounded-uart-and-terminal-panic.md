@@ -20,7 +20,7 @@ authority checks passed. It closes B01-F002, not the remaining platform
 findings.
 
 PLAT02 now owns B01-F001, B01-F003 and B01-F005. The
-[fixed-reference study](../archive/research/minix-terminal-failure-baseline.md)
+fixed-reference study (`minix-terminal-failure-baseline.md`, git `655a4c24`)
 establishes a 100,000-attempt serial polling baseline and a separate
 one-way panic sentinel. It also distinguishes reference best-effort writes
 after exhaustion from successful physical drain.
@@ -34,7 +34,7 @@ panic report.
 ## Decision
 
 After separate review, Acceptance and merge, implement the complete
-[terminal-failure contract](../architecture/terminal-failure.md).
+terminal-failure contract (`terminal-failure.md`, git `655a4c24`).
 Keep the PLAT01 histories, reader, notification, ordinary TTY policy,
 captured panic ABI and healthy report unchanged.
 
@@ -214,7 +214,7 @@ fresh author evidence before independent implementation review.
 
   ## References
 
-- [Terminal-failure contract](../architecture/terminal-failure.md)
-- [Fixed MINIX baseline](../archive/research/minix-terminal-failure-baseline.md)
-- [B01 findings](../archive/research/minix-complete-baseline-b01-platform.md)
-- [Correction DAG](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- Terminal-failure contract (`terminal-failure.md`, git `655a4c24`)
+- Fixed MINIX baseline (`minix-terminal-failure-baseline.md`, git `655a4c24`)
+- B01 findings (`minix-complete-baseline-b01-platform.md`, git `655a4c24`)
+- Correction DAG (`minix-complete-baseline-findings-and-correction-dag.md`, git `655a4c24`)

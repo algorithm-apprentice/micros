@@ -23,7 +23,7 @@ privileges while a process is inhibited. MINIX also makes send masks
 symmetrical so a request target may reply.
 
 The canonical evidence is
-[the MINIX endpoint and blocking IPC study](../archive/research/minix-endpoint-and-ipc.md).
+the MINIX endpoint and blocking IPC study (`minix-endpoint-and-ipc.md`, git `655a4c24`).
 
 `micros` already chooses stricter behavior:
 
@@ -414,5 +414,5 @@ protocol task adds its reviewed profile entry before use.
 - [ADR-0019: Kernel Object Identity and Ownership](0019-kernel-object-identity-and-ownership.md)
 - [ADR-0025: MINIX Behavioral Baseline Before Optimization](0025-minix-behavioral-baseline-before-optimization.md)
 - [ADR-0026: MINIX-Baseline Kernel Scheduler](0026-minix-baseline-kernel-scheduler.md)
-- [MINIX endpoint and blocking IPC study](../archive/research/minix-endpoint-and-ipc.md)
+- MINIX endpoint and blocking IPC study (`minix-endpoint-and-ipc.md`, git `655a4c24`)
 - [Development dependency DAG](../architecture/development-dag.md)

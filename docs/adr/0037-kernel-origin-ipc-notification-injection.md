@@ -34,7 +34,7 @@ The fixed MINIX baseline:
 - removes IRQ ownership before endpoint reuse.
 
 The canonical evidence is
-[the MINIX IRQ notification study](../archive/research/minix-irq-notification.md).
+the MINIX IRQ notification study (`minix-irq-notification.md`, git `655a4c24`).
 
 This decision defines only the IPC injection mechanism that the future PLIC
 route consumes. It does not pull controller routing or TTY ahead of their
@@ -423,5 +423,5 @@ launcher/TTY policy before those DAG nodes are ready.
 - [ADR-0029: Endpoint and Privilege Substrate](0029-endpoint-and-privilege-substrate.md)
 - [ADR-0030: MINIX-Baseline Blocking IPC](0030-minix-baseline-blocking-ipc.md)
 - [ADR-0033: Reviewed Design Before Implementation](0033-reviewed-design-before-implementation.md)
-- [MINIX IRQ notification study](../archive/research/minix-irq-notification.md)
+- MINIX IRQ notification study (`minix-irq-notification.md`, git `655a4c24`)
 - [Development dependency DAG](../architecture/development-dag.md)

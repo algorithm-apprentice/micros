@@ -48,9 +48,9 @@ The current structural, algorithmic, and behavioral research gate is defined
 by [ADR-0080](../adr/0080-minix-structural-and-algorithmic-baseline.md), which
 supersedes the earlier behavioral-only rule in ADR-0025.
 Accepted subsystem ADRs remain authoritative until explicitly superseded.
-The source-organization rules and current VFS module map are defined by
-[ADR-0051](../adr/0051-responsibility-based-source-modules.md) and
-[Responsibility-Based Source Organization](../archive/architecture/source-organization.md).
+Source modules follow responsibility-based boundaries enforced through review
+and compilation ([ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md),
+[ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)).
 
 ## Target environment
 
@@ -155,8 +155,8 @@ higher half before invoking C bootstrap ([ADR-0264](../adr/0264-higher-half-relo
 The kernel validates the complete FDT memory/reservation map, excludes
 firmware, the zero page (`[0, 4096)`), and the physical kernel image
 (`[kernel_phys_start, kernel_phys_end)`), and reclaims the consumed FDT blob. A bitmap allocator and typed ledger own every managed frame.
-[Bootstrap allocation](bootstrap-allocation.md) uses retained search progress;
-[kernel mapping](kernel-mapping-topology.md) selects the largest legal Sv39
+Bootstrap frame allocation uses retained search progress;
+kernel mapping selects the largest legal Sv39
 leaf while preserving exact supervisor RX, R and RW/NX domains at
 `0xffffffff80000000`, builds the `192 GiB` linear direct physmap at
 `0xffffffc000000000` (excluding the kernel physical image to prevent W^X
@@ -164,14 +164,11 @@ aliases), and leaves the entire lower canonical half (`kernel_root->entries[0..2
 `256 GiB`) exclusively for user virtual space.
 Only the required UART, PLIC, and VirtIO-MMIO device pages are mapped.
 
-Selected memory/object/scheduler/PM-control operations retain operation-local checks;
-complete diagnostics remain at their explicit owning boundaries. The exact
-contracts are [frame ownership](selected-frame-ownership.md),
-[address spaces](selected-user-address-space.md),
-[release/handoff](selected-release-and-wired-handoff.md),
-[objects/harts](selected-object-and-hart-validation.md) and
-[common return](common-scheduler-return.md), and
-[kernel PM control](selected-kernel-pm-control.md).
+Ordinary memory, object, scheduler, and PM-control paths perform boundary
+parsing and operation-local checks; whole-table invariant scanners remain
+enabled in host sanitizer and kernel component tests (`MICROS_ENABLE_KERNEL_VALIDATORS`,
+[ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md),
+[ADR-0280](../adr/0280-occams-razor-simplification-program.md)).
 
 Every trap frame carries its registered hart. Outside dispatch `sscratch`
 names that hart's stack anchor; during dispatch it is the nested-trap sentinel
@@ -233,10 +230,9 @@ sealed. The retained launcher endpoint/profile do not restore authority.
 
 PM consumes the kernel-origin `BOOTSTRAP_SEALED` event before application
 lifecycle work. Static services remain outside the application PID/parent/
-zombie tree. [The coordinator](pm-spawn-coordinator.md),
-[application runtime](application-runtime.md) and
-[ELF-spawn integration](elf-spawn-integration.md) define the ordinary
-post-seal spawn, rollback, exit and wait path.
+zombie tree. [ADR-0046](../adr/0046-pm-process-lifecycle-and-spawn-metadata.md)
+and [ADR-0050](../adr/0050-post-handoff-elf-spawn.md) define the ordinary
+post-seal spawn, rollback, exit, and wait path.
 
 ### Phase 6: first user environment
 
@@ -346,9 +342,8 @@ Applications never call TTY directly.
 Write acceptance may retain an uncopied grant remnant. Completion means all
 source bytes are resident in the shared physical-output FIFO, not physically
 drained. VFS keeps its bounce page and grant until collection or cancellation;
-cancellation preserves already queued bytes. The
-[TTY output/lifetime contract](tty-output-and-request-lifetimes.md) owns
-refill, echo ordering, one-byte transmission and exact failure boundaries.
+cancellation preserves already queued bytes. [ADR-0146](../adr/0146-tty-output-and-request-lifetimes.md) owns
+refill, echo ordering, one-byte transmission, and exact failure boundaries.
 
 The grantor alone creates or revokes its direct grants (operations 7-10, 15).
 The exact grantee invokes copy-from or copy-to with both the grantor endpoint
@@ -399,7 +394,7 @@ child set. Wait scans choose the first eligible physical PM slot, not minimum
 PID. When init is also the original parent, the direct matching offer wins
 and no second result is staged. At most two distinct parents receive one
 independently accepted/restored status each.
-[PM wait ordering](pm-wait-ordering.md) owns the exact policy.
+`servers/pm/` and `pm-coordinator` CTests own and verify the exact wait-ordering policy.
 
 Dynamic applications use a separate startup ABI from static services. Their
 single initial stack page contains `argc`, `argv`, `envp`, and a bounded auxv
@@ -596,10 +591,10 @@ not complete the source until TTY drains one IIR snapshot and invokes exact
 notifications. The kernel checks the selected owner,
 device path and in-service state before PLIC completion. A newer condition
 may already be claimed while that foreground work proceeds; the ordering
-guarantee is per handled claim. The [selected TTY contract](selected-tty-input.md)
+guarantee is per handled claim. [ADR-0145](../adr/0145-selected-tty-validation-and-raw-input.md)
 defines the raw ring and diagnostic boundaries. A fatal kernel panic disables external delivery and may
 seize UART permanently in polled mode.
-The claimed report emits a [bounded current-kernel stack trace](panic-stack-trace.md)
+The claimed report emits a bounded current-kernel stack trace ([ADR-0096](../adr/0096-bounded-kernel-panic-stack-trace.md))
 before replaying diagnostic history; it never follows user or older trap epochs.
 
 ## Architectural invariants
