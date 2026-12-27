@@ -425,4 +425,3 @@ bool uart_console_handoff_is_quiesced(void)
     }
     return uart_ns_read(UART_IER) == 0U;
 }
-
