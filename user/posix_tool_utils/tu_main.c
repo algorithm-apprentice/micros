@@ -586,10 +586,6 @@ int main(int argc, char **argv)
     if (strcmp(prog, "nm") == 0) return tu_cmd_nm(argc, argv);
     if (strcmp(prog, "strings") == 0) return tu_cmd_strings(argc, argv);
     if (strcmp(prog, "strip") == 0) return tu_cmd_strip(argc, argv);
-    if (strcmp(prog, "gzip") == 0) return tu_cmd_gzip(argc, argv);
-    if (strcmp(prog, "gunzip") == 0) return tu_cmd_gunzip(argc, argv);
-    if (strcmp(prog, "zcat") == 0) return tu_cmd_zcat(argc, argv);
-    if (strcmp(prog, "tar") == 0) return tu_cmd_tar(argc, argv);
     if (strcmp(prog, "sha256sum") == 0) return tu_cmd_sha256sum(argc, argv);
     if (strcmp(prog, "base64") == 0) return tu_cmd_base64(argc, argv);
     if (strcmp(prog, "free") == 0) return tu_cmd_free(argc, argv);
