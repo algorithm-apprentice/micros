@@ -1,10 +1,8 @@
 #include "micros/panic.h"
-#include "tests/qemu/panic_trace_kernel.h"
 #include <stdint.h>
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
-#include "tests/qemu/terminal_failure_kernel.h"
 #include "kernel/diagnostic/panic_control.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/irq/irq_runtime.h"
@@ -17,6 +15,46 @@
 #endif
 
 static bool panic_seizure_failure_emitted;
+
+static void write_history_byte(uint8_t value)
+{
+    static const char digits[] = "0123456789abcdef";
+    char pair[3];
+
+    pair[0] = digits[value >> 4];
+    pair[1] = digits[value & 15];
+    pair[2] = '\0';
+    uart_write(pair);
+}
+
+void diagnostic_panic_report(void)
+{
+    int32_t size = diagnostic_panic_size();
+    uint32_t offset = 0;
+
+    if (size < 0) {
+        uart_write("MICROS_DIAGNOSTIC_HISTORY state=unavailable bytes=0x0000000000000000\n");
+        return;
+    }
+    uart_write("MICROS_DIAGNOSTIC_HISTORY state=retained bytes=");
+    uart_write_hex64((uint64_t)(uint32_t)size);
+    uart_write("\n");
+    while (offset < (uint32_t)size) {
+        uint32_t chunk = 0;
+
+        uart_write("MICROS_DIAGNOSTIC_HISTORY_DATA offset=");
+        uart_write_hex64(offset);
+        uart_write(" data=");
+        while (chunk < 32 && offset < (uint32_t)size) {
+            uint8_t byte = diagnostic_panic_byte(offset);
+
+            write_history_byte(byte);
+            ++offset;
+            ++chunk;
+        }
+        uart_write("\n");
+    }
+}
 
 void panic_seize(void)
 {
@@ -57,16 +95,7 @@ static _Noreturn void panic_report_claimed(
     const struct panic_machine_context *context
 )
 {
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_report(context);
-#endif
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_report(context);
-#endif
     panic_seize();
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_after_seize(hart_id);
-#endif
 
     uart_write("MICROS_PANIC reason=");
     uart_write(reason);
@@ -122,9 +151,6 @@ static _Noreturn void panic_report_claimed(
         uart_write("\n");
     }
 
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_after_core();
-#endif
     panic_trace_report();
     diagnostic_panic_report();
     uart_flush();

@@ -1,9 +1,7 @@
 #include "arch/riscv64/platform.h"
 #include "kernel/diagnostic/panic_control.h"
 #include "micros/kernel_memory_map.h"
-#include "tests/qemu/panic_trace_kernel.h"
 #include "arch/riscv64/interrupt.h"
-#include "tests/qemu/terminal_failure_kernel.h"
 #include "micros/work_observation.h"
 #include "kernel/tty/uart_console_core.h"
 #include "micros/panic.h"
@@ -148,9 +146,7 @@ static void uart_write_character(char character)
     } else {
         while (TEST_WORK_COMPARE(
             "terminal-thre-poll", WORK_OWNER_KERNEL_DIAGNOSTIC,
-            (TERMINAL_TEST_LSR(
-                 PANIC_TRACE_TEST_LSR((uint8_t)uart_ns_read(UART_LSR)), false
-             ) & UART_LSR_THR_EMPTY) == 0
+            ((uint8_t)uart_ns_read(UART_LSR) & UART_LSR_THR_EMPTY) == 0
         )) {
             if (++failed == UINT32_C(100000)) {
                 panic_terminate_no_console();
@@ -158,12 +154,6 @@ static void uart_write_character(char character)
         }
         uart_ns_write(UART_THR, (uint8_t)character);
     }
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_thr();
-#endif
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_thr();
-#endif
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     diagnostic_test_observe_thr();
 #endif
@@ -315,12 +305,6 @@ bool uart_panic_seize(void)
 {
     bool repaired = false;
 
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_seizure();
-#endif
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_seizure();
-#endif
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
     if (
@@ -375,7 +359,7 @@ void uart_flush(void)
     }
     while (TEST_WORK_COMPARE(
         "terminal-temt-poll", WORK_OWNER_KERNEL_DIAGNOSTIC,
-        (TERMINAL_TEST_LSR((uint8_t)uart_ns_read(UART_LSR), true)
+        ((uint8_t)uart_ns_read(UART_LSR)
             & UART_LSR_TRANSMITTER_EMPTY) == 0
     )) {
         if (++failed == UINT32_C(100000)) {
@@ -442,9 +426,3 @@ bool uart_console_handoff_is_quiesced(void)
     return uart_ns_read(UART_IER) == 0U;
 }
 
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-void terminal_test_corrupt_console(void)
-{
-    uart_console_state.initialization_magic ^= UINT64_C(1);
-}
-#endif

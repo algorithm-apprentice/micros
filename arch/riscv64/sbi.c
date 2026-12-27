@@ -1,7 +1,5 @@
 #include "arch/riscv64/platform.h"
-#include "tests/qemu/terminal_failure_kernel.h"
 #include "kernel/diagnostic/panic_control.h"
-#include "tests/qemu/panic_trace_kernel.h"
 enum {
     SBI_EXT_TIME = 0x54494d45,
     SBI_EXT_IPI = 0x735049,
@@ -158,12 +156,6 @@ intptr_t sbi_system_reset(uint32_t reset_type, uint32_t reset_reason)
     ) {
         panic_halt();
     }
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_reset(reset_type, reset_reason);
-#endif
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_reset(reset_type, reset_reason);
-#endif
     register uintptr_t argument0 __asm__("a0") = reset_type;
     register uintptr_t argument1 __asm__("a1") = reset_reason;
     register uintptr_t function_id __asm__("a6") = SBI_SYSTEM_RESET;

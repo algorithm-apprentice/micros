@@ -1,5 +1,4 @@
 #include "kernel/boot/boot_internal.h"
-#include "tests/qemu/panic_trace_kernel.h"
 #include "arch/riscv64/platform.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/kernel_address_space.h"
@@ -98,7 +97,6 @@ extern unsigned char
 extern unsigned char
     nested_trap_test_emergency_stack_top[];
 #endif
-#include "tests/qemu/terminal_failure_kernel.h"
 void boot_test_foundation(const struct boot_context *boot)
 {
     (void)boot;
@@ -386,11 +384,5 @@ void boot_test_nested_trap(const struct boot_context *boot)
     }
     nested_trap_test_trigger();
     KERNEL_PANIC(boot->hart_id, "nested-trap-test-returned");
-#endif
-#ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    terminal_test_run(boot->hart_id);
-#endif
-#ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    panic_trace_test_run(boot->hart_id);
 #endif
 }

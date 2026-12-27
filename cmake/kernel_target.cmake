@@ -55,7 +55,6 @@ add_executable(
     kernel/diagnostic/diagnostic_history.c
     kernel/diagnostic/diagnostic_control_core.c
     kernel/diagnostic/diagnostic_control.c
-    kernel/diagnostic/panic_history.c
     kernel/platform/plic.c
     kernel/platform/aia_core.c
     kernel/platform/plic_core.c
@@ -876,7 +875,6 @@ set_source_files_properties(
     kernel/diagnostic/panic.c
     kernel/diagnostic/panic_control.c
     kernel/diagnostic/panic_control_core.c
-    kernel/diagnostic/panic_history.c
     kernel/diagnostic/panic_trace.c
     kernel/diagnostic/panic_trace_core.c
     kernel/trap/trap_fault.c

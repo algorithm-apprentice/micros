@@ -280,8 +280,7 @@ enum kernel_object_error kernel_object_runtime_replace_address_space(
     || defined(MICROS_BUILD_USER_EXECUTION_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_TEST) \
     || defined(MICROS_BUILD_IPC_SYSCALL_TEST) \
-    || defined(MICROS_BUILD_USER_RUNTIME_TEST) \
-    || defined(MICROS_BUILD_PANIC_TRACE_TEST)
+    || defined(MICROS_BUILD_USER_RUNTIME_TEST)
 struct kernel_objects *kernel_object_runtime_test_registry(void)
 {
     return runtime_ready ? &kernel_objects : NULL;
