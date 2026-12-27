@@ -2206,7 +2206,8 @@ add_executable(
     lib/fs/memfs.c
     tests/host/memfs_test.c
 )
-set(MICROS_HOST_ZLIB_CACHE_DIR "${CMAKE_BINARY_DIR}/../upstream-cache")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ports/upstream.json")
+set(MICROS_HOST_ZLIB_CACHE_DIR "${CMAKE_BINARY_DIR}/upstream-cache")
 set(MICROS_HOST_ZLIB_EXTRACT_DIR "${CMAKE_BINARY_DIR}/upstream-src")
 execute_process(
     COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}

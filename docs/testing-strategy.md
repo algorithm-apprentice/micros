@@ -108,25 +108,14 @@ frozen file-list or AST-spelling test locks.
 | --- | --- |
 | Focused iteration | Smallest relevant unit/model or QEMU check; not final PR evidence |
 | Fast | Nonslow native CTests and the explicit small Python set |
-| PR | Planner-selected current coverage; implementation changes include complete native validation, with target ownership and shared/unknown-input escalation |
-| Full/milestone | Complete native discovery, all selected current QEMU/image workflows, documentation and diff checks |
-| Documentation only | Documentation/structure plus staged, worktree and branch-range checks |
+| PR | Complete native ASan/UBSan CTests + fast Python host suite, affected QEMU workflows, documentation/conformance checks, and hosted CI |
+| Full/milestone | Complete native discovery, all affected current QEMU/image workflows, documentation and diff checks |
+| Documentation only | Documentation/structure (`tools/check_docs.py`), POSIX conformance, and whitespace checks (`git diff --check`) |
 
-Use the authoritative planner's union of committed, staged, unstaged and
-untracked changes; explicit paths may not hide a changed input.
-Actual Red and focused Green precede one sufficient final plan.
-That same actual result can satisfy an affected audit unit: do not run a
-second B01-B12/B14 retirement transaction solely to duplicate it.
-After a correction, carry forward only demonstrably ownership-disjoint
-evidence under [ADR-0034](adr/0034-author-validation-before-review.md).
-
-Default/`--fresh` execution never reuses prior success and does not collect
-optional reusable profiles or publish new receipts. It still invalidates an
-old receipt before a fresh attempt and rejects execution, source-drift,
-log-finalization and publication failures. Explicit reuse/producer/recording
-follow the [closed-profile contract](architecture/validation-evidence.md);
-they cannot lower selected coverage or substitute for independent review.
-Ordinary runtime work does not need a separate receipt ceremony.
+Actual Red and focused Green precede final PR validation; the legacy
+`tools/validation_plan.py` change-impact planner and receipt store were retired
+under [ADR-0280](adr/0280-occams-razor-simplification-program.md) in favor of
+direct CMake workflows and the four-job GitHub Actions CI matrix.
 
 Feedback budgets remain review signals: incremental `test-unit-fast` normally
 below six seconds, QEMU smoke normally below ten seconds, and integrations

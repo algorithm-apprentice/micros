@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Refines: ADR-0123, ADR-0147, ADR-0258, ADR-0266, ADR-0267, ADR-0268, ADR-0277
+- Refines: ADR-0032, ADR-0064, ADR-0065, ADR-0074, ADR-0123, ADR-0147, ADR-0188, ADR-0258, ADR-0266, ADR-0267, ADR-0268, ADR-0277
 
 ## Context
 
@@ -65,7 +65,9 @@ isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
     HTTPS SHA-256-verified archive entry in `ports/upstream.json` consumed by
     `tools/fetch_upstream.py`, `cmake/host_tests.cmake`, and
     `tools/build_netbsd_os_image.py`, removing `.gitmodules` and `third_party/`.
-  - Sync `docs/roadmap.md` and `.github/workflows/ci.yml` with Milestone 28.
+  - Sync `docs/roadmap.md`, `docs/development/building.md`,
+    `docs/development/ai-native-workflow.md`, and `docs/testing-strategy.md`
+    with Milestone 28 and direct-workflow validation.
 - **Phase P1 (Single-Source-of-Truth Filesystems)**:
   - Eliminate built-in `servers/vfs/vfs_{ext2,vfat,9p}.c` and the
     `MICROS_VFS_BUILTIN_SECONDARY_FS` dual-build split after migrating affected

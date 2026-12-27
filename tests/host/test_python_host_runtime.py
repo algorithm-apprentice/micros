@@ -110,9 +110,9 @@ class PythonHostRuntimeTests(unittest.TestCase):
         setup = next((block for block in blocks if all(export in block for export in exports)), None)
         self.assertIsNotNone(setup)
         for marker in (
-            "--execute --producer",
-            "--execute --reuse",
-            "--record-workflow test-unit",
+            "tools/check_docs.py",
+            "tools/check_posix_conformance.py",
+            "tools/run_host_tests.py --tier fast",
         ):
             block = next((item for item in blocks if marker in item), None)
             with self.subTest(marker=marker):

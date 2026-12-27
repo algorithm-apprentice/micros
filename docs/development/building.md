@@ -178,7 +178,7 @@ ctest --test-dir build/host-debug --output-on-failure -R '^(work-counts|work-obs
 ## Validation planning
 
 Contract-first native CTests cover every kernel and service subsystem directly
-(111 CTests total: 105 fast + 6 slow randomized models). Build and run focused
+(129 CTests total, including 6 slow randomized models). Build and run focused
 native subsets during iteration, and run full `test-unit` plus the affected
 QEMU workflows before review:
 
@@ -416,7 +416,9 @@ directly:
 git diff --check
 "${MICROS_PYTHON}" -E -S -B tools/check_docs.py
 "${MICROS_PYTHON}" -E -S -B tools/check_posix_conformance.py
-``` Native, QEMU and stack
+```
+
+Native, QEMU and stack
 executions are N/A, not missing author evidence. The documentation gate checks
 links, formatting, instruction files, ADR status and the development/runtime
 graphs. Review exact changed links and anchors as well as that output.

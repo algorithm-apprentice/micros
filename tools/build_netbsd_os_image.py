@@ -625,7 +625,7 @@ def build_netbsd_os_image(
             jobs=jobs,
         )
     zlib_src: Path | None = None
-    if prebuilt_pkg is None:
+    if prebuilt_pkg is None and sysroot is not None:
         zlib_src = fetch_upstream.ensure_package(
             repo_root.resolve(),
             repo_root.resolve() / "ports" / "upstream.json",
