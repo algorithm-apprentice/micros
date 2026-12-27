@@ -3,13 +3,13 @@
 - Status: Accepted
 - Date: 2026-12-15
 - Deciders: micros maintainers
-- Supersedes: [ADR-0088](0088-github-actions-validation.md), [ADR-0089](0089-parallel-github-actions-validation.md)
+- Supersedes: ADR-0088, ADR-0089
 - Related ADRs: [ADR-0075](0075-cpython-3-15-host-automation-floor.md), [ADR-0147](0147-pragmatic-delivery-and-v0-1-unblocking.md)
 
 ## Context
 
-[ADR-0088](0088-github-actions-validation.md) and
-[ADR-0089](0089-parallel-github-actions-validation.md) specified a `macos-26`
+ADR-0088 and
+ADR-0089 specified a `macos-26`
 Homebrew GitHub Actions workflow bound to the pre-ADR-0147 custom Python stack
 prover (`ADR-0084`, 42 configurations, 111 static ELF outputs). Both
 implementation PRs (#186 and #188) timed out on hosted runners and were closed

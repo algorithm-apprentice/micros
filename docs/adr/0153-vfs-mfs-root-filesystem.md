@@ -75,5 +75,5 @@ The RAMFS shell and existing VFS, MFS and BLK gates remain applicable.
 - [VFS service protocol](0049-vfs-service-and-application-io-protocol.md)
 - [VirtIO block layer](0151-virtio-block-layer-and-user-block-service.md)
 - [Persistent MFS](0152-persistent-minix-filesystem-and-durable-recovery.md)
-- [MINIX VFS/MFS baseline](../archive/research/minix-vfs-mfs-filesystem-protocol.md)
+- MINIX VFS/MFS baseline (`minix-vfs-mfs-filesystem-protocol.md`, git `655a4c24`)
 - [Roadmap](../roadmap.md)

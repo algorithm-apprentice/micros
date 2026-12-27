@@ -117,14 +117,9 @@ It also rejects the superseded standalone `micros_trap_hart_id` and
 
 ## Native unit tests
 
-The fast target runs nonslow native CTests and the closed, small Python unit
-set defined by [bounded validation feedback](../architecture/validation-feedback.md).
-The full target retains every CTest/model and complete Python discovery.
-Source-heavy checks share one invocation-owned snapshot of actual current
-bytes. Opening it does not reconstruct historical authority. Final success
-follows complete namespace/input closing checks; this is not unchecked or
-cross-invocation caching. See the
-[current-contract validation map](../architecture/current-contract-validation.md).
+The fast target runs nonslow native ASan/UBSan CTests and the fast Python
+unit suite (`tools/run_host_tests.py --tier fast`). The full target retains
+every CTest/model and complete Python discovery.
 
 Run the fast native development loop with:
 
@@ -243,62 +238,6 @@ builds its own target. Do not retry until success, raise a deadline, borrow
 another image's result or infer hardware evidence from a unit test.
 The focused commands below complement rather than replace that matrix.
 
-## Runtime memory work and authority evidence
-
-The current native checks compile the actual runtime implementation and retain
-semantic, boundary, canary, typed-object, protected-page, work and compiler/IR
-evidence. Historical byte-loop execution and the COPY01 author journal are
-retired by [ADR-0123](../adr/0123-current-contract-validation.md).
-
-Use the supported explicit environment and the contract-first native/QEMU gates
-([ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md)):
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target runtime_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^user-runtime$'
-cmake --workflow --preset test-qemu-user-runtime
-```
-
-## Bootstrap allocation work and authority evidence
-
-MEM01's [Accepted allocation contract](../architecture/bootstrap-allocation.md)
-owns lowest-address selection, range safety and cursor coherence, verified by
-the native allocator/ownership CTests and the real QEMU allocator gate:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target frame_allocator_test frame_ownership_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(frame-allocator|frame-ownership)$'
-cmake --workflow --preset test-qemu-frame-allocator
-```
-
-## Kernel mapping work and authority evidence
-
-MEM02 retains largest legal leaves, checked table identities, and real
-128/256 MiB MMU evidence under its
-[Accepted contract](../architecture/kernel-mapping-topology.md):
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target sv39_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^sv39-encoding$'
-cmake --workflow --preset test-qemu-mmu
-```
-
-## Selected ownership work and authority evidence
-
-Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), the
-retired lexical-offset `selected_*` observation orchestrators were replaced by
-the direct contract-first kernel/scheduler/VM/PM/VFS CTests and QEMU component
-gates:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target frame_ownership_test kernel_objects_test scheduler_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(frame-ownership|kernel-objects|scheduler-core)$'
-```
-
 ## Standalone images and v0.1 shell
 
 Run the command in each row. These are distinct from
@@ -372,8 +311,8 @@ artifact checks.
 
 Application outputs are under `build/riscv64-application-images/`, including
 `applications/userland-seed.bin`, `applications/application-seed.bin`, and
-`applications/elf-spawn-seed.bin`. Exact image/startup limits are in
-[the runtime map](../architecture/application-runtime.md) and
+`applications/elf-spawn-seed.bin`. Exact image and startup limits are defined in [ADR-0050](../adr/0050-post-handoff-elf-spawn.md),
+[ADR-0207](../adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md), and
 [the shell contract](../architecture/init-shell.md).
 
 ### Booting the persistent root

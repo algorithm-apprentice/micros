@@ -36,7 +36,7 @@ The fixed MINIX baseline uses hosted `crt0`, libc initialization,
 constructor-selected IPC vectors, user-managed grant helpers, libsys safe-copy
 messages, and SEF service startup. The canonical trace and the sole
 ADR-0025 classification ledger for this outcome are in
-[the user-service runtime study](../archive/research/minix-user-service-runtime.md).
+the user-service runtime study (`minix-user-service-runtime.md`, git `655a4c24`).
 
 This design must not pull the static launcher or any service protocol ahead of
 the runtime in the development DAG.
@@ -887,7 +887,7 @@ later executable and libc work into this prerequisite.
 
 ## Specification basis
 
-- [MINIX user-service runtime study](../archive/research/minix-user-service-runtime.md)
+- MINIX user-service runtime study (`minix-user-service-runtime.md`, git `655a4c24`)
 - [System overview](../architecture/system-overview.md)
 - [Development dependency DAG](../architecture/development-dag.md)
 - [Testing strategy](../testing-strategy.md)

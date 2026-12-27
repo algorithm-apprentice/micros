@@ -16,7 +16,7 @@
 PM04 #290 is complete. TTY01 owns B09-F001/F002/F003 and has its actual
 PLAT02, MEM04, OBJ01, IPC01, BOOT02 and VM01 predecessors.
 
-The [fixed study](../archive/research/minix-selected-tty-input.md) identifies
+The fixed study (`minix-selected-tty-input.md`, git `655a4c24`) identifies
 repeated complete canonical/staging scans in byte, UART, service and
 ordinary diagnostic progress. Kernel IRQ dispatch/completion also repeat
 whole bootstrap, TTY and root admission.
@@ -33,7 +33,7 @@ delete validators or move one syscall past unvalidated data.
 ## Decision
 
 After independent review, Acceptance and separate merge, implement the
-[selected TTY contract](../architecture/selected-tty-input.md).
+selected TTY contract (`selected-tty-input.md`, git `655a4c24`).
 This phase contains documentation only.
 
 ### Separate selected admission from diagnosis
@@ -196,8 +196,8 @@ precedes implementation.
 
 ## References
 
-- [Selected TTY contract](../architecture/selected-tty-input.md)
-- [Fixed MINIX/current study](../archive/research/minix-selected-tty-input.md)
+- Selected TTY contract (`selected-tty-input.md`, git `655a4c24`)
+- Fixed MINIX/current study (`minix-selected-tty-input.md`, git `655a4c24`)
 - [Original console and IRQ contract](0012-console-and-irq-handoff.md)
 - [Original TTY protocol](0047-tty-console-handoff-and-serial-protocol.md)
-- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- Correction register (`minix-complete-baseline-findings-and-correction-dag.md`, git `655a4c24`)

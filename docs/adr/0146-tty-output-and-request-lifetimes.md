@@ -19,7 +19,7 @@ buffering and selected/per-claim IRQ boundaries, but deliberately leaves
 output, canonical admission and request identity with TTY02.
 GRANT03 supplies its other actual predecessor.
 
-The [fixed study](../archive/research/minix-tty-output-and-request-lifetimes.md)
+The fixed study (`minix-tty-output-and-request-lifetimes.md`, git `655a4c24`)
 finds a shared physical FIFO, retained write grant/remnant, one-byte TX,
 full canonical admission and opaque IDs in MINIX. It also identifies
 non-obvious reference behavior: the nominal output-low-water branch tests
@@ -35,7 +35,7 @@ their TTY owner, not through a later repair.
 ## Decision
 
 After independent review, Acceptance and separate merge, implement the
-[TTY output/lifetime contract](../architecture/tty-output-and-request-lifetimes.md).
+TTY output/lifetime contract (`tty-output-and-request-lifetimes.md`, git `655a4c24`).
 This phase authors documentation only.
 
 ### Restore the shared device FIFO
@@ -157,7 +157,7 @@ finding closure. The separate design merge still precedes implementation.
 
 ## References
 
-- [Canonical TTY output/lifetime contract](../architecture/tty-output-and-request-lifetimes.md)
-- [Fixed MINIX/current study](../archive/research/minix-tty-output-and-request-lifetimes.md)
-- [Selected TTY/raw input](../architecture/selected-tty-input.md)
-- [Correction register](../archive/research/minix-complete-baseline-findings-and-correction-dag.md)
+- Canonical TTY output/lifetime contract (`tty-output-and-request-lifetimes.md`, git `655a4c24`)
+- Fixed MINIX/current study (`minix-tty-output-and-request-lifetimes.md`, git `655a4c24`)
+- Selected TTY/raw input (`selected-tty-input.md`, git `655a4c24`)
+- Correction register (`minix-complete-baseline-findings-and-correction-dag.md`, git `655a4c24`)

@@ -147,7 +147,7 @@ There is no retry, recovery, message retention, or alternate classification.
 ## Behavioral baseline classification
 
 The canonical
-[MINIX RS/SEF study](../archive/research/minix-rs-sef-bootstrap.md) remains the sole
+MINIX RS/SEF study (`minix-rs-sef-bootstrap.md`, git `655a4c24`) remains the sole
 ADR-0025 classification ledger for this outcome:
 
 - BL-17 remains a **Staged substitution**: malformed readiness is fatal with

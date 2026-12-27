@@ -70,13 +70,12 @@ experiment. The [owned host runner](building.md#native-unit-tests) has explicit
 fast/full selection, current-source snapshots and live per-test feedback.
 Focused success is not a replacement for the minimum PR gate.
 
-[Current-contract validation](../architecture/current-contract-validation.md),
-Accepted under ADR-0123, removes
-historical source catalogs, metadata-only naming prerequisites and duplicate
-recertification executions. Preserve real Red, independent expectations,
-current input/observation checks and the required native, target, integration
-and stack evidence. Run the applicable final validation gates and obtain
-independent review; do not recreate the retired author protocol.
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) and
+[ADR-0280](../adr/0280-occams-razor-simplification-program.md), verification
+runs directly against current contracts via native ASan/UBSan CTests, host
+Python checks, compiler-native `-Wframe-larger-than=` bounds, and real QEMU
+workflows. Preserve real Red, independent expectations, and independent
+review; do not recreate retired lexical-offset or receipt-planner ceremonies.
 
 ### Independent review
 
@@ -97,9 +96,8 @@ constraints when relevant.
 
 The [documentation reading map](../README.md#reading-map-and-ownership)
 identifies each fact's canonical owner. Keep current delivery status in the
-roadmap, finding closure in the correction register, architecture in its
-contract, runnable commands in the build guide, and exact execution/review
-history in the task PR. Link to those owners instead of appending the same
+roadmap, architecture in `system-overview.md` and Accepted ADRs, runnable
+commands in the build guide, and exact execution/review history in the task PR. Link to those owners instead of appending the same
 PR chronology to every document.
 
 The repository uses:
@@ -292,10 +290,8 @@ supplements, and never replaces, local verification and independent review.
 ## Evolution
 
 Hosted GitHub Actions validation is governed by
-[ADR-0252](../adr/0252-hosted-linux-github-actions-ci.md) (superseding the
-historical pre-ADR-0147 macOS contracts in
-[github-actions-ci.md](github-actions-ci.md) and
-[parallel-ci-validation.md](parallel-ci-validation.md)). CI supplements, and
+[ADR-0252](../adr/0252-hosted-linux-github-actions-ci.md) (superseding
+pre-ADR-0147 `ADR-0088` and `ADR-0089`). CI supplements, and
 does not replace, local test-first verification and independent review.
 Ordinary runtime author-validation obligations are unchanged.
 

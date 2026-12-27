@@ -34,7 +34,7 @@ RAMFS is the next dependency-ready service. ADR-0008 already requires:
 - no block layer, persistent metadata, journal, page cache, or DS discovery.
 
 The fixed MINIX baseline is documented in
-[the VFS/MFS filesystem protocol study](../archive/research/minix-vfs-mfs-filesystem-protocol.md).
+the VFS/MFS filesystem protocol study (`minix-vfs-mfs-filesystem-protocol.md`, git `655a4c24`).
 MINIX keeps descriptor and mount routing in VFS, accepts filesystem requests
 only from VFS, leaves successful lookup/create results referenced, transfers
 data through directional grants, returns short reads at EOF, reads sparse
@@ -1431,7 +1431,7 @@ until RS defines recovery.
 
 ## Specification basis
 
-- [MINIX VFS/MFS filesystem protocol study](../archive/research/minix-vfs-mfs-filesystem-protocol.md)
+- MINIX VFS/MFS filesystem protocol study (`minix-vfs-mfs-filesystem-protocol.md`, git `655a4c24`)
 - [System overview](../architecture/system-overview.md)
 - [Development dependency DAG](../architecture/development-dag.md)
 - [Roadmap](../roadmap.md)

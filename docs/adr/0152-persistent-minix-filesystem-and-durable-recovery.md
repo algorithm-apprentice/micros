@@ -162,7 +162,7 @@ Successful reply fields:
   bounded at the service interface; POSIX pathname resolution, access checks,
   ctime for `SETATTR`, and blocking lock waits are VFS/credential work.
 
-The MINIX reference (see [filesystem protocol baseline](../archive/research/minix-vfs-mfs-filesystem-protocol.md))
+The MINIX reference (see filesystem protocol baseline (`minix-vfs-mfs-filesystem-protocol.md`, git `655a4c24`))
 supplies the inode, bitmap, direct/indirect addressing, directory lookup, and
 reference-lifetime model. Directory lookup visits only that directory's
 allocated records; allocation uses a retained next-fit position. The

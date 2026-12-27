@@ -13,7 +13,7 @@
 ## Context
 
 `SOM-24` in [the staged-omission manifest](../research/posix-staged-omission-manifest.md)
-and `B04-F005` in [the B04 endpoint/IPC audit](../archive/research/minix-complete-baseline-b04-endpoint-ipc.md)
+and `B04-F005` in the B04 endpoint/IPC audit (`minix-complete-baseline-b04-endpoint-ipc.md`, git `655a4c24`)
 track the MINIX 3 receiver-owned IPC filter mechanism (`SYS_STATECTL` filter
 install/clear, `CANRECEIVE` matching across synchronous, notification, and
 asynchronous delivery, and RS timed selective receive).

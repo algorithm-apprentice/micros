@@ -66,100 +66,14 @@ to make the project appear more consistent than it was.
 | [0048](0048-ramfs-service-and-vfs-filesystem-protocol.md) | RAMFS service and VFS filesystem protocol | Accepted |
 | [0049](0049-vfs-service-and-application-io-protocol.md) | VFS service and application I/O protocol | Accepted |
 | [0050](0050-post-handoff-elf-spawn.md) | Post-handoff ELF spawn and normal exit | Accepted |
-| [0051](0051-responsibility-based-source-modules.md) | Responsibility-based source modules | Accepted |
-| [0052](0052-vfs-test-source-decomposition.md) | VFS test source decomposition | Accepted |
-| [0053](0053-kernel-address-space-source-decomposition.md) | Kernel address-space source decomposition | Accepted |
-| [0054](0054-frame-ownership-source-decomposition.md) | Frame-ownership source decomposition | Accepted |
-| [0055](0055-kernel-vm-handoff-source-decomposition.md) | Kernel VM-handoff source decomposition | Accepted |
-| [0056](0056-kernel-pm-control-source-decomposition.md) | Kernel PM-control source decomposition | Accepted |
-| [0057](0057-vm-service-source-decomposition.md) | VM service source decomposition | Accepted |
-| [0058](0058-pm-service-source-decomposition.md) | PM service source decomposition | Accepted |
-| [0059](0059-kernel-ipc-source-decomposition.md) | Kernel IPC source decomposition | Accepted |
-| [0060](0060-kernel-bootstrap-source-decomposition.md) | Kernel bootstrap source decomposition | Accepted |
-| [0061](0061-trap-and-syscall-source-decomposition.md) | Trap and syscall source decomposition | Accepted |
-| [0062](0062-kernel-scheduler-source-decomposition.md) | Kernel scheduler source decomposition | Accepted |
-| [0063](0063-user-elf-checker-source-decomposition.md) | User ELF checker source decomposition | Accepted |
-| [0064](0064-fail-closed-validation-evidence-reuse.md) | Fail-closed validation evidence reuse | Accepted |
-| [0065](0065-closed-tool-default-configuration-for-validation.md) | Closed tool default configuration for validation | Accepted |
-| [0066](0066-ramfs-source-decomposition.md) | RAMFS source decomposition | Accepted |
-| [0067](0067-kernel-endpoint-source-decomposition.md) | Kernel endpoint source decomposition | Accepted |
-| [0068](0068-kernel-object-source-decomposition.md) | Kernel object source decomposition | Accepted |
-| [0069](0069-grant-data-plane-source-decomposition.md) | Grant data-plane source decomposition | Accepted |
-| [0070](0070-tty-function-and-evidence-decomposition.md) | TTY function and evidence decomposition | Accepted |
-| [0071](0071-tty-model-validation-reference-dependency.md) | TTY model validation reference dependency | Accepted |
-| [0072](0072-qemu-runner-source-decomposition.md) | QEMU runner source decomposition | Accepted |
-| [0073](0073-kernel-directory-layout.md) | Kernel directory layout | Accepted |
-| [0074](0074-fail-fast-validation-producer-readiness.md) | Fail-fast validation producer readiness | Accepted |
 | [0075](0075-cpython-3-15-host-automation-floor.md) | CPython 3.15 host automation floor | Accepted |
-| [0076](0076-bounded-complete-frame-ownership-validation.md) | Bounded complete frame-ownership validation | Accepted |
-| [0077](0077-bounded-complete-vm-boot-database-validation.md) | Bounded complete VM boot-database validation | Accepted |
-| [0078](0078-valid-vm-boot-database-boundary-evidence.md) | Valid VM boot-database boundary evidence | Accepted |
 | [0079](0079-production-init-shell-and-basic-commands.md) | Production init, shell, and basic commands | Accepted |
 | [0080](0080-minix-structural-and-algorithmic-baseline.md) | MINIX structural and algorithmic baseline | Accepted |
 | [0081](0081-complete-posix-compatible-system-goal.md) | Complete POSIX-compatible system goal | Accepted |
-| [0082](0082-evidence-authority-transition.md) | Evidence authority transition | Accepted |
-| [0083](0083-test-only-operation-count-evidence.md) | Test-only operation-count evidence | Accepted |
-| [0084](0084-checked-stack-bound-evidence.md) | Checked stack-bound evidence | Accepted |
-| [0085](0085-stack-metadata-artifact-boundary.md) | Stack metadata artifact boundary | Accepted |
-| [0086](0086-finite-fatal-stack-context.md) | Finite fatal-stack context | Accepted |
-| [0087](0087-phase-bounded-vm-load-temporaries.md) | Phase-bounded VM load temporaries | Accepted |
-| [0088](0088-github-actions-validation.md) | GitHub Actions validation | Superseded |
-| [0089](0089-parallel-github-actions-validation.md) | Parallel GitHub Actions validation | Superseded |
 | [0090](0090-minix-word-based-runtime-memory.md) | MINIX word-based runtime copy and fill | Accepted |
-| [0091](0091-packed-evidence-identity-coverage.md) | Packed evidence identity coverage | Accepted |
-| [0092](0092-relocated-evidence-payload-bindings.md) | Relocated evidence payload bindings | Accepted |
 | [0093](0093-minix-diagnostic-histories.md) | MINIX diagnostic histories | Accepted |
-| [0094](0094-retrigger-safe-diagnostic-probe.md) | Retrigger-safe diagnostic probe | Accepted |
 | [0095](0095-bounded-uart-and-terminal-panic.md) | Bounded UART and terminal panic | Accepted |
 | [0096](0096-bounded-kernel-panic-stack-trace.md) | Bounded kernel panic stack trace | Accepted |
-| [0097](0097-panic-trace-link-rejection-precedence.md) | Panic-trace link rejection precedence | Accepted |
-| [0098](0098-standalone-frame-validator-evidence-binding.md) | Standalone frame-validator evidence binding | Accepted |
-| [0099](0099-panic-trace-execution-scopes.md) | Panic-trace author and current execution scopes | Accepted |
-| [0100](0100-minix-bootstrap-allocation.md) | MINIX bootstrap allocation and range validation | Accepted |
-| [0101](0101-minix-kernel-mapping-topology.md) | MINIX kernel mapping topology and direct table identity | Accepted |
-| [0102](0102-granular-memory-native-source-authority.md) | Granular memory-native source authority | Accepted |
-| [0103](0103-selected-frame-ownership-validation.md) | Selected frame-ownership validation | Accepted |
-| [0104](0104-precise-complete-validator-token-authority.md) | Precise complete-validator token authority | Accepted |
-| [0105](0105-bounded-validation-feedback.md) | Bounded validation feedback | Accepted |
-| [0106](0106-granular-selected-ownership-native-source-authority.md) | Granular selected-ownership native source authority | Accepted |
-| [0107](0107-selected-user-address-space-validation.md) | Selected user address-space validation | Accepted |
-| [0108](0108-qemu-accepted-transcript-reporting.md) | QEMU accepted transcript reporting | Accepted |
-| [0109](0109-handoff-preflight-error-ownership.md) | Handoff preflight error ownership | Accepted |
-| [0110](0110-kernel-visitor-extension-admission.md) | Kernel visitor extension admission | Accepted |
-| [0111](0111-fatal-tty-header-extension.md) | Fatal TTY header extension | Accepted |
-| [0112](0112-granular-selected-address-space-native-source-authority.md) | Granular selected address-space native source authority | Accepted |
-| [0113](0113-granular-selected-ownership-observation-authority.md) | Granular selected-ownership observation authority | Accepted |
-| [0114](0114-selected-release-and-wired-handoff-plans.md) | Selected release and wired-handoff plans | Accepted |
-| [0115](0115-selected-count-generation-evidence-scope.md) | Selected-count generation evidence scope | Accepted |
-| [0116](0116-handed-off-leaf-fixture-coherence.md) | Handed-off leaf fixture coherence | Accepted |
-| [0117](0117-granular-selected-release-handoff-native-source-authority.md) | Granular selected release/handoff native source authority | Accepted |
-| [0118](0118-precise-object-and-panic-source-authority.md) | Precise object and panic source authority | Accepted |
-| [0119](0119-selected-object-and-hart-validation.md) | Selected object and hart validation | Accepted |
-| [0120](0120-obj01-complete-source-authority.md) | Complete OBJ01 source-authority closure | Accepted |
-| [0121](0121-bounded-common-scheduler-return.md) | Bounded common scheduler return | Accepted |
-| [0122](0122-obj02-evidence-consumer-scope.md) | Complete OBJ02 evidence consumer scope | Accepted |
-| [0123](0123-current-contract-validation.md) | Current-contract validation | Accepted |
-| [0124](0124-selected-ipc-validation.md) | Selected IPC validation | Accepted |
-| [0125](0125-linear-ipc-deadlock.md) | Linear IPC deadlock projection | Accepted |
-| [0126](0126-direct-reply-token-binding.md) | Direct reply-token binding | Accepted |
-| [0127](0127-head-only-ipc-sender-queues.md) | Head-only IPC sender queues | Accepted |
-| [0128](0128-selected-grant-validation.md) | Selected grant validation | Accepted |
-| [0129](0129-grant-free-lists-and-targeted-cancellation.md) | Grant free lists and targeted cancellation | Accepted |
-| [0130](0130-quiescent-grant-resource-equivalence.md) | Quiescent grant resource equivalence | Accepted |
-| [0131](0131-retained-grant-copy-spans.md) | Retained grant copy spans | Accepted |
-| [0132](0132-indexed-bootstrap-transitions.md) | Indexed bootstrap transitions | Accepted |
-| [0133](0133-selected-bootstrap-command-validation.md) | Selected bootstrap command validation | Accepted |
-| [0134](0134-shared-bootstrap-memory-transfers.md) | Shared bootstrap memory transfers | Accepted |
-| [0135](0135-selected-vm-validation.md) | Selected VM validation | Accepted |
-| [0136](0136-vm-mapping-plan-uniqueness.md) | VM mapping-plan uniqueness | Accepted |
-| [0137](0137-retained-vm-load-plan.md) | Retained VM load plan | Accepted |
-| [0138](0138-minix-vm-frame-allocation.md) | MINIX VM frame allocation | Accepted |
-| [0139](0139-shared-vm-memory-transfers.md) | Shared VM memory transfers | Accepted |
-| [0140](0140-page-bounded-vm-snapshot-transport.md) | Page-bounded VM snapshot transport | Accepted |
-| [0141](0141-selected-pm-validation-and-indexes.md) | Selected PM validation and indexes | Accepted |
-| [0142](0142-pm-wait-and-exit-completion-order.md) | PM wait and exit-completion order | Accepted |
-| [0143](0143-selected-kernel-pm-control-validation.md) | Selected kernel PM-control validation | Accepted |
-| [0144](0144-shared-pm-memory-transfers.md) | Shared PM memory transfers | Accepted |
 | [0145](0145-selected-tty-validation-and-raw-input.md) | Selected TTY validation and raw input | Accepted |
 | [0146](0146-tty-output-and-request-lifetimes.md) | TTY output and request lifetimes | Accepted |
 | [0147](0147-pragmatic-delivery-and-v0-1-unblocking.md) | Pragmatic delivery, contract-first verification, and v0.1 unblocking | Accepted |
@@ -296,3 +210,28 @@ to make the project appear more consistent than it was.
 | [0278](0278-generic-multi-inflight-per-mount-async-vfs.md) | Generic multi-inflight per-mount async `VFS` transaction engine (`max_inflight <= 4`, FIFO barrier ordering, pipelined `memfsd`) | Accepted |
 | [0279](0279-unified-vm-page-cache-and-shared-elf-text.md) | Unified `VM` page cache, swapless Clock clean-cache reclaim, cross-process shared ELF `.text`/`.rodata`, and `PM -> VM` `PTRACE_POKETEXT` COW break | Accepted |
 | [0280](0280-occams-razor-simplification-program.md) | Occam's Razor simplification program (tooling retirement, uniform upstream `zlib`, filesystem deduplication, kernel TCB slimming, and userland/docs convergence) | Accepted |
+
+## Retired pre-ADR-0147 ceremony records
+
+Under [ADR-0147](0147-pragmatic-delivery-and-v0-1-unblocking.md),
+[ADR-0252](0252-hosted-linux-github-actions-ci.md),
+[ADR-0266](0266-parse-dont-validate-and-defensive-bloat-removal.md), and
+[ADR-0280](0280-occams-razor-simplification-program.md) (Phase P4),
+86 pre-ADR-0147 process-ceremony and single-refactor ADRs
+covering retired frozen file-list decomposition locks, lexical-offset
+observation/evidence protocols, custom Python stack-bound provers,
+superseded macOS CI designs, and `validation_plan.py` receipt catalogs were
+removed from the live working tree to keep the active ADR index focused on
+durable OS architecture. Every retired record remains preserved verbatim in
+Git history at commit `655a4c24` (`git show 655a4c24:docs/adr/<file>`), and
+retired ADR numbers are never reused (next new ADR is `0281`).
+
+- **Retired ID ranges**: `0051`-`0074` (source-decomposition locks and
+  retired validation-evidence tooling), `0076`-`0078` (boot-database
+  complete-validator evidence), `0082`-`0089` (lexical-offset/op-count/
+  stack-bound evidence and superseded CI `0088`-`0089`), `0091`-`0092`,
+  `0094`, and `0097`-`0144` (pre-ADR-0147 native-source-authority gaps,
+  `current-contract-validation`, and per-correction-node micro-ADRs).
+- **Retained pre-ADR-0147 architectural ADRs**: `0001`-`0050`, `0075`,
+  `0079`, `0080`, `0081`, `0090`, `0093`, `0095`, `0096`, `0145`, and
+  `0146`.

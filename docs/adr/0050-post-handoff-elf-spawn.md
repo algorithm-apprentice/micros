@@ -72,7 +72,7 @@ release one dynamic application without granting generic mapping authority or
 publishing a partially initialized child.
 
 The fixed MINIX behavioral trace is documented in
-[the MINIX ELF execution and spawn baseline](../archive/research/minix-elf-exec-and-spawn.md).
+the MINIX ELF execution and spawn baseline (`minix-elf-exec-and-spawn.md`, git `655a4c24`).
 The reusable baseline is:
 
 - PM owns lifecycle completion;
