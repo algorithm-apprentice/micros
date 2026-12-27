@@ -28,7 +28,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools import build_netbsd_userland
-from tools import build_upstream_pkgs
+from tools import build_upstream_pkgs, fetch_upstream
 from tools import generate_ext2_root_image as ext2_gen
 
 
@@ -328,6 +328,7 @@ def _compile_standalone_pkg(
     repo_root: Path,
     sysroot: Path,
     libz_so: Path,
+    zlib_src: Path,
     out_bin: Path,
     *,
     cache_dir: Path | None = None,
@@ -341,8 +342,8 @@ def _compile_standalone_pkg(
     extra_hdrs = (
         repo_root / "lib" / "pkg" / "pkg_core.h",
         repo_root / "lib" / "pkg" / "pkg_internal.h",
-        repo_root / "third_party" / "zlib" / "zlib.h",
-        repo_root / "third_party" / "zlib" / "zconf.h",
+        zlib_src / "zlib.h",
+        zlib_src / "zconf.h",
     )
     if not cc.is_file():
         raise FileNotFoundError(f"missing sysroot compiler driver: {cc}")
@@ -394,7 +395,7 @@ def _compile_standalone_pkg(
             "-Wmissing-prototypes",
             "-Wstrict-prototypes",
             f"-I{repo_root}",
-            f"-I{repo_root / 'third_party' / 'zlib'}",
+            f"-I{zlib_src}",
             *(str(s) for s in srcs),
             str(libz_so),
             "-o",
@@ -436,6 +437,7 @@ def assemble_netbsd_os_tree(
     prebuilt_mount: Path | None = None,
     prebuilt_pkg: Path | None = None,
     mount_cache_dir: Path | None = None,
+    zlib_src: Path | None = None,
     motd: str = "micros NetBSD 10\n",
     extra_files: tuple[tuple[str, Path, int | None], ...] = (),
     include_sdk_headers: bool = True,
@@ -529,9 +531,11 @@ def assemble_netbsd_os_tree(
     else:
         if sysroot is None:
             raise ValueError("sysroot is required to compile /sbin/pkg when prebuilt_pkg is unset")
+        if zlib_src is None:
+            raise ValueError("zlib_src is required to compile /sbin/pkg when prebuilt_pkg is unset")
         libz_so = staging_dir / "lib" / "libz.so.1"
         _compile_standalone_pkg(
-            repo_root, sysroot, libz_so, pkg_dst, cache_dir=mount_cache_dir
+            repo_root, sysroot, libz_so, zlib_src, pkg_dst, cache_dir=mount_cache_dir
         )
     for applet in PKG_SBIN_APPLETS:
         link_dst = staging_dir / "sbin" / applet
@@ -607,18 +611,27 @@ def build_netbsd_os_image(
 ) -> Path:
     if size_mb < 32:
         raise ValueError(f"--size-mb must be >= 32, got {size_mb}")
+    eff_cache = cache_dir if cache_dir is not None else (work_dir / "cache")
     if prebuilt_netbsd_rootfs is not None:
         nb_rootfs = prebuilt_netbsd_rootfs.resolve()
     else:
         if sysroot is None:
             raise ValueError("--sysroot is required when building NetBSD userland")
-        eff_cache = cache_dir if cache_dir is not None else (work_dir / "cache")
         nb_rootfs = build_netbsd_userland.build_all(
             repo_root=repo_root.resolve(),
             sysroot=sysroot.resolve(),
             work_dir=work_dir.resolve(),
             cache_dir=eff_cache.resolve(),
             jobs=jobs,
+        )
+    zlib_src: Path | None = None
+    if prebuilt_pkg is None and sysroot is not None:
+        zlib_src = fetch_upstream.ensure_package(
+            repo_root.resolve(),
+            repo_root.resolve() / "ports" / "upstream.json",
+            "zlib",
+            eff_cache.resolve(),
+            work_dir.resolve() / "src",
         )
 
     with tempfile.TemporaryDirectory(prefix="micros-netbsd-os-") as tmp:
@@ -632,6 +645,7 @@ def build_netbsd_os_image(
             prebuilt_mount=prebuilt_mount.resolve() if prebuilt_mount is not None else None,
             prebuilt_pkg=prebuilt_pkg.resolve() if prebuilt_pkg is not None else None,
             mount_cache_dir=work_dir.resolve(),
+            zlib_src=zlib_src,
             motd=motd,
             extra_files=extra_files,
             include_sdk_headers=include_sdk_headers,

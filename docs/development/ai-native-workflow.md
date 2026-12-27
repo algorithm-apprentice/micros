@@ -284,12 +284,10 @@ optional for major cross-service ABI or security-boundary changes under
 - Prefer one stable verification command per intent over agent-specific command
   sequences.
 
-Default and full execution remain fresh. Optional exact-candidate receipt
-reuse and producer readiness follow the
-[validation contract](../architecture/validation-evidence.md) and
-[build guide](building.md#optional-exact-context-receipts). They never narrow
-the required plan or replace independent review. Routine runtime work does
-not acquire another receipt ceremony merely because that feature exists.
+Execution is always fresh via direct CMake workflows and hosted GitHub Actions
+CI; the legacy `tools/validation_plan.py` receipt planner was retired under
+[ADR-0280](../adr/0280-occams-razor-simplification-program.md). Hosted CI
+supplements, and never replaces, local verification and independent review.
 
 ## Evolution
 
@@ -306,8 +304,9 @@ remain governed by the same Accepted ADRs and task contract. Hosted-CI status
 is in [the roadmap](../roadmap.md#current-status); an accepted design is not
 operational acceptance.
 
-Use the [documented planner](building.md#validation-planning) for the applicable
-gate, including its [documentation-only form](building.md#documentation-only-checks).
+Use the [documented validation commands](building.md#validation-planning) for
+the applicable gate, including the
+[documentation-only checks](building.md#documentation-only-checks).
 Before review, staged content must match the clean tracked worktree,
 untracked task-file output must be empty, and the evidence must identify
 `HEAD` and `git write-tree`. Whitespace checks are separate from cleanliness.

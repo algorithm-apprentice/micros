@@ -1,0 +1,109 @@
+# ADR-0280: Occam's Razor Simplification Program (Tooling, Filesystem Deduplication, Kernel TCB Slimming, and Userland/Docs Convergence)
+
+- Status: Accepted
+- Date: 2026-12-27
+- Refines: ADR-0032, ADR-0064, ADR-0065, ADR-0074, ADR-0123, ADR-0147, ADR-0188, ADR-0258, ADR-0266, ADR-0267, ADR-0268, ADR-0277
+
+## Context
+
+Following Milestone 28 ([ADR-0279](0279-unified-vm-page-cache-and-shared-elf-text.md)),
+`micros` delivers the complete 4-hart BKL-free SMP microkernel, adaptive
+`Sv39`/`Sv48` paging, `PLIC`/`AIA` + `MSI-X`, pure user-space `MMIO`/`DMA`
+drivers, `RS` Live Update and fault recovery, decoupled user-space filesystem
+services, unified `VM` page cache with shared ELF `.text`, and unmodified
+NetBSD 10 userland + `pkgin` over Clang/LLD `--sysroot`.
+
+An empirical repository audit at `32c8338a` (`1,014,836` lines across `2,726`
+tracked files) identified substantial **dual-track transition debt** left behind
+by incremental migrations:
+
+1. **Retired change-impact planner & vendored `zlib` submodule (`~94k` LOC)**:
+   - `tools/validation_*.py` (`8` files, `6,365` LOC) and
+     `tests/host/test_validation_*.py` (`5` files, `4,688` LOC) are no longer
+     invoked by `.github/workflows/ci.yml`; their only external consumer is
+     `tools/check_posix_conformance.py` reading workflow names already authored
+     in `CMakePresets.json`.
+   - `third_party/zlib` (`258` files, `83,121` LOC) remains the sole Git
+     submodule even though `Lua`, `SQLite`, `bmake`, and `NetBSD 10` are all
+     fetched and SHA-256-verified on demand via `ports/upstream.json` and
+     `tools/fetch_upstream.py`.
+2. **Duplicated filesystem engines (`~16k` LOC)**:
+   - Three parallel `ext2` engines (`servers/mfs/ext2_root.c`,
+     `servers/vfs/vfs_ext2.c`, `lib/fs/ext2_fs.c`) plus duplicated built-in
+     `VFS` backends (`servers/vfs/vfs_vfat.c`, `servers/vfs/vfs_9p.c`)
+     alongside `lib/fs/{vfat_fs,p9_fs}.c` keep `servers/vfs/` at `71,042` LOC
+     with `37` `#if MICROS_VFS_BUILTIN_SECONDARY_FS` branches.
+3. **Production microkernel TCB bloat & preset proliferation**:
+   - Eleven whole-table `*_validation.c` / `*_validate.c` scanners (`7,297`
+     LOC) remain linked into production `micros` kernel binaries alongside
+     over-fragmented thin-wrapper directories (`kernel/diagnostic/` 17 files /
+     1,589 LOC; `kernel/tty/` 18 files / 2,298 LOC), `work_observation` hooks,
+     and `88` non-CI legacy single-purpose presets out of `114` total workflows
+     in `CMakePresets.json`.
+4. **Remaining duplicated `user/posix_*` suites (`47,375` LOC), `lib/bsd/`
+   ceiling (`4,990 / 5,000` LOC), and historical documentation drift**:
+   - Duplicated non-OS userland tools (`posix_ssh`, custom TLS/httpd/rlogind,
+     duplicated archivers/compressors, frozen `mdb`/disassembler) remain inside
+     multi-call suites alongside small `micros`-native OS control utilities.
+   - `lib/bsd/` reached `4,990` LOC (at ADR-0268's `5,000` LOC revisit trigger).
+   - Pre-ADR-0147 historical audit ledgers (`91` `docs/research/minix-*` files)
+     and retired source-authority docs inflate `docs/` (`483` files, `137.9k`
+     LOC) while live status surfaces (`docs/roadmap.md`, `ci.yml`) drifted.
+
+## Decision
+
+Execute a four-phase, green, bisectable **Occam's Razor simplification program**
+that removes accidental dual-track complexity without weakening any microkernel
+isolation boundary, POSIX/ABI contract, host sanitizer suite, or CI QEMU gate:
+
+- **Phase P0 (Tooling, Upstream Uniformity, and Status Sync)**:
+  - Retire `tools/validation_*.py`, `tests/host/test_validation_*.py`, and
+    `tests/host/evidence_records.py`; keep `tests/host/source_snapshot.py`
+    self-contained; validate POSIX conformance workflows directly against
+    `CMakePresets.json`.
+  - Migrate `zlib 1.3.1` from the `third_party/zlib` Git submodule to an
+    HTTPS SHA-256-verified archive entry in `ports/upstream.json` consumed by
+    `tools/fetch_upstream.py`, `cmake/host_tests.cmake`, and
+    `tools/build_netbsd_os_image.py`, removing `.gitmodules` and `third_party/`.
+  - Sync `docs/roadmap.md`, `docs/development/building.md`,
+    `docs/development/ai-native-workflow.md`, and `docs/testing-strategy.md`
+    with Milestone 28 and direct-workflow validation.
+- **Phase P1 (Single-Source-of-Truth Filesystems)**:
+  - Eliminate built-in `servers/vfs/vfs_{ext2,vfat,9p}.c` and the
+    `MICROS_VFS_BUILTIN_SECONDARY_FS` dual-build split after migrating affected
+    host/QEMU checks onto `lib/fs/` and `/sbin/{ext2fsd,vfatd,p9fsd}`.
+  - Unify `servers/mfs/ext2_root.c` onto the single `lib/fs/ext2_fs.c` engine.
+- **Phase P2 (Microkernel TCB Slimming & Preset Convergence)**:
+  - Exclude whole-table `*_validation.c` / `*_validate.c` scanners from
+    production `micros` kernel builds (retaining them in host ASan/UBSan and
+    explicit validator test builds behind `MICROS_ENABLE_KERNEL_VALIDATORS`).
+  - Consolidate trivial thin-wrapper splits in `kernel/diagnostic/`,
+    `kernel/tty/`, and early `kernel/` control layers, and converge redundant
+    non-CI single-purpose presets and `MICROS_BUILD_*_TEST` kernel `#ifdef`
+    branches while preserving all active CI QEMU gates and core component tests.
+- **Phase P3 (ADR-0267 Userland Completion, `lib/bsd/` Freeze, & Docs Archival)**:
+  - Separate `micros`-native OS control/diagnostic utilities into clean
+    standalone `user/` tools and retire superseded custom userland suites
+    duplicated by NetBSD 10 / upstream ports while preserving full-OS CI
+    coverage.
+  - Enforce the ADR-0268 `5,000` LOC ceiling on `lib/bsd/` (no new hand-written
+    BSD utility subsystems).
+  - Archive completed pre-ADR-0147 historical audit ledgers and retired
+    source-authority documents cleanly under `docs/archive/` while keeping
+    `tools/check_docs.py` and all relative links 100% green.
+
+## Non-Negotiable Preservation Rules
+
+- Preserve all microkernel trust boundaries, 7-rank lock-ordered SMP,
+  `Sv39`/`Sv48`, `PLIC`/`AIA`, `DEVICE_CONTROL`, `RS` Live Update/recovery,
+  unified `VM` page cache, and acyclic IPC topology.
+- Retain audited freestanding `lib/posix/` + `lib/ldso/` (`ADR-0268`).
+- Retain zero implicit RV64 memory libcalls (`tools/check_no_libcalls.py`),
+  full host ASan/UBSan CTest coverage, and all GitHub Actions CI QEMU gates.
+
+## Verification
+
+Each phase ships as an independent, green, bisectable pull request passing
+`tools/check_docs.py`, `tools/check_posix_conformance.py`, all host ASan/UBSan
+CTests, `tools/run_host_tests.py --tier fast`, all affected RISC-V64 QEMU gates,
+full GitHub Actions CI, and independent read-only review.

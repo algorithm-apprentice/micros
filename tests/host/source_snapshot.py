@@ -12,6 +12,7 @@ import subprocess
 from types import MappingProxyType
 
 
+SYSTEM_ROOTS = (Path("/usr/bin"), Path("/usr/lib"), Path("/System/Library"))
 _active = None
 
 
@@ -25,6 +26,103 @@ def _digest(value):
     return hashlib.sha256(json.dumps(
         value, sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode()).hexdigest()
+
+
+def _inside(path, roots):
+    return any(path == root or root in path.parents for root in roots)
+
+
+def _file_digest(path):
+    before = path.stat()
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+    after = path.stat()
+    if (
+        before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_mode,
+    ) != (
+        after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_mode,
+    ):
+        raise ValueError("input changed while being fingerprinted")
+    return digest.hexdigest()
+
+
+def _fingerprint_tree(path, admitted_roots):
+    path = Path(path)
+    roots = tuple(Path(root).resolve() for root in admitted_roots)
+    digest = hashlib.sha256()
+
+    def visit(selected, relative):
+        information = selected.lstat()
+        mode = information.st_mode
+        entry = [relative, stat.S_IMODE(mode)]
+        if stat.S_ISLNK(mode):
+            try:
+                resolved = selected.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise ValueError("unresolved manifest link") from error
+            if not _inside(resolved, (*roots, *SYSTEM_ROOTS)):
+                raise ValueError("manifest link escapes admitted roots")
+            entry.extend(("link", os.readlink(selected), str(resolved)))
+        elif stat.S_ISREG(mode):
+            entry.extend(("file", information.st_size, _file_digest(selected)))
+        elif stat.S_ISDIR(mode):
+            entry.append("directory")
+        else:
+            raise ValueError("unsupported input kind")
+        digest.update(json.dumps(entry, ensure_ascii=True, separators=(",", ":")).encode())
+        digest.update(b"\n")
+        if stat.S_ISDIR(mode):
+            children = sorted(selected.iterdir(), key=lambda child: child.name)
+            for child in children:
+                visit(child, relative + "/" + child.name)
+            after = selected.stat()
+            if (information.st_ino, information.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
+                raise ValueError("directory changed while being fingerprinted")
+
+    visit(path, ".")
+    return digest.hexdigest()
+
+
+def _index_entries(tracked, root):
+    entries = []
+    regular = set()
+    for entry in tracked.split(b"\0"):
+        if not entry:
+            continue
+        metadata, separator, filename = entry.partition(b"\t")
+        fields = metadata.split()
+        if (
+            not separator or len(fields) != 3 or fields[2] != b"0"
+            or fields[0] not in (b"100644", b"100755", b"120000", b"160000")
+        ):
+            raise ValueError("unmerged or unsupported index entry")
+        relative = os.fsdecode(filename)
+        path = root / relative
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            entries.append((fields, relative, path, None, None))
+            continue
+        resolved = path.resolve(strict=True)
+        if not _inside(resolved, (root,)):
+            raise ValueError("source link escapes the repository")
+        if stat.S_ISREG(mode):
+            regular.add(resolved)
+        entries.append((fields, relative, path, mode, resolved))
+    for fields, _, _, mode, resolved in entries:
+        if mode is None:
+            continue
+        if fields[0] == b"120000":
+            if not stat.S_ISLNK(mode) or resolved not in regular:
+                raise ValueError("source link target is not a reviewed regular input")
+        elif fields[0] == b"160000":
+            if not stat.S_ISDIR(mode):
+                raise ValueError("tracked submodule kind differs from the index")
+        elif not stat.S_ISREG(mode):
+            raise ValueError("tracked source kind differs from the index")
+    return entries
 
 
 def _git(root, *arguments):
@@ -58,9 +156,6 @@ def _repository_identity(root):
 
 
 def _capture_snapshot(root):
-    from tools.validation_context import _index_entries
-    from tools.validation_inputs import fingerprint_tree
-
     runtime = _runtime_identity()
     before, index = _repository_identity(root)
     environment = _digest(dict(os.environ))
@@ -68,7 +163,7 @@ def _capture_snapshot(root):
     roots = tuple(sorted({Path(name).parts[0] for _, name, _, _, _ in entries}))
     if _git(root, "ls-files", "--others", "-z", "--", *roots):
         raise ValueError("source snapshot contains untracked or ignored inputs")
-    namespace = tuple((name, fingerprint_tree(root / name, (root,))) for name in roots)
+    namespace = tuple((name, _fingerprint_tree(root / name, (root,))) for name in roots)
     files, identities = {}, []
     for fields, name, path, mode, resolved in entries:
         if mode is None:
@@ -78,7 +173,7 @@ def _capture_snapshot(root):
             identities.append((
                 name, "gitlink", fields[1].decode(),
                 str(resolved.relative_to(root)),
-                fingerprint_tree(resolved, (root,)),
+                _fingerprint_tree(resolved, (root,)),
             ))
             continue
         data = resolved.read_bytes()
@@ -90,7 +185,7 @@ def _capture_snapshot(root):
         ))
     if (
         _repository_identity(root) != (before, index)
-        or tuple((name, fingerprint_tree(root / name, (root,))) for name in roots) != namespace
+        or tuple((name, _fingerprint_tree(root / name, (root,))) for name in roots) != namespace
         or _digest(dict(os.environ)) != environment
         or _runtime_identity() != runtime
     ):

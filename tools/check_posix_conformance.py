@@ -87,17 +87,6 @@ def parse_workflows(root: Path) -> set[str]:
     return {entry["name"] for entry in data.get("workflowPresets", [])}
 
 
-def parse_validation_plan_workflows(root: Path) -> set[str]:
-    vp_path = root / "tools/validation_plan.py"
-    if not vp_path.is_file():
-        return set()
-    text = vp_path.read_text(encoding="utf-8")
-    m = re.search(r"QEMU_WORKFLOWS\s*=\s*\((.*?)\)", text, re.DOTALL)
-    if not m:
-        return set()
-    return set(re.findall(r'"(test-qemu-[^"]+)"', m.group(1)))
-
-
 def parse_int_macros(header_path: Path) -> dict[str, int]:
     if not header_path.is_file():
         return {}
@@ -379,7 +368,6 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
     adr_index = parse_adr_index(root)
     ctests = parse_ctests(root)
     workflows = parse_workflows(root)
-    vp_workflows = parse_validation_plan_workflows(root)
     unistd_path = root / "include/posix/unistd.h"
     sysconf_path = root / "lib/posix/posix_sysconf.c"
     unistd_macros = parse_int_macros(unistd_path)
@@ -404,8 +392,6 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
     def check_workflow(name: str, ctx: str) -> None:
         if name not in workflows:
             errors.append(f"{ctx}: QEMU workflow '{name}' not found in CMakePresets.json")
-        if name not in vp_workflows:
-            errors.append(f"{ctx}: QEMU workflow '{name}' not found in tools/validation_plan.py")
 
     def check_symbols(headers: list[str], symbols: list[str], ctx: str) -> None:
         combined = []

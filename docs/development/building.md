@@ -19,10 +19,12 @@ The build requires:
 - LLD;
 - QEMU 7.0 or newer with `qemu-system-riscv64`, the `virt,aia=none`
   machine option, and default OpenSBI firmware providing SBI TIME and System
-  Reset;
-- Initialized Git submodules (`git clone --recursive` or
-  `git submodule update --init --recursive`) for the pinned upstream
-  `third_party/zlib` (`v1.3.1`) self-hosting test corpus.
+  Reset.
+
+Upstream packages (`zlib 1.3.1`, `Lua 5.4.7`, `SQLite 3.49.1`, `bmake`, and
+`NetBSD 10`) are fetched and SHA-256-verified on demand via
+`ports/upstream.json` and `tools/fetch_upstream.py` (cached under
+`MICROS_UPSTREAM_CACHE` when set); no Git submodules are required.
 
 On macOS, the supported Homebrew packages are `cmake`, `ninja`, `qemu`, `llvm`,
 `lld` and `python@3.15`. Linux installations may provide equivalent packages
@@ -176,7 +178,7 @@ ctest --test-dir build/host-debug --output-on-failure -R '^(work-counts|work-obs
 ## Validation planning
 
 Contract-first native CTests cover every kernel and service subsystem directly
-(111 CTests total: 105 fast + 6 slow randomized models). Build and run focused
+(129 CTests total, including 6 slow randomized models). Build and run focused
 native subsets during iteration, and run full `test-unit` plus the affected
 QEMU workflows before review:
 
@@ -194,162 +196,21 @@ cmake --build build/host-debug --target vm_bootstrap_test
 ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^vm-bootstrap$'
 ```
 
-Generate a changed-path plan with:
+Run the host Python suite, documentation checks, and POSIX conformance checks
+directly (the legacy `tools/validation_plan.py` receipt planner was retired
+under [ADR-0280](../adr/0280-occams-razor-simplification-program.md) in favor
+of direct CMake presets and hosted GitHub Actions CI):
 
 ```bash
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier fast
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier pr
+"${MICROS_PYTHON}" -E -S -B tools/check_docs.py
+"${MICROS_PYTHON}" -E -S -B tools/check_posix_conformance.py
+"${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --tier fast
 ```
 
-Add `--execute` to run the commands. Unknown target paths and shared QEMU
-infrastructure fail closed to complete `test-unit` and the complete QEMU
-matrix. Implementation changes require complete `test-unit` in the PR tier;
-a documentation-only plan needs only documentation/diff checks. Fast is
-an iteration tier. Explicit paths are unioned with repository changes, and
-execution requires every untracked file to be staged first.
-
-Fresh execution is still the default. These explicit forms never reuse prior
-command results, collect reusable profiles or publish new receipts:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier pr --execute --fresh
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier full --execute --fresh
-```
-
-On macOS, keep the host awake during long target runs. Maintenance sleep
-can cross a guest readiness deadline even though the kernel made no
-progress during that interval. A command-scoped assertion avoids changing
-global power settings or any guest/test deadline:
-
-```bash
-caffeinate -i -s "${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier full --execute --fresh
-```
-
-The system-sleep assertion requires AC power and lasts only for that
-command. Do not treat it as a guest-clock or timeout override. A changed
-launcher environment may invalidate an older execution receipt; keep the
-exact-context check and run fresh rather than weakening the fingerprint.
-
-Hosted execution status is tracked in the [roadmap](../roadmap.md#current-status);
-the [Actions contract](github-actions-ci.md) is not evidence that a workflow
-has been accepted or is operational. Local validation does not claim hosted
-acceptance.
-
-## Optional exact-context receipts
-
-Use the [tool-discovery environment](#tool-discovery) above for every command
-in this section.
-
-When a task additionally requires reusable receipts from the same complete
-fresh invocation, use producer mode:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py \
-  --tier pr --base origin/main --execute --producer
-```
-
-Producer mode computes the unchanged required plan, then checks every reusable
-workflow already selected by that plan before opening the evidence store or
-running a planned command. A blocked profile leaves every command `NOT_RUN`
-and prints either a fixed canonical preparation command for an exact generated
-output/dependency condition or an unsupported-profile reason. It never runs
-preparation automatically. A ready producer executes the complete plan fresh
-and succeeds only when every selected reusable workflow publishes a receipt
-under the invocation's one run ID.
-
-Before that explicit producer, build all native products with
-`cmake --build build/host-debug` until Ninja reports no work. Generated fixture
-headers are validation inputs; a later generation/relink would invalidate
-receipt identity. Ordinary runtime work does not require a separate producer/
-reuse ceremony unless it changes that feature or explicitly needs receipts.
-
-The opt-in local ledger follows
-[ADR-0064](../adr/0064-fail-closed-validation-evidence-reuse.md),
-[ADR-0065](../adr/0065-closed-tool-default-configuration-for-validation.md)
-and the [closed-profile contract](../architecture/validation-evidence.md).
-The initial reusable workflows are complete `test-unit`, `test-qemu-smoke`
-and `build-tty-service-image` on the declared Darwin arm64/Ninja profile.
-Other workflows still execute fresh; a receipt never removes a required gate.
-Explicit full tier rejects `--reuse`. Documentation and all three diff
-checks always execute fresh.
-
-`test-unit` includes the kernel-layout native/target preprocessing fixture.
-Its reusable identity therefore fingerprints the selected target Clang,
-versioned LLVM installation and compiler-configuration alias in addition to
-the native compiler. Reusable collection requires explicit `MICROS_CLANG` or
-`MICROS_LLVM_ROOT`; automatic discovery is fresh-only. Invalid explicit
-compiler overrides fail closed rather than selecting a fallback.
-
-For the supported Homebrew CPython/Xcode configuration, use the same explicit
-environment for configuration, producer, and consumer. Python and compiler
-spellings must match the configured cache, not merely resolve to the same
-executable:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier pr --execute --reuse
-```
-
-Missing, stale, unsupported or corrupt evidence prints a `MISS` reason and
-runs the command fresh. A valid `REUSED` result names its original producer,
-HEAD/tree and complete-log digest; it is not a new execution. No environment
-normalization, dependency installation or cross-tree reuse occurs.
-The ignored ledger and complete logs live in `build/validation-evidence/v1/`.
-`VALIDATION_REPORT` binds the required command sequence and outcomes to the
-current candidate. Producer reports additionally contain the ordered readiness
-records, barrier result, shared run ID, complete-publication result, and fixed
-failure code defined by ADR-0074. Non-producer reports omit that object.
-
-For validation-tooling changes only, after a complete producer succeeds,
-this focused exercise verifies its three actual reusable profiles without
-executing the other workflows again. It calls the same strict consumption
-path as `--reuse`, fails on any miss, and is **not final author validation**:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B - <<'PY'
-from pathlib import Path
-from tools.validation_context import PROFILES, capture_candidate
-from tools.validation_evidence import EvidenceStore
-from tools.validation_execution import _profile, _reuse
-
-root = Path.cwd()
-candidate = capture_candidate(root)
-assert candidate.clean
-producers = set()
-with EvidenceStore(root, PROFILES) as store:
-    for name in PROFILES:
-        profile, error = _profile(root, name, candidate)
-        assert profile is not None, (name, error)
-        entry = {}
-        reused, reason = _reuse(root, name, candidate, profile, store, entry)
-        assert reused and entry["status"] == "REUSED", (name, reason)
-        producers.add(entry["producer"]["run_id"])
-assert len(producers) == 1
-assert capture_candidate(root) == candidate
-print("REUSE-ONLY: three profiles; verify this run ID against the complete producer report")
-PY
-```
-
-Use the same actual launcher as the producer, including `caffeinate -i -s`
-when it was used there; even the inherited shell `_` entry is fingerprinted.
-The reported producer ID must equal the successful full report's ID.
-No current runtime task needs this extra exercise merely to merge.
-
-One exact canonical workflow can also be executed and recorded fresh:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --record-workflow test-unit
-```
-
-This is **gate-only, not final author validation**; it cannot select paths,
-lower a required plan or authorize review. Reuse and gate-only recording
-require the exact clean staged candidate. Ordinary dirty tracked fresh
-iteration remains supported, but cannot publish reusable or final evidence.
-The final author still supplies the complete plan, clean tracked/index state,
-no untracked task files and independent review.
-Nonempty sanitizer option/symbolizer overrides are outside the initial reuse
-profile; their external option/suppression files are not silently ignored.
-They remain unchanged for fresh iteration. Ordinary unstaged tracked
-deletions are likewise fresh-only iteration, not reusable or final evidence.
+Hosted execution runs the full four-job CI matrix in `.github/workflows/ci.yml`
+(`Docs and POSIX Conformance`, `Host ASan/UBSan CTests and Python Suite`,
+`RISC-V64 QEMU Core Gates`, and `RISC-V64 QEMU Full OS` across `core`, `net`,
+and `toolchain`).
 
 ## QEMU smoke test
 
@@ -548,19 +409,16 @@ retired; panic, UART seizure, and panic stack-trace coverage remain in
 
 ## Documentation-only checks
 
-After staging the complete documentation change, use the same authoritative
-planner rather than manually substituting a smaller plan:
+For documentation changes, run the documentation gate and whitespace checks
+directly:
 
 ```bash
-git add <intended-files>
-git diff --quiet
-git ls-files --others --exclude-standard
-git write-tree
-"${MICROS_PYTHON}" -E -S -B tools/validation_plan.py --tier pr --base origin/main --execute --fresh
+git diff --check
+"${MICROS_PYTHON}" -E -S -B tools/check_docs.py
+"${MICROS_PYTHON}" -E -S -B tools/check_posix_conformance.py
 ```
 
-For a pure documentation diff, the plan runs `tools/check_docs.py` and the
-staged, worktree and branch-range whitespace checks. Native, QEMU and stack
+Native, QEMU and stack
 executions are N/A, not missing author evidence. The documentation gate checks
 links, formatting, instruction files, ADR status and the development/runtime
 graphs. Review exact changed links and anchors as well as that output.

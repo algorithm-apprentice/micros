@@ -130,7 +130,7 @@ checked owners rather than reopening the source-only correction.
 
 The independent validation-plan deduplication task is not part of this source
 decomposition. The
-[validation planner](../../tools/validation_plan.py) remains a cohesive
+former `tools/validation_plan.py` (retired under ADR-0280) remains a cohesive
 exception below; its execution policy is governed by ADR-0032.
 
 ## Complete signal ownership
