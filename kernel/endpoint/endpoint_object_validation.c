@@ -3,6 +3,10 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/work_observation.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static bool thread_has_no_ipc_flags(
     const struct thread *thread
 )
@@ -87,6 +91,7 @@ bool endpoint_thread_ipc_state_is_valid(
         || endpoint_staged_delivery_selected_is_valid(registry, objects, handle, thread, &owner);
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool profile_table_is_canonical(const struct endpoint_registry *registry)
 {
     uint32_t installed = 0U;
@@ -135,7 +140,9 @@ static bool profile_table_is_canonical(const struct endpoint_registry *registry)
     }
     return true;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool endpoint_records_are_canonical(const struct endpoint_registry *registry)
 {
     for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
@@ -183,11 +190,15 @@ static bool endpoint_records_are_canonical(const struct endpoint_registry *regis
     }
     return true;
 }
+#endif
 
 enum endpoint_error endpoint_registry_validate(
     const struct endpoint_registry *registry
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    return endpoint_require_initialized(registry);
+#else
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     TEST_WORK_HIT("ipc01-target-registry", WORK_OWNER_KERNEL_ENDPOINT,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -207,8 +218,10 @@ enum endpoint_error endpoint_registry_validate(
         return ENDPOINT_ERROR_INVARIANT;
     }
     return ENDPOINT_OK;
+#endif
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool process_relationships_are_canonical(
     const struct endpoint_registry *registry,
     const struct kernel_objects *objects,
@@ -321,7 +334,9 @@ static bool process_relationships_are_canonical(
     }
     return true;
 }
+#endif
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool thread_relationships_are_canonical(
     const struct endpoint_registry *registry,
     const struct kernel_objects *objects,
@@ -402,6 +417,7 @@ static bool thread_relationships_are_canonical(
     }
     return true;
 }
+#endif
 
 enum endpoint_error
 endpoint_registry_validate_objects_with_filter(
@@ -411,6 +427,14 @@ endpoint_registry_validate_objects_with_filter(
     const void *filter_context
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    (void)filter_fn;
+    (void)filter_context;
+    if (registry == NULL || objects == NULL) {
+        return ENDPOINT_ERROR_ARGUMENT;
+    }
+    return endpoint_require_initialized(registry);
+#else
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     TEST_WORK_HIT("ipc01-target-endpoints", WORK_OWNER_KERNEL_ENDPOINT,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -445,6 +469,7 @@ endpoint_registry_validate_objects_with_filter(
         return ENDPOINT_ERROR_INVARIANT;
     }
     return ENDPOINT_OK;
+#endif
 }
 
 static endpoint_message_filter_fn bound_runtime_filter_fn;

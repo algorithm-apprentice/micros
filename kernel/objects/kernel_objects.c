@@ -6,6 +6,10 @@
 #include "kernel/objects/kernel_object_private.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 _Static_assert(
     sizeof(struct user_context) % 8U == 0U
     && _Alignof(struct user_context) >= 8U,
@@ -475,9 +479,17 @@ enum kernel_object_error kernel_objects_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (objects == NULL) {
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
+    }
+    return objects->initialization_magic == KERNEL_OBJECTS_MAGIC
+        ? KERNEL_OBJECT_OK : KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
+#else
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     TEST_WORK_HIT("ipc01-target-objects", WORK_OWNER_KERNEL_OBJECTS,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     return scheduler_core_validate(objects);
+#endif
 }

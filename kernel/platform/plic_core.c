@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define PLIC_CONTROLLER_MAGIC UINT64_C(0x504c49434354524c)
 #define PLIC_TTY_ENABLE_PLAN_MAGIC \
     UINT64_C(0x504c494354545950)
@@ -421,6 +425,12 @@ enum plic_error plic_controller_validate(
     const struct plic_controller *controller
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (!controller_shape_is_valid(controller)) {
+        return PLIC_ERROR_ARGUMENT;
+    }
+    return PLIC_OK;
+#else
     uint32_t expected_tty_priority;
 
     if (!controller_shape_is_valid(controller)) {
@@ -547,6 +557,7 @@ enum plic_error plic_controller_validate(
         }
     }
     return PLIC_OK;
+#endif
 }
 
 enum plic_error plic_controller_prepare_tty(

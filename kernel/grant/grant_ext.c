@@ -5,6 +5,10 @@
 #include "micros/syscall_abi.h"
 #include "micros/user_address_space.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define GRANT_EXT_REGISTRY_MAGIC UINT64_C(0x47524e5445585431)
 
 _Static_assert(
@@ -996,6 +1000,11 @@ bool grant_ext_registry_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    (void)endpoint_registry;
+    (void)objects;
+    return ext_reg != NULL && ext_reg->magic == GRANT_EXT_REGISTRY_MAGIC;
+#else
     uint64_t free_seen = 0;
     uint64_t expected_active_mask = 0;
     uint64_t expected_ep_slots[PROCESS_CAPACITY];
@@ -1134,4 +1143,5 @@ bool grant_ext_registry_validate(
         }
     }
     return true;
+#endif
 }

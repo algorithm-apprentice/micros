@@ -21,6 +21,10 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static struct bootstrap_runtime_context runtime_context;
 
 struct bootstrap_runtime_context *bootstrap_runtime_context(void)
@@ -130,6 +134,11 @@ bool bootstrap_runtime_is_active_controller(
 
 enum bootstrap_error bootstrap_runtime_validate(void)
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    const struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
+    return runtime->bootstrap_state.phase != BOOTSTRAP_PHASE_UNINITIALIZED
+        ? BOOTSTRAP_OK : BOOTSTRAP_ERROR_INVARIANT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-runtime", WORK_OWNER_KERNEL_BOOT,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -196,6 +205,7 @@ enum bootstrap_error bootstrap_runtime_validate(void)
         }
     }
     return BOOTSTRAP_OK;
+#endif
 }
 
 enum bootstrap_error

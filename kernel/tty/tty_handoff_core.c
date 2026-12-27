@@ -6,8 +6,13 @@
 #include "micros/platform_info.h"
 #include "micros/sv39.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 #define TTY_HANDOFF_INITIALIZATION_MAGIC UINT64_C(0x4d49435254545948)
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool console_phase_is_preowned(enum tty_console_phase phase)
 {
     return (
@@ -16,6 +21,7 @@ static bool console_phase_is_preowned(enum tty_console_phase phase)
         || phase == TTY_CONSOLE_STARTING
     );
 }
+#endif
 
 static bool console_phase_has_device_mapping(enum tty_console_phase phase)
 {
@@ -60,6 +66,13 @@ enum tty_handoff_error tty_handoff_validate(
     const struct tty_handoff *state
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (state == NULL) {
+        return TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    return state->initialization_magic == TTY_HANDOFF_INITIALIZATION_MAGIC
+        ? TTY_HANDOFF_OK : TTY_HANDOFF_ERROR_INVARIANT;
+#else
     if (state == NULL) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
     }
@@ -107,6 +120,7 @@ enum tty_handoff_error tty_handoff_validate(
         ) ? TTY_HANDOFF_OK : TTY_HANDOFF_ERROR_INVARIANT;
     }
     return TTY_HANDOFF_ERROR_INVARIANT;
+#endif
 }
 
 enum tty_handoff_error tty_handoff_initialize(

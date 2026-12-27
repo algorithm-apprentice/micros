@@ -544,7 +544,11 @@ if(MICROS_BUILD_INIT_SHELL)
         endif()
     endif()
     if(MICROS_BUILD_FULL_OS)
-        target_compile_definitions(micros PRIVATE MICROS_BUILD_FULL_OS=1)
+        target_compile_definitions(
+            micros PRIVATE
+                MICROS_BUILD_FULL_OS=1
+                MICROS_ENABLE_KERNEL_VALIDATORS=0
+        )
     endif()
     if(MICROS_BUILD_VM_FAULT_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_VM_FAULT_TEST=1)

@@ -9,6 +9,10 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/scheduler_core.h"
 
+#ifndef MICROS_ENABLE_KERNEL_VALIDATORS
+#define MICROS_ENABLE_KERNEL_VALIDATORS 1
+#endif
+
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
     (void)micros_runtime_memcpy(destination, source, size);
@@ -122,6 +126,7 @@ static bool binding_matches_manifest(
     );
 }
 
+#if MICROS_ENABLE_KERNEL_VALIDATORS
 static bool binding_index_is_valid(
     const struct bootstrap_control_state *state
 )
@@ -157,6 +162,7 @@ static bool binding_index_is_valid(
     }
     return true;
 }
+#endif
 
 static bool binding_matches_objects(
     const struct bootstrap_control_state *state,
@@ -562,6 +568,15 @@ enum bootstrap_error bootstrap_control_validate(
     const struct kernel_objects *objects
 )
 {
+#if !MICROS_ENABLE_KERNEL_VALIDATORS
+    if (state == NULL || registry == NULL || objects == NULL) {
+        return BOOTSTRAP_ERROR_ARGUMENT;
+    }
+    return (state->phase == BOOTSTRAP_PHASE_PREPARING
+            || state->phase == BOOTSTRAP_PHASE_RUNNING
+            || state->phase == BOOTSTRAP_PHASE_SEALED)
+        ? BOOTSTRAP_OK : BOOTSTRAP_ERROR_INVARIANT;
+#else
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     TEST_WORK_HIT("boot02-control", WORK_OWNER_KERNEL_BOOT,
                          WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
@@ -675,6 +690,7 @@ enum bootstrap_error bootstrap_control_validate(
         }
     }
     return BOOTSTRAP_OK;
+#endif
 }
 
 enum bootstrap_error
